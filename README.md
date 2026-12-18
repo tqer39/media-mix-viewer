@@ -64,6 +64,7 @@ docker run -d --name media-mix-viewer \
 
 ```sh
 mise trust
+mise run standards:install  # 初回のみ、ロックされた CLI を取得する
 mise run repo:bootstrap
 mise run repo:lint
 mise run repo:test

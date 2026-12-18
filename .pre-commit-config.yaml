@@ -1,0 +1,16 @@
+# dev-standards の生成物は正本から再生成する。
+exclude: |
+  (?x)^(
+    \.editorconfig|\.gitattributes|\.gitignore|mise\.toml|AGENTS\.md|
+    \.codex/hooks\.json|\.github/workflows/dev-standards[^/]*\.yml|
+    \.standards/(state\.json|lock\.json|rules\.md|tasks\.standards\.toml|vendor/.*)|
+    web/src/api/schema\.gen\.ts
+  )$
+repos:
+  - repo: local
+    hooks:
+      - id: actionlint
+        name: actionlint
+        language: system
+        entry: mise exec -- actionlint
+        files: ^\.github/workflows/.*\.ya?ml$

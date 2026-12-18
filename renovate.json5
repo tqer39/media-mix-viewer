@@ -3,7 +3,7 @@
   extends: ['config:recommended', 'helpers:pinGitHubActionDigests', 'docker:pinDigests'],
   minimumReleaseAge: '3 days',
   // 生成物は Renovate に触らせない（api/openapi.yaml から作り直す）。
-  ignorePaths: ['web/src/api/schema.gen.ts', '.standards/**'],
+  ignorePaths: ['web/src/api/schema.gen.ts', '.standards/cache/**', '.standards/vendor/**'],
   postUpdateOptions: ['gomodTidy'],
   packageRules: [
     { matchManagers: ['github-actions'], groupName: 'GitHub Actions' },
@@ -11,5 +11,15 @@
     { matchManagers: ['gomod'], matchUpdateTypes: ['minor', 'patch'], groupName: 'Go modules (non-major)' },
     { matchManagers: ['npm'], matchUpdateTypes: ['minor', 'patch'], groupName: 'web dependencies (non-major)' },
     { matchManagers: ['mise'], groupName: 'mise tools' },
+    {
+      matchFileNames: [
+        'mise.toml',
+        '.github/workflows/dev-standards.yml',
+        '.github/workflows/dev-standards-version-lag.yml',
+        '.github/workflows/dev-standards-dependabot-alerts.yml',
+      ],
+      enabled: false,
+    },
+    { matchFileNames: ['.standards/mise.project.toml'], automerge: false },
   ],
 }

@@ -16,7 +16,9 @@
     }
   ],
   "ai": {
-    "targets": []
+    "targets": [
+      "codexcli"
+    ]
   },
   "gitignore": {
     "templates": [
@@ -30,7 +32,7 @@
   "update": {
     "channel": "stable",
     "allowMajor": false,
-    "rollout": "manual"
+    "rollout": "standard"
   },
   "ci": {
     "prBudgetSeconds": 600,

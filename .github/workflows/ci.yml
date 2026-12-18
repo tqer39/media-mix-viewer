@@ -154,6 +154,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # 生成された別 workflow は needs に指定できない。同じイベントと head SHA の実行を待つ。
+  standards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for Dev Standards
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          while true; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=$GITHUB_EVENT_NAME&head_sha=$HEAD_SHA" \
+              --jq '[.workflow_runs[] | select(.path == ".github/workflows/dev-standards.yml")] | max_by(.id).conclusion // "pending"')
+            case "$result" in
+              success) exit 0 ;;
+              pending) sleep 15 ;;
+              *) echo "Dev Standards: $result"; exit 1 ;;
+            esac
+          done
+
   # ruleset はこのジョブだけを必須チェックにしている。ジョブを足したら needs にも足す。
   # skipped（変更がなく動かなかった）は成功扱い、failure と cancelled は失敗にする。
   workflow-result:
@@ -164,6 +186,7 @@ jobs:
       - web
       - docker
       - actions
+      - standards
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
