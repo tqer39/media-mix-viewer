@@ -108,6 +108,29 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/books/{bookId}/pages/{pageIndex}/thumbnail:
+    get:
+      operationId: getPageThumbnail
+      summary: One page at thumbnail size, for overviews such as the spread check
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/PageIndex"
+      responses:
+        "200":
+          description: Page thumbnail
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/avif:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/books/{bookId}/thumbnail:
     get:
       operationId: getThumbnail
@@ -486,11 +509,22 @@ components:
     BookSettings:
       type: object
       additionalProperties: false
-      required: [shift]
+      required: [shift, singlePages]
+      description: |
+        How the book is laid out in two-page mode. The cover and wide pages are always
+        shown alone; these settings fix books whose pairs come out wrong.
       properties:
         shift:
           type: boolean
           description: Offset spread pairing by one page (cover stays alone)
+        singlePages:
+          type: array
+          description: |
+            Zero-based pages always shown alone, in addition to the cover and wide
+            pages. Pairing restarts after each. Sorted and without duplicates.
+          items:
+            type: integer
+            minimum: 0
     Progress:
       type: object
       additionalProperties: false

@@ -6,6 +6,7 @@ import { Home } from "./views/Home";
 import { Reader } from "./views/Reader";
 import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
+import { SpreadCheck } from "./views/SpreadCheck";
 
 function App() {
   const route = useRoute();
@@ -16,6 +17,8 @@ function App() {
       return <Series serverId={route.serverId} seriesId={route.seriesId} />;
     case "book":
       return <Book serverId={route.serverId} bookId={route.bookId} />;
+    case "spreads":
+      return <SpreadCheck serverId={route.serverId} bookId={route.bookId} />;
     case "reader":
       return <Reader serverId={route.serverId} bookId={route.bookId} startAt={route.page} />;
     default:

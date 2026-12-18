@@ -3,7 +3,10 @@
 // A spread is the list of page indices shown together, in reading order: the first
 // one sits on the right. In two-page mode the cover is shown alone, wide pages are
 // shown alone, and the remaining tall pages are paired. "Shift" moves the pairing by
-// one page for books whose spreads would otherwise be split across two screens.
+// one page for books whose spreads would otherwise be split across two screens, and
+// "single pages" force chosen pages to stand alone (pairing restarts after them).
+// The reader and the spread check screen both use this, so what is checked is what
+// is read.
 
 export interface PageSize {
   width: number;
@@ -13,6 +16,8 @@ export interface PageSize {
 export interface LayoutOptions {
   double: boolean;
   shift: boolean;
+  /** Zero-based pages always shown alone. */
+  singlePages?: readonly number[];
 }
 
 export type Spread = number[];
@@ -23,6 +28,8 @@ export function isWide(p: PageSize): boolean {
 
 export function buildSpreads(pages: PageSize[], opts: LayoutOptions): Spread[] {
   if (!opts.double) return pages.map((_, i) => [i]);
+  const single = new Set(opts.singlePages ?? []);
+  const alone = (i: number) => single.has(i) || isWide(pages[i] as PageSize);
 
   const spreads: Spread[] = [];
   let i = 0;
@@ -35,9 +42,7 @@ export function buildSpreads(pages: PageSize[], opts: LayoutOptions): Spread[] {
     i++;
   }
   while (i < pages.length) {
-    const cur = pages[i] as PageSize;
-    const next = pages[i + 1];
-    if (isWide(cur) || next === undefined || isWide(next)) {
+    if (alone(i) || i + 1 >= pages.length || alone(i + 1)) {
       spreads.push([i]);
       i++;
     } else {

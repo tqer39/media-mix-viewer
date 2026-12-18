@@ -10,7 +10,7 @@
 //   releases it (for example when a thumbnail scrolls out of view).
 import type { ApiClient } from "./api/types";
 
-type Kind = "page" | "thumb";
+type Kind = "page" | "thumb" | "pagethumb";
 
 /** Runs at most `max` tasks at once; the rest wait in order. */
 export class Limiter {
@@ -112,7 +112,9 @@ export class ImageCache {
       .run(
         () => {
           entry.started = true;
-          return kind === "page" ? client.pageImage(bookId, index) : client.thumbnail(bookId);
+          if (kind === "page") return client.pageImage(bookId, index);
+          if (kind === "pagethumb") return client.pageThumbnail(bookId, index);
+          return client.thumbnail(bookId);
         },
         () => entry.dropped,
       )

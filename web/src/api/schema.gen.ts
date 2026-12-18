@@ -94,6 +94,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/books/{bookId}/pages/{pageIndex}/thumbnail": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One page at thumbnail size, for overviews such as the spread check */
+    get: operations["getPageThumbnail"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/books/{bookId}/thumbnail": {
     parameters: {
       query?: never;
@@ -288,9 +305,18 @@ export interface components {
       /** @description Pixel height of the original image (0 when unreadable) */
       height: number;
     };
+    /**
+     * @description How the book is laid out in two-page mode. The cover and wide pages are always
+     *     shown alone; these settings fix books whose pairs come out wrong.
+     */
     BookSettings: {
       /** @description Offset spread pairing by one page (cover stays alone) */
       shift: boolean;
+      /**
+       * @description Zero-based pages always shown alone, in addition to the cover and wide
+       *     pages. Pairing restarts after each. Sorted and without duplicates.
+       */
+      singlePages: number[];
     };
     Progress: {
       /** @description Zero-based index of the first page on screen */
@@ -470,6 +496,32 @@ export interface operations {
     requestBody?: never;
     responses: {
       /** @description Page image */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/webp": string;
+          "image/avif": string;
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getPageThumbnail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bookId: components["parameters"]["BookId"];
+        pageIndex: components["parameters"]["PageIndex"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page thumbnail */
       200: {
         headers: {
           [name: string]: unknown;

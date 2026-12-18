@@ -7,6 +7,7 @@ export type Route =
   | { name: "settings" }
   | { name: "series"; serverId: string; seriesId: string }
   | { name: "book"; serverId: string; bookId: string }
+  | { name: "spreads"; serverId: string; bookId: string }
   /** `page` (zero-based) opens the reader at that page instead of the saved position. */
   | { name: "reader"; serverId: string; bookId: string; page?: number };
 
@@ -17,6 +18,7 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
     if (parts[2] === "book") return { name: "book", serverId: parts[1], bookId: parts[3] };
+    if (parts[2] === "spreads") return { name: "spreads", serverId: parts[1], bookId: parts[3] };
     if (parts[2] === "read") {
       const page = Number(new URLSearchParams(query).get("page"));
       const route: Route = { name: "reader", serverId: parts[1], bookId: parts[3] };
@@ -39,6 +41,8 @@ export function href(route: Route): string {
       return `#/s/${e(route.serverId)}/series/${e(route.seriesId)}`;
     case "book":
       return `#/s/${e(route.serverId)}/book/${e(route.bookId)}`;
+    case "spreads":
+      return `#/s/${e(route.serverId)}/spreads/${e(route.bookId)}`;
     case "reader":
       return `#/s/${e(route.serverId)}/read/${e(route.bookId)}${
         route.page === undefined ? "" : `?page=${route.page}`

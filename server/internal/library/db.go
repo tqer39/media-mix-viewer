@@ -87,7 +87,41 @@ func Open(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
 	return db, nil
+}
+
+// migrate adds columns introduced after a database was first created. Each step
+// checks first, so running it again is harmless.
+func migrate(db *sql.DB) error {
+	has, err := hasColumn(db, "book_settings", "single_pages")
+	if err != nil || has {
+		return err
+	}
+	// JSON array of zero-based page indices always shown alone.
+	_, err = db.Exec(`ALTER TABLE book_settings ADD COLUMN single_pages TEXT NOT NULL DEFAULT '[]'`)
+	return err
+}
+
+func hasColumn(db *sql.DB, table, column string) (bool, error) {
+	rows, err := db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // ID derives a stable identifier from a root and a slash-separated relative path.

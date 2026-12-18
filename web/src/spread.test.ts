@@ -50,10 +50,30 @@ describe("buildSpreads", () => {
     expect(buildSpreads([T], { double: true, shift: true })).toEqual([[0]]);
   });
 
+  it("shows chosen pages alone and restarts pairing after them", () => {
+    const pages = [T, T, T, T, T, T];
+    expect(buildSpreads(pages, { double: true, shift: false, singlePages: [2] })).toEqual([
+      [0],
+      [1],
+      [2],
+      [3, 4],
+      [5],
+    ]);
+    expect(buildSpreads(pages, { double: true, shift: true, singlePages: [3] })).toEqual([
+      [0],
+      [1],
+      [2],
+      [3],
+      [4, 5],
+    ]);
+    // Single pages do not matter in one-page mode.
+    expect(buildSpreads(pages, { double: false, shift: false, singlePages: [2] })).toHaveLength(6);
+  });
+
   it("covers every page exactly once", () => {
     const pages = [T, W, T, T, W, W, T, U, T, T, T];
     for (const shift of [false, true]) {
-      const flat = buildSpreads(pages, { double: true, shift }).flat();
+      const flat = buildSpreads(pages, { double: true, shift, singlePages: [3, 9] }).flat();
       expect(flat).toEqual(pages.map((_, i) => i));
     }
   });
