@@ -188,6 +188,18 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
   /api/v1/scan:
+    get:
+      operationId: getScanStatus
+      summary: State of the current or last library scan
+      responses:
+        "200":
+          description: Scan state. Timestamps and duration are null before the first scan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
     post:
       operationId: startScan
       summary: Rescan the library in the background
@@ -244,6 +256,39 @@ components:
       properties:
         error:
           type: string
+    ScanStatus:
+      type: object
+      additionalProperties: false
+      required: [running, startedAt, finishedAt, durationMs, seen, added, updated, unchanged, removed, failed, error]
+      properties:
+        running:
+          type: boolean
+        startedAt:
+          type: [string, "null"]
+          format: date-time
+        finishedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Null while a scan is running
+        durationMs:
+          type: [integer, "null"]
+          description: Time taken so far (running) or in total (finished)
+        seen:
+          type: integer
+          description: Archives looked at so far
+        added:
+          type: integer
+        updated:
+          type: integer
+        unchanged:
+          type: integer
+        removed:
+          type: integer
+        failed:
+          type: integer
+        error:
+          type: [string, "null"]
+          description: Why the last scan stopped, when it failed as a whole
     SeriesSummary:
       type: object
       additionalProperties: false

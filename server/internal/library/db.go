@@ -72,7 +72,10 @@ func Open(path string) (*sql.DB, error) {
 		}
 	}
 	dsn := "file:" + filepath.ToSlash(path) +
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)" +
+		// Keep SQLite's temporary tables in memory so nothing is written to the OS
+		// temp folder; all server data stays under the configured folders.
+		"&_pragma=temp_store(MEMORY)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

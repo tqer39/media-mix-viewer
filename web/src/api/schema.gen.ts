@@ -169,7 +169,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** State of the current or last library scan */
+    get: operations["getScanStatus"];
     put?: never;
     /** Rescan the library in the background */
     post: operations["startScan"];
@@ -185,6 +186,27 @@ export interface components {
   schemas: {
     Error: {
       error: string;
+    };
+    ScanStatus: {
+      running: boolean;
+      /** Format: date-time */
+      startedAt: string | null;
+      /**
+       * Format: date-time
+       * @description Null while a scan is running
+       */
+      finishedAt: string | null;
+      /** @description Time taken so far (running) or in total (finished) */
+      durationMs: number | null;
+      /** @description Archives looked at so far */
+      seen: number;
+      added: number;
+      updated: number;
+      unchanged: number;
+      removed: number;
+      failed: number;
+      /** @description Why the last scan stopped, when it failed as a whole */
+      error: string | null;
     };
     SeriesSummary: {
       id: string;
@@ -493,6 +515,27 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ContinueItem"][];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  getScanStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Scan state. Timestamps and duration are null before the first scan. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScanStatus"];
         };
       };
       401: components["responses"]["Unauthorized"];

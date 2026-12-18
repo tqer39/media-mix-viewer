@@ -6,6 +6,7 @@ import {
   type BookSettings,
   type ContinueItem,
   type ProgressInput,
+  type ScanStatus,
   type SeriesDetail,
   type SeriesSummary,
 } from "./types";
@@ -76,6 +77,12 @@ export class HttpClient implements ApiClient {
       { signal },
     );
     return res.blob();
+  }
+  getScanStatus() {
+    return this.json<ScanStatus>("/api/v1/scan");
+  }
+  async startScan() {
+    await this.request("/api/v1/scan", {}, { method: "POST" });
   }
   async thumbnail(bookId: string, signal?: AbortSignal) {
     const res = await this.request("/api/v1/books/{bookId}/thumbnail", { bookId }, { signal });

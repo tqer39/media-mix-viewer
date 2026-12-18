@@ -11,6 +11,7 @@ export type BookSettings = S["BookSettings"];
 export type Progress = S["Progress"];
 export type ProgressInput = S["ProgressInput"];
 export type ContinueItem = S["ContinueItem"];
+export type ScanStatus = S["ScanStatus"];
 
 /** Everything the UI needs from one server. HTTP and mock implementations exist. */
 export interface ApiClient {
@@ -23,6 +24,8 @@ export interface ApiClient {
   /** Page images come back as Blobs so the bearer token never has to go in a URL. */
   pageImage(bookId: string, index: number, signal?: AbortSignal): Promise<Blob>;
   thumbnail(bookId: string, signal?: AbortSignal): Promise<Blob>;
+  getScanStatus(): Promise<ScanStatus>;
+  startScan(): Promise<void>;
 }
 
 export class ApiError extends Error {
