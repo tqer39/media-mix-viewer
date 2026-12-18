@@ -1,5 +1,7 @@
 // Maps user input to reader actions. Right-to-left reading: the next page is on the
-// left, so the left arrow, a tap on the left side and a swipe to the left go forward.
+// left, so the left arrow and a tap on the left side go forward. A swipe goes forward
+// when the finger moves from left to right, like turning a paper page of a
+// right-bound book.
 
 export type Action = "next" | "prev" | "menu" | null;
 
@@ -18,8 +20,8 @@ export function tapAction(x: number): Action {
 
 export const SWIPE_MIN_PX = 40;
 
-/** dx/dy is the finger movement in pixels; negative dx means it moved left. */
+/** dx/dy is the finger movement in pixels; positive dx means it moved to the right. */
 export function swipeAction(dx: number, dy: number): Action {
   if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return null;
-  return dx < 0 ? "next" : "prev";
+  return dx > 0 ? "next" : "prev";
 }

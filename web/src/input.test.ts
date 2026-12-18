@@ -13,9 +13,10 @@ describe("right-to-left input", () => {
     expect(tapAction(0.5)).toBe("menu");
   });
   it("maps horizontal swipes and ignores small or vertical ones", () => {
-    expect(swipeAction(-80, 5)).toBe("next");
-    expect(swipeAction(80, -5)).toBe("prev");
-    expect(swipeAction(-20, 0)).toBeNull();
-    expect(swipeAction(-60, 90)).toBeNull();
+    // Finger moving left to right turns to the next page.
+    expect(swipeAction(80, 5)).toBe("next");
+    expect(swipeAction(-80, -5)).toBe("prev");
+    expect(swipeAction(20, 0)).toBeNull();
+    expect(swipeAction(60, 90)).toBeNull();
   });
 });
