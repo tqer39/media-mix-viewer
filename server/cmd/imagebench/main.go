@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
-	"image"
 	"io"
 	"os"
 	"slices"
@@ -58,7 +57,7 @@ func main() {
 			if err != nil {
 				return err
 			}
-			img, _, err := image.Decode(bytes.NewReader(raw))
+			img, err := imaging.Decode(raw)
 			if err != nil {
 				return nil // skip unreadable pages
 			}

@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
@@ -19,6 +20,14 @@ import (
 type ScanResult struct {
 	Added, Updated, Unchanged, Removed, Failed int
 }
+
+// Seen is the number of archives looked at so far.
+func (r ScanResult) Seen() int {
+	return r.Added + r.Updated + r.Unchanged + r.Failed
+}
+
+// progressEvery is how often a long scan reports how far it has got.
+const progressEvery = 30 * time.Second
 
 type existing struct {
 	id      string
@@ -50,9 +59,12 @@ func Scan(ctx context.Context, db *sql.DB, root string, log *slog.Logger) (ScanR
 	}
 
 	seen := map[string]bool{}
+	start := time.Now()
+	lastReport := start
 	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			log.Warn("scan: cannot read", "err", err)
+			rel, _ := filepath.Rel(root, p)
+			log.Warn("scan: cannot read", "path", filepath.ToSlash(rel), "err", err)
 			if d != nil && d.IsDir() && p != root {
 				return fs.SkipDir
 			}
@@ -76,8 +88,14 @@ func Scan(ctx context.Context, db *sql.DB, root string, log *slog.Logger) (ScanR
 		}
 		rel := filepath.ToSlash(relOS)
 		seen[rel] = true
+		if now := time.Now(); now.Sub(lastReport) >= progressEvery {
+			lastReport = now
+			log.Info("scan progress", "seen", res.Seen(), "added", res.Added, "updated", res.Updated,
+				"failed", res.Failed, "elapsed", now.Sub(start).Round(time.Second))
+		}
 		info, err := d.Info()
 		if err != nil {
+			log.Warn("scan: cannot stat archive", "path", rel, "err", err)
 			res.Failed++
 			return nil
 		}
@@ -87,7 +105,7 @@ func Scan(ctx context.Context, db *sql.DB, root string, log *slog.Logger) (ScanR
 			return nil
 		}
 		if err := indexBook(ctx, db, p, rel, info.Size(), info.ModTime().UnixNano()); err != nil {
-			log.Warn("scan: cannot index archive", "err", err)
+			log.Warn("scan: cannot index archive", "path", rel, "err", err)
 			res.Failed++
 			return nil
 		}

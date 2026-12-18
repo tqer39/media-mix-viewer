@@ -175,22 +175,22 @@ func (s *Store) GetBook(ctx context.Context, id string) (BookDetail, error) {
 	return d, nil
 }
 
-// PagePath returns the archive path and entry name of one page.
-func (s *Store) PagePath(ctx context.Context, bookID string, index int) (string, string, error) {
-	var rel, name string
-	err := s.DB.QueryRowContext(ctx, `
+// PagePath returns the archive's absolute path, its path relative to the library
+// root (for logs) and the entry name of one page.
+func (s *Store) PagePath(ctx context.Context, bookID string, index int) (abs, rel, name string, err error) {
+	err = s.DB.QueryRowContext(ctx, `
 		SELECT b.rel_path, p.name FROM pages p JOIN books b ON b.id = p.book_id
 		WHERE p.book_id = ? AND p.idx = ?`, bookID, index).Scan(&rel, &name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", ErrNotFound
+		return "", "", "", ErrNotFound
 	} else if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	abs, err := archive.ResolveWithin(s.Root, filepath.FromSlash(rel))
+	abs, err = archive.ResolveWithin(s.Root, filepath.FromSlash(rel))
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	return abs, name, nil
+	return abs, rel, name, nil
 }
 
 func (s *Store) bookExists(ctx context.Context, id string) error {

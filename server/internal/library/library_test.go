@@ -87,11 +87,11 @@ func TestScanAndQuery(t *testing.T) {
 	if p := book.Pages[0]; p.Width != testcbz.PortraitW || p.Height != testcbz.PortraitH {
 		t.Fatalf("portrait page dims: %+v", p)
 	}
-	abs, name, err := s.PagePath(ctx, book.ID, 4)
-	if err != nil || name != "10.jpg" || filepath.Base(abs) != "vol 10.cbz" {
+	abs, rel, name, err := s.PagePath(ctx, book.ID, 4)
+	if err != nil || name != "10.jpg" || filepath.Base(abs) != "vol 10.cbz" || rel != "series-a/vol 10.cbz" {
 		t.Fatalf("page path: %s %s %v", abs, name, err)
 	}
-	if _, _, err := s.PagePath(ctx, book.ID, 5); !errors.Is(err, ErrNotFound) {
+	if _, _, _, err := s.PagePath(ctx, book.ID, 5); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 }

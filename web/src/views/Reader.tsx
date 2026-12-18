@@ -28,12 +28,14 @@ function PageImage(props: { client: ApiClient; serverId: string; bookId: string;
   useEffect(() => {
     let live = true;
     setFailed(false);
-    pageCache
-      .get(client, serverId, bookId, "page", index)
-      .then((url) => live && setSrc(url))
-      .catch(() => live && setFailed(true));
+    const lease = pageCache.acquire(client, serverId, bookId, "page", index);
+    lease.url.then(
+      (url) => live && setSrc(url),
+      () => live && setFailed(true),
+    );
     return () => {
       live = false;
+      lease.release();
     };
   }, [client, serverId, bookId, index]);
   if (failed) return <div class="page-missing">ページ {index + 1} を表示できません</div>;
@@ -61,7 +63,7 @@ function ReaderBody(props: { serverId: string; client: ApiClient; book: BookDeta
   // Preload the neighbouring spreads.
   useEffect(() => {
     for (const i of neighbourPages(spreads, at)) {
-      pageCache.get(client, serverId, book.id, "page", i).catch(() => {});
+      pageCache.prefetch(client, serverId, book.id, "page", i);
     }
   }, [client, serverId, book.id, spreads, at]);
 

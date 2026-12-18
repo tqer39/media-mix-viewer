@@ -45,12 +45,13 @@ func (s *Server) Scan(ctx context.Context) {
 	}
 	defer s.scanning.Store(false)
 	start := time.Now()
+	s.Log.Info("scan started", "root", s.Store.Root)
 	res, err := library.Scan(ctx, s.Store.DB, s.Store.Root, s.Log)
 	if err != nil {
-		s.Log.Error("scan failed", "err", err)
+		s.Log.Error("scan failed", "err", err, "seen", res.Seen(), "took", time.Since(start).Round(time.Millisecond))
 		return
 	}
-	s.Log.Info("scan finished", "added", res.Added, "updated", res.Updated, "unchanged", res.Unchanged,
+	s.Log.Info("scan finished", "books", res.Seen(), "added", res.Added, "updated", res.Updated, "unchanged", res.Unchanged,
 		"removed", res.Removed, "failed", res.Failed, "took", time.Since(start).Round(time.Millisecond))
 }
 
@@ -189,7 +190,7 @@ func (s *Server) listContinue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) image(w http.ResponseWriter, r *http.Request, index, maxEdge int) {
-	abs, name, err := s.Store.PagePath(r.Context(), r.PathValue("bookId"), index)
+	abs, rel, name, err := s.Store.PagePath(r.Context(), r.PathValue("bookId"), index)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -200,7 +201,7 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request, index, maxEdge in
 			s.fail(w, err)
 			return
 		}
-		s.Log.Warn("cannot render page", "err", err)
+		s.Log.Warn("cannot render page", "path", rel, "page", index, "entry", name, "err", err)
 		writeError(w, http.StatusNotFound, "page cannot be rendered")
 		return
 	}
