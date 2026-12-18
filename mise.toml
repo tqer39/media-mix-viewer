@@ -43,7 +43,7 @@ description = "web をビルドして server に埋め込み、実行ファイ�
 run = [
   "pnpm --dir web run build",
   "rm -rf server/internal/webui/ui/assets server/internal/webui/ui/index.html && cp -r web/dist/. server/internal/webui/ui/",
-  "cd server && go build -o ../bin/ ./cmd/...",
+  "cd server && go build -tags nodynamic -o ../bin/ ./cmd/...",
 ]
 
 [tasks."actions:lint"]
@@ -56,7 +56,7 @@ run = ["go vet ./...", "golangci-lint run ./..."]
 
 [tasks."server:test"]
 dir = "server"
-run = "go test -race ./..."
+run = "go test -race -tags nodynamic ./..."
 
 [tasks."web:lint"]
 dir = "web"

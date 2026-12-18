@@ -22,8 +22,9 @@ ARG VERSION=dev
 ARG TARGETOS
 ARG TARGETARCH
 # cgo なし: SQLite は modernc.org/sqlite、WebP/AVIF は WebAssembly 版のエンコーダを使う。
-# そのためエミュレーションなしでクロスコンパイルできる。
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
+# そのためエミュレーションなしでクロスコンパイルできる。nodynamic はエンコーダが共有ライブラリを
+# 探しに行く仕組み（purego）を外すタグで、これがないと実行ファイルが動的リンクになり distroless で動かない。
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags nodynamic -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
       -o /out/media-mix-viewer ./cmd/media-mix-viewer
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
