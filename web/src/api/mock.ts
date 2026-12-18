@@ -8,6 +8,7 @@ import type {
   Page,
   Progress,
   ProgressInput,
+  ScanStatus,
   SeriesDetail,
   SeriesSummary,
 } from "./types";
@@ -143,6 +144,31 @@ export class MockClient implements ApiClient {
     const b = this.book(bookId);
     if (index < 0 || index >= b.pages.length) throw new ApiError(404, "not found");
     return new Blob([pageSvg(b, index, 1600)], { type: "image/svg+xml" });
+  }
+
+  private scan: ScanStatus = {
+    running: false,
+    startedAt: "2026-01-01T00:00:00Z",
+    finishedAt: "2026-01-01T00:00:02Z",
+    durationMs: 2000,
+    seen: 4,
+    added: 4,
+    updated: 0,
+    unchanged: 0,
+    removed: 0,
+    failed: 0,
+    error: null,
+  };
+
+  async getScanStatus(): Promise<ScanStatus> {
+    await this.wait();
+    return this.scan;
+  }
+
+  async startScan(): Promise<void> {
+    await this.wait();
+    const now = new Date().toISOString();
+    this.scan = { ...this.scan, running: false, startedAt: now, finishedAt: now, durationMs: 0 };
   }
 
   async thumbnail(bookId: string): Promise<Blob> {

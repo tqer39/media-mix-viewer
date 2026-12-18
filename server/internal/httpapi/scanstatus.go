@@ -1,0 +1,81 @@
+package httpapi
+
+import (
+	"sync"
+	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/library"
+)
+
+// ScanStatus is the JSON shape of GET /api/v1/scan (see api/openapi.yaml).
+type ScanStatus struct {
+	Running    bool    `json:"running"`
+	StartedAt  *string `json:"startedAt"`
+	FinishedAt *string `json:"finishedAt"`
+	DurationMs *int64  `json:"durationMs"`
+	Seen       int     `json:"seen"`
+	Added      int     `json:"added"`
+	Updated    int     `json:"updated"`
+	Unchanged  int     `json:"unchanged"`
+	Removed    int     `json:"removed"`
+	Failed     int     `json:"failed"`
+	Error      *string `json:"error"`
+}
+
+// scanState tracks the current or last scan.
+type scanState struct {
+	mu       sync.Mutex
+	running  bool
+	started  time.Time
+	finished time.Time
+	res      library.ScanResult
+	err      error
+}
+
+func (s *scanState) begin(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running {
+		return false
+	}
+	s.running, s.started, s.finished, s.res, s.err = true, now, time.Time{}, library.ScanResult{}, nil
+	return true
+}
+
+func (s *scanState) progress(res library.ScanResult) {
+	s.mu.Lock()
+	s.res = res
+	s.mu.Unlock()
+}
+
+func (s *scanState) end(now time.Time, res library.ScanResult, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running, s.finished, s.res, s.err = false, now, res, err
+}
+
+func (s *scanState) snapshot(now time.Time) ScanStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := ScanStatus{
+		Running: s.running, Seen: s.res.Seen(), Added: s.res.Added, Updated: s.res.Updated,
+		Unchanged: s.res.Unchanged, Removed: s.res.Removed, Failed: s.res.Failed,
+	}
+	if s.started.IsZero() {
+		return st
+	}
+	ts := func(t time.Time) *string { v := t.UTC().Format(time.RFC3339); return &v }
+	st.StartedAt = ts(s.started)
+	end := now
+	if !s.running {
+		st.FinishedAt = ts(s.finished)
+		end = s.finished
+	}
+	d := end.Sub(s.started).Milliseconds()
+	st.DurationMs = &d
+	if s.err != nil {
+		msg := s.err.Error()
+		st.Error = &msg
+	}
+	return st
+}

@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
@@ -35,18 +34,18 @@ type Server struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
-	scanning atomic.Bool
+	scan scanState
 }
 
 // Scan rescans the library unless a scan is already running. It blocks.
 func (s *Server) Scan(ctx context.Context) {
-	if !s.scanning.CompareAndSwap(false, true) {
+	if !s.scan.begin(s.Now()) {
 		return
 	}
-	defer s.scanning.Store(false)
 	start := time.Now()
 	s.Log.Info("scan started", "root", s.Store.Root)
-	res, err := library.Scan(ctx, s.Store.DB, s.Store.Root, s.Log)
+	res, err := library.ScanWithProgress(ctx, s.Store.DB, s.Store.Root, s.Log, s.scan.progress)
+	s.scan.end(s.Now(), res, err)
 	if err != nil {
 		s.Log.Error("scan failed", "err", err, "seen", res.Seen(), "took", time.Since(start).Round(time.Millisecond))
 		return
@@ -73,6 +72,9 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.putSettings)
 	api.HandleFunc("GET /api/v1/continue", s.listContinue)
 	api.HandleFunc("POST /api/v1/scan", s.startScan)
+	api.HandleFunc("GET /api/v1/scan", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, s.scan.snapshot(s.Now()))
+	})
 	api.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})

@@ -39,6 +39,19 @@ docker run -d --name media-mix-viewer \
 
 イメージは非 root ユーザー（UID 65532）で動く。`/state` と `/cache` はこのユーザーが書き込めるようにする。
 
+### データの置き場所
+
+サーバーが書き込むのは `MMV_DB_PATH` のフォルダ（DB）と `MMV_CACHE_DIR`（縮小版）だけで、ログは標準エラー出力に出す。
+OS の一時フォルダ（`/tmp` など）、ホーム、イメージの書き込み層には書かない（SQLite の一時表もメモリに置く）。
+そのため、ルートファイルシステムを読み取り専用にして動かせる。CI でも `--read-only` で起動して確かめている。
+
+```sh
+docker run -d --read-only ... ghcr.io/tqer39/media-mix-viewer:edge
+```
+
+今は作業用のフォルダを使う処理がない。後で取り込みなどで途中のファイルが要るようになったら、
+`MMV_WORK_DIR` のような設定を足して、その下にだけ置く。
+
 ### 環境変数
 
 | 変数 | 既定値 | 内容 |
@@ -56,7 +69,8 @@ docker run -d --name media-mix-viewer \
 | `MMV_SCAN_ON_STARTUP` | `true` | 起動時にライブラリを走査する |
 | `MMV_STATIC_DIR` | なし | 埋め込みの画面の代わりに配信するフォルダ（開発用） |
 
-走査は `POST /api/v1/scan` でも始められる。
+走査は `POST /api/v1/scan` でも始められる。状態（実行中か、見た冊数・追加・失敗、開始と終了の時刻、かかった時間）は
+`GET /api/v1/scan` で返し、画面では「設定」の各接続先の「ライブラリの走査」に出る。
 
 ## 開発
 

@@ -38,6 +38,12 @@ type existing struct {
 // Scan walks root for .cbz files and brings the catalogue in line with it. Archives
 // whose size and mtime are unchanged are skipped; the archives are only read.
 func Scan(ctx context.Context, db *sql.DB, root string, log *slog.Logger) (ScanResult, error) {
+	return ScanWithProgress(ctx, db, root, log, nil)
+}
+
+// ScanWithProgress is Scan, calling onProgress (when not nil) with the running
+// totals before each archive is looked at.
+func ScanWithProgress(ctx context.Context, db *sql.DB, root string, log *slog.Logger, onProgress func(ScanResult)) (ScanResult, error) {
 	var res ScanResult
 	known := map[string]existing{}
 	rows, err := db.QueryContext(ctx, `SELECT id, rel_path, size, mtime_ns FROM books WHERE root = ?`, RootLibrary)
@@ -88,6 +94,9 @@ func Scan(ctx context.Context, db *sql.DB, root string, log *slog.Logger) (ScanR
 		}
 		rel := filepath.ToSlash(relOS)
 		seen[rel] = true
+		if onProgress != nil {
+			onProgress(res)
+		}
 		if now := time.Now(); now.Sub(lastReport) >= progressEvery {
 			lastReport = now
 			log.Info("scan progress", "seen", res.Seen(), "added", res.Added, "updated", res.Updated,

@@ -208,3 +208,18 @@ h2 {
 .seek {
   flex-basis: 100%;
 }
+.scan-box {
+  margin: 0.8rem 0;
+}
+.scan-stats {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.2rem 1rem;
+  font-size: 0.85rem;
+}
+.scan-stats dt {
+  color: var(--muted);
+}
+.scan-stats dd {
+  margin: 0;
+}

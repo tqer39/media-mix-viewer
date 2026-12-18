@@ -1,7 +1,8 @@
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { href } from "../router";
-import { loadServers, newServerId, type ServerConfig, saveServers } from "../servers";
+import { clientFor, loadServers, newServerId, type ServerConfig, saveServers } from "../servers";
+import { ScanPanel } from "./ScanPanel";
 
 function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) => void }) {
   const [s, setS] = useState(props.initial);
@@ -77,6 +78,10 @@ export function Settings() {
             initial={s}
             onSave={(next) => update(servers.map((x) => (x.id === s.id ? next : x)))}
           />
+          <details class="scan-box">
+            <summary>ライブラリの走査</summary>
+            <ScanPanel client={clientFor(s)} />
+          </details>
           {servers.length > 1 && (
             <button
               type="button"

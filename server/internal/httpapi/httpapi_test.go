@@ -196,6 +196,10 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 		t.Fatalf("book after updates: %+v", book)
 	}
 
+	st := decodeJSON[ScanStatus](t, h.do("GET", "/api/v1/scan", nil))
+	if st.Running || st.Seen != 2 || st.Added != 2 || st.StartedAt == nil || st.FinishedAt == nil || st.DurationMs == nil {
+		t.Fatalf("scan status: %+v", st)
+	}
 	if rec := h.do("POST", "/api/v1/scan", nil); rec.Code != http.StatusAccepted {
 		t.Fatalf("scan: %d", rec.Code)
 	}
@@ -206,7 +210,7 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 	// Every operation in the contract must have been exercised above.
 	for _, op := range []string{
 		"healthz", "listSeries", "getSeries", "getBook", "getPage", "getThumbnail",
-		"putProgress", "putBookSettings", "listContinue", "startScan",
+		"putProgress", "putBookSettings", "listContinue", "startScan", "getScanStatus",
 	} {
 		if !h.seen[op] {
 			t.Errorf("operation %s not covered", op)
