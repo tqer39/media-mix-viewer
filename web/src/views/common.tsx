@@ -1,26 +1,69 @@
-import { useEffect, useState } from "preact/hooks";
-import type { ApiClient } from "../api/types";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { type ApiClient, ApiError } from "../api/types";
 import { thumbCache } from "../images";
+import { href } from "../router";
 
+/** True once `el` is within `margin` of the viewport; false again when it leaves. */
+export function useVisible(el: { current: Element | null }, margin = "300px"): boolean {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const node = el.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true); // no observer (old engines): load right away
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) setVisible(e.isIntersecting);
+      },
+      { rootMargin: margin },
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [el, margin]);
+  return visible;
+}
+
+/**
+ * List thumbnail. It asks for the image only while it is on (or near) the screen and
+ * keeps it pinned in the cache while shown, so long lists neither flood the server
+ * nor lose images that are still visible.
+ */
 export function Thumb(props: { client: ApiClient; serverId: string; bookId: string; alt: string }) {
   const { client, serverId, bookId, alt } = props;
+  const box = useRef<HTMLDivElement>(null);
+  const visible = useVisible(box);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (!visible) return;
     let live = true;
-    setSrc(null);
     setFailed(false);
-    thumbCache
-      .get(client, serverId, bookId, "thumb")
-      .then((url) => live && setSrc(url))
-      .catch(() => live && setFailed(true));
+    const lease = thumbCache.acquire(client, serverId, bookId, "thumb");
+    lease.url.then(
+      (url) => live && setSrc(url),
+      (err: unknown) => {
+        if (live && !(err instanceof DOMException && err.name === "AbortError")) setFailed(true);
+      },
+    );
     return () => {
       live = false;
+      setSrc(null);
+      lease.release();
     };
-  }, [client, serverId, bookId]);
-  if (failed) return <div class="thumb thumb-missing" aria-hidden="true" />;
-  if (!src) return <div class="thumb thumb-loading" aria-hidden="true" />;
-  return <img class="thumb" src={src} alt={alt} loading="lazy" />;
+  }, [visible, client, serverId, bookId]);
+  return (
+    <div ref={box} class="thumb-box">
+      {failed ? (
+        <div class="thumb thumb-missing" aria-hidden="true" />
+      ) : src ? (
+        <img class="thumb" src={src} alt={alt} />
+      ) : (
+        <div class="thumb thumb-loading" aria-hidden="true" />
+      )}
+    </div>
+  );
 }
 
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
@@ -42,6 +85,15 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
 }
 
 export function ErrorNote(props: { error: unknown }) {
+  if (props.error instanceof ApiError && props.error.status === 401) {
+    return (
+      <p class="error">
+        この接続先はトークンが必要です（または入っているトークンが違います）。
+        <a href={href({ name: "settings" })}>設定</a>
+        でこの接続先のトークンを入れて「保存」してください。
+      </p>
+    );
+  }
   const msg = props.error instanceof Error ? props.error.message : String(props.error);
   return <p class="error">読み込めませんでした: {msg}</p>;
 }

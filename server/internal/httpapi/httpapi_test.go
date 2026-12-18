@@ -36,10 +36,19 @@ type harness struct {
 
 func newHarness(t *testing.T, mutate func(*config.Settings)) *harness {
 	t.Helper()
+	return newHarnessWithLog(t, mutate, io.Discard, nil)
+}
+
+// newHarnessWithLog also lets a test add archives to the library before the scan.
+func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Writer, extra func(root string)) *harness {
+	t.Helper()
 	dir := t.TempDir()
 	root := filepath.Join(dir, "lib")
 	testcbz.Write(t, filepath.Join(root, "series-a", "vol 1.cbz"), testcbz.Mixed())
 	testcbz.Write(t, filepath.Join(root, "series-a", "vol 2.cbz"), testcbz.Mixed()[:3])
+	if extra != nil {
+		extra(root)
+	}
 
 	settings, err := config.Load(func(string) (string, bool) { return "", false })
 	if err != nil {
@@ -65,7 +74,7 @@ func newHarness(t *testing.T, mutate func(*config.Settings)) *harness {
 			"index.html":    {Data: []byte("<!doctype html><title>ui</title>")},
 			"assets/app.js": {Data: []byte("console.log(1)")},
 		},
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Log: slog.New(slog.NewTextHandler(logTo, nil)),
 		Now: func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) },
 	}
 	srv.Scan(context.Background())
@@ -282,5 +291,38 @@ func TestCORS(t *testing.T) {
 	h.h.ServeHTTP(rec, pre)
 	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatalf("CORS should be off by default: %v", rec.Header())
+	}
+}
+
+func TestBrokenPagesAndLogs(t *testing.T) {
+	var logs bytes.Buffer
+	h := newHarnessWithLog(t, nil, &logs, func(root string) {
+		testcbz.WriteEntries(t, filepath.Join(root, "series-b", "mixed.cbz"), []testcbz.Entry{
+			{Name: "01.png", Data: testcbz.BadCRCPNG(t, 60, 90)},
+			{Name: "02.png", Data: append(testcbz.Image(t, "02.png", 60, 90)[:40:40], "broken"...)},
+			{Name: "03.jpg", Data: testcbz.Image(t, "03.jpg", 60, 90)},
+		})
+	})
+	out := logs.String()
+	for _, want := range []string{`msg="scan started"`, `msg="scan finished" books=3`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in scan log: %s", want, out)
+		}
+	}
+
+	id := library.ID("book", library.RootLibrary, "series-b/mixed.cbz")
+	if rec := h.do("GET", "/api/v1/books/"+id+"/pages/0", nil); rec.Code != http.StatusOK {
+		t.Fatalf("page with bad PNG checksums should render: %d", rec.Code)
+	}
+	// An undecodable page answers 404 so the reader shows a placeholder for it alone,
+	// and the pages after it still render.
+	if rec := h.do("GET", "/api/v1/books/"+id+"/pages/1", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("broken page: %d", rec.Code)
+	}
+	if rec := h.do("GET", "/api/v1/books/"+id+"/pages/2", nil); rec.Code != http.StatusOK {
+		t.Fatalf("page after the broken one: %d", rec.Code)
+	}
+	if out := logs.String(); !strings.Contains(out, `msg="cannot render page" path=series-b/mixed.cbz page=1 entry=02.png`) {
+		t.Fatalf("render warning should name the archive and page: %s", out)
 	}
 }

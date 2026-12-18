@@ -34,15 +34,6 @@ import (
 // Bump when encoder settings change so stale cache entries are not reused.
 const cacheVersion = 1
 
-// Size returns the pixel dimensions of an encoded image, reading only its header.
-func Size(r io.Reader) (int, int, error) {
-	cfg, _, err := image.DecodeConfig(r)
-	if err != nil {
-		return 0, 0, err
-	}
-	return cfg.Width, cfg.Height, nil
-}
-
 // Downscale shrinks img so that neither edge exceeds maxEdge. It never upscales.
 func Downscale(img image.Image, maxEdge int) image.Image {
 	b := img.Bounds()
@@ -128,7 +119,7 @@ func (r *Renderer) Render(cbzPath, name string, maxEdge int) ([]byte, string, er
 	r.sem <- struct{}{}
 	defer func() { <-r.sem }()
 
-	img, _, err := image.Decode(bytes.NewReader(raw))
+	img, err := Decode(raw)
 	if err != nil {
 		return nil, "", fmt.Errorf("decode %s: %w", name, err)
 	}
