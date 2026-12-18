@@ -187,11 +187,41 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 		t.Fatalf("settings on unknown book: %d", rec.Code)
 	}
 
+	seg := decodeJSON[library.Segment](t, h.do("POST", "/api/v1/books/"+bookID+"/segments",
+		map[string]any{"title": "Chapter 1", "startPage": 0, "endPage": 2}))
+	if rec := h.do("POST", "/api/v1/books/"+bookID+"/segments",
+		map[string]any{"title": "Overlap", "startPage": 2, "endPage": 3}); rec.Code != http.StatusConflict {
+		t.Fatalf("overlapping segment: %d", rec.Code)
+	}
+	if rec := h.do("POST", "/api/v1/books/"+bookID+"/segments",
+		map[string]any{"title": "Too far", "startPage": 3, "endPage": 9}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("segment past the end: %d", rec.Code)
+	}
+	if rec := h.do("PUT", "/api/v1/books/"+bookID+"/segments/"+seg.ID,
+		map[string]any{"title": "Chapter 1 (fixed)", "startPage": 0, "endPage": 1}); rec.Code != http.StatusOK {
+		t.Fatalf("update segment: %d %s", rec.Code, rec.Body)
+	}
+	segs := decodeJSON[[]library.Segment](t, h.do("GET", "/api/v1/books/"+bookID+"/segments", nil))
+	if len(segs) != 1 || segs[0].Title != "Chapter 1 (fixed)" || segs[0].EndPage != 1 {
+		t.Fatalf("segments: %+v", segs)
+	}
+	if rec := h.do("DELETE", "/api/v1/books/"+bookID+"/segments/"+seg.ID, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete segment: %d", rec.Code)
+	}
+	if rec := h.do("DELETE", "/api/v1/books/"+bookID+"/segments/"+seg.ID, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("delete twice: %d", rec.Code)
+	}
+	decodeJSON[library.Segment](t, h.do("POST", "/api/v1/books/"+bookID+"/segments",
+		map[string]any{"title": "Kept", "startPage": 3, "endPage": 4}))
+
 	cont := decodeJSON[[]library.ContinueItem](t, h.do("GET", "/api/v1/continue", nil))
 	if len(cont) != 1 || cont[0].Book.ID != bookID || cont[0].Progress.Page != 3 {
 		t.Fatalf("continue: %+v", cont)
 	}
 	book = decodeJSON[library.BookDetail](t, h.do("GET", "/api/v1/books/"+bookID, nil))
+	if len(book.Segments) != 1 || book.Segments[0].Title != "Kept" {
+		t.Fatalf("book segments: %+v", book.Segments)
+	}
 	if !book.Settings.Shift || book.Progress == nil || book.Progress.UpdatedAt != "2026-01-02T03:04:05Z" {
 		t.Fatalf("book after updates: %+v", book)
 	}
@@ -211,6 +241,7 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 	for _, op := range []string{
 		"healthz", "listSeries", "getSeries", "getBook", "getPage", "getThumbnail",
 		"putProgress", "putBookSettings", "listContinue", "startScan", "getScanStatus",
+		"listSegments", "createSegment", "updateSegment", "deleteSegment",
 	} {
 		if !h.seen[op] {
 			t.Errorf("operation %s not covered", op)

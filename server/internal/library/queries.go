@@ -54,6 +54,7 @@ type BookDetail struct {
 	BookSummary
 	Pages    []Page       `json:"pages"`
 	Settings BookSettings `json:"settings"`
+	Segments []Segment    `json:"segments"`
 }
 
 type ContinueItem struct {
@@ -172,7 +173,8 @@ func (s *Store) GetBook(ctx context.Context, id string) (BookDetail, error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return d, err
 	}
-	return d, nil
+	d.Segments, err = s.segments(ctx, id)
+	return d, err
 }
 
 // PagePath returns the archive's absolute path, its path relative to the library

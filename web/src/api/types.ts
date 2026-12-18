@@ -12,6 +12,8 @@ export type Progress = S["Progress"];
 export type ProgressInput = S["ProgressInput"];
 export type ContinueItem = S["ContinueItem"];
 export type ScanStatus = S["ScanStatus"];
+export type Segment = S["Segment"];
+export type SegmentInput = S["SegmentInput"];
 
 /** Everything the UI needs from one server. HTTP and mock implementations exist. */
 export interface ApiClient {
@@ -24,6 +26,10 @@ export interface ApiClient {
   /** Page images come back as Blobs so the bearer token never has to go in a URL. */
   pageImage(bookId: string, index: number, signal?: AbortSignal): Promise<Blob>;
   thumbnail(bookId: string, signal?: AbortSignal): Promise<Blob>;
+  listSegments(bookId: string): Promise<Segment[]>;
+  createSegment(bookId: string, input: SegmentInput): Promise<Segment>;
+  updateSegment(bookId: string, segmentId: string, input: SegmentInput): Promise<Segment>;
+  deleteSegment(bookId: string, segmentId: string): Promise<void>;
   getScanStatus(): Promise<ScanStatus>;
   startScan(): Promise<void>;
 }

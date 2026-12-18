@@ -6,14 +6,24 @@ export type Route =
   | { name: "home" }
   | { name: "settings" }
   | { name: "series"; serverId: string; seriesId: string }
-  | { name: "reader"; serverId: string; bookId: string };
+  | { name: "book"; serverId: string; bookId: string }
+  /** `page` (zero-based) opens the reader at that page instead of the saved position. */
+  | { name: "reader"; serverId: string; bookId: string; page?: number };
 
 export function parseRoute(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
+  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "settings") return { name: "settings" };
   if (parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
-    if (parts[2] === "read") return { name: "reader", serverId: parts[1], bookId: parts[3] };
+    if (parts[2] === "book") return { name: "book", serverId: parts[1], bookId: parts[3] };
+    if (parts[2] === "read") {
+      const page = Number(new URLSearchParams(query).get("page"));
+      const route: Route = { name: "reader", serverId: parts[1], bookId: parts[3] };
+      return Number.isInteger(page) && page >= 0 && query.includes("page=")
+        ? { ...route, page }
+        : route;
+    }
   }
   return { name: "home" };
 }
@@ -27,8 +37,12 @@ export function href(route: Route): string {
       return "#/settings";
     case "series":
       return `#/s/${e(route.serverId)}/series/${e(route.seriesId)}`;
+    case "book":
+      return `#/s/${e(route.serverId)}/book/${e(route.bookId)}`;
     case "reader":
-      return `#/s/${e(route.serverId)}/read/${e(route.bookId)}`;
+      return `#/s/${e(route.serverId)}/read/${e(route.bookId)}${
+        route.page === undefined ? "" : `?page=${route.page}`
+      }`;
   }
 }
 

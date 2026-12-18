@@ -172,6 +172,92 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/books/{bookId}/segments:
+    get:
+      operationId: listSegments
+      summary: Segments (chapters, short stories) of a book, ordered by start page
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      responses:
+        "200":
+          description: Segments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Segment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createSegment
+      summary: Add a segment to a book
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SegmentInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Segment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/books/{bookId}/segments/{segmentId}:
+    put:
+      operationId: updateSegment
+      summary: Change the title or page range of a segment
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/SegmentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SegmentInput"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Segment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: deleteSegment
+      summary: Remove a segment
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/SegmentId"
+      responses:
+        "204":
+          description: Removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/continue:
     get:
       operationId: listContinue
@@ -226,6 +312,12 @@ components:
       required: true
       schema:
         type: string
+    SegmentId:
+      name: segmentId
+      in: path
+      required: true
+      schema:
+        type: string
     PageIndex:
       name: pageIndex
       in: path
@@ -236,6 +328,12 @@ components:
   responses:
     BadRequest:
       description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: The page range overlaps another segment of the book
       content:
         application/json:
           schema:
@@ -256,6 +354,42 @@ components:
       properties:
         error:
           type: string
+    Segment:
+      type: object
+      additionalProperties: false
+      required: [id, title, startPage, endPage]
+      description: |
+        A named page range inside a book, such as a chapter or one story of an
+        anthology. Pages are zero-based and inclusive. Segments of a book never overlap.
+      properties:
+        id:
+          type: string
+          description: Stable ID; later features (tags) refer to segments by it
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        startPage:
+          type: integer
+          minimum: 0
+        endPage:
+          type: integer
+          minimum: 0
+    SegmentInput:
+      type: object
+      additionalProperties: false
+      required: [title, startPage, endPage]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        startPage:
+          type: integer
+          minimum: 0
+        endPage:
+          type: integer
+          minimum: 0
     ScanStatus:
       type: object
       additionalProperties: false
@@ -384,7 +518,7 @@ components:
     BookDetail:
       type: object
       additionalProperties: false
-      required: [id, title, seriesId, seriesTitle, pageCount, pages, settings, progress]
+      required: [id, title, seriesId, seriesTitle, pageCount, pages, settings, progress, segments]
       properties:
         id:
           type: string
@@ -402,6 +536,10 @@ components:
             $ref: "#/components/schemas/Page"
         settings:
           $ref: "#/components/schemas/BookSettings"
+        segments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Segment"
         progress:
           oneOf:
             - $ref: "#/components/schemas/Progress"

@@ -9,6 +9,8 @@ import type {
   Progress,
   ProgressInput,
   ScanStatus,
+  Segment,
+  SegmentInput,
   SeriesDetail,
   SeriesSummary,
 } from "./types";
@@ -66,6 +68,16 @@ export class MockClient implements ApiClient {
   private readonly lib = makeLibrary();
   private readonly progress = new Map<string, Progress>();
   private readonly settings = new Map<string, BookSettings>();
+  private readonly segs = new Map<string, Segment[]>([
+    [
+      "b4",
+      [
+        { id: "g1", title: "Story A", startPage: 0, endPage: 3 },
+        { id: "g2", title: "Story B", startPage: 4, endPage: 7 },
+      ],
+    ],
+  ]);
+  private nextSegId = 100;
 
   constructor(private readonly delayMs = 0) {}
 
@@ -114,6 +126,7 @@ export class MockClient implements ApiClient {
       ...this.summary(b),
       pages: b.pages,
       settings: this.settings.get(id) ?? { shift: false },
+      segments: this.sortedSegments(id),
     };
   }
 
@@ -144,6 +157,65 @@ export class MockClient implements ApiClient {
     const b = this.book(bookId);
     if (index < 0 || index >= b.pages.length) throw new ApiError(404, "not found");
     return new Blob([pageSvg(b, index, 1600)], { type: "image/svg+xml" });
+  }
+
+  private sortedSegments(bookId: string): Segment[] {
+    return [...(this.segs.get(bookId) ?? [])].sort((a, b) => a.startPage - b.startPage);
+  }
+
+  private checkSegment(bookId: string, input: SegmentInput, exceptId = ""): SegmentInput {
+    const b = this.book(bookId);
+    const title = input.title.trim();
+    if (
+      !title ||
+      input.startPage < 0 ||
+      input.endPage < input.startPage ||
+      input.endPage >= b.pages.length
+    ) {
+      throw new ApiError(400, "invalid segment");
+    }
+    const clash = (this.segs.get(bookId) ?? []).some(
+      (g) => g.id !== exceptId && g.startPage <= input.endPage && g.endPage >= input.startPage,
+    );
+    if (clash) throw new ApiError(409, "overlap");
+    return { ...input, title };
+  }
+
+  async listSegments(bookId: string): Promise<Segment[]> {
+    await this.wait();
+    this.book(bookId);
+    return this.sortedSegments(bookId);
+  }
+
+  async createSegment(bookId: string, input: SegmentInput): Promise<Segment> {
+    await this.wait();
+    const ok = this.checkSegment(bookId, input);
+    const g = { id: `g${this.nextSegId++}`, ...ok };
+    this.segs.set(bookId, [...(this.segs.get(bookId) ?? []), g]);
+    return g;
+  }
+
+  async updateSegment(bookId: string, segmentId: string, input: SegmentInput): Promise<Segment> {
+    await this.wait();
+    const list = this.segs.get(bookId) ?? [];
+    if (!list.some((g) => g.id === segmentId)) throw new ApiError(404, "not found");
+    const ok = this.checkSegment(bookId, input, segmentId);
+    const g = { id: segmentId, ...ok };
+    this.segs.set(
+      bookId,
+      list.map((x) => (x.id === segmentId ? g : x)),
+    );
+    return g;
+  }
+
+  async deleteSegment(bookId: string, segmentId: string): Promise<void> {
+    await this.wait();
+    const list = this.segs.get(bookId) ?? [];
+    if (!list.some((g) => g.id === segmentId)) throw new ApiError(404, "not found");
+    this.segs.set(
+      bookId,
+      list.filter((g) => g.id !== segmentId),
+    );
   }
 
   private scan: ScanStatus = {

@@ -70,6 +70,10 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/books/{bookId}/thumbnail", s.getThumbnail)
 	api.HandleFunc("PUT /api/v1/books/{bookId}/progress", s.putProgress)
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.putSettings)
+	api.HandleFunc("GET /api/v1/books/{bookId}/segments", s.listSegments)
+	api.HandleFunc("POST /api/v1/books/{bookId}/segments", s.createSegment)
+	api.HandleFunc("PUT /api/v1/books/{bookId}/segments/{segmentId}", s.updateSegment)
+	api.HandleFunc("DELETE /api/v1/books/{bookId}/segments/{segmentId}", s.deleteSegment)
 	api.HandleFunc("GET /api/v1/continue", s.listContinue)
 	api.HandleFunc("POST /api/v1/scan", s.startScan)
 	api.HandleFunc("GET /api/v1/scan", func(w http.ResponseWriter, _ *http.Request) {
@@ -120,7 +124,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 			h.Add("Vary", "Origin")
 			h.Set("Access-Control-Expose-Headers", "ETag")
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
-				h.Set("Access-Control-Allow-Methods", "GET, PUT, POST")
+				h.Set("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE")
 				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 				h.Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
@@ -137,6 +141,11 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// writeJSONBody writes v after the caller has set the status code.
+func writeJSONBody(w http.ResponseWriter, v any) {
+	_ = json.NewEncoder(w).Encode(v)
+}
+
 func writeError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -149,6 +158,10 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, library.ErrPageOutOfRange):
 		writeError(w, http.StatusBadRequest, "page out of range")
+	case errors.Is(err, library.ErrInvalidSegment):
+		writeError(w, http.StatusBadRequest, "title must not be empty and pages must lie within the book")
+	case errors.Is(err, library.ErrSegmentOverlap):
+		writeError(w, http.StatusConflict, "the page range overlaps another segment")
 	default:
 		s.Log.Error("request failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")

@@ -4,6 +4,7 @@ import { pageCache } from "../images";
 import { type Action, keyAction, swipeAction, tapAction } from "../input";
 import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
 import { href } from "../router";
+import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
 import { clientFor, findServer } from "../servers";
 import { buildSpreads, neighbourPages, spreadIndexOf } from "../spread";
 import { ErrorNote, useAsync } from "./common";
@@ -43,12 +44,19 @@ function PageImage(props: { client: ApiClient; serverId: string; bookId: string;
   return <img class="page-img" src={src} alt={`ページ ${index + 1}`} draggable={false} />;
 }
 
-function ReaderBody(props: { serverId: string; client: ApiClient; book: BookDetail }) {
+function ReaderBody(props: {
+  serverId: string;
+  client: ApiClient;
+  book: BookDetail;
+  startAt?: number;
+}) {
   const { serverId, client, book } = props;
   const landscape = useLandscape();
   const [shift, setShift] = useState(book.settings.shift);
   const [page, setPage] = useState(() =>
-    startPage(newestProgress(book.progress, localProgress(serverId, book.id)), book.pageCount),
+    props.startAt !== undefined
+      ? Math.min(props.startAt, Math.max(0, book.pageCount - 1))
+      : startPage(newestProgress(book.progress, localProgress(serverId, book.id)), book.pageCount),
   );
   const [menu, setMenu] = useState(false);
 
@@ -59,6 +67,11 @@ function ReaderBody(props: { serverId: string; client: ApiClient; book: BookDeta
   const at = spreadIndexOf(spreads, page);
   const current = spreads[at] ?? [];
   const last = at >= spreads.length - 1;
+  // A segment starting anywhere on screen counts as the current one. "Next" looks past
+  // the last page shown, "previous" from the first.
+  const segment = segmentForSpread(book.segments, current);
+  const nextSeg = nextSegment(book.segments, current[current.length - 1] ?? 0);
+  const prevSeg = previousSegment(book.segments, current[0] ?? 0);
 
   // Preload the neighbouring spreads.
   useEffect(() => {
@@ -162,10 +175,11 @@ function ReaderBody(props: { serverId: string; client: ApiClient; book: BookDeta
       </div>
       {menu && (
         <div class="menu">
-          <a href={href({ name: "series", serverId, seriesId: book.seriesId })}>
-            ← {book.seriesTitle}
-          </a>
-          <span class="menu-title">{book.title}</span>
+          <a href={href({ name: "book", serverId, bookId: book.id })}>← {book.seriesTitle}</a>
+          <span class="menu-title">
+            {book.title}
+            {segment && <span class="menu-segment"> · {segment.title}</span>}
+          </span>
           <span>
             {current.map((i) => i + 1).join("-")} / {book.pageCount}
           </span>
@@ -173,6 +187,41 @@ function ReaderBody(props: { serverId: string; client: ApiClient; book: BookDeta
             <button type="button" onClick={toggleShift} aria-pressed={shift}>
               ずらし {shift ? "オン" : "オフ"}
             </button>
+          )}
+          {book.segments.length > 0 && (
+            <span class="segment-nav">
+              <button
+                type="button"
+                disabled={!nextSeg}
+                onClick={() => nextSeg && setPage(nextSeg.startPage)}
+                title="次の区切り"
+              >
+                ← 次の区切り
+              </button>
+              <select
+                aria-label="区切りへ移動"
+                value={segment?.id ?? ""}
+                onChange={(e) => {
+                  const g = book.segments.find((x) => x.id === e.currentTarget.value);
+                  if (g) setPage(g.startPage);
+                }}
+              >
+                {!segment && <option value="">（区切りの外）</option>}
+                {book.segments.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.title}（{pageRangeLabel(g)}）
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!prevSeg}
+                onClick={() => prevSeg && setPage(prevSeg.startPage)}
+                title="前の区切り"
+              >
+                前の区切り →
+              </button>
+            </span>
           )}
           <input
             type="range"
@@ -190,7 +239,7 @@ function ReaderBody(props: { serverId: string; client: ApiClient; book: BookDeta
   );
 }
 
-export function Reader(props: { serverId: string; bookId: string }) {
+export function Reader(props: { serverId: string; bookId: string; startAt?: number }) {
   const server = findServer(props.serverId);
   const client = server ? clientFor(server) : null;
   const state = useAsync(
@@ -208,6 +257,12 @@ export function Reader(props: { serverId: string; bookId: string }) {
   }
   if (!state.data || !client) return <div class="reader" />;
   return (
-    <ReaderBody key={props.bookId} serverId={props.serverId} client={client} book={state.data} />
+    <ReaderBody
+      key={`${props.bookId}/${props.startAt ?? ""}`}
+      serverId={props.serverId}
+      client={client}
+      book={state.data}
+      startAt={props.startAt}
+    />
   );
 }
