@@ -6,10 +6,19 @@ describe("routes", () => {
     { name: "home" },
     { name: "settings" },
     { name: "series", serverId: "srv-1", seriesId: "abc" },
+    { name: "book", serverId: "self", bookId: "b1" },
     { name: "reader", serverId: "self", bookId: "a/b c" },
+    { name: "reader", serverId: "self", bookId: "b1", page: 23 },
   ];
   it("round-trips", () => {
     for (const r of routes) expect(parseRoute(href(r))).toEqual(r);
+  });
+  it("ignores a bad page parameter", () => {
+    expect(parseRoute("#/s/self/read/b1?page=x")).toEqual({
+      name: "reader",
+      serverId: "self",
+      bookId: "b1",
+    });
   });
   it("falls back to home", () => {
     expect(parseRoute("#/nope")).toEqual({ name: "home" });

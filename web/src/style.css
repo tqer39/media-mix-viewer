@@ -223,3 +223,68 @@ h2 {
 .scan-stats dd {
   margin: 0;
 }
+.book-head {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-top: 1rem;
+}
+.book-cover {
+  width: 140px;
+  flex: none;
+}
+a.button {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  background: #2a4a6a;
+  color: var(--fg);
+}
+h3 {
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin: 1rem 0 0.4rem;
+}
+.segment-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.segment-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.segment-form {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.segment-form input {
+  width: auto;
+}
+.segment-form input[type="number"] {
+  width: 5.5rem;
+}
+.segment-nav {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.segment-nav select {
+  font: inherit;
+  background: #000;
+  color: var(--fg);
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 0.3rem;
+  max-width: 50vw;
+}
+.menu-segment {
+  color: var(--accent);
+}

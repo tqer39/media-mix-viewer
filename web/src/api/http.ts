@@ -7,6 +7,8 @@ import {
   type ContinueItem,
   type ProgressInput,
   type ScanStatus,
+  type Segment,
+  type SegmentInput,
   type SeriesDetail,
   type SeriesSummary,
 } from "./types";
@@ -77,6 +79,40 @@ export class HttpClient implements ApiClient {
       { signal },
     );
     return res.blob();
+  }
+  listSegments(bookId: string) {
+    return this.json<Segment[]>("/api/v1/books/{bookId}/segments", { bookId });
+  }
+  async createSegment(bookId: string, input: SegmentInput) {
+    const res = await this.request(
+      "/api/v1/books/{bookId}/segments",
+      { bookId },
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+    return (await res.json()) as Segment;
+  }
+  async updateSegment(bookId: string, segmentId: string, input: SegmentInput) {
+    const res = await this.request(
+      "/api/v1/books/{bookId}/segments/{segmentId}",
+      { bookId, segmentId },
+      {
+        method: "PUT",
+        body: JSON.stringify(input),
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+    return (await res.json()) as Segment;
+  }
+  async deleteSegment(bookId: string, segmentId: string) {
+    await this.request(
+      "/api/v1/books/{bookId}/segments/{segmentId}",
+      { bookId, segmentId },
+      { method: "DELETE" },
+    );
   }
   getScanStatus() {
     return this.json<ScanStatus>("/api/v1/scan");

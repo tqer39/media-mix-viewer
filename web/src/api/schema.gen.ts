@@ -145,6 +145,42 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/books/{bookId}/segments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Segments (chapters, short stories) of a book, ordered by start page */
+    get: operations["listSegments"];
+    put?: never;
+    /** Add a segment to a book */
+    post: operations["createSegment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/books/{bookId}/segments/{segmentId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Change the title or page range of a segment */
+    put: operations["updateSegment"];
+    post?: never;
+    /** Remove a segment */
+    delete: operations["deleteSegment"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/continue": {
     parameters: {
       query?: never;
@@ -186,6 +222,22 @@ export interface components {
   schemas: {
     Error: {
       error: string;
+    };
+    /**
+     * @description A named page range inside a book, such as a chapter or one story of an
+     *     anthology. Pages are zero-based and inclusive. Segments of a book never overlap.
+     */
+    Segment: {
+      /** @description Stable ID; later features (tags) refer to segments by it */
+      id: string;
+      title: string;
+      startPage: number;
+      endPage: number;
+    };
+    SegmentInput: {
+      title: string;
+      startPage: number;
+      endPage: number;
     };
     ScanStatus: {
       running: boolean;
@@ -260,6 +312,7 @@ export interface components {
       pageCount: number;
       pages: components["schemas"]["Page"][];
       settings: components["schemas"]["BookSettings"];
+      segments: components["schemas"]["Segment"][];
       progress: components["schemas"]["Progress"] | null;
     };
     ContinueItem: {
@@ -270,6 +323,15 @@ export interface components {
   responses: {
     /** @description Invalid input */
     BadRequest: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["Error"];
+      };
+    };
+    /** @description The page range overlaps another segment of the book */
+    Conflict: {
       headers: {
         [name: string]: unknown;
       };
@@ -297,6 +359,7 @@ export interface components {
   parameters: {
     SeriesId: string;
     BookId: string;
+    SegmentId: string;
     PageIndex: number;
   };
   requestBodies: never;
@@ -495,6 +558,114 @@ export interface operations {
         content?: never;
       };
       400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listSegments: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bookId: components["parameters"]["BookId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Segments */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Segment"][];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  createSegment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bookId: components["parameters"]["BookId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SegmentInput"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Segment"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  updateSegment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bookId: components["parameters"]["BookId"];
+        segmentId: components["parameters"]["SegmentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SegmentInput"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Segment"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  deleteSegment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bookId: components["parameters"]["BookId"];
+        segmentId: components["parameters"]["SegmentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
     };

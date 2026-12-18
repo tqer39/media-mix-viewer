@@ -27,7 +27,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
             const status = !p ? "未読" : p.completed ? "読了" : `${p.page + 1}/${b.pageCount}`;
             return (
               <li key={b.id}>
-                <a href={href({ name: "reader", serverId: server.id, bookId: b.id })} class="card">
+                <a href={href({ name: "book", serverId: server.id, bookId: b.id })} class="card">
                   <Thumb client={clientFor(server)} serverId={server.id} bookId={b.id} alt="" />
                   <span class="card-title">{b.title}</span>
                   <span class="card-sub">

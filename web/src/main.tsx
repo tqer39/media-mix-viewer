@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { useRoute } from "./router";
 import "./style.css";
+import { Book } from "./views/Book";
 import { Home } from "./views/Home";
 import { Reader } from "./views/Reader";
 import { Series } from "./views/Series";
@@ -13,8 +14,10 @@ function App() {
       return <Settings />;
     case "series":
       return <Series serverId={route.serverId} seriesId={route.seriesId} />;
+    case "book":
+      return <Book serverId={route.serverId} bookId={route.bookId} />;
     case "reader":
-      return <Reader serverId={route.serverId} bookId={route.bookId} />;
+      return <Reader serverId={route.serverId} bookId={route.bookId} startAt={route.page} />;
     default:
       return <Home />;
   }
