@@ -1,0 +1,313 @@
+// Package httpapi serves the JSON API described in api/openapi.yaml, the page
+// images, and the embedded browser UI.
+//
+// The API sits under /api/v1 and, when a token is configured, requires
+// "Authorization: Bearer <token>". The UI files and /healthz are public: they hold no
+// library data, and the browser cannot attach a header to the initial page load.
+package httpapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/archive"
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
+	"github.com/tqer39/media-mix-viewer/server/internal/library"
+)
+
+// Server wires the API handlers together.
+type Server struct {
+	Settings config.Settings
+	Store    *library.Store
+	Renderer *imaging.Renderer
+	UI       fs.FS
+	Log      *slog.Logger
+	Now      func() time.Time
+
+	scanning atomic.Bool
+}
+
+// Scan rescans the library unless a scan is already running. It blocks.
+func (s *Server) Scan(ctx context.Context) {
+	if !s.scanning.CompareAndSwap(false, true) {
+		return
+	}
+	defer s.scanning.Store(false)
+	start := time.Now()
+	res, err := library.Scan(ctx, s.Store.DB, s.Store.Root, s.Log)
+	if err != nil {
+		s.Log.Error("scan failed", "err", err)
+		return
+	}
+	s.Log.Info("scan finished", "added", res.Added, "updated", res.Updated, "unchanged", res.Unchanged,
+		"removed", res.Removed, "failed", res.Failed, "took", time.Since(start).Round(time.Millisecond))
+}
+
+// Handler returns the root HTTP handler.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("ok"))
+	})
+
+	api := http.NewServeMux()
+	api.HandleFunc("GET /api/v1/series", s.listSeries)
+	api.HandleFunc("GET /api/v1/series/{seriesId}", s.getSeries)
+	api.HandleFunc("GET /api/v1/books/{bookId}", s.getBook)
+	api.HandleFunc("GET /api/v1/books/{bookId}/pages/{pageIndex}", s.getPage)
+	api.HandleFunc("GET /api/v1/books/{bookId}/thumbnail", s.getThumbnail)
+	api.HandleFunc("PUT /api/v1/books/{bookId}/progress", s.putProgress)
+	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.putSettings)
+	api.HandleFunc("GET /api/v1/continue", s.listContinue)
+	api.HandleFunc("POST /api/v1/scan", s.startScan)
+	api.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not found")
+	})
+	mux.Handle("/api/", s.cors(s.bearerAuth(api)))
+	mux.Handle("/", s.ui())
+	return mux
+}
+
+func (s *Server) bearerAuth(next http.Handler) http.Handler {
+	if !s.Settings.AuthEnabled() {
+		return next
+	}
+	want := sha256.Sum256([]byte(s.Settings.APIToken))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		got := sha256.Sum256([]byte(strings.TrimSpace(token)))
+		if !ok || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="media-mix-viewer"`)
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// cors lets the listed origins call the API from another site (for example a UI
+// served elsewhere, or a desktop wrapper). With no origins configured nothing is
+// added and browsers only allow same-origin calls. Preflight requests are answered
+// before authentication because browsers never send credentials on them.
+func (s *Server) cors(next http.Handler) http.Handler {
+	if len(s.Settings.CORSOrigins) == 0 {
+		return next
+	}
+	allowed := map[string]bool{}
+	for _, o := range s.Settings.CORSOrigins {
+		allowed[o] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && (allowed[origin] || allowed["*"]) {
+			h := w.Header()
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Add("Vary", "Origin")
+			h.Set("Access-Control-Expose-Headers", "ETag")
+			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+				h.Set("Access-Control-Allow-Methods", "GET, PUT, POST")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				h.Set("Access-Control-Max-Age", "600")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+func (s *Server) fail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, library.ErrNotFound), errors.Is(err, archive.ErrNoEntry):
+		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, library.ErrPageOutOfRange):
+		writeError(w, http.StatusBadRequest, "page out of range")
+	default:
+		s.Log.Error("request failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+	}
+}
+
+func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
+	v, err := s.Store.ListSeries(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, v)
+}
+
+func (s *Server) getSeries(w http.ResponseWriter, r *http.Request) {
+	v, err := s.Store.GetSeries(r.Context(), r.PathValue("seriesId"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, v)
+}
+
+func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
+	v, err := s.Store.GetBook(r.Context(), r.PathValue("bookId"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, v)
+}
+
+func (s *Server) listContinue(w http.ResponseWriter, r *http.Request) {
+	v, err := s.Store.ListContinue(r.Context(), 20)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, v)
+}
+
+func (s *Server) image(w http.ResponseWriter, r *http.Request, index, maxEdge int) {
+	abs, name, err := s.Store.PagePath(r.Context(), r.PathValue("bookId"), index)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	data, key, err := s.Renderer.Render(abs, name, maxEdge)
+	if err != nil {
+		if errors.Is(err, archive.ErrNoEntry) {
+			s.fail(w, err)
+			return
+		}
+		s.Log.Warn("cannot render page", "err", err)
+		writeError(w, http.StatusNotFound, "page cannot be rendered")
+		return
+	}
+	etag := `"` + key[:32] + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", s.Settings.ImageFormat.MediaType())
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	_, _ = w.Write(data)
+}
+
+func (s *Server) getPage(w http.ResponseWriter, r *http.Request) {
+	index, err := strconv.Atoi(r.PathValue("pageIndex"))
+	if err != nil || index < 0 {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	s.image(w, r, index, s.Settings.DisplayMaxEdge)
+}
+
+func (s *Server) getThumbnail(w http.ResponseWriter, r *http.Request) {
+	s.image(w, r, 0, s.Settings.ThumbMaxEdge)
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return false
+	}
+	return true
+}
+
+func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Page      *int  `json:"page"`
+		Completed *bool `json:"completed"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Page == nil || in.Completed == nil {
+		writeError(w, http.StatusBadRequest, "page and completed are required")
+		return
+	}
+	if err := s.Store.SaveProgress(r.Context(), r.PathValue("bookId"), *in.Page, *in.Completed, s.Now()); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Shift *bool `json:"shift"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Shift == nil {
+		writeError(w, http.StatusBadRequest, "shift is required")
+		return
+	}
+	if err := s.Store.SaveSettings(r.Context(), r.PathValue("bookId"), library.BookSettings{Shift: *in.Shift}); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) startScan(w http.ResponseWriter, _ *http.Request) {
+	go s.Scan(context.WithoutCancel(context.Background()))
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// ui serves the single-page app. Unknown paths fall back to index.html so that
+// client-side routes survive a reload.
+func (s *Server) ui() http.Handler {
+	files := http.FileServerFS(s.UI)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		p := strings.TrimPrefix(r.URL.Path, "/")
+		if p != "" {
+			if st, err := fs.Stat(s.UI, p); err == nil && !st.IsDir() {
+				if strings.HasPrefix(p, "assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
+				files.ServeHTTP(w, r)
+				return
+			}
+		}
+		index, err := fs.ReadFile(s.UI, "index.html")
+		if err != nil {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write([]byte("media-mix-viewer: the web UI is not built into this binary.\n"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(index)
+	})
+}

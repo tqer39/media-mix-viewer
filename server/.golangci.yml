@@ -1,0 +1,41 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - revive
+    - unconvert
+  settings:
+    errcheck:
+      # Closing a reader or a finished query cannot lose data; write paths check
+      # their Close/Commit errors explicitly.
+      exclude-functions:
+        - (io.Closer).Close
+        - (io.ReadCloser).Close
+        - (*os.File).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Rows).Close
+        - (*database/sql.Stmt).Close
+        - (*archive/zip.ReadCloser).Close
+    gosec:
+      excludes:
+        - G104 # unhandled errors: covered by errcheck with the exclusions above
+        - G115 # zip sizes are far below int64 overflow
+        - G301 # directory permissions: the cache and DB live in container volumes
+        - G304 # file paths come from settings and the catalogue, resolved under the root
+        - G306
+        - G704 # healthcheck only calls 127.0.0.1
+        - G705 # image bytes are served with an image Content-Type
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+formatters:
+  enable:
+    - gofmt
+    - goimports

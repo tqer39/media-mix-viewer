@@ -1,0 +1,6 @@
+packages:
+  - .
+# 公開から3日（分単位）たっていない版は取り込まない。
+minimumReleaseAge: 4320
+# 依存のインストールスクリプトは実行しない（pnpm 10 の既定）。必要になったらここで許可する。
+onlyBuiltDependencies: []

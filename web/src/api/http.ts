@@ -1,0 +1,84 @@
+import type { paths } from "./schema.gen";
+import {
+  type ApiClient,
+  ApiError,
+  type BookDetail,
+  type BookSettings,
+  type ContinueItem,
+  type ProgressInput,
+  type SeriesDetail,
+  type SeriesSummary,
+} from "./types";
+
+type Path = keyof paths;
+
+/** Talks to one server over HTTP. `baseUrl` is "" for the server that served the UI. */
+export class HttpClient implements ApiClient {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly token: string,
+  ) {}
+
+  private async request(
+    path: Path,
+    params: Record<string, string | number>,
+    init: RequestInit = {},
+  ): Promise<Response> {
+    const url = path.replace(/\{(\w+)\}/g, (_, k: string) =>
+      encodeURIComponent(String(params[k] ?? "")),
+    );
+    const headers = new Headers(init.headers);
+    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    const res = await fetch(this.baseUrl.replace(/\/$/, "") + url, { ...init, headers });
+    if (!res.ok) throw new ApiError(res.status, `${init.method ?? "GET"} ${url}: ${res.status}`);
+    return res;
+  }
+
+  private async json<T>(path: Path, params: Record<string, string> = {}): Promise<T> {
+    return (await this.request(path, params)).json() as Promise<T>;
+  }
+
+  private async put(path: Path, bookId: string, body: unknown, keepalive = false) {
+    await this.request(
+      path,
+      { bookId },
+      {
+        method: "PUT",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+        keepalive,
+      },
+    );
+  }
+
+  listSeries() {
+    return this.json<SeriesSummary[]>("/api/v1/series");
+  }
+  getSeries(id: string) {
+    return this.json<SeriesDetail>("/api/v1/series/{seriesId}", { seriesId: id });
+  }
+  getBook(id: string) {
+    return this.json<BookDetail>("/api/v1/books/{bookId}", { bookId: id });
+  }
+  listContinue() {
+    return this.json<ContinueItem[]>("/api/v1/continue");
+  }
+  putProgress(bookId: string, input: ProgressInput, opts: { keepalive?: boolean } = {}) {
+    return this.put("/api/v1/books/{bookId}/progress", bookId, input, opts.keepalive);
+  }
+  putSettings(bookId: string, settings: BookSettings) {
+    return this.put("/api/v1/books/{bookId}/settings", bookId, settings);
+  }
+  async pageImage(bookId: string, index: number, signal?: AbortSignal) {
+    const res = await this.request(
+      "/api/v1/books/{bookId}/pages/{pageIndex}",
+      { bookId, pageIndex: index },
+      { signal },
+    );
+    return res.blob();
+  }
+  async thumbnail(bookId: string, signal?: AbortSignal) {
+    const res = await this.request("/api/v1/books/{bookId}/thumbnail", { bookId }, { signal });
+    return res.blob();
+  }
+}

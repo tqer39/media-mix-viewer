@@ -1,0 +1,286 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/getkin/kin-openapi/routers"
+	"github.com/getkin/kin-openapi/routers/gorillamux"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
+	"github.com/tqer39/media-mix-viewer/server/internal/library"
+	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
+)
+
+const token = "test-token-0123456789"
+
+type harness struct {
+	t      *testing.T
+	h      http.Handler
+	router routers.Router
+	seen   map[string]bool
+}
+
+func newHarness(t *testing.T, mutate func(*config.Settings)) *harness {
+	t.Helper()
+	dir := t.TempDir()
+	root := filepath.Join(dir, "lib")
+	testcbz.Write(t, filepath.Join(root, "series-a", "vol 1.cbz"), testcbz.Mixed())
+	testcbz.Write(t, filepath.Join(root, "series-a", "vol 2.cbz"), testcbz.Mixed()[:3])
+
+	settings, err := config.Load(func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.LibraryDir = root
+	settings.APIToken = token
+	settings.DisplayMaxEdge = 64
+	settings.ThumbMaxEdge = 32
+	if mutate != nil {
+		mutate(&settings)
+	}
+	db, err := library.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	srv := &Server{
+		Settings: settings,
+		Store:    &library.Store{DB: db, Root: root},
+		Renderer: imaging.NewRenderer(filepath.Join(dir, "cache"), settings.ImageFormat, 60),
+		UI: fstest.MapFS{
+			"index.html":    {Data: []byte("<!doctype html><title>ui</title>")},
+			"assets/app.js": {Data: []byte("console.log(1)")},
+		},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now: func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) },
+	}
+	srv.Scan(context.Background())
+
+	loader := openapi3.NewLoader()
+	doc, err := loader.LoadFromFile(filepath.Join("..", "..", "..", "api", "openapi.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.Validate(loader.Context); err != nil {
+		t.Fatalf("openapi.yaml is invalid: %v", err)
+	}
+	router, err := gorillamux.NewRouter(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &harness{t: t, h: srv.Handler(), router: router, seen: map[string]bool{}}
+}
+
+// do sends a request with the token and checks both request and response against
+// api/openapi.yaml.
+func (h *harness) do(method, path string, body any) *httptest.ResponseRecorder {
+	h.t.Helper()
+	var raw []byte
+	if body != nil {
+		raw, _ = json.Marshal(body)
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	h.h.ServeHTTP(rec, req)
+
+	route, params, err := h.router.FindRoute(req)
+	if err != nil {
+		h.t.Fatalf("%s %s is not in openapi.yaml: %v", method, path, err)
+	}
+	h.seen[route.Operation.OperationID] = true
+	opts := &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, IncludeResponseStatus: true}
+	in := &openapi3filter.RequestValidationInput{
+		Request: httptest.NewRequest(method, path, bytes.NewReader(raw)), PathParams: params, Route: route, Options: opts,
+	}
+	in.Request.Header = req.Header
+	if err := openapi3filter.ValidateRequest(context.Background(), in); err != nil {
+		h.t.Fatalf("%s %s request does not match openapi.yaml: %v", method, path, err)
+	}
+	out := &openapi3filter.ResponseValidationInput{
+		RequestValidationInput: in, Status: rec.Code, Header: rec.Header(), Options: opts,
+	}
+	out.SetBodyBytes(rec.Body.Bytes())
+	if err := openapi3filter.ValidateResponse(context.Background(), out); err != nil {
+		h.t.Fatalf("%s %s response (%d) does not match openapi.yaml: %v", method, path, rec.Code, err)
+	}
+	return rec
+}
+
+func decodeJSON[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatalf("decode %q: %v", rec.Body.String(), err)
+	}
+	return v
+}
+
+func TestAPIConformsToOpenAPI(t *testing.T) {
+	h := newHarness(t, nil)
+
+	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
+	if len(series) != 1 || series[0].BookCount != 2 {
+		t.Fatalf("series: %+v", series)
+	}
+	detail := decodeJSON[library.SeriesDetail](t, h.do("GET", "/api/v1/series/"+series[0].ID, nil))
+	bookID := detail.Books[0].ID
+	if h.do("GET", "/api/v1/series/nope", nil).Code != http.StatusNotFound {
+		t.Fatal("unknown series should 404")
+	}
+
+	book := decodeJSON[library.BookDetail](t, h.do("GET", "/api/v1/books/"+bookID, nil))
+	if book.PageCount != 5 || book.Pages[2].Width <= book.Pages[2].Height || book.Progress != nil {
+		t.Fatalf("book: %+v", book)
+	}
+	if h.do("GET", "/api/v1/books/nope", nil).Code != http.StatusNotFound {
+		t.Fatal("unknown book should 404")
+	}
+
+	page := h.do("GET", "/api/v1/books/"+bookID+"/pages/2", nil)
+	if page.Code != http.StatusOK || page.Header().Get("Content-Type") != "image/webp" || page.Header().Get("ETag") == "" {
+		t.Fatalf("page: %d %v", page.Code, page.Header())
+	}
+	if h.do("GET", "/api/v1/books/"+bookID+"/pages/99", nil).Code != http.StatusNotFound {
+		t.Fatal("missing page should 404")
+	}
+	if thumb := h.do("GET", "/api/v1/books/"+bookID+"/thumbnail", nil); thumb.Code != http.StatusOK {
+		t.Fatalf("thumbnail: %d", thumb.Code)
+	}
+
+	if rec := h.do("PUT", "/api/v1/books/"+bookID+"/progress", map[string]any{"page": 3, "completed": false}); rec.Code != http.StatusNoContent {
+		t.Fatalf("progress: %d %s", rec.Code, rec.Body)
+	}
+	if rec := h.do("PUT", "/api/v1/books/"+bookID+"/progress", map[string]any{"page": 50, "completed": false}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("out of range progress: %d", rec.Code)
+	}
+	if rec := h.do("PUT", "/api/v1/books/"+bookID+"/settings", map[string]any{"shift": true}); rec.Code != http.StatusNoContent {
+		t.Fatalf("settings: %d %s", rec.Code, rec.Body)
+	}
+	if rec := h.do("PUT", "/api/v1/books/nope/settings", map[string]any{"shift": true}); rec.Code != http.StatusNotFound {
+		t.Fatalf("settings on unknown book: %d", rec.Code)
+	}
+
+	cont := decodeJSON[[]library.ContinueItem](t, h.do("GET", "/api/v1/continue", nil))
+	if len(cont) != 1 || cont[0].Book.ID != bookID || cont[0].Progress.Page != 3 {
+		t.Fatalf("continue: %+v", cont)
+	}
+	book = decodeJSON[library.BookDetail](t, h.do("GET", "/api/v1/books/"+bookID, nil))
+	if !book.Settings.Shift || book.Progress == nil || book.Progress.UpdatedAt != "2026-01-02T03:04:05Z" {
+		t.Fatalf("book after updates: %+v", book)
+	}
+
+	if rec := h.do("POST", "/api/v1/scan", nil); rec.Code != http.StatusAccepted {
+		t.Fatalf("scan: %d", rec.Code)
+	}
+	if rec := h.do("GET", "/healthz", nil); rec.Code != http.StatusOK {
+		t.Fatalf("healthz: %d", rec.Code)
+	}
+
+	// Every operation in the contract must have been exercised above.
+	for _, op := range []string{
+		"healthz", "listSeries", "getSeries", "getBook", "getPage", "getThumbnail",
+		"putProgress", "putBookSettings", "listContinue", "startScan",
+	} {
+		if !h.seen[op] {
+			t.Errorf("operation %s not covered", op)
+		}
+	}
+}
+
+func TestInvalidBodies(t *testing.T) {
+	h := newHarness(t, nil)
+	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
+	id := series[0].CoverBookID
+	for _, body := range []string{`{"page":1}`, `{"page":1,"completed":false,"x":1}`, `nope`} {
+		req := httptest.NewRequest("PUT", "/api/v1/books/"+id+"/progress", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d", body, rec.Code)
+		}
+	}
+}
+
+func TestBearerAuth(t *testing.T) {
+	h := newHarness(t, nil)
+	for _, auth := range []string{"", "Bearer wrong-token", "Basic " + token, "Bearer"} {
+		req := httptest.NewRequest("GET", "/api/v1/series", nil)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized || !strings.HasPrefix(rec.Header().Get("WWW-Authenticate"), "Bearer") {
+			t.Errorf("auth %q: got %d", auth, rec.Code)
+		}
+	}
+	// The UI shell and health check stay public.
+	for _, p := range []string{"/", "/healthz", "/assets/app.js", "/some/client/route"} {
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: got %d", p, rec.Code)
+		}
+	}
+}
+
+func TestNoTokenMeansOpen(t *testing.T) {
+	h := newHarness(t, func(s *config.Settings) { s.APIToken = "" })
+	rec := httptest.NewRecorder()
+	h.h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/series", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got %d", rec.Code)
+	}
+}
+
+func TestCORS(t *testing.T) {
+	const allowed = "https://ui.example.test"
+	h := newHarness(t, func(s *config.Settings) { s.CORSOrigins = []string{allowed} })
+
+	pre := httptest.NewRequest("OPTIONS", "/api/v1/series", nil)
+	pre.Header.Set("Origin", allowed)
+	pre.Header.Set("Access-Control-Request-Method", "GET")
+	pre.Header.Set("Access-Control-Request-Headers", "authorization")
+	rec := httptest.NewRecorder()
+	h.h.ServeHTTP(rec, pre)
+	if rec.Code != http.StatusNoContent || rec.Header().Get("Access-Control-Allow-Origin") != allowed ||
+		!strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), "Authorization") {
+		t.Fatalf("preflight: %d %v", rec.Code, rec.Header())
+	}
+
+	other := httptest.NewRequest("GET", "/api/v1/series", nil)
+	other.Header.Set("Origin", "https://evil.example.test")
+	other.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	h.h.ServeHTTP(rec, other)
+	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("unlisted origin got CORS headers: %v", rec.Header())
+	}
+
+	// Default: no CORS headers at all.
+	h = newHarness(t, nil)
+	rec = httptest.NewRecorder()
+	h.h.ServeHTTP(rec, pre)
+	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("CORS should be off by default: %v", rec.Header())
+	}
+}

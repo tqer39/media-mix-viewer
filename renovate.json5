@@ -1,0 +1,15 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['config:recommended', 'helpers:pinGitHubActionDigests', 'docker:pinDigests'],
+  minimumReleaseAge: '3 days',
+  // 生成物は Renovate に触らせない（api/openapi.yaml から作り直す）。
+  ignorePaths: ['web/src/api/schema.gen.ts', '.standards/**'],
+  postUpdateOptions: ['gomodTidy'],
+  packageRules: [
+    { matchManagers: ['github-actions'], groupName: 'GitHub Actions' },
+    { matchManagers: ['dockerfile'], groupName: 'Docker base images' },
+    { matchManagers: ['gomod'], matchUpdateTypes: ['minor', 'patch'], groupName: 'Go modules (non-major)' },
+    { matchManagers: ['npm'], matchUpdateTypes: ['minor', 'patch'], groupName: 'web dependencies (non-major)' },
+    { matchManagers: ['mise'], groupName: 'mise tools' },
+  ],
+}

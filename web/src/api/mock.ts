@@ -1,0 +1,152 @@
+// In-memory server used by `pnpm dev:mock` and tests. Responses are typed by the
+// generated OpenAPI schema, so a contract change that breaks the UI fails typecheck.
+import type {
+  ApiClient,
+  BookDetail,
+  BookSettings,
+  ContinueItem,
+  Page,
+  Progress,
+  ProgressInput,
+  SeriesDetail,
+  SeriesSummary,
+} from "./types";
+import { ApiError } from "./types";
+
+interface MockBook {
+  id: string;
+  title: string;
+  seriesId: string;
+  pages: Page[];
+}
+
+const PORTRAIT = { width: 1400, height: 2000 };
+const LANDSCAPE = { width: 2800, height: 2000 };
+
+function makePages(count: number, landscapeAt: number[]): Page[] {
+  return Array.from({ length: count }, (_, index) => ({
+    index,
+    ...(landscapeAt.includes(index) ? LANDSCAPE : PORTRAIT),
+  }));
+}
+
+function makeLibrary(): { series: { id: string; title: string }[]; books: MockBook[] } {
+  const series = [
+    { id: "s1", title: "Sample Series A" },
+    { id: "s2", title: "Sample Series B" },
+    { id: "s3", title: "Short Stories" },
+  ];
+  const books: MockBook[] = [
+    { id: "b1", title: "Volume 1", seriesId: "s1", pages: makePages(24, [9, 17]) },
+    { id: "b2", title: "Volume 2", seriesId: "s1", pages: makePages(21, [6]) },
+    { id: "b3", title: "Volume 1", seriesId: "s2", pages: makePages(30, []) },
+    { id: "b4", title: "One Shot", seriesId: "s3", pages: makePages(8, [0, 4]) },
+  ];
+  return { series, books };
+}
+
+const HUES = [210, 20, 140, 280, 50, 330];
+
+function pageSvg(book: MockBook, index: number, maxEdge: number): string {
+  const p = book.pages[index] ?? { width: PORTRAIT.width, height: PORTRAIT.height };
+  const scale = maxEdge / Math.max(p.width, p.height);
+  const w = Math.round(p.width * scale);
+  const h = Math.round(p.height * scale);
+  const hue = HUES[Number(book.id.slice(1)) % HUES.length] ?? 0;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+<rect width="100%" height="100%" fill="hsl(${hue} 40% ${90 - (index % 5) * 6}%)"/>
+<rect x="4%" y="4%" width="92%" height="92%" fill="none" stroke="#333" stroke-width="3"/>
+<text x="50%" y="50%" font-size="${Math.round(h / 8)}" text-anchor="middle" dominant-baseline="middle" fill="#222">${index + 1}</text>
+<text x="50%" y="${h - h / 12}" font-size="${Math.round(h / 28)}" text-anchor="middle" fill="#444">${book.title}</text>
+</svg>`;
+}
+
+export class MockClient implements ApiClient {
+  private readonly lib = makeLibrary();
+  private readonly progress = new Map<string, Progress>();
+  private readonly settings = new Map<string, BookSettings>();
+
+  constructor(private readonly delayMs = 0) {}
+
+  private async wait() {
+    if (this.delayMs > 0) await new Promise((r) => setTimeout(r, this.delayMs));
+  }
+
+  private book(id: string): MockBook {
+    const b = this.lib.books.find((x) => x.id === id);
+    if (!b) throw new ApiError(404, "not found");
+    return b;
+  }
+
+  private summary(b: MockBook) {
+    const s = this.lib.series.find((x) => x.id === b.seriesId);
+    return {
+      id: b.id,
+      title: b.title,
+      seriesId: b.seriesId,
+      seriesTitle: s?.title ?? "",
+      pageCount: b.pages.length,
+      progress: this.progress.get(b.id) ?? null,
+    };
+  }
+
+  async listSeries(): Promise<SeriesSummary[]> {
+    await this.wait();
+    return this.lib.series.map((s) => {
+      const books = this.lib.books.filter((b) => b.seriesId === s.id);
+      return { id: s.id, title: s.title, bookCount: books.length, coverBookId: books[0]?.id ?? "" };
+    });
+  }
+
+  async getSeries(id: string): Promise<SeriesDetail> {
+    await this.wait();
+    const s = this.lib.series.find((x) => x.id === id);
+    if (!s) throw new ApiError(404, "not found");
+    const books = this.lib.books.filter((b) => b.seriesId === id).map((b) => this.summary(b));
+    return { id: s.id, title: s.title, books };
+  }
+
+  async getBook(id: string): Promise<BookDetail> {
+    await this.wait();
+    const b = this.book(id);
+    return {
+      ...this.summary(b),
+      pages: b.pages,
+      settings: this.settings.get(id) ?? { shift: false },
+    };
+  }
+
+  async listContinue(): Promise<ContinueItem[]> {
+    await this.wait();
+    return [...this.progress.entries()]
+      .filter(([, p]) => !p.completed)
+      .sort(([, a], [, b]) => b.updatedAt.localeCompare(a.updatedAt))
+      .map(([id, progress]) => ({ book: this.summary(this.book(id)), progress }));
+  }
+
+  async putProgress(bookId: string, input: ProgressInput): Promise<void> {
+    await this.wait();
+    const b = this.book(bookId);
+    if (input.page < 0 || input.page >= b.pages.length)
+      throw new ApiError(400, "page out of range");
+    this.progress.set(bookId, { ...input, updatedAt: new Date().toISOString() });
+  }
+
+  async putSettings(bookId: string, settings: BookSettings): Promise<void> {
+    await this.wait();
+    this.book(bookId);
+    this.settings.set(bookId, settings);
+  }
+
+  async pageImage(bookId: string, index: number): Promise<Blob> {
+    await this.wait();
+    const b = this.book(bookId);
+    if (index < 0 || index >= b.pages.length) throw new ApiError(404, "not found");
+    return new Blob([pageSvg(b, index, 1600)], { type: "image/svg+xml" });
+  }
+
+  async thumbnail(bookId: string): Promise<Blob> {
+    await this.wait();
+    return new Blob([pageSvg(this.book(bookId), 0, 360)], { type: "image/svg+xml" });
+  }
+}
