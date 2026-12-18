@@ -126,17 +126,17 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Smoke test
         run: |
+          trap 'docker ps -a; docker logs mmv || true' EXIT
           mkdir -p "$RUNNER_TEMP/lib"
-          docker run -d --name mmv -p 18080:8080 \
-            -v "$RUNNER_TEMP/lib:/data/comics:ro" --tmpfs /state:uid=65532 --tmpfs /cache:uid=65532 \
-            media-mix-viewer:ci
+          docker run -d --name mmv -p 18080:8080             -v "$RUNNER_TEMP/lib:/data/comics:ro"             --tmpfs /state:uid=65532,gid=65532 --tmpfs /cache:uid=65532,gid=65532             media-mix-viewer:ci
+          ok=
           for _ in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:18080/healthz && break
+            if curl -fsS http://127.0.0.1:18080/healthz; then ok=1; break; fi
             sleep 1
           done
+          test -n "$ok"
           curl -fsS http://127.0.0.1:18080/api/v1/series
           curl -fsS http://127.0.0.1:18080/ | grep -q '<div id="app">'
-          docker logs mmv
 
   actions:
     needs: changes
