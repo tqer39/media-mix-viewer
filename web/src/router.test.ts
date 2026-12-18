@@ -7,6 +7,7 @@ describe("routes", () => {
     { name: "settings" },
     { name: "series", serverId: "srv-1", seriesId: "abc" },
     { name: "book", serverId: "self", bookId: "b1" },
+    { name: "spreads", serverId: "self", bookId: "b1" },
     { name: "reader", serverId: "self", bookId: "a/b c" },
     { name: "reader", serverId: "self", bookId: "b1", page: 23 },
   ];

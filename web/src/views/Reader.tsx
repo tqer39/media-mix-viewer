@@ -61,8 +61,13 @@ function ReaderBody(props: {
   const [menu, setMenu] = useState(false);
 
   const spreads = useMemo(
-    () => buildSpreads(book.pages, { double: landscape, shift }),
-    [book.pages, landscape, shift],
+    () =>
+      buildSpreads(book.pages, {
+        double: landscape,
+        shift,
+        singlePages: book.settings.singlePages,
+      }),
+    [book.pages, landscape, shift, book.settings.singlePages],
   );
   const at = spreadIndexOf(spreads, page);
   const current = spreads[at] ?? [];
@@ -132,9 +137,11 @@ function ReaderBody(props: {
   const toggleShift = () => {
     const next = !shift;
     setShift(next);
-    client.putSettings(book.id, { shift: next }).catch((err: unknown) => {
-      console.warn("shift setting not saved", err);
-    });
+    client
+      .putSettings(book.id, { shift: next, singlePages: book.settings.singlePages })
+      .catch((err: unknown) => {
+        console.warn("shift setting not saved", err);
+      });
   };
 
   return (

@@ -125,7 +125,7 @@ export class MockClient implements ApiClient {
     return {
       ...this.summary(b),
       pages: b.pages,
-      settings: this.settings.get(id) ?? { shift: false },
+      settings: this.settings.get(id) ?? { shift: false, singlePages: [] },
       segments: this.sortedSegments(id),
     };
   }
@@ -148,8 +148,12 @@ export class MockClient implements ApiClient {
 
   async putSettings(bookId: string, settings: BookSettings): Promise<void> {
     await this.wait();
-    this.book(bookId);
-    this.settings.set(bookId, settings);
+    const b = this.book(bookId);
+    const singlePages = [...new Set(settings.singlePages)].sort((x, y) => x - y);
+    if (singlePages.some((p) => p < 0 || p >= b.pages.length)) {
+      throw new ApiError(400, "invalid single pages");
+    }
+    this.settings.set(bookId, { shift: settings.shift, singlePages });
   }
 
   async pageImage(bookId: string, index: number): Promise<Blob> {
@@ -241,6 +245,13 @@ export class MockClient implements ApiClient {
     await this.wait();
     const now = new Date().toISOString();
     this.scan = { ...this.scan, running: false, startedAt: now, finishedAt: now, durationMs: 0 };
+  }
+
+  async pageThumbnail(bookId: string, index: number): Promise<Blob> {
+    await this.wait();
+    const b = this.book(bookId);
+    if (index < 0 || index >= b.pages.length) throw new ApiError(404, "not found");
+    return new Blob([pageSvg(b, index, 360)], { type: "image/svg+xml" });
   }
 
   async thumbnail(bookId: string): Promise<Blob> {

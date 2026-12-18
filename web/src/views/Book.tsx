@@ -55,6 +55,11 @@ export function Book(props: { serverId: string; bookId: string }) {
                     : "最初から読む"}
                 </a>
               </p>
+              <p>
+                <a href={href({ name: "spreads", serverId: props.serverId, bookId: book.id })}>
+                  見開きを確認・修正する
+                </a>
+              </p>
             </div>
           </section>
           <section>

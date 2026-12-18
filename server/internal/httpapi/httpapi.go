@@ -68,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/books/{bookId}", s.getBook)
 	api.HandleFunc("GET /api/v1/books/{bookId}/pages/{pageIndex}", s.getPage)
 	api.HandleFunc("GET /api/v1/books/{bookId}/thumbnail", s.getThumbnail)
+	api.HandleFunc("GET /api/v1/books/{bookId}/pages/{pageIndex}/thumbnail", s.getPageThumbnail)
 	api.HandleFunc("PUT /api/v1/books/{bookId}/progress", s.putProgress)
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.putSettings)
 	api.HandleFunc("GET /api/v1/books/{bookId}/segments", s.listSegments)
@@ -158,6 +159,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, library.ErrPageOutOfRange):
 		writeError(w, http.StatusBadRequest, "page out of range")
+	case errors.Is(err, library.ErrInvalidSettings):
+		writeError(w, http.StatusBadRequest, "singlePages must list pages of the book")
 	case errors.Is(err, library.ErrInvalidSegment):
 		writeError(w, http.StatusBadRequest, "title must not be empty and pages must lie within the book")
 	case errors.Is(err, library.ErrSegmentOverlap):
@@ -245,6 +248,17 @@ func (s *Server) getThumbnail(w http.ResponseWriter, r *http.Request) {
 	s.image(w, r, 0, s.Settings.ThumbMaxEdge)
 }
 
+// getPageThumbnail serves one page at thumbnail size, for overviews such as the
+// spread check screen.
+func (s *Server) getPageThumbnail(w http.ResponseWriter, r *http.Request) {
+	index, err := strconv.Atoi(r.PathValue("pageIndex"))
+	if err != nil || index < 0 {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	s.image(w, r, index, s.Settings.ThumbMaxEdge)
+}
+
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
@@ -276,16 +290,18 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Shift *bool `json:"shift"`
+		Shift       *bool  `json:"shift"`
+		SinglePages *[]int `json:"singlePages"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	if in.Shift == nil {
-		writeError(w, http.StatusBadRequest, "shift is required")
+	if in.Shift == nil || in.SinglePages == nil {
+		writeError(w, http.StatusBadRequest, "shift and singlePages are required")
 		return
 	}
-	if err := s.Store.SaveSettings(r.Context(), r.PathValue("bookId"), library.BookSettings{Shift: *in.Shift}); err != nil {
+	st := library.BookSettings{Shift: *in.Shift, SinglePages: *in.SinglePages}
+	if err := s.Store.SaveSettings(r.Context(), r.PathValue("bookId"), st); err != nil {
 		s.fail(w, err)
 		return
 	}

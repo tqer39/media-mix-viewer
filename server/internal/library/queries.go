@@ -3,8 +3,10 @@ package library
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
@@ -47,7 +49,8 @@ type Page struct {
 }
 
 type BookSettings struct {
-	Shift bool `json:"shift"`
+	Shift       bool  `json:"shift"`
+	SinglePages []int `json:"singlePages"`
 }
 
 type BookDetail struct {
@@ -169,8 +172,8 @@ func (s *Store) GetBook(ctx context.Context, id string) (BookDetail, error) {
 	if err := rows.Err(); err != nil {
 		return d, err
 	}
-	err = s.DB.QueryRowContext(ctx, `SELECT shift FROM book_settings WHERE book_id = ?`, id).Scan(&d.Settings.Shift)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	d.Settings, err = s.settings(ctx, id)
+	if err != nil {
 		return d, err
 	}
 	d.Segments, err = s.segments(ctx, id)
@@ -226,13 +229,54 @@ func (s *Store) SaveProgress(ctx context.Context, id string, page int, completed
 	return err
 }
 
+func (s *Store) settings(ctx context.Context, id string) (BookSettings, error) {
+	st := BookSettings{SinglePages: []int{}}
+	var raw string
+	err := s.DB.QueryRowContext(ctx, `SELECT shift, single_pages FROM book_settings WHERE book_id = ?`, id).
+		Scan(&st.Shift, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return st, nil
+	} else if err != nil {
+		return st, err
+	}
+	if err := json.Unmarshal([]byte(raw), &st.SinglePages); err != nil || st.SinglePages == nil {
+		st.SinglePages = []int{}
+	}
+	return st, nil
+}
+
+// ErrInvalidSettings is returned when singlePages names a page outside the book.
+var ErrInvalidSettings = errors.New("invalid book settings")
+
+// SaveSettings stores the reader settings of a book. singlePages is sorted and
+// de-duplicated; every index must be a page of the book.
 func (s *Store) SaveSettings(ctx context.Context, id string, st BookSettings) error {
-	if err := s.bookExists(ctx, id); err != nil {
+	var count int
+	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM books WHERE id = ?`, id).Scan(&count)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
 		return err
 	}
-	_, err := s.DB.ExecContext(ctx, `
-		INSERT INTO book_settings (book_id, shift) VALUES (?, ?)
-		ON CONFLICT(book_id) DO UPDATE SET shift = excluded.shift`, id, st.Shift)
+	pages := slices.Clone(st.SinglePages)
+	slices.Sort(pages)
+	pages = slices.Compact(pages)
+	for _, p := range pages {
+		if p < 0 || p >= count {
+			return ErrInvalidSettings
+		}
+	}
+	if pages == nil {
+		pages = []int{}
+	}
+	raw, err := json.Marshal(pages)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `
+		INSERT INTO book_settings (book_id, shift, single_pages) VALUES (?, ?, ?)
+		ON CONFLICT(book_id) DO UPDATE SET shift = excluded.shift, single_pages = excluded.single_pages`,
+		id, st.Shift, string(raw))
 	return err
 }
 

@@ -26,6 +26,8 @@ export interface ApiClient {
   /** Page images come back as Blobs so the bearer token never has to go in a URL. */
   pageImage(bookId: string, index: number, signal?: AbortSignal): Promise<Blob>;
   thumbnail(bookId: string, signal?: AbortSignal): Promise<Blob>;
+  /** One page at thumbnail size. */
+  pageThumbnail(bookId: string, index: number, signal?: AbortSignal): Promise<Blob>;
   listSegments(bookId: string): Promise<Segment[]>;
   createSegment(bookId: string, input: SegmentInput): Promise<Segment>;
   updateSegment(bookId: string, segmentId: string, input: SegmentInput): Promise<Segment>;

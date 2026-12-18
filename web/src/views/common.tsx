@@ -30,8 +30,15 @@ export function useVisible(el: { current: Element | null }, margin = "300px"): b
  * keeps it pinned in the cache while shown, so long lists neither flood the server
  * nor lose images that are still visible.
  */
-export function Thumb(props: { client: ApiClient; serverId: string; bookId: string; alt: string }) {
-  const { client, serverId, bookId, alt } = props;
+export function Thumb(props: {
+  client: ApiClient;
+  serverId: string;
+  bookId: string;
+  alt: string;
+  /** Show this page (zero-based) instead of the cover. */
+  page?: number;
+}) {
+  const { client, serverId, bookId, alt, page } = props;
   const box = useRef<HTMLDivElement>(null);
   const visible = useVisible(box);
   const [src, setSrc] = useState<string | null>(null);
@@ -40,7 +47,10 @@ export function Thumb(props: { client: ApiClient; serverId: string; bookId: stri
     if (!visible) return;
     let live = true;
     setFailed(false);
-    const lease = thumbCache.acquire(client, serverId, bookId, "thumb");
+    const lease =
+      page === undefined
+        ? thumbCache.acquire(client, serverId, bookId, "thumb")
+        : thumbCache.acquire(client, serverId, bookId, "pagethumb", page);
     lease.url.then(
       (url) => live && setSrc(url),
       (err: unknown) => {
@@ -52,7 +62,7 @@ export function Thumb(props: { client: ApiClient; serverId: string; bookId: stri
       setSrc(null);
       lease.release();
     };
-  }, [visible, client, serverId, bookId]);
+  }, [visible, client, serverId, bookId, page]);
   return (
     <div ref={box} class="thumb-box">
       {failed ? (
