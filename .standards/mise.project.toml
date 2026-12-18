@@ -42,7 +42,7 @@ depends = ["server:test", "web:test"]
 description = "web をビルドして server に埋め込み、実行ファイルを作る"
 run = [
   "pnpm --dir web run build",
-  "rm -rf server/internal/webui/dist && cp -r web/dist server/internal/webui/dist",
+  "rm -rf server/internal/webui/ui/assets server/internal/webui/ui/index.html && cp -r web/dist/. server/internal/webui/ui/",
   "cd server && go build -o ../bin/ ./cmd/...",
 ]
 

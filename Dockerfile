@@ -17,7 +17,7 @@ WORKDIR /src/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download
 COPY server/ ./
-COPY --from=web /src/web/dist ./internal/webui/dist
+COPY --from=web /src/web/dist ./internal/webui/ui
 ARG VERSION=dev
 ARG TARGETOS
 ARG TARGETARCH

@@ -227,5 +227,5 @@ $RECYCLE.BIN/
 
 # リポジトリ固有の設定
 /bin/
-server/internal/webui/dist/*
-!server/internal/webui/dist/.gitkeep
+server/internal/webui/ui/*
+!server/internal/webui/ui/README.md
