@@ -1,0 +1,3 @@
+/bin/
+server/internal/webui/ui/*
+!server/internal/webui/ui/README.md

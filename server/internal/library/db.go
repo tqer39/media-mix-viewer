@@ -1,0 +1,94 @@
+// Package library keeps the catalogue of books in SQLite: what the scanner found,
+// page dimensions, per-book reader settings and reading progress.
+//
+// Books are addressed by (root, relPath). Only the "library" root exists today; it is
+// the read-only folder of CBZ files. A later importer can add another root (for
+// example a writable folder for uploaded books) without changing the schema, and
+// because IDs are derived from (root, relPath) they stay stable across rescans.
+package library
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	_ "modernc.org/sqlite" // cgo-free SQLite driver
+)
+
+// RootLibrary is the read-only library folder.
+const RootLibrary = "library"
+
+const schema = `
+CREATE TABLE IF NOT EXISTS series (
+  id       TEXT PRIMARY KEY,
+  root     TEXT NOT NULL,
+  rel_path TEXT NOT NULL,
+  title    TEXT NOT NULL,
+  UNIQUE (root, rel_path)
+);
+CREATE TABLE IF NOT EXISTS books (
+  id         TEXT PRIMARY KEY,
+  series_id  TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+  root       TEXT NOT NULL,
+  rel_path   TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  mtime_ns   INTEGER NOT NULL,
+  page_count INTEGER NOT NULL,
+  UNIQUE (root, rel_path)
+);
+CREATE INDEX IF NOT EXISTS books_series ON books(series_id);
+CREATE TABLE IF NOT EXISTS pages (
+  book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  idx     INTEGER NOT NULL,
+  name    TEXT NOT NULL,
+  width   INTEGER NOT NULL,
+  height  INTEGER NOT NULL,
+  PRIMARY KEY (book_id, idx)
+);
+-- Settings and progress are keyed by book ID without a foreign key on purpose: a
+-- book that disappears for a while (unmounted share, file being replaced) keeps its
+-- position when it comes back with the same path.
+CREATE TABLE IF NOT EXISTS book_settings (
+  book_id TEXT PRIMARY KEY,
+  shift   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS progress (
+  book_id    TEXT PRIMARY KEY,
+  page       INTEGER NOT NULL,
+  completed  INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+`
+
+// Open opens (creating if needed) the database at path and applies the schema.
+func Open(path string) (*sql.DB, error) {
+	if dir := filepath.Dir(path); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, err
+		}
+	}
+	dsn := "file:" + filepath.ToSlash(path) +
+		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	// SQLite allows one writer; a single connection avoids SQLITE_BUSY between our own
+	// goroutines and is plenty for a single-user viewer.
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("apply schema: %w", err)
+	}
+	return db, nil
+}
+
+// ID derives a stable identifier from a root and a slash-separated relative path.
+func ID(kind, root, relPath string) string {
+	sum := sha256.Sum256([]byte(kind + "\x00" + root + "\x00" + relPath))
+	return hex.EncodeToString(sum[:8])
+}

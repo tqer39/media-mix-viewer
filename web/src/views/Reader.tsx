@@ -1,0 +1,211 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ApiClient, BookDetail } from "../api/types";
+import { pageCache } from "../images";
+import { type Action, keyAction, swipeAction, tapAction } from "../input";
+import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
+import { href } from "../router";
+import { clientFor, findServer } from "../servers";
+import { buildSpreads, neighbourPages, spreadIndexOf } from "../spread";
+import { ErrorNote, useAsync } from "./common";
+
+function useLandscape(): boolean {
+  const query = "(orientation: landscape)";
+  const [match, setMatch] = useState(() => globalThis.matchMedia?.(query).matches ?? true);
+  useEffect(() => {
+    const mq = globalThis.matchMedia?.(query);
+    if (!mq) return;
+    const on = () => setMatch(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return match;
+}
+
+function PageImage(props: { client: ApiClient; serverId: string; bookId: string; index: number }) {
+  const { client, serverId, bookId, index } = props;
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setFailed(false);
+    pageCache
+      .get(client, serverId, bookId, "page", index)
+      .then((url) => live && setSrc(url))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [client, serverId, bookId, index]);
+  if (failed) return <div class="page-missing">ページ {index + 1} を表示できません</div>;
+  if (!src) return <div class="page-loading" />;
+  return <img class="page-img" src={src} alt={`ページ ${index + 1}`} draggable={false} />;
+}
+
+function ReaderBody(props: { serverId: string; client: ApiClient; book: BookDetail }) {
+  const { serverId, client, book } = props;
+  const landscape = useLandscape();
+  const [shift, setShift] = useState(book.settings.shift);
+  const [page, setPage] = useState(() =>
+    startPage(newestProgress(book.progress, localProgress(serverId, book.id)), book.pageCount),
+  );
+  const [menu, setMenu] = useState(false);
+
+  const spreads = useMemo(
+    () => buildSpreads(book.pages, { double: landscape, shift }),
+    [book.pages, landscape, shift],
+  );
+  const at = spreadIndexOf(spreads, page);
+  const current = spreads[at] ?? [];
+  const last = at >= spreads.length - 1;
+
+  // Preload the neighbouring spreads.
+  useEffect(() => {
+    for (const i of neighbourPages(spreads, at)) {
+      pageCache.get(client, serverId, book.id, "page", i).catch(() => {});
+    }
+  }, [client, serverId, book.id, spreads, at]);
+
+  // Save the position on every page turn (debounced), and once more when leaving.
+  const latest = useRef({ page, last });
+  latest.current = { page: current[0] ?? 0, last };
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void saveProgress(client, serverId, book.id, current[0] ?? 0, last);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [client, serverId, book.id, current[0], last]);
+  useEffect(() => {
+    const flush = () => {
+      const { page: p, last: l } = latest.current;
+      void saveProgress(client, serverId, book.id, p, l, { keepalive: true });
+    };
+    addEventListener("pagehide", flush);
+    return () => {
+      removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [client, serverId, book.id]);
+
+  const act = useCallback(
+    (a: Action) => {
+      if (a === "next" && !last) setPage(spreads[at + 1]?.[0] ?? page);
+      else if (a === "prev" && at > 0) setPage(spreads[at - 1]?.[0] ?? page);
+      else if (a === "menu") setMenu((m) => !m);
+    },
+    [spreads, at, last, page],
+  );
+
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenu((m) => !m);
+        return;
+      }
+      const a = keyAction(e.key);
+      if (a) {
+        e.preventDefault();
+        act(a);
+      }
+    };
+    addEventListener("keydown", on);
+    return () => removeEventListener("keydown", on);
+  }, [act]);
+
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
+
+  const toggleShift = () => {
+    const next = !shift;
+    setShift(next);
+    client.putSettings(book.id, { shift: next }).catch((err: unknown) => {
+      console.warn("shift setting not saved", err);
+    });
+  };
+
+  return (
+    <div class="reader">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: keyboard is handled on window */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: keyboard is handled on window */}
+      <div
+        class="stage"
+        onClick={(e) => {
+          if (swiped.current) {
+            swiped.current = false;
+            return;
+          }
+          const r = e.currentTarget.getBoundingClientRect();
+          act(tapAction((e.clientX - r.left) / r.width));
+        }}
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          touch.current = t ? { x: t.clientX, y: t.clientY } : null;
+        }}
+        onTouchEnd={(e) => {
+          const s = touch.current;
+          const t = e.changedTouches[0];
+          touch.current = null;
+          if (!s || !t) return;
+          const a = swipeAction(t.clientX - s.x, t.clientY - s.y);
+          if (a) {
+            swiped.current = true;
+            act(a);
+          }
+        }}
+      >
+        <div class={`spread ${current.length > 1 ? "two" : "one"}`}>
+          {current.map((i) => (
+            <PageImage key={i} client={client} serverId={serverId} bookId={book.id} index={i} />
+          ))}
+        </div>
+      </div>
+      {menu && (
+        <div class="menu">
+          <a href={href({ name: "series", serverId, seriesId: book.seriesId })}>
+            ← {book.seriesTitle}
+          </a>
+          <span class="menu-title">{book.title}</span>
+          <span>
+            {current.map((i) => i + 1).join("-")} / {book.pageCount}
+          </span>
+          {landscape && (
+            <button type="button" onClick={toggleShift} aria-pressed={shift}>
+              ずらし {shift ? "オン" : "オフ"}
+            </button>
+          )}
+          <input
+            type="range"
+            class="seek"
+            dir="rtl"
+            min={0}
+            max={Math.max(0, spreads.length - 1)}
+            value={at}
+            onInput={(e) => setPage(spreads[Number(e.currentTarget.value)]?.[0] ?? 0)}
+            aria-label="ページ移動"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Reader(props: { serverId: string; bookId: string }) {
+  const server = findServer(props.serverId);
+  const client = server ? clientFor(server) : null;
+  const state = useAsync(
+    () =>
+      client ? client.getBook(props.bookId) : Promise.reject(new Error("接続先が見つかりません")),
+    [props.serverId, props.bookId],
+  );
+  if (state.error !== undefined) {
+    return (
+      <main class="page">
+        <a href={href({ name: "home" })}>← 戻る</a>
+        <ErrorNote error={state.error} />
+      </main>
+    );
+  }
+  if (!state.data || !client) return <div class="reader" />;
+  return (
+    <ReaderBody key={props.bookId} serverId={props.serverId} client={client} book={state.data} />
+  );
+}

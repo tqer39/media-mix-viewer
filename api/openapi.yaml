@@ -1,0 +1,372 @@
+openapi: 3.1.0
+info:
+  title: media-mix-viewer API
+  version: 1.0.0
+  description: |
+    API between the media-mix-viewer server (server/) and the browser UI (web/).
+    This file is the contract: the UI types are generated from it and the server is
+    tested against it.
+
+    Versioning: every endpoint lives under /api/v1. Backwards-incompatible changes
+    get a new prefix (/api/v2) so that a UI can talk to servers of different ages.
+
+    Authentication: when the server has a token configured, every /api/v1 request
+    must send `Authorization: Bearer <token>`. Tokens are never put in URLs; the UI
+    fetches images with the header and displays them through blob URLs. /healthz
+    and the UI files are public. Cross-origin access is allowed only for origins the
+    server operator lists.
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      security: []
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Server is up
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/v1/series:
+    get:
+      operationId: listSeries
+      summary: List series (one per folder that directly contains books)
+      responses:
+        "200":
+          description: Series sorted by title
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SeriesSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/series/{seriesId}:
+    get:
+      operationId: getSeries
+      summary: One series with its books
+      parameters:
+        - $ref: "#/components/parameters/SeriesId"
+      responses:
+        "200":
+          description: The series
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SeriesDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/books/{bookId}:
+    get:
+      operationId: getBook
+      summary: One book with page dimensions, reader settings and progress
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      responses:
+        "200":
+          description: The book
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/books/{bookId}/pages/{pageIndex}:
+    get:
+      operationId: getPage
+      summary: Downscaled page image for the reader
+      description: |
+        Returns the page shrunk so neither edge exceeds the configured display size,
+        encoded as WebP or AVIF depending on server configuration. The result is cached
+        on the server; the original archive is never modified.
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/PageIndex"
+      responses:
+        "200":
+          description: Page image
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/avif:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/books/{bookId}/thumbnail:
+    get:
+      operationId: getThumbnail
+      summary: Small cover image for lists
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      responses:
+        "200":
+          description: Cover thumbnail
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/avif:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/books/{bookId}/progress:
+    put:
+      operationId: putProgress
+      summary: Save the reading position
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProgressInput"
+      responses:
+        "204":
+          description: Saved
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/books/{bookId}/settings:
+    put:
+      operationId: putBookSettings
+      summary: Save per-book reader settings
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookSettings"
+      responses:
+        "204":
+          description: Saved
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/continue:
+    get:
+      operationId: listContinue
+      summary: Books started but not finished, most recently read first
+      responses:
+        "200":
+          description: Books to resume
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ContinueItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/scan:
+    post:
+      operationId: startScan
+      summary: Rescan the library in the background
+      responses:
+        "202":
+          description: Scan started (or already running)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    SeriesId:
+      name: seriesId
+      in: path
+      required: true
+      schema:
+        type: string
+    BookId:
+      name: bookId
+      in: path
+      required: true
+      schema:
+        type: string
+    PageIndex:
+      name: pageIndex
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 0
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Missing or wrong credentials
+    NotFound:
+      description: No such resource
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+    SeriesSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, bookCount, coverBookId]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+          description: Folder name relative to the library root
+        bookCount:
+          type: integer
+        coverBookId:
+          type: string
+          description: Book whose thumbnail represents the series
+    BookSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, seriesId, seriesTitle, pageCount, progress]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        seriesId:
+          type: string
+        seriesTitle:
+          type: string
+        pageCount:
+          type: integer
+        progress:
+          oneOf:
+            - $ref: "#/components/schemas/Progress"
+            - type: "null"
+    SeriesDetail:
+      type: object
+      additionalProperties: false
+      required: [id, title, books]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        books:
+          type: array
+          items:
+            $ref: "#/components/schemas/BookSummary"
+    Page:
+      type: object
+      additionalProperties: false
+      required: [index, width, height]
+      properties:
+        index:
+          type: integer
+        width:
+          type: integer
+          description: Pixel width of the original image (0 when unreadable)
+        height:
+          type: integer
+          description: Pixel height of the original image (0 when unreadable)
+    BookSettings:
+      type: object
+      additionalProperties: false
+      required: [shift]
+      properties:
+        shift:
+          type: boolean
+          description: Offset spread pairing by one page (cover stays alone)
+    Progress:
+      type: object
+      additionalProperties: false
+      required: [page, completed, updatedAt]
+      properties:
+        page:
+          type: integer
+          description: Zero-based index of the first page on screen
+        completed:
+          type: boolean
+          description: True once the last spread has been shown
+        updatedAt:
+          type: string
+          format: date-time
+    ProgressInput:
+      type: object
+      additionalProperties: false
+      required: [page, completed]
+      properties:
+        page:
+          type: integer
+          minimum: 0
+        completed:
+          type: boolean
+    BookDetail:
+      type: object
+      additionalProperties: false
+      required: [id, title, seriesId, seriesTitle, pageCount, pages, settings, progress]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        seriesId:
+          type: string
+        seriesTitle:
+          type: string
+        pageCount:
+          type: integer
+        pages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Page"
+        settings:
+          $ref: "#/components/schemas/BookSettings"
+        progress:
+          oneOf:
+            - $ref: "#/components/schemas/Progress"
+            - type: "null"
+    ContinueItem:
+      type: object
+      additionalProperties: false
+      required: [book, progress]
+      properties:
+        book:
+          $ref: "#/components/schemas/BookSummary"
+        progress:
+          $ref: "#/components/schemas/Progress"
