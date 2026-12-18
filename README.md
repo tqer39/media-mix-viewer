@@ -78,6 +78,7 @@ docker run -d --read-only ... ghcr.io/tqer39/media-mix-viewer:edge
 
 ```sh
 mise trust
+mise run standards:install  # 初回のみ、ロックされた CLI を取得する
 mise run repo:bootstrap
 mise run repo:lint
 mise run repo:test
