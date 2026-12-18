@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { ApiClient, ScanStatus } from "../api/types";
 import { formatDuration, ScanPanel } from "./ScanPanel";
 
-const flush = () => new Promise((r) => setTimeout(r, 0));
-
 const base: ScanStatus = {
   running: true,
   startedAt: "2026-01-01T00:00:00Z",
@@ -30,9 +28,10 @@ describe("ScanPanel", () => {
     const client = { getScanStatus, startScan: vi.fn() } as unknown as ApiClient;
     const el = document.createElement("div");
     render(<ScanPanel client={client} pollMs={1} />, el);
-    for (let i = 0; i < 20; i++) await flush();
+    await vi.waitFor(() => expect(el.textContent).toContain("走査済み"), { timeout: 2000 });
+    // Once the scan has ended it stops asking.
+    await new Promise((r) => setTimeout(r, 50));
     expect(getScanStatus).toHaveBeenCalledTimes(3);
-    expect(el.textContent).toContain("走査済み");
     expect(el.textContent).toContain("2分0秒");
   });
 
