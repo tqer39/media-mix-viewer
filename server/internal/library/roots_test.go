@@ -28,7 +28,9 @@ func TestAddRootAndDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Reopen the pre-mount schema with real progress, segments and settings.
-	if _, err := s.DB.Exec(`DROP VIEW visible_books; DROP VIEW visible_series; DROP TABLE mounts; DROP TABLE mount_identity`); err != nil {
+	if _, err := s.DB.Exec(`DROP TRIGGER clear_segment_tags;
+ DROP TABLE group_members; DROP TABLE library_groups;
+ DROP VIEW visible_books; DROP VIEW visible_series; DROP TABLE mounts; DROP TABLE mount_identity`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DB.Close(); err != nil {
@@ -40,6 +42,19 @@ func TestAddRootAndDisconnect(t *testing.T) {
 	}
 	defer db.Close()
 	s.DB = db
+	tag, err := s.SaveGroup(ctx, Group{Kind: "tag", Name: "Example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EditMember(ctx, tag.ID, MemberEdit{Action: "add", BookID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(groupSchema); err != nil {
+		t.Fatal(err)
+	}
+	if books, err := s.GroupBooks(ctx, tag.ID); err != nil || len(books) != 1 || books[0].ID != id {
+		t.Fatal(books, err)
+	}
 	other := t.TempDir()
 	testcbz.Write(t, filepath.Join(other, "loose.cbz"), testcbz.Mixed())
 	s.Extra = []config.Mount{{ID: "second", Name: "Second", Path: other}}
