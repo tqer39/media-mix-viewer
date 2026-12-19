@@ -18,6 +18,26 @@ import (
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 )
 
+// ErrRollbackPending means the caller must retain the staged file and
+// retry removing the unindexed target before resuming or discarding it.
+var ErrRollbackPending = errors.New("published link cleanup pending")
+
+// UndoPublication removes only the link belonging to the failed publication.
+// A different object at the same name is never ours to remove.
+func UndoPublication(dir *os.Root, target string, source os.FileInfo) error {
+	current, err := dir.Lstat(target)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(source, current) {
+		return nil
+	}
+	return dir.Remove(target)
+}
+
 var ErrInvalidArchive = errors.New("invalid image archive")
 
 func validatePage(f *zip.File) (pageRow, error) {
@@ -179,8 +199,8 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 		return err
 	}
 	if err = indexBook(ctx, s.DB, id, target, size, st.ModTime().UnixNano(), pages, false); err != nil {
-		if final, e := dir.Lstat(target); e == nil && os.SameFile(st, final) {
-			_ = dir.Remove(target)
+		if cleanupErr := UndoPublication(dir, target, st); cleanupErr != nil {
+			return errors.Join(err, ErrRollbackPending, cleanupErr)
 		}
 		return err
 	}

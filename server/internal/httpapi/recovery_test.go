@@ -201,3 +201,64 @@ func TestLockedStageRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestPendingRollback(t *testing.T) {
+	for _, mode := range []string{"resume", "cancel", "replacement", "locked"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "locked" && runtime.GOOS != "windows" {
+				t.Skip("Windows sharing violation")
+			}
+			f := newRecoveryFixture(t)
+			data := []byte("staged")
+			u := f.begin("pending.zip", data, 200)
+			a := f.srv.uploads.mount("extra")
+			target := filepath.Join(f.root, "pending.cbz")
+			// Reproduce the two names left by an unsuccessful index and unlink.
+			if err := os.Link(filepath.Join(f.root, ".mmv-"+u.ID+".part"), target); err != nil {
+				t.Fatal(err)
+			}
+			if !f.srv.scan.reservePublish() {
+				t.Fatal("reserve")
+			}
+			a.mu.Lock()
+			a.active.rollback = &f.srv.scan
+			a.mu.Unlock()
+			if mode == "locked" {
+				lock, err := os.Open(target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.begin("pending.zip", data, 503)
+				if err = lock.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "replacement" {
+				if err := os.Rename(target, filepath.Join(t.TempDir(), "moved")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(target, []byte("unrelated"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "resume" || mode == "locked" {
+				if retry := f.begin("pending.zip", data, 200); retry.ID != u.ID {
+					t.Fatal("lost retry")
+				}
+			}
+			if r := f.do("DELETE", recoveryURL+"/"+u.ID, nil); r.Code != 204 {
+				t.Fatal(r.Code)
+			}
+			if mode == "replacement" {
+				if got, err := os.ReadFile(target); err != nil || string(got) != "unrelated" {
+					t.Fatal("removed unrelated file", err)
+				}
+			} else if _, err := os.Stat(target); !os.IsNotExist(err) {
+				t.Fatal("orphan target", err)
+			}
+			if !f.srv.scan.begin(time.Now()) {
+				t.Fatal("scan reservation retained")
+			}
+		})
+	}
+}

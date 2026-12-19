@@ -86,6 +86,7 @@ type transfer struct {
 	file         *os.File
 	part, target string
 	cleanup      bool
+	rollback     *scanState
 	original     os.FileInfo
 	timer        *time.Timer
 	expires      time.Time
@@ -168,6 +169,24 @@ func (u *transfer) intact() bool {
 	return err == nil && b.Mode().IsRegular() && os.SameFile(a, b)
 }
 
+// Keep the publication reservation while an unindexed link could be
+// mistaken for a new book by a scan. The staging handle pins its identity.
+func (u *transfer) retryRollback() error {
+	if u.rollback == nil {
+		return nil
+	}
+	info, err := u.file.Stat()
+	if err != nil {
+		return err
+	}
+	if err = library.UndoPublication(u.dir, u.target, info); err != nil {
+		return err
+	}
+	u.rollback.releasePublish()
+	u.rollback = nil
+	return nil
+}
+
 // discard quarantines the transfer until removal succeeds. Windows requires
 // closing the writer before removal, so retain its identity across retries.
 func (a *mountUploads) discard() error {
@@ -175,6 +194,10 @@ func (a *mountUploads) discard() error {
 	u.cleanup = true
 	if u.timer != nil {
 		u.timer.Stop()
+	}
+	if err := u.retryRollback(); err != nil {
+		a.schedule(u, time.Minute)
+		return err
 	}
 	if err := u.removePart(); err != nil {
 		a.schedule(u, time.Minute)
@@ -221,9 +244,16 @@ func (a *mountUploads) schedule(u *transfer, delay time.Duration) {
 	u.timer = time.AfterFunc(delay, func() {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		if a.active == u && (u.cleanup || !time.Now().Before(u.expires)) {
+		if a.active != u {
+			return
+		}
+		if u.cleanup || !time.Now().Before(u.expires) {
 			// discard schedules another attempt on failure.
 			_ = a.discard()
+		} else if err := u.retryRollback(); err != nil {
+			a.schedule(u, min(time.Minute, time.Until(u.expires)))
+		} else {
+			a.schedule(u, time.Until(u.expires))
 		}
 	})
 }
@@ -319,6 +349,9 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		}
 		u = nil
 	}
+	if u != nil && u.retryRollback() != nil {
+		return uploadFailure(503, "rollback pending")
+	}
 	path, err := filepath.EvalSymlinks(m.Path)
 	if err != nil {
 		return uploadFailure(409, "invalid mount")
@@ -406,7 +439,11 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		if !s.scan.reservePublish() {
 			return uploadFailure(409, "scan busy")
 		}
-		defer s.scan.releasePublish()
+		defer func() {
+			if u.rollback == nil {
+				s.scan.releasePublish()
+			}
+		}()
 	}
 	if ctx.Err() != nil {
 		return uploadFailure(503, "request cancelled")
@@ -423,6 +460,11 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 			return uploadFailure(507, "staging failed")
 		}
 		if err = s.Store.Publish(ctx, dir, id, u.part, u.target, u.file, u.Size); err != nil {
+			if errors.Is(err, library.ErrRollbackPending) {
+				u.rollback = &s.scan
+				a.schedule(u, time.Minute)
+				return uploadFailure(503, "rollback pending")
+			}
 			if errors.Is(err, library.ErrReplacement) {
 				return uploadFailure(412, "verify the existing catalogue before importing")
 			}
