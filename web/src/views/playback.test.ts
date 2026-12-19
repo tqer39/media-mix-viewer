@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { clock, displayMode, snap, splitPercent } from "./playback";
 
 it("keeps both panes visible", () => {
@@ -22,8 +22,11 @@ it("collapses audio and keeps split inside the reader", () => {
 });
 
 it("provides a generated silent playback work in mock mode", async () => {
-  const { MockClient } = await import("../api/mock");
-  const client = new MockClient();
+  vi.stubEnv("MODE", "mock");
+  vi.resetModules();
+  const { clientFor, DEFAULT_SERVER } = await import("../servers");
+  vi.unstubAllEnvs();
+  const client = clientFor(DEFAULT_SERVER);
   const [work] = await client.listPlayback();
   if (!work) throw Error("missing demo work");
   const track = work.tracks[0];

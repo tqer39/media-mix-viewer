@@ -122,7 +122,7 @@ export function contentKey(serverId: string, bookId: string): string {
 }
 
 const clients = new Map<string, ApiClient>();
-const useMock = import.meta.env.VITE_MOCK === "1";
+const useMock = import.meta.env.MODE === "mock" || import.meta.env.VITE_MOCK === "1";
 
 export function clientFor(server: ServerConfig): ApiClient {
   let c = clients.get(server.id);
