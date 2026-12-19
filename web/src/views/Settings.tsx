@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { href } from "../router";
 import { clientFor, loadServers, newServerId, type ServerConfig, saveServers } from "../servers";
+import { readPreference, writePreference } from "./playback";
 import { ScanPanel } from "./ScanPanel";
 
 function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) => void }) {
@@ -75,8 +76,8 @@ export function Settings() {
         <input
           style={{ width: "auto" }}
           type="checkbox"
-          defaultChecked={localStorage.getItem("mmv.continue") !== "false"}
-          onChange={(e) => localStorage.setItem("mmv.continue", String(e.currentTarget.checked))}
+          defaultChecked={readPreference("continue", true)}
+          onChange={(e) => writePreference("continue", e.currentTarget.checked)}
         />{" "}
         リーダーを閉じても再生を続ける
       </label>

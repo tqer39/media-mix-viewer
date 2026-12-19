@@ -1,0 +1,190 @@
+import { render } from "preact";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DEFAULT_SERVER, saveServers } from "../servers";
+import { Dock } from "./Dock";
+import { readPreference, writePreference } from "./playback";
+
+const root = document.createElement("div");
+const work = {
+  id: "mix",
+  title: "Mix",
+  tracks: [
+    { id: "one", name: "1.mp4", mime: "video/mp4" },
+    { id: "two", name: "2.wav", mime: "audio/wav" },
+  ],
+};
+const reply = (value: unknown) => Response.json(value);
+const requests: RequestInit[] = [];
+let delay = "";
+let release: () => void;
+const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+  requests.push(init);
+  if (delay && url.endsWith(delay))
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  if (url.endsWith("ticket")) return reply({ url: "/stream" });
+  if (url.endsWith("position")) return reply({ trackId: "one", seconds: 0 });
+  return reply([work]);
+});
+const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+function button(name: string) {
+  const b = Array.from(root.querySelectorAll("button")).find(
+    (b) => (b.getAttribute("aria-label") || b.textContent?.trim()) === name,
+  );
+  if (!b) throw Error(name);
+  return b;
+}
+function video() {
+  return root.querySelector("video") as HTMLVideoElement;
+}
+async function begin() {
+  button("再生物を選ぶ").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("Mix"));
+  button("再生").click();
+  await tick();
+}
+beforeEach(() => {
+  requests.length = 0;
+  delay = "";
+  fetchMock.mockClear();
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  history.replaceState(null, "", "#/s/self/read/demo");
+  localStorage.clear();
+  saveServers([DEFAULT_SERVER]);
+  render(<Dock />, root);
+});
+afterEach(() => {
+  render(null, root);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+it.each(
+  [
+    [{ ...DEFAULT_SERVER, id: "other" }],
+    [{ ...DEFAULT_SERVER, baseUrl: "/other" }],
+    [{ ...DEFAULT_SERVER, token: crypto.randomUUID() }],
+  ].map((list) => ({ list })),
+)("releases media on removal or credential change $list", async ({ list }) => {
+  await begin();
+  expect(video().getAttribute("src")).toBe("/stream");
+  Object.defineProperty(video(), "readyState", { value: 2 });
+  delay = "position";
+  video().dispatchEvent(new Event("seeked"));
+  await tick();
+  const put = requests.at(-1);
+  saveServers(list);
+  await tick();
+  expect(put?.signal?.aborted).toBe(true);
+  expect(video().hasAttribute("src")).toBe(false);
+  expect(root.textContent).not.toContain("1.mp4");
+  const count = requests.length;
+  video().dispatchEvent(new Event("ended"));
+  video().dispatchEvent(new Event("seeked"));
+  release();
+  await tick();
+  expect(requests).toHaveLength(count);
+});
+it.each(["position", "ticket"])("cancels delayed %s on reader exit", async (path) => {
+  localStorage.setItem("mmv.continue", "false");
+  delay = path;
+  await begin();
+  location.hash = "#/";
+  await tick();
+  release();
+  await tick();
+  expect(video().hasAttribute("src")).toBe(false);
+  expect(video().play).not.toHaveBeenCalled();
+});
+it("ignores a ticket that arrives after the server was removed", async () => {
+  delay = "ticket";
+  await begin();
+  const ticket = requests.at(-1);
+  saveServers([{ ...DEFAULT_SERVER, id: "other" }]);
+  expect(ticket?.signal?.aborted).toBe(true);
+  release();
+  await tick();
+  expect(video().hasAttribute("src")).toBe(false);
+});
+it("renews an expired ticket before seeking past ten minutes", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "duration", { value: 720 });
+  el.dispatchEvent(new Event("loadedmetadata"));
+  await tick();
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 601000);
+  const slider = root.querySelector(".seek") as HTMLInputElement;
+  slider.value = "650";
+  slider.dispatchEvent(new Event("input"));
+  await tick();
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(2);
+  el.dispatchEvent(new Event("loadedmetadata"));
+  expect(el.currentTime).toBe(650);
+});
+it("syncs native volume and exposes floating controls to keyboard users", async () => {
+  await begin();
+  video().volume = 0.45;
+  video().dispatchEvent(new Event("volumechange"));
+  await tick();
+  expect(localStorage.getItem("mmv.volume")).toBe("0.45");
+  button("小窓").click();
+  await tick();
+  expect(video().tabIndex).toBe(0);
+});
+it("tolerates blocked preference storage", () => {
+  const blocked = () => {
+    throw new Error("disabled");
+  };
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+  expect(readPreference("continue", true)).toBe(true);
+  expect(() => writePreference("continue", false)).not.toThrow();
+});
+it("serializes saves and keeps the last seek", async () => {
+  await begin();
+  delay = "position";
+  Object.defineProperty(video(), "readyState", { value: 2 });
+  for (const n of [2, 9, 4]) {
+    video().currentTime = n;
+    video().dispatchEvent(new Event("seeked"));
+  }
+  await tick();
+  const saved = () =>
+    requests.filter((r) => r.method === "PUT").map((r) => JSON.parse(String(r.body)).seconds);
+  expect(saved()).toEqual([2]);
+  delay = "";
+  release();
+  await tick();
+  expect(saved()).toEqual([2, 4]);
+});
+it("measures a reversed vertical pane from the bottom", async () => {
+  vi.stubGlobal("innerWidth", 400);
+  vi.stubGlobal("innerHeight", 800);
+  await begin();
+  button("並べる").click();
+  await tick();
+  button("入れ替え").click();
+  await tick();
+  const divider = root.querySelector(".divider") as HTMLButtonElement;
+  divider.hasPointerCapture = () => true;
+  divider.dispatchEvent(new MouseEvent("pointermove", { clientY: 240 }));
+  await tick();
+  expect(localStorage.getItem("mmv.ratio")).toBe("70");
+  divider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+  await tick();
+  expect(localStorage.getItem("mmv.ratio")).toBe("65");
+  divider.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  await tick();
+  expect(localStorage.getItem("mmv.ratio")).toBe("50");
+});

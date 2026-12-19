@@ -20,6 +20,7 @@ import (
 
 const playbackSchema = `
 CREATE TABLE IF NOT EXISTS playback(id TEXT PRIMARY KEY,root TEXT NOT NULL,folder TEXT NOT NULL,title TEXT NOT NULL,tracks TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS playback_probe(root TEXT PRIMARY KEY,rel_path TEXT NOT NULL,size INTEGER NOT NULL,mtime_ns INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS playback_root ON playback(root);
 CREATE TABLE IF NOT EXISTS playback_position(work TEXT PRIMARY KEY,track TEXT NOT NULL,seconds REAL NOT NULL);
 `
@@ -52,6 +53,10 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		return res, ErrUnavailable
 	}
 	defer func() { _ = dir.Close() }()
+	before, err := dir.Stat(".")
+	if err != nil {
+		return res, ErrUnavailable
+	}
 	identity, err := fsid.RootID(dir)
 	if err != nil {
 		return res, ErrUnavailable
@@ -65,6 +70,8 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		return res, ErrReplacement
 	}
 	folders := map[string][]Track{}
+	var probe string
+	var info fs.FileInfo
 	err = fs.WalkDir(dir.FS(), ".", func(rel string, d fs.DirEntry, e error) error {
 		if e != nil {
 			return e
@@ -72,6 +79,7 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		pulse(res)
 		if strings.HasPrefix(d.Name(), ".") && rel != "." {
 			if d.IsDir() {
 				return fs.SkipDir
@@ -85,13 +93,24 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		if !ok {
 			return nil
 		}
+		if probe == "" {
+			info, e = d.Info()
+			if e != nil {
+				return e
+			}
+			probe = rel
+		}
 		folder := path.Dir(rel)
 		folders[folder] = append(folders[folder], Track{playbackID(m.ID, rel), d.Name(), mime})
-		pulse(res)
 		return nil
 	})
 	if err != nil {
 		return res, ErrIncomplete
+	}
+	// The open handle can outlive a disconnected or replaced mount.
+	after, err := os.Stat(m.Path)
+	if err != nil || !os.SameFile(before, after) {
+		return res, ErrUnavailable
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -115,6 +134,16 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
+		return res, err
+	}
+	// Do not pin an empty placeholder or reconcile against one, even on reset.
+	if len(folders) == 0 {
+		if len(known) > 0 {
+			return res, ErrReplacement
+		}
+		return res, nil
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO playback_probe VALUES(?,?,?,?)", m.ID, probe, info.Size(), info.ModTime().UnixNano()); err != nil {
 		return res, err
 	}
 	if !reset && len(known) > 0 && !overlap {

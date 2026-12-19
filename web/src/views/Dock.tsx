@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useRoute } from "../router";
-import { loadServers, type ServerConfig } from "../servers";
+import { loadServers, type ServerConfig, serversChanged } from "../servers";
 import {
   clock,
   displayMode,
@@ -9,25 +9,22 @@ import {
   media,
   originOf,
   type Position,
+  PositionWriter,
+  readPreference,
   snap,
   splitPercent,
   type Work,
+  writePreference,
 } from "./playback";
 import "./dock.css";
 
 function usePreference<T>(key: string, initial: T) {
-  const [value, set] = useState<T>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(`mmv.${key}`) ?? "null") ?? initial;
-    } catch {
-      return initial;
-    }
-  });
+  const [value, set] = useState<T>(() => readPreference(key, initial));
   return [
     value,
     (next: T) => {
       set(next);
-      localStorage.setItem(`mmv.${key}`, JSON.stringify(next));
+      writePreference(key, next);
     },
   ] as const;
 }
@@ -86,14 +83,79 @@ export function Dock() {
   const split = display === "split";
   const drag = useRef<{ x: number; y: number } | undefined>(undefined);
   const lastTap = useRef(0);
-  const servers = loadServers();
+  const [servers, setServers] = useState(loadServers);
   const [serverId, choose] = useState("");
   const server =
     servers.find((s) => s.id === serverId) ??
     servers.find((s) => "serverId" in route && s.id === route.serverId) ??
     servers[0];
-  useEffect(() => {
-    if (wasReading.current && !reading && localStorage.getItem("mmv.continue") === "false") {
+  const connections = useRef(
+    new Map<
+      string,
+      { server: ServerConfig; controller: AbortController; writer: PositionWriter }
+    >(),
+  );
+  function same(a: ServerConfig, b: ServerConfig) {
+    return a.id === b.id && a.token === b.token && a.baseUrl === b.baseUrl;
+  }
+  function connection(s: ServerConfig) {
+    if (!loadServers().some((v) => same(s, v))) return;
+    let entry = connections.current.get(s.id);
+    if (!entry) {
+      const controller = new AbortController();
+      entry = { server: s, controller, writer: new PositionWriter(s, controller.signal) };
+      connections.current.set(s.id, entry);
+    }
+    return same(s, entry.server) ? entry : undefined;
+  }
+  useLayoutEffect(() => {
+    const refresh = (event: Event) => {
+      if (event instanceof StorageEvent && event.key !== null && event.key !== "mmv.servers")
+        return;
+      const next = loadServers();
+      const removed = (s: ServerConfig) => !next.some((v) => same(s, v));
+      for (const [id, entry] of connections.current) {
+        if (removed(entry.server)) {
+          entry.controller.abort();
+          connections.current.delete(id);
+        }
+      }
+      if (item && removed(item.server)) {
+        autoplay.current = false;
+        const el = player.current;
+        el?.pause();
+        el?.removeAttribute("src");
+        el?.load();
+        current(undefined);
+        playState(false);
+        time(0);
+        length(0);
+        fail("");
+      }
+      if (selected && removed(selected.server)) {
+        select(undefined);
+        open(null);
+      }
+      if (server && removed(server)) list([]);
+      setServers(next);
+    };
+    addEventListener(serversChanged, refresh);
+    addEventListener("storage", refresh);
+    return () => {
+      removeEventListener(serversChanged, refresh);
+      removeEventListener("storage", refresh);
+    };
+  }, [item, selected, server]);
+  useEffect(
+    () => () => {
+      for (const c of connections.current.values()) c.controller.abort();
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (wasReading.current && !reading && !readPreference("continue", true)) {
+      sequence.current++;
       autoplay.current = false;
       player.current?.pause();
     }
@@ -107,12 +169,14 @@ export function Dock() {
     let live = true;
     list([]);
     fail("");
-    media<Work[]>(server)
+    const signal = connection(server)?.controller.signal;
+    if (!signal) return;
+    media<Work[]>(server, "", "GET", undefined, signal)
       .then((data) => {
-        if (live) list(data);
+        if (live && !signal.aborted) list(data);
       })
       .catch(() => {
-        if (live) fail("再生物を取得できません。接続先を確認してください。");
+        if (live && !signal.aborted) fail("再生物を取得できません。接続先を確認してください。");
       });
     return () => {
       live = false;
@@ -122,10 +186,12 @@ export function Dock() {
     const el = player.current;
     if (!item || !el?.readyState || el.error) return;
     lastSave.current = Date.now();
-    media(item.server, `/${item.work.id}/position`, "PUT", {
-      trackId: item.track.id,
-      seconds: el.currentTime,
-    }).catch(() => fail("再生位置を保存できません"));
+    connection(item.server)
+      ?.writer.save(item.work.id, {
+        trackId: item.track.id,
+        seconds: el.currentTime,
+      })
+      .catch(() => fail("再生位置を保存できません"));
   }
   useEffect(() => {
     addEventListener("pagehide", save);
@@ -135,14 +201,17 @@ export function Dock() {
     const request = ++sequence.current;
     fail("");
     const el = player.current;
-    if (!el) return;
+    const signal = connection(next.server)?.controller.signal;
+    if (!el || !signal) return;
     try {
       const ticket = await media<{ url: string }>(
         next.server,
         `/${next.work.id}/${next.track.id}/ticket`,
         "POST",
+        undefined,
+        signal,
       );
-      if (sequence.current !== request) return;
+      if (signal.aborted || sequence.current !== request) return;
       save();
       el.pause();
       issued.current = Date.now();
@@ -156,20 +225,22 @@ export function Dock() {
       el.src = originOf(next.server) + ticket.url;
       el.load();
     } catch {
-      if (sequence.current === request) fail("再生を開始できません");
+      if (!signal.aborted && sequence.current === request) fail("再生を開始できません");
     }
   }
   async function continueWork(s: ServerConfig, w: Work) {
+    const signal = connection(s)?.controller.signal;
+    if (!signal) return;
     const request = ++sequence.current;
     try {
-      const pos = await media<Position>(s, `/${w.id}/position`);
-      if (sequence.current !== request) return;
+      const pos = await media<Position>(s, `/${w.id}/position`, "GET", undefined, signal);
+      if (signal.aborted || sequence.current !== request) return;
       const track =
         w.tracks.find((t) => t.id === pos.trackId && t.mime) || w.tracks.find((t) => t.mime);
       if (track)
         void start({ server: s, work: w, track }, track.id === pos.trackId ? pos.seconds : 0);
     } catch {
-      fail("再生位置を取得できません");
+      if (!signal.aborted && sequence.current === request) fail("再生位置を取得できません");
     }
   }
   function move(delta: number) {
@@ -186,7 +257,7 @@ export function Dock() {
       return;
     }
     if (el.error || Date.now() - issued.current > 570000) {
-      void start(item, el.ended ? 0 : seconds);
+      void start(item, el.ended ? 0 : el.currentTime);
       return;
     }
     void el.play().catch(() => fail("再生できません"));
@@ -207,7 +278,21 @@ export function Dock() {
       {split && (
         <button
           type="button"
-          aria-label="分割幅"
+          aria-label={`動画の表示割合 ${Math.round(ratio)}%`}
+          onKeyDown={(e) => {
+            const vertical = innerHeight >= innerWidth;
+            const positive = vertical ? "ArrowDown" : "ArrowRight";
+            const negative = vertical ? "ArrowUp" : "ArrowLeft";
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setRatio(50);
+              return;
+            }
+            if (e.key !== positive && e.key !== negative) return;
+            e.preventDefault();
+            const direction = vertical !== reverse ? 1 : -1;
+            setRatio(splitPercent(ratio + direction * (e.key === positive ? 5 : -5)));
+          }}
           class="divider"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -218,8 +303,10 @@ export function Dock() {
           onPointerMove={(e) => {
             if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
             const pct =
-              innerHeight > innerWidth
-                ? e.clientY / innerHeight
+              innerHeight >= innerWidth
+                ? reverse
+                  ? 1 - e.clientY / innerHeight
+                  : e.clientY / innerHeight
                 : reverse
                   ? e.clientX / innerWidth
                   : 1 - e.clientX / innerWidth;
@@ -232,6 +319,8 @@ export function Dock() {
       <video
         ref={player}
         playsInline
+        tabIndex={floating ? 0 : undefined}
+        onVolumeChange={(e) => setVolume(e.currentTarget.volume)}
         class={video ? "movie" : "sound"}
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
@@ -243,6 +332,7 @@ export function Dock() {
           length(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)
         }
         onPlay={() => {
+          autoplay.current = true;
           playState(true);
           fail("");
         }}
@@ -255,9 +345,12 @@ export function Dock() {
           if (!e.currentTarget.paused && Date.now() - lastSave.current > 5000) save();
         }}
         onSeeked={save}
-        onEnded={() => move(1)}
-        onError={() => {
-          if (item && Date.now() - issued.current > 540000) void start(item, seconds, playing);
+        onEnded={() => {
+          if (autoplay.current) move(1);
+        }}
+        onError={(e) => {
+          if (item && Date.now() - issued.current > 540000)
+            void start(item, e.currentTarget.currentTime, autoplay.current && playing);
           else fail("未対応の形式、または読み込みエラー");
         }}
         onPointerDown={(e) => {
@@ -326,7 +419,12 @@ export function Dock() {
               step="0.1"
               value={seconds}
               onInput={(e) => {
-                if (player.current) player.current.currentTime = Number(e.currentTarget.value);
+                const el = player.current;
+                if (!el) return;
+                const target = Number(e.currentTarget.value);
+                if (Date.now() - issued.current > 570000) {
+                  void start(item, target, !el.paused);
+                } else el.currentTime = target;
               }}
             />
             <small>
@@ -351,7 +449,7 @@ export function Dock() {
                 )}
                 {split && (
                   <button type="button" onClick={() => setReverse(!reverse)}>
-                    左右入替
+                    入れ替え
                   </button>
                 )}
                 {!floating && (

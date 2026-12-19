@@ -161,6 +161,9 @@ body:has(.dock.split.reverse) .reader {
     width: 100%;
     height: var(--ratio);
   }
+  .dock.split.reverse {
+    inset: auto 0 0;
+  }
   .dock.split .divider,
   .dock.split.reverse .divider {
     inset: auto 0 -6px;
@@ -169,9 +172,14 @@ body:has(.dock.split.reverse) .reader {
     min-height: 0;
     cursor: row-resize;
   }
-  body:has(.dock.split) .reader,
-  body:has(.dock.split.reverse) .reader {
+  .dock.split.reverse .divider {
+    inset: -6px 0 auto;
+  }
+  body:has(.dock.split) .reader {
     inset: var(--video-width) 0 0;
+  }
+  body:has(.dock.split.reverse) .reader {
+    inset: 0 0 var(--video-width);
   }
 }
 .dock.float {
@@ -222,7 +230,9 @@ body:has(.dock.split.reverse) .reader {
   overflow: auto;
   display: none;
 }
-.dock.float.visible .controls {
+.dock.float.visible .controls,
+.dock.float:has(video:focus-visible) .controls,
+.dock.float:has(.controls :focus-visible) .controls {
   display: flex;
 }
 @media (hover: hover) {

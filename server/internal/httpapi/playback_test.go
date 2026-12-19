@@ -34,6 +34,9 @@ func TestPlaybackRange(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	if h.server.mountSpace(t.Context(), "test", root) == nil {
+		t.Fatal("missing media capacity")
+	}
 	h.auth = token
 	works := decodeJSON[[]library.Work](t, h.do("GET", mediaPath, nil))
 	if len(works) != 1 {
@@ -64,5 +67,11 @@ func TestPlaybackRange(t *testing.T) {
 		} else if w.Code != 401 {
 			t.Fatal(w.Code)
 		}
+	}
+	if err := os.Remove(filepath.Join(root, "sample.wav")); err != nil {
+		t.Fatal(err)
+	}
+	if h.server.mountSpace(t.Context(), "test", root) != nil {
+		t.Fatal("unverified capacity")
 	}
 }

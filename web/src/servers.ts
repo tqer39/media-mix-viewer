@@ -41,9 +41,12 @@ export function loadServers(): ServerConfig[] {
   }
 }
 
+export const serversChanged = "mmv:servers-changed";
+
 export function saveServers(list: ServerConfig[]): void {
   storage()?.setItem(STORAGE_KEY, JSON.stringify(list));
   clients.clear();
+  globalThis.dispatchEvent(new Event(serversChanged));
 }
 
 export function newServerId(): string {
