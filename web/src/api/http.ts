@@ -1,4 +1,4 @@
-import type { paths } from "./schema.gen";
+import type { components, paths } from "./schema.gen";
 import {
   type ApiClient,
   ApiError,
@@ -114,6 +114,45 @@ export class HttpClient implements ApiClient {
       "/api/v1/books/{bookId}/segments/{segmentId}",
       { bookId, segmentId },
       { method: "DELETE" },
+    );
+  }
+  listGroups() {
+    return this.json<components["schemas"]["Group"][]>("/api/v1/groups");
+  }
+  memberships(bookId: string) {
+    return this.json<components["schemas"]["Membership"][]>("/api/v1/books/{bookId}/groups", {
+      bookId,
+    });
+  }
+  groupBooks(groupId: string) {
+    return this.json<components["schemas"]["BookSummary"][]>("/api/v1/groups/{groupId}/books", {
+      groupId,
+    });
+  }
+  async saveGroup(input: components["schemas"]["GroupInput"], groupId?: string) {
+    const res = await this.request(
+      groupId ? "/api/v1/groups/{groupId}" : "/api/v1/groups",
+      { groupId: groupId ?? "" },
+      {
+        method: groupId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(groupId ? { name: input.name } : input),
+      },
+    );
+    return groupId ?? ((await res.json()) as components["schemas"]["Group"]).id;
+  }
+  async deleteGroup(groupId: string) {
+    await this.request("/api/v1/groups/{groupId}", { groupId }, { method: "DELETE" });
+  }
+  async editMember(groupId: string, input: components["schemas"]["MemberEdit"]) {
+    await this.request(
+      "/api/v1/groups/{groupId}/books",
+      { groupId },
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      },
     );
   }
   getScanStatus() {

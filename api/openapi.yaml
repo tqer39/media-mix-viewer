@@ -20,6 +20,160 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /api/v1/groups:
+    get:
+      operationId: listGroups
+      summary: List tags and ordered collections
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    post:
+      operationId: createGroup
+      summary: Create a tag or collection (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupInput'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Administrator token required
+  /api/v1/groups/{groupId}:
+    parameters:
+    - name: groupId
+      required: true
+      in: path
+      schema:
+        type: string
+    put:
+      operationId: renameGroup
+      summary: Rename a tag or collection (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupName'
+      responses:
+        '204':
+          description: Updated
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Administrator token required
+    delete:
+      operationId: deleteGroup
+      summary: Delete the group and its memberships (administrator only)
+      responses:
+        '204':
+          description: Updated
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Administrator token required
+  /api/v1/groups/{groupId}/books:
+    parameters:
+    - name: groupId
+      required: true
+      in: path
+      schema:
+        type: string
+    get:
+      operationId: listGroupBooks
+      summary: Filter books by book or segment tag, or list a collection in reading order
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BookSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    put:
+      operationId: editMember
+      summary: Add or remove a book or segment, or move a collection book one place (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberEdit'
+      responses:
+        '204':
+          description: Updated
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Administrator token required
+  /api/v1/books/{bookId}/groups:
+    parameters:
+    - name: bookId
+      required: true
+      in: path
+      schema:
+        type: string
+    get:
+      operationId: listMemberships
+      summary: List memberships of this book and its segments
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Membership'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /healthz:
     get:
       operationId: healthz
@@ -459,6 +613,71 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    Group:
+      type: object
+      required:
+      - id
+      - name
+      - kind
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          enum:
+          - tag
+          - collection
+    GroupInput:
+      type: object
+      required:
+      - name
+      - kind
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+          enum:
+          - tag
+          - collection
+    GroupName:
+      type: object
+      required:
+      - name
+      properties:
+        name:
+          type: string
+    Membership:
+      description: An empty segmentId denotes membership of the whole book.
+      type: object
+      required:
+      - groupId
+      - segmentId
+      properties:
+        groupId:
+          type: string
+        segmentId:
+          type: string
+    MemberEdit:
+      description: Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down.
+      type: object
+      required:
+      - bookId
+      - action
+      properties:
+        bookId:
+          type: string
+        action:
+          type: string
+          enum:
+          - add
+          - remove
+          - up
+          - down
+        segmentId:
+          type: string
     Error:
       type: object
       additionalProperties: false
