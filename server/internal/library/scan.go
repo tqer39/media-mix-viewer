@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -38,15 +39,21 @@ type existing struct {
 // Scan walks root for .cbz files and brings the catalogue in line with it. Archives
 // whose size and mtime are unchanged are skipped; the archives are only read.
 func Scan(ctx context.Context, db *sql.DB, root string, log *slog.Logger) (ScanResult, error) {
-	return ScanWithProgress(ctx, db, root, log, nil)
+	return scanRoot(ctx, db, RootLibrary, root, log, nil, ScanResult{})
 }
 
-// ScanWithProgress is Scan, calling onProgress (when not nil) with the running
-// totals before each archive is looked at.
-func ScanWithProgress(ctx context.Context, db *sql.DB, root string, log *slog.Logger, onProgress func(ScanResult)) (ScanResult, error) {
-	var res ScanResult
+func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger, onProgress func(ScanResult), res ScanResult) (ScanResult, error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return res, err
+	}
+	defer func() { _ = dir.Close() }()
+	before, err := dir.Stat(".")
+	if err != nil {
+		return res, err
+	}
 	known := map[string]existing{}
-	rows, err := db.QueryContext(ctx, `SELECT id, rel_path, size, mtime_ns FROM books WHERE root = ?`, RootLibrary)
+	rows, err := db.QueryContext(ctx, `SELECT id, rel_path, size, mtime_ns FROM books WHERE root = ?`, id)
 	if err != nil {
 		return res, err
 	}
@@ -64,35 +71,44 @@ func ScanWithProgress(ctx context.Context, db *sql.DB, root string, log *slog.Lo
 		return res, err
 	}
 
+	// Check before writing: indexing an unrelated volume would otherwise
+	// manufacture a matching path on the next scan.
+	overlap := len(known) == 0
+	for rel := range known {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		if info, err := dir.Lstat(filepath.FromSlash(rel)); err == nil && info.Mode().IsRegular() {
+			overlap = true
+			break
+		}
+	}
+	if !overlap {
+		return res, errors.New("no previously indexed archives found")
+	}
+
 	seen := map[string]bool{}
 	start := time.Now()
 	lastReport := start
-	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	walkErr := fs.WalkDir(dir.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
-			rel, _ := filepath.Rel(root, p)
-			log.Warn("scan: cannot read", "path", filepath.ToSlash(rel), "err", err)
-			if d != nil && d.IsDir() && p != root {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		if strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
-		}
-		if d.IsDir() {
-			if p != root && strings.HasPrefix(d.Name(), ".") {
-				return fs.SkipDir
-			}
+		if !d.Type().IsRegular() || !strings.EqualFold(path.Ext(rel), ".cbz") {
 			return nil
 		}
-		if !strings.EqualFold(filepath.Ext(d.Name()), ".cbz") || strings.HasPrefix(d.Name(), ".") {
-			return nil
-		}
-		relOS, err := filepath.Rel(root, p)
-		if err != nil {
-			return nil
-		}
-		rel := filepath.ToSlash(relOS)
 		seen[rel] = true
 		if onProgress != nil {
 			onProgress(res)
@@ -113,7 +129,7 @@ func ScanWithProgress(ctx context.Context, db *sql.DB, root string, log *slog.Lo
 			res.Unchanged++
 			return nil
 		}
-		if err := indexBook(ctx, db, p, rel, info.Size(), info.ModTime().UnixNano()); err != nil {
+		if err := indexBook(ctx, db, dir, id, rel, info.Size(), info.ModTime().UnixNano()); err != nil {
 			log.Warn("scan: cannot index archive", "path", rel, "err", err)
 			res.Failed++
 			return nil
@@ -129,6 +145,12 @@ func ScanWithProgress(ctx context.Context, db *sql.DB, root string, log *slog.Lo
 		return res, walkErr
 	}
 
+	// An unmounted volume can leave an empty directory behind. Never
+	// interpret a missing or replaced catalogue as a request to erase it.
+	after, err := os.Stat(root)
+	if err != nil || !os.SameFile(before, after) || (len(known) > 0 && len(seen) == 0) {
+		return res, errors.New("mount changed")
+	}
 	for rel, e := range known {
 		if seen[rel] {
 			continue
@@ -138,7 +160,7 @@ func ScanWithProgress(ctx context.Context, db *sql.DB, root string, log *slog.Lo
 		}
 		res.Removed++
 	}
-	_, err = db.ExecContext(ctx, `DELETE FROM series WHERE id NOT IN (SELECT DISTINCT series_id FROM books)`)
+	_, err = db.ExecContext(ctx, `DELETE FROM series WHERE root=? AND id NOT IN (SELECT DISTINCT series_id FROM books WHERE root=?)`, id, id)
 	return res, err
 }
 
@@ -147,9 +169,14 @@ type pageRow struct {
 	width, height int
 }
 
-func indexBook(ctx context.Context, db *sql.DB, absPath, rel string, size, mtimeNs int64) error {
+func indexBook(ctx context.Context, db *sql.DB, dir *os.Root, id, rel string, size, mtimeNs int64) error {
 	var pages []pageRow
-	err := archive.Walk(absPath, func(p archive.PageEntry, r io.Reader) error {
+	file, err := dir.Open(filepath.FromSlash(rel))
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	err = archive.WalkFile(file, func(p archive.PageEntry, r io.Reader) error {
 		w, h, err := imaging.Size(r)
 		if err != nil {
 			w, h = 0, 0 // unreadable page: keep it, the reader shows it as a single page
@@ -169,8 +196,8 @@ func indexBook(ctx context.Context, db *sql.DB, absPath, rel string, size, mtime
 	if seriesTitle == "" {
 		seriesTitle = "/"
 	}
-	seriesID := ID("series", RootLibrary, seriesRel)
-	bookID := ID("book", RootLibrary, rel)
+	seriesID := ID("series", id, seriesRel)
+	bookID := ID("book", id, rel)
 	title := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
 
 	tx, err := db.BeginTx(ctx, nil)
@@ -180,7 +207,7 @@ func indexBook(ctx context.Context, db *sql.DB, absPath, rel string, size, mtime
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO series (id, root, rel_path, title) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
-		seriesID, RootLibrary, seriesRel, seriesTitle); err != nil {
+		seriesID, id, seriesRel, seriesTitle); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -188,7 +215,7 @@ func indexBook(ctx context.Context, db *sql.DB, absPath, rel string, size, mtime
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET size = excluded.size, mtime_ns = excluded.mtime_ns,
 		  page_count = excluded.page_count, title = excluded.title`,
-		bookID, seriesID, RootLibrary, rel, title, size, mtimeNs, len(pages)); err != nil {
+		bookID, seriesID, id, rel, title, size, mtimeNs, len(pages)); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM pages WHERE book_id = ?`, bookID); err != nil {

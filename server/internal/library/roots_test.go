@@ -1,0 +1,119 @@
+package library
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
+)
+
+func TestAddRootAndDisconnect(t *testing.T) {
+	s, root := setup(t)
+	scan(t, s)
+	ctx := context.Background()
+	id := ID("book", RootLibrary, "loose.cbz")
+	if err := s.SaveProgress(ctx, id, 0, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSettings(ctx, id, BookSettings{Shift: true, SinglePages: []int{0}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateSegment(ctx, id, SegmentInput{Title: "Chapter"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// Reopen the pre-mount schema with real progress, segments and settings.
+	if _, err := s.DB.Exec(`DROP VIEW visible_books; DROP VIEW visible_series; DROP TABLE mounts`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(filepath.Join(filepath.Dir(root), "state", "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s.DB = db
+	other := t.TempDir()
+	testcbz.Write(t, filepath.Join(other, "loose.cbz"), testcbz.Mixed())
+	s.Extra = []config.Mount{{ID: "second", Name: "Second", Path: other}}
+	if err := s.ConfigureMounts(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Register(ctx, "second", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConfigureMounts(); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.ScanRoots(ctx, "", quiet, nil)
+	if err != nil || res.Added != 1 || res.Unchanged != 3 {
+		t.Fatal(res, err)
+	}
+	second := ID("book", "second", "loose.cbz")
+	abs, _, _, err := s.OpenPage(ctx, second, 2)
+	if err != nil || abs.Name() != filepath.Join(other, "loose.cbz") {
+		t.Fatal(abs, err)
+	}
+	abs.Close()
+	if err := os.Rename(root, root+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		res, err = s.ScanRoots(ctx, "", quiet, nil)
+		if err == nil || res.Removed != 0 || res.Unchanged != 1 {
+			t.Fatal(res, err)
+		}
+		b, err := s.GetBook(ctx, id)
+		if err != nil || b.Progress == nil || !b.Progress.Completed || len(b.Segments) != 1 || !b.Settings.Shift || len(b.Settings.SinglePages) != 1 {
+			t.Fatal(b, err)
+		}
+		if i == 0 {
+			if err := os.Mkdir(root, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.Register(ctx, "second", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetBook(ctx, second); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	s.Extra = nil
+	if _, _, _, err := s.OpenPage(ctx, second, 0); err == nil {
+		t.Fatal("unregistered root accepted")
+	}
+}
+
+func TestArchiveEscape(t *testing.T) {
+	s, root := setup(t)
+	scan(t, s)
+	outside := filepath.Join(t.TempDir(), "outside.cbz")
+	testcbz.Write(t, outside, testcbz.Mixed())
+	id := ID("book", RootLibrary, "loose.cbz")
+	if _, err := s.DB.Exec(`UPDATE books SET rel_path='../outside.cbz' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.OpenPage(t.Context(), id, 0); err == nil {
+		t.Fatal("escaped root")
+	}
+	link := filepath.Join(root, "link.cbz")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skip(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE books SET rel_path='link.cbz' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.OpenPage(t.Context(), id, 0); err == nil {
+		t.Fatal("escaped via link")
+	}
+	if res := scan(t, s); res.Updated != 0 || res.Added != 1 {
+		t.Fatal(res)
+	}
+}

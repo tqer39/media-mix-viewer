@@ -6,9 +6,12 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -26,9 +29,18 @@ func (f ImageFormat) MediaType() string {
 	return "image/" + string(f)
 }
 
+// Mount is a server-approved read-only directory.
+type Mount struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
 // Settings holds every runtime setting.
 type Settings struct {
 	LibraryDir     string
+	Mounts         []Mount
+	AdminToken     string
 	DBPath         string
 	CacheDir       string
 	StaticDir      string
@@ -93,6 +105,39 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 	s.APIToken = get("MMV_API_TOKEN", "")
 	if s.APIToken != "" && len(s.APIToken) < 16 {
 		errs = append(errs, errors.New("MMV_API_TOKEN must be at least 16 characters"))
+	}
+	s.AdminToken = get("MMV_ADMIN_TOKEN", "")
+	if s.AdminToken != "" && (len(s.AdminToken) < 16 || strings.TrimSpace(s.AdminToken) != s.AdminToken || strings.TrimSpace(s.APIToken) == s.AdminToken) {
+		errs = append(errs, errors.New("MMV_ADMIN_TOKEN must be distinct, trimmed and at least 16 characters"))
+	}
+	if raw := get("MMV_MOUNTS", ""); raw != "" {
+		if json.Unmarshal([]byte(raw), &s.Mounts) != nil || s.Mounts == nil {
+			return Settings{}, errors.New("MMV_MOUNTS must be a JSON array")
+		}
+		if len(s.Mounts) > 0 && s.AdminToken == "" {
+			return Settings{}, errors.New("MMV_MOUNTS requires MMV_ADMIN_TOKEN")
+		}
+		valid := regexp.MustCompile("^[a-z][a-z0-9_-]{0,63}$")
+		ids := map[string]bool{"library": true}
+		first, err := filepath.Abs(s.LibraryDir)
+		if err != nil {
+			return Settings{}, err
+		}
+		paths := []string{first}
+		for _, m := range s.Mounts {
+			if !valid.MatchString(m.ID) || ids[m.ID] || strings.TrimSpace(m.Name) == "" || strings.ContainsAny(m.Name, "/\\") || !filepath.IsAbs(m.Path) || filepath.Clean(m.Path) != filepath.FromSlash(m.Path) {
+				return Settings{}, errors.New("invalid or duplicate MMV_MOUNTS entry")
+			}
+			for _, other := range paths {
+				a, e1 := filepath.Rel(other, m.Path)
+				b, e2 := filepath.Rel(m.Path, other)
+				if (e1 == nil && filepath.IsLocal(a)) || (e2 == nil && filepath.IsLocal(b)) {
+					return Settings{}, errors.New("mounts must not overlap")
+				}
+			}
+			ids[m.ID] = true
+			paths = append(paths, m.Path)
+		}
 	}
 	for _, o := range strings.Split(get("MMV_CORS_ORIGINS", ""), ",") {
 		o = strings.TrimRight(strings.TrimSpace(o), "/")

@@ -241,6 +241,12 @@ export class MockClient implements ApiClient {
     return this.scan;
   }
 
+  async listMounts() {
+    return [];
+  }
+  async registerMount(): Promise<void> {
+    throw new Error("No mock mounts");
+  }
   async startScan(): Promise<void> {
     await this.wait();
     const now = new Date().toISOString();

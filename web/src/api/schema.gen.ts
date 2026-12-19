@@ -215,6 +215,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/mounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List registered mounts and available bytes (administrator only) */
+    get: operations["listMounts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/mounts/{mountId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Register or hide an additional allowed mount (administrator only) */
+    put: operations["registerMount"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/mounts/{mountId}/scan": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Scan one registered mount (administrator only) */
+    post: operations["scanMount"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/scan": {
     parameters: {
       query?: never;
@@ -225,7 +276,7 @@ export interface paths {
     /** State of the current or last library scan */
     get: operations["getScanStatus"];
     put?: never;
-    /** Rescan the library in the background */
+    /** Rescan all mounts (administrator or legacy single-library mode) */
     post: operations["startScan"];
     delete?: never;
     options?: never;
@@ -257,6 +308,8 @@ export interface components {
       endPage: number;
     };
     ScanStatus: {
+      admin?: boolean;
+      canScan?: boolean;
       running: boolean;
       /** Format: date-time */
       startedAt: string | null;
@@ -277,7 +330,18 @@ export interface components {
       /** @description Why the last scan stopped, when it failed as a whole */
       error: string | null;
     };
+    Mount: {
+      enabled: boolean;
+      id: string;
+      name: string;
+      /**
+       * Format: int64
+       * @description Available bytes or null when unavailable
+       */
+      freeBytes: number | null;
+    };
     SeriesSummary: {
+      mountName?: string;
       id: string;
       /** @description Folder name relative to the library root */
       title: string;
@@ -743,6 +807,117 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
     };
   };
+  listMounts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Server-configured mounts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Mount"][];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  registerMount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          enabled: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Registration saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid registration */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unknown or fixed mount */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  scanMount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Scan started or already running */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unknown mount */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   getScanStatus: {
     parameters: {
       query?: never;
@@ -781,6 +956,13 @@ export interface operations {
         content?: never;
       };
       401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
 }

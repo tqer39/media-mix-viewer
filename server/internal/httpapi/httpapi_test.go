@@ -31,6 +31,7 @@ type harness struct {
 	t      *testing.T
 	h      http.Handler
 	router routers.Router
+	auth   string
 	seen   map[string]bool
 }
 
@@ -68,7 +69,7 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 	t.Cleanup(func() { db.Close() })
 	srv := &Server{
 		Settings: settings,
-		Store:    &library.Store{DB: db, Root: root},
+		Store:    &library.Store{DB: db, Root: root, Extra: settings.Mounts},
 		Renderer: imaging.NewRenderer(filepath.Join(dir, "cache"), settings.ImageFormat, 60),
 		UI: fstest.MapFS{
 			"index.html":    {Data: []byte("<!doctype html><title>ui</title>")},
@@ -76,6 +77,9 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 		},
 		Log: slog.New(slog.NewTextHandler(logTo, nil)),
 		Now: func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) },
+	}
+	if err := srv.Store.ConfigureMounts(); err != nil {
+		t.Fatal(err)
 	}
 	srv.Scan(context.Background())
 
@@ -91,7 +95,7 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &harness{t: t, h: srv.Handler(), router: router, seen: map[string]bool{}}
+	return &harness{auth: token, t: t, h: srv.Handler(), router: router, seen: map[string]bool{}}
 }
 
 // do sends a request with the token and checks both request and response against
@@ -103,7 +107,7 @@ func (h *harness) do(method, path string, body any) *httptest.ResponseRecorder {
 		raw, _ = json.Marshal(body)
 	}
 	req := httptest.NewRequest(method, path, bytes.NewReader(raw))
-	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Authorization", "Bearer "+h.auth)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -368,5 +372,83 @@ func TestBrokenPagesAndLogs(t *testing.T) {
 	}
 	if out := logs.String(); !strings.Contains(out, `msg="cannot render page" path=series-b/mixed.cbz page=1 entry=02.png`) {
 		t.Fatalf("render warning should name the archive and page: %s", out)
+	}
+}
+
+func TestMountPermissionsAndBrowsing(t *testing.T) {
+	const admin = "admin-test-0123456789"
+	other := t.TempDir()
+	testcbz.Write(t, filepath.Join(other, "series-a", "vol 1.cbz"), testcbz.Mixed()[:1])
+	h := newHarness(t, func(s *config.Settings) {
+		s.AdminToken = admin
+		s.Mounts = []config.Mount{{ID: "extra", Name: "Other", Path: other}, {ID: "offline", Name: "Offline", Path: filepath.Join(other, "missing")}}
+	})
+	const mounts = "/api/v1/admin/mounts"
+	for _, req := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", mounts, nil}, {"POST", mounts + "/extra/scan", nil}, {"PUT", mounts + "/extra", map[string]bool{"enabled": true}}, {"POST", "/api/v1/scan", nil},
+	} {
+		r := h.do(req.method, req.path, req.body)
+		if r.Code != 403 || strings.Contains(r.Body.String(), "freeBytes") {
+			t.Fatal(r.Code, r.Body)
+		}
+	}
+	h.auth = admin
+	list := decodeJSON[[]mountStatus](t, h.do("GET", mounts, nil))
+	if len(list) != 3 || list[1].Enabled || list[1].FreeBytes == nil || list[2].FreeBytes != nil {
+		t.Fatal(list)
+	}
+	enable := map[string]bool{"enabled": true}
+	for _, id := range []string{"library", "unknown"} {
+		if h.do("PUT", mounts+"/"+id, enable).Code != 404 {
+			t.Fatal(id)
+		}
+	}
+	if h.do("PUT", mounts+"/extra", enable).Code != 204 || h.do("POST", mounts+"/extra/scan", nil).Code != 202 {
+		t.Fatal("registration or scan failed")
+	}
+	h.auth = token
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		r := h.do("GET", "/api/v1/scan", nil)
+		st := decodeJSON[ScanStatus](t, r)
+		if st.Admin || st.CanScan || strings.Contains(r.Body.String(), "freeBytes") {
+			t.Fatal(r.Body)
+		}
+		if !st.Running {
+			if st.Added != 1 || st.Seen != 1 {
+				t.Fatal(st)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("scan timeout")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	series := h.do("GET", "/api/v1/series", nil)
+	if len(decodeJSON[[]library.SeriesSummary](t, series)) != 2 || strings.Contains(series.Body.String(), "freeBytes") || strings.Contains(series.Body.String(), filepath.Base(filepath.Dir(other))) {
+		t.Fatal(series.Body)
+	}
+	book := "/api/v1/books/" + library.ID("book", "extra", "series-a/vol 1.cbz")
+	if h.do("GET", book+"/pages/0", nil).Code != 200 {
+		t.Fatal("second book unreadable")
+	}
+	h.auth = admin
+	if h.do("PUT", mounts+"/extra", map[string]bool{"enabled": false}).Code != 204 {
+		t.Fatal("disable")
+	}
+	h.auth = token
+	if h.do("GET", book, nil).Code != 404 || h.do("GET", book+"/pages/0", nil).Code != 404 {
+		t.Fatal("disabled book visible")
+	}
+}
+
+func TestPublicLibraryHasNoAdmin(t *testing.T) {
+	h := newHarness(t, func(s *config.Settings) { s.APIToken = "" })
+	h.auth = ""
+	if h.do("GET", "/api/v1/admin/mounts", nil).Code != 403 {
+		t.Fatal("public admin")
 	}
 }

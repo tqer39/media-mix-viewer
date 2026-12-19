@@ -121,11 +121,23 @@ func listPages(zr *zip.Reader) []PageEntry {
 
 // ReadPage returns the raw bytes of one entry.
 func ReadPage(cbzPath, name string) ([]byte, error) {
-	zr, err := zip.OpenReader(cbzPath)
+	f, err := os.Open(cbzPath)
 	if err != nil {
 		return nil, err
 	}
-	defer zr.Close()
+	defer f.Close()
+	return ReadPageFile(f, name)
+}
+
+func ReadPageFile(file *os.File, name string) ([]byte, error) {
+	st, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	zr, err := zip.NewReader(file, st.Size())
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range zr.File {
 		if f.Name != name {
 			continue
@@ -143,16 +155,28 @@ func ReadPage(cbzPath, name string) ([]byte, error) {
 // Walk opens a CBZ once and calls fn for every page in reading order with a reader
 // over that entry. fn must not retain the reader.
 func Walk(cbzPath string, fn func(p PageEntry, r io.Reader) error) error {
-	zr, err := zip.OpenReader(cbzPath)
+	f, err := os.Open(cbzPath)
 	if err != nil {
 		return err
 	}
-	defer zr.Close()
+	defer f.Close()
+	return WalkFile(f, fn)
+}
+
+func WalkFile(file *os.File, fn func(p PageEntry, r io.Reader) error) error {
+	st, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	zr, err := zip.NewReader(file, st.Size())
+	if err != nil {
+		return err
+	}
 	byName := make(map[string]*zip.File, len(zr.File))
 	for _, f := range zr.File {
 		byName[f.Name] = f
 	}
-	for _, p := range listPages(&zr.Reader) {
+	for _, p := range listPages(zr) {
 		rc, err := byName[p.Name].Open()
 		if err != nil {
 			return err

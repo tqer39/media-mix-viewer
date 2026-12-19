@@ -296,6 +296,74 @@ paths:
                   $ref: "#/components/schemas/ContinueItem"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/admin/mounts:
+    get:
+      operationId: listMounts
+      summary: List registered mounts and available bytes (administrator only)
+      responses:
+        "200":
+          description: Server-configured mounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Mount"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+  /api/v1/admin/mounts/{mountId}:
+    put:
+      operationId: registerMount
+      summary: Register or hide an additional allowed mount (administrator only)
+      parameters:
+        - in: path
+          name: mountId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        "204":
+          description: Registration saved
+        "400":
+          description: Invalid registration
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+        "404":
+          description: Unknown or fixed mount
+  /api/v1/admin/mounts/{mountId}/scan:
+    post:
+      operationId: scanMount
+      summary: Scan one registered mount (administrator only)
+      parameters:
+        - in: path
+          name: mountId
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Scan started or already running
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+        "404":
+          description: Unknown mount
   /api/v1/scan:
     get:
       operationId: getScanStatus
@@ -311,8 +379,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
     post:
       operationId: startScan
-      summary: Rescan the library in the background
+      summary: Rescan all mounts (administrator or legacy single-library mode)
       responses:
+        "403":
+          description: Administrator token required
         "202":
           description: Scan started (or already running)
         "401":
@@ -418,6 +488,10 @@ components:
       additionalProperties: false
       required: [running, startedAt, finishedAt, durationMs, seen, added, updated, unchanged, removed, failed, error]
       properties:
+        admin:
+          type: boolean
+        canScan:
+          type: boolean
         running:
           type: boolean
         startedAt:
@@ -446,11 +520,28 @@ components:
         error:
           type: [string, "null"]
           description: Why the last scan stopped, when it failed as a whole
+    Mount:
+      type: object
+      additionalProperties: false
+      required: [id, name, enabled, freeBytes]
+      properties:
+        enabled:
+          type: boolean
+        id:
+          type: string
+        name:
+          type: string
+        freeBytes:
+          type: [integer, "null"]
+          format: int64
+          description: Available bytes or null when unavailable
     SeriesSummary:
       type: object
       additionalProperties: false
       required: [id, title, bookCount, coverBookId]
       properties:
+        mountName:
+          type: string
         id:
           type: string
         title:

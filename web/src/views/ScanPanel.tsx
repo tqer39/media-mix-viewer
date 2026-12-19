@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { ApiClient, ScanStatus } from "../api/types";
-import { ErrorNote } from "./common";
+import { ErrorNote, useAsync } from "./common";
 
 export function formatDuration(ms: number | null): string {
   if (ms === null) return "-";
@@ -40,9 +40,9 @@ export function ScanPanel(props: { client: ApiClient; pollMs?: number }) {
     };
   }, [client, tick, pollMs]);
 
-  const rescan = async () => {
+  const rescan = async (id?: string) => {
     try {
-      await client.startScan();
+      await client.startScan(id);
     } catch (err) {
       setError(err);
     }
@@ -75,9 +75,78 @@ export function ScanPanel(props: { client: ApiClient; pollMs?: number }) {
         <dt>{status.running ? "経過" : "かかった時間"}</dt>
         <dd>{formatDuration(status.durationMs)}</dd>
       </dl>
-      <button type="button" onClick={rescan} disabled={status.running}>
-        ライブラリを走査し直す
-      </button>
+      {status.canScan !== false && (
+        <button type="button" onClick={() => rescan()} disabled={status.running}>
+          ライブラリを走査し直す
+        </button>
+      )}
+      {status.admin && <Mounts client={client} running={status.running} scan={rescan} />}
     </div>
+  );
+}
+
+function Mounts({
+  client,
+  running,
+  scan,
+}: {
+  client: ApiClient;
+  running: boolean;
+  scan: (id: string) => void;
+}) {
+  const [revision, refresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const state = useAsync(() => client.listMounts(), [client, revision]);
+  const register = async (id: string, enabled: boolean) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await client.registerMount(id, enabled);
+      refresh((n) => n + 1);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section>
+      <h3>置き場の管理</h3>
+      <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
+      {state.error !== undefined && <ErrorNote error={state.error} />}
+      {error !== undefined && <ErrorNote error={error} />}
+      {state.data?.map((m) => (
+        <div class="server-form" key={m.id}>
+          <strong>
+            {m.name}（{m.id}）
+          </strong>
+          <span>
+            {m.freeBytes === null
+              ? "空き容量を取得できません"
+              : `空き ${(m.freeBytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 2 })} GiB`}
+          </span>
+          <div class="actions">
+            {m.enabled && (
+              <button type="button" disabled={running || busy} onClick={() => scan(m.id)}>
+                この置き場を走査
+              </button>
+            )}
+            {m.id !== "library" && (
+              <button
+                type="button"
+                disabled={running || busy}
+                onClick={() => register(m.id, !m.enabled)}
+              >
+                {m.enabled ? "登録を解除" : "登録"}
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+      <button type="button" disabled={state.loading} onClick={() => refresh((n) => n + 1)}>
+        空き容量を更新
+      </button>
+    </section>
   );
 }

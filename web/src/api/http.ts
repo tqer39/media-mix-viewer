@@ -5,6 +5,7 @@ import {
   type BookDetail,
   type BookSettings,
   type ContinueItem,
+  type Mount,
   type ProgressInput,
   type ScanStatus,
   type Segment,
@@ -117,7 +118,25 @@ export class HttpClient implements ApiClient {
   getScanStatus() {
     return this.json<ScanStatus>("/api/v1/scan");
   }
-  async startScan() {
+  listMounts() {
+    return this.json<Mount[]>("/api/v1/admin/mounts");
+  }
+  async registerMount(mountId: string, enabled: boolean) {
+    await this.request(
+      "/api/v1/admin/mounts/{mountId}",
+      { mountId },
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      },
+    );
+  }
+  async startScan(mountId?: string) {
+    if (mountId) {
+      await this.request("/api/v1/admin/mounts/{mountId}/scan", { mountId }, { method: "POST" });
+      return;
+    }
     await this.request("/api/v1/scan", {}, { method: "POST" });
   }
   async pageThumbnail(bookId: string, index: number, signal?: AbortSignal) {

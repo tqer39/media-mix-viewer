@@ -84,11 +84,19 @@ func NewRenderer(cacheDir string, format config.ImageFormat, quality int) *Rende
 
 // Key identifies one rendition. It changes whenever the archive is replaced.
 func (r *Renderer) Key(cbzPath, name string, maxEdge int) (string, error) {
-	st, err := os.Stat(cbzPath)
+	file, err := os.Open(cbzPath)
 	if err != nil {
 		return "", err
 	}
-	abs, err := filepath.Abs(cbzPath)
+	defer file.Close()
+	return r.fileKey(file, name, maxEdge)
+}
+func (r *Renderer) fileKey(file *os.File, name string, maxEdge int) (string, error) {
+	st, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(file.Name())
 	if err != nil {
 		return "", err
 	}
@@ -101,7 +109,16 @@ func (r *Renderer) Key(cbzPath, name string, maxEdge int) (string, error) {
 // Render returns the page shrunk to maxEdge and encoded in the configured format,
 // using the disk cache when possible. The archive is only read.
 func (r *Renderer) Render(cbzPath, name string, maxEdge int) ([]byte, string, error) {
-	key, err := r.Key(cbzPath, name, maxEdge)
+	file, err := os.Open(cbzPath)
+	if err != nil {
+		return nil, "", err
+	}
+	defer file.Close()
+	return r.RenderFile(file, name, maxEdge)
+}
+
+func (r *Renderer) RenderFile(file *os.File, name string, maxEdge int) ([]byte, string, error) {
+	key, err := r.fileKey(file, name, maxEdge)
 	if err != nil {
 		return nil, "", err
 	}
@@ -111,7 +128,7 @@ func (r *Renderer) Render(cbzPath, name string, maxEdge int) ([]byte, string, er
 		return b, key, nil
 	}
 
-	raw, err := archive.ReadPage(cbzPath, name)
+	raw, err := archive.ReadPageFile(file, name)
 	if err != nil {
 		return nil, "", err
 	}

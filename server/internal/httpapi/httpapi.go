@@ -39,13 +39,27 @@ type Server struct {
 
 // Scan rescans the library unless a scan is already running. It blocks.
 func (s *Server) Scan(ctx context.Context) {
-	if !s.scan.begin(s.Now()) {
-		return
+	if s.scan.begin(s.Now()) {
+		s.scanMount(ctx, "")
 	}
+}
+
+// Publish running status before returning 202, so the first poll cannot miss it.
+func (s *Server) enqueueScan(ctx context.Context, id string) {
+	if s.scan.begin(s.Now()) {
+		go s.scanMount(context.WithoutCancel(ctx), id)
+	}
+}
+
+func (s *Server) scanMount(ctx context.Context, id string) {
 	start := time.Now()
-	s.Log.Info("scan started", "root", s.Store.Root)
-	res, err := library.ScanWithProgress(ctx, s.Store.DB, s.Store.Root, s.Log, s.scan.progress)
-	s.scan.end(s.Now(), res, err)
+	s.Log.Info("scan started", "mount", id)
+	res, err := s.Store.ScanRoots(ctx, id, s.Log, s.scan.progress)
+	var publicErr error
+	if err != nil {
+		publicErr = errors.New("scan incomplete")
+	}
+	s.scan.end(s.Now(), res, publicErr)
 	if err != nil {
 		s.Log.Error("scan failed", "err", err, "seen", res.Seen(), "took", time.Since(start).Round(time.Millisecond))
 		return
@@ -76,9 +90,15 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/books/{bookId}/segments/{segmentId}", s.updateSegment)
 	api.HandleFunc("DELETE /api/v1/books/{bookId}/segments/{segmentId}", s.deleteSegment)
 	api.HandleFunc("GET /api/v1/continue", s.listContinue)
+	api.HandleFunc("PUT /api/v1/admin/mounts/{mountId}", s.register)
+	api.HandleFunc("GET /api/v1/admin/mounts", s.mounts)
+	api.HandleFunc("POST /api/v1/admin/mounts/{mountId}/scan", s.scanOne)
 	api.HandleFunc("POST /api/v1/scan", s.startScan)
-	api.HandleFunc("GET /api/v1/scan", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, s.scan.snapshot(s.Now()))
+	api.HandleFunc("GET /api/v1/scan", func(w http.ResponseWriter, r *http.Request) {
+		st := s.scan.snapshot(s.Now())
+		st.CanScan = s.canScan(r)
+		st.Admin = s.admin(r)
+		writeJSON(w, st)
 	})
 	api.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
@@ -96,7 +116,7 @@ func (s *Server) bearerAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		got := sha256.Sum256([]byte(strings.TrimSpace(token)))
-		if !ok || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+		if (!ok || subtle.ConstantTimeCompare(got[:], want[:]) != 1) && !s.admin(r) {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="media-mix-viewer"`)
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
@@ -208,12 +228,13 @@ func (s *Server) listContinue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) image(w http.ResponseWriter, r *http.Request, index, maxEdge int) {
-	abs, rel, name, err := s.Store.PagePath(r.Context(), r.PathValue("bookId"), index)
+	file, rel, name, err := s.Store.OpenPage(r.Context(), r.PathValue("bookId"), index)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	data, key, err := s.Renderer.Render(abs, name, maxEdge)
+	defer file.Close()
+	data, key, err := s.Renderer.RenderFile(file, name, maxEdge)
 	if err != nil {
 		if errors.Is(err, archive.ErrNoEntry) {
 			s.fail(w, err)
@@ -308,8 +329,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) startScan(w http.ResponseWriter, _ *http.Request) {
-	go s.Scan(context.WithoutCancel(context.Background()))
+func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
+	if !s.canScan(r) {
+		writeError(w, 403, "forbidden")
+		return
+	}
+	s.enqueueScan(r.Context(), "")
 	w.WriteHeader(http.StatusAccepted)
 }
 

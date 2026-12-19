@@ -1,6 +1,8 @@
 package config
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"testing"
 )
 
@@ -37,6 +39,9 @@ func TestAVIFDefaultQuality(t *testing.T) {
 func TestInvalidValues(t *testing.T) {
 	cases := []map[string]string{
 		{"MMV_IMAGE_FORMAT": "png"},
+		{"MMV_ADMIN_TOKEN": "short"},
+		{"MMV_ADMIN_TOKEN": "same-test-0123456789", "MMV_API_TOKEN": "same-test-0123456789"},
+		{"MMV_MOUNTS": "invalid"},
 		{"MMV_IMAGE_QUALITY": "0"},
 		{"MMV_DISPLAY_MAX_EDGE": "abc"},
 		{"MMV_API_TOKEN": "short"},
@@ -60,5 +65,24 @@ func TestAuthAndCORS(t *testing.T) {
 	}
 	if len(s.CORSOrigins) != 2 || s.CORSOrigins[0] != "https://a.example.test" {
 		t.Fatalf("cors: %v", s.CORSOrigins)
+	}
+}
+
+func TestMountConfig(t *testing.T) {
+	root, other := t.TempDir(), t.TempDir()
+	valid := Mount{ID: "archive", Name: "Archive", Path: other}
+	for _, tc := range []struct {
+		mounts []Mount
+		ok     bool
+	}{
+		{[]Mount{valid}, true}, {[]Mount{valid, valid}, false},
+		{[]Mount{{"library", "Main", other}}, false}, {[]Mount{{"../escape", "Other", other}}, false},
+		{[]Mount{{"other", "Other", "../relative"}}, false}, {[]Mount{{"other", "Other", filepath.Join(root, "sub")}}, false},
+	} {
+		raw, _ := json.Marshal(tc.mounts)
+		_, err := Load(lookup(map[string]string{"MMV_LIBRARY_DIR": root, "MMV_MOUNTS": string(raw), "MMV_ADMIN_TOKEN": "admin-test-0123456789"}))
+		if (err == nil) != tc.ok {
+			t.Fatal(tc, err)
+		}
 	}
 }

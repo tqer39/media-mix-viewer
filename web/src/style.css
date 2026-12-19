@@ -211,6 +211,13 @@ h2 {
 .scan-box {
   margin: 0.8rem 0;
 }
+.scan .server-form {
+  margin: 1rem 0;
+  padding: 0.8rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
 .scan-stats {
   display: grid;
   grid-template-columns: max-content 1fr;
