@@ -13,6 +13,16 @@ export function readDevice(key: string): string | null {
   }
 }
 
+// Unscoped legacy progress cannot safely be attributed to an endpoint.
+export function discardDevice(key: string) {
+  temporary.delete(key);
+  try {
+    globalThis.localStorage.removeItem(key);
+  } catch {
+    // The new keys never read this value, even when deletion is blocked.
+  }
+}
+
 export function writeDevice(key: string, value: string): void {
   try {
     const storage = globalThis.localStorage;

@@ -1,6 +1,56 @@
-import { expect, it, vi } from "vitest";
-import { clock, displayMode, snap, splitPercent } from "./playback";
+import { afterEach, expect, it, vi } from "vitest";
+import { DEFAULT_SERVER, saveServers } from "../servers";
+import { clock, displayMode, PositionWriter, snap, splitPercent } from "./playback";
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+it("does not replay a checkpoint to a different endpoint with identical IDs", async () => {
+  const a = { ...DEFAULT_SERVER, baseUrl: "https://example.test/a" };
+  const b = { ...a, baseUrl: "https://example.test/b" };
+  const pos = { trackId: "one", seconds: 12 };
+  const remote = { trackId: "one", seconds: 99 };
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json(remote));
+  vi.stubGlobal("fetch", fetch);
+  saveServers([a]);
+  const controller = new AbortController();
+  const writer = new PositionWriter(a, controller.signal);
+  const saving = writer.save("mix", pos);
+  writer.checkpoint();
+  controller.abort();
+  saveServers([b]);
+  fetch.mockClear();
+  expect(await new PositionWriter(b, new AbortController().signal).resume("mix")).toEqual(remote);
+  expect(fetch.mock.calls.map(([url, init]) => [url, init.method ?? "GET"])).toEqual([
+    ["https://example.test/b/api/v1/playback/mix/position", "GET"],
+  ]);
+  await saving;
+  // Returning to A with an equivalent URL must still replay the interrupted PUT.
+  const equivalent = { ...a, baseUrl: "https://EXAMPLE.test:443/a/" };
+  saveServers([equivalent]);
+  fetch.mockClear();
+  expect(await new PositionWriter(equivalent, new AbortController().signal).resume("mix")).toEqual(
+    pos,
+  );
+  expect(
+    fetch.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(String(init.body))]),
+  ).toEqual([["https://EXAMPLE.test:443/a/api/v1/playback/mix/position", "PUT", pos]]);
+});
+it("discards unscoped recovery data without a PUT", async () => {
+  const key = "mmv.playback-recovery.self/mix";
+  localStorage.setItem(key, JSON.stringify({ trackId: "one", seconds: 12 }));
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({ trackId: "one", seconds: 99 }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  saveServers([DEFAULT_SERVER]);
+  expect(
+    (await new PositionWriter(DEFAULT_SERVER, new AbortController().signal).resume("mix")).seconds,
+  ).toBe(99);
+  expect(fetch.mock.calls.map(([, init]) => init.method ?? "GET")).toEqual(["GET"]);
+  expect(localStorage.getItem(key)).toBeNull();
+});
 it("keeps both panes visible", () => {
   expect([0, 50, 90].map(splitPercent)).toEqual([25, 50, 75]);
 });

@@ -24,9 +24,8 @@ export function Book(props: { serverId: string; bookId: string }) {
 
   const book = state.data;
   const read = href({ name: "reader", serverId: props.serverId, bookId: props.bookId });
-  const progress = book
-    ? newestProgress(book.progress, localProgress(props.serverId, book.id))
-    : null;
+  const progress =
+    book && server ? newestProgress(book.progress, localProgress(server, book.id)) : null;
 
   return (
     <main class="page">

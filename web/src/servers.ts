@@ -116,9 +116,17 @@ export function newServerId(): string {
   return `srv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-/** Key for device-side state of one book on one server. */
-export function contentKey(serverId: string, bookId: string): string {
-  return `${serverId}/${bookId}`;
+// A connection ID survives URL edits. Match the actual API prefix (including
+// reverse-proxy paths), using the endpoint captured when the item was opened.
+export type Endpoint = Pick<ServerConfig, "id" | "baseUrl">;
+export function contentKey(server: Endpoint, id: string): string | null {
+  try {
+    const url = new URL(`${server.baseUrl.replace(/\/$/, "")}/api/v1/`, document.baseURI);
+    if (url.username || url.password || url.search || url.hash) return null;
+    return JSON.stringify([server.id, url.href, id]);
+  } catch {
+    return null;
+  }
 }
 
 const clients = new Map<string, ApiClient>();

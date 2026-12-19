@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { DEFAULT_SERVER, loadServers, saveServers } from "../servers";
+import { contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
 import { readPreference, writePreference } from "./playback";
 
@@ -317,10 +317,12 @@ it("keeps the latest pagehide position across a reload while a PUT is pending", 
   const oldRelease = release;
   video().currentTime = 17;
   dispatchEvent(new Event("pagehide"));
-  expect(readPreference("playback-recovery.self/mix", null)).toEqual({
-    trackId: "one",
-    seconds: 17,
-  });
+  expect(readPreference(`playback-recovery.v2.${contentKey(DEFAULT_SERVER, "mix")}`, null)).toEqual(
+    {
+      trackId: "one",
+      seconds: 17,
+    },
+  );
   render(null, root);
   delay = "";
   oldRelease();
@@ -332,7 +334,9 @@ it("keeps the latest pagehide position across a reload while a PUT is pending", 
   expect(
     requests.filter((r) => r.method === "PUT").map((r) => JSON.parse(String(r.body)).seconds),
   ).toEqual([4, 17]);
-  expect(readPreference("playback-recovery.self/mix", null)).toBeNull();
+  expect(
+    readPreference(`playback-recovery.v2.${contentKey(DEFAULT_SERVER, "mix")}`, null),
+  ).toBeNull();
 });
 it("serializes saves and keeps the last seek", async () => {
   await begin();

@@ -1,15 +1,17 @@
 // Reading position, saved to the server and mirrored on the device under
-// (serverId, bookId). When both exist the newer one wins, so a position saved while
+// (server ID, API URL, book ID). When both exist the newer one wins, so a position saved while
 // the server was unreachable is not lost.
 
 import type { ApiClient, Progress } from "./api/types";
-import { readDevice, writeDevice } from "./deviceStorage";
-import { contentKey } from "./servers";
+import { discardDevice, readDevice, writeDevice } from "./deviceStorage";
+import { contentKey, type Endpoint } from "./servers";
 
 const PREFIX = "mmv.progress.";
 
-export function localProgress(serverId: string, bookId: string): Progress | null {
-  const raw = readDevice(PREFIX + contentKey(serverId, bookId));
+export function localProgress(server: Endpoint, bookId: string): Progress | null {
+  discardDevice(`${PREFIX}${server.id}/${bookId}`);
+  const key = contentKey(server, bookId);
+  const raw = key && readDevice(`${PREFIX}v2.${key}`);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as Progress;
@@ -31,14 +33,15 @@ export function startPage(p: Progress | null, pageCount: number): number {
 
 export function saveProgress(
   client: ApiClient,
-  serverId: string,
+  server: Endpoint,
   bookId: string,
   page: number,
   completed: boolean,
   opts: { keepalive?: boolean } = {},
 ): Promise<void> {
   const p: Progress = { page, completed, updatedAt: new Date().toISOString() };
-  writeDevice(PREFIX + contentKey(serverId, bookId), JSON.stringify(p));
+  const key = contentKey(server, bookId);
+  if (key) writeDevice(`${PREFIX}v2.${key}`, JSON.stringify(p));
   return client.putProgress(bookId, { page, completed }, opts).catch((err: unknown) => {
     console.warn("progress not saved to server; kept on this device", err);
   });

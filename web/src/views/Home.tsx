@@ -21,7 +21,7 @@ async function loadContinue(servers: ServerConfig[]): Promise<ContinueEntry[]> {
   return results
     .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
     .map((e) => {
-      const p = newestProgress(e.item.progress, localProgress(e.server.id, e.item.book.id));
+      const p = newestProgress(e.item.progress, localProgress(e.server, e.item.book.id));
       return p ? { ...e, item: { ...e.item, progress: p } } : e;
     })
     .filter((e) => !e.item.progress.completed)

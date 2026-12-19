@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
 import { localProgress, newestProgress, saveProgress, startPage } from "./progress";
+import { DEFAULT_SERVER, saveServers } from "./servers";
 
 describe("progress", () => {
   beforeEach(() => localStorage.clear());
 
   it("saves to the server and to this device under server+book", async () => {
     const client = new MockClient();
-    await saveProgress(client, "srv-a", "b1", 5, false);
-    expect(localProgress("srv-a", "b1")?.page).toBe(5);
-    expect(localProgress("srv-b", "b1")).toBeNull();
+    await saveProgress(client, { id: "srv-a", baseUrl: "" }, "b1", 5, false);
+    expect(localProgress({ id: "srv-a", baseUrl: "" }, "b1")?.page).toBe(5);
+    expect(localProgress({ id: "srv-b", baseUrl: "" }, "b1")).toBeNull();
     const cont = await client.listContinue();
     expect(cont.map((c) => [c.book.id, c.progress.page])).toEqual([["b1", 5]]);
   });
@@ -22,8 +23,9 @@ describe("progress", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
     try {
-      await saveProgress(client, "session", "b1", 4, false);
-      expect(localProgress("session", "b1")?.page).toBe(4);
+      await saveProgress(client, { id: "session", baseUrl: "" }, "b1", 4, false);
+      expect(localProgress({ id: "session", baseUrl: "" }, "b1")?.page).toBe(4);
+      expect(localProgress({ id: "session", baseUrl: "/other" }, "b1")).toBeNull();
       expect((await client.listContinue())[0]?.progress.page).toBe(4);
     } finally {
       vi.restoreAllMocks();
@@ -31,10 +33,26 @@ describe("progress", () => {
   });
   it("keeps the device copy when the server rejects the write", async () => {
     const client = new MockClient();
-    await saveProgress(client, "srv-a", "missing", 1, false);
-    expect(localProgress("srv-a", "missing")?.page).toBe(1);
+    await saveProgress(client, { id: "srv-a", baseUrl: "" }, "missing", 1, false);
+    expect(localProgress({ id: "srv-a", baseUrl: "" }, "missing")?.page).toBe(1);
   });
 
+  it("does not use another endpoint's page or an unscoped record", async () => {
+    const a = { ...DEFAULT_SERVER, baseUrl: "https://example.test/a" };
+    const b = { ...a, baseUrl: "https://example.test/b" };
+    saveServers([a]);
+    await saveProgress(new MockClient(), a, "b1", 5, false);
+    saveServers([b]);
+    expect(localProgress(b, "b1")).toBeNull();
+    const legacy = "mmv.progress.self/b1";
+    localStorage.setItem(
+      legacy,
+      JSON.stringify({ page: 5, completed: false, updatedAt: new Date().toISOString() }),
+    );
+    expect(localProgress(b, "b1")).toBeNull();
+    expect(localStorage.getItem(legacy)).toBeNull();
+    expect(localProgress({ ...a, baseUrl: `${a.baseUrl}/` }, "b1")?.page).toBe(5);
+  });
   it("prefers the newer record", () => {
     const old = { page: 1, completed: false, updatedAt: "2026-01-01T00:00:00Z" };
     const fresh = { page: 9, completed: false, updatedAt: "2026-01-02T00:00:00Z" };

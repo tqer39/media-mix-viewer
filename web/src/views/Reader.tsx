@@ -5,7 +5,7 @@ import { type Action, keyAction, swipeAction, tapAction } from "../input";
 import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
 import { href } from "../router";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
-import { clientFor, findServer } from "../servers";
+import { clientFor, type Endpoint, findServer } from "../servers";
 import { buildSpreads, neighbourPages, spreadIndexOf } from "../spread";
 import { ErrorNote, useAsync } from "./common";
 
@@ -46,18 +46,19 @@ function PageImage(props: { client: ApiClient; serverId: string; bookId: string;
 }
 
 function ReaderBody(props: {
-  serverId: string;
+  server: Endpoint;
   client: ApiClient;
   book: BookDetail;
   startAt?: number;
 }) {
-  const { serverId, client, book } = props;
+  const { server, client, book } = props;
+  const serverId = server.id;
   const landscape = useLandscape();
   const [shift, setShift] = useState(book.settings.shift);
   const [page, setPage] = useState(() =>
     props.startAt !== undefined
       ? Math.min(props.startAt, Math.max(0, book.pageCount - 1))
-      : startPage(newestProgress(book.progress, localProgress(serverId, book.id)), book.pageCount),
+      : startPage(newestProgress(book.progress, localProgress(server, book.id)), book.pageCount),
   );
   const [menu, setMenu] = useState(false);
 
@@ -91,21 +92,21 @@ function ReaderBody(props: {
   latest.current = { page: current[0] ?? 0, last };
   useEffect(() => {
     const t = setTimeout(() => {
-      void saveProgress(client, serverId, book.id, current[0] ?? 0, last);
+      void saveProgress(client, server, book.id, current[0] ?? 0, last);
     }, 300);
     return () => clearTimeout(t);
-  }, [client, serverId, book.id, current[0], last]);
+  }, [client, server, book.id, current[0], last]);
   useEffect(() => {
     const flush = () => {
       const { page: p, last: l } = latest.current;
-      void saveProgress(client, serverId, book.id, p, l, { keepalive: true });
+      void saveProgress(client, server, book.id, p, l, { keepalive: true });
     };
     addEventListener("pagehide", flush);
     return () => {
       removeEventListener("pagehide", flush);
       flush();
     };
-  }, [client, serverId, book.id]);
+  }, [client, server, book.id]);
 
   const act = useCallback(
     (a: Action) => {
@@ -264,11 +265,11 @@ export function Reader(props: { serverId: string; bookId: string; startAt?: numb
       </main>
     );
   }
-  if (!state.data || !client) return <div class="reader" />;
+  if (!state.data || !client || !server) return <div class="reader" />;
   return (
     <ReaderBody
       key={`${props.bookId}/${props.startAt ?? ""}`}
-      serverId={props.serverId}
+      server={server}
       client={client}
       book={state.data}
       startAt={props.startAt}

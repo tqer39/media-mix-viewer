@@ -1,5 +1,5 @@
 import type { components } from "../api/schema.gen";
-import { readDevice, writeDevice } from "../deviceStorage";
+import { discardDevice, readDevice, writeDevice } from "../deviceStorage";
 import { clientFor, contentKey, type ServerConfig } from "../servers";
 
 export type Work = components["schemas"]["PlaybackWork"];
@@ -14,17 +14,23 @@ export class PositionWriter {
     private signal: AbortSignal,
   ) {}
   private key(id: string) {
-    return `playback-recovery.${contentKey(this.server.id, id)}`;
+    const key = contentKey(this.server, id);
+    return key === null ? null : `playback-recovery.v2.${key}`;
   }
   // A keepalive request may finish after the page is gone, when the next
   // queued PUT can no longer start. Only persist the last unacknowledged seek.
   checkpoint() {
-    for (const [id, pos] of this.pending) writePreference(this.key(id), pos);
+    for (const [id, pos] of this.pending) {
+      const key = this.key(id);
+      if (key) writePreference(key, pos);
+    }
   }
   async resume(id: string) {
     const pending = this.pending.get(id);
     if (pending) return pending;
-    const recovery = readPreference<Position | null>(this.key(id), null);
+    discardDevice(`mmv.playback-recovery.${this.server.id}/${id}`);
+    const key = this.key(id);
+    const recovery = key ? readPreference<Position | null>(key, null) : null;
     if (
       recovery &&
       typeof recovery.trackId === "string" &&
@@ -49,12 +55,14 @@ export class PositionWriter {
         if (!next) return;
         try {
           await clientFor(this.server).putPlaybackPosition(id, next, this.signal);
+          const key = this.key(id);
           if (
+            key &&
             !this.signal.aborted &&
             this.pending.get(id) === next &&
-            readPreference(this.key(id), null) !== null
+            readPreference(key, null) !== null
           )
-            writePreference(this.key(id), null);
+            writePreference(key, null);
         } catch (err) {
           if (this.pending.get(id) === next && !this.signal.aborted) throw err;
         }
