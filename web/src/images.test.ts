@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "./api/types";
 import { ImageCache, Limiter } from "./images";
+import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 
 let made = 0;
 const revoked: string[] = [];
@@ -68,6 +69,56 @@ describe("ImageCache", () => {
     const b = cache.acquire(client, "s", "b1", "thumb");
     expect(await a.url).toBe(await b.url);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["URL", "credentials"])(
+    "isolates released pages after a change of %s",
+    async (change) => {
+      const cache = new ImageCache(10, new Limiter(2));
+      const fetch = vi.fn(async () => new Response("dummy image"));
+      vi.stubGlobal("fetch", fetch);
+      const next = {
+        ...DEFAULT_SERVER,
+        ...(change === "URL" ? { baseUrl: "/other" } : { token: crypto.randomUUID() }),
+      };
+      saveServers([DEFAULT_SERVER]);
+      try {
+        const old = cache.acquire(clientFor(DEFAULT_SERVER), "self", "b1", "page", 2);
+        const oldUrl = await old.url;
+        old.release();
+        saveServers([next]);
+        const client = clientFor(next);
+        const fresh = cache.acquire(client, "self", "b1", "page", 2);
+        const freshUrl = await fresh.url;
+        fresh.release();
+        expect(freshUrl).not.toBe(oldUrl);
+        cache.prefetch(client, "self", "b1", "page", 2);
+        const again = cache.acquire(client, "self", "b1", "page", 2);
+        expect(await again.url).toBe(freshUrl);
+        again.release();
+        expect(fetch).toHaveBeenCalledTimes(2);
+      } finally {
+        saveServers([DEFAULT_SERVER]);
+      }
+    },
+  );
+
+  it("keeps a late prefetch from an old client out of the new client's cache", async () => {
+    const cache = new ImageCache(10, new Limiter(2));
+    const old = slowClient();
+    const fresh = slowClient();
+    cache.prefetch(old.client, "s", "b1", "thumb");
+    cache.prefetch(fresh.client, "s", "b1", "thumb");
+    expect(fresh.calls()).toBe(1);
+    const first = cache.acquire(fresh.client, "s", "b1", "thumb");
+    await fresh.finishAll();
+    const url = await first.url;
+    first.release();
+    await old.finishAll();
+    const again = cache.acquire(fresh.client, "s", "b1", "thumb");
+    expect(await again.url).toBe(url);
+    expect(fresh.calls()).toBe(1);
+    again.release();
   });
 
   it("keys images by server as well as book", async () => {
