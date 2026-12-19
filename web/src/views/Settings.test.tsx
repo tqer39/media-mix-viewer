@@ -1,0 +1,133 @@
+import { render } from "preact";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { clientFor, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
+import { Settings } from "./Settings";
+
+vi.mock("./ScanPanel", () => ({ ScanPanel: () => null }));
+const root = document.createElement("div");
+const key = "mmv.servers";
+const other = { ...DEFAULT_SERVER, id: "extra", name: "Example", token: crypto.randomUUID() };
+const initial = [DEFAULT_SERVER, other];
+const blocked = () => {
+  throw new DOMException("disabled", "SecurityError");
+};
+const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+function external() {
+  localStorage.setItem(key, JSON.stringify([DEFAULT_SERVER]));
+  dispatchEvent(new StorageEvent("storage", { key, newValue: JSON.stringify([DEFAULT_SERVER]) }));
+}
+function click(label: string) {
+  const el = Array.from(root.querySelectorAll("button")).find((b) => b.textContent === label);
+  if (!el) throw Error(label);
+  el.click();
+}
+beforeEach(() => {
+  localStorage.clear();
+  saveServers(initial);
+});
+afterEach(() => {
+  render(null, root);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  dispatchEvent(new StorageEvent("storage", { key: null }));
+});
+it("blocks edits until reading the original list succeeds", async () => {
+  const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+  const write = vi.spyOn(Storage.prototype, "setItem");
+  render(<Settings />, root);
+  expect(root.querySelector('[role="alert"]')).toBeTruthy();
+  expect(root.textContent).not.toContain("接続先を追加");
+  saveServers([DEFAULT_SERVER]);
+  expect(write).not.toHaveBeenCalled();
+  read.mockRestore();
+  click("再読み込み");
+  await tick();
+  expect(root.querySelectorAll(".server")).toHaveLength(2);
+  click("接続先を追加");
+  await tick();
+  expect(loadServers().slice(0, 2)).toEqual(initial);
+});
+it("warns on failed deletion, retries and persists across reload", async () => {
+  render(<Settings />, root);
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+  root.querySelectorAll<HTMLButtonElement>(".danger")[1]?.click();
+  await tick();
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("再読み込み");
+  expect(loadServers()).toEqual([DEFAULT_SERVER]);
+  expect(JSON.parse(localStorage.getItem(key) ?? "[]")).toEqual(initial);
+  write.mockRestore();
+  click("保存を再試行");
+  await tick();
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(JSON.parse(localStorage.getItem(key) ?? "[]")).toEqual([DEFAULT_SERVER]);
+  render(null, root);
+  render(<Settings />, root);
+  expect(root.querySelectorAll(".server")).toHaveLength(1);
+  expect(root.querySelector<HTMLInputElement>('input[type="password"]')?.value).toBe("");
+});
+it("offers retry if storage silently ignores a deletion", async () => {
+  render(<Settings />, root);
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {});
+  root.querySelectorAll<HTMLButtonElement>(".danger")[1]?.click();
+  await tick();
+  expect(root.textContent).toContain("保存を再試行");
+  expect(loadServers()).toEqual([DEFAULT_SERVER]);
+});
+it("discards pending edits, old clients and forms on external deletion", async () => {
+  render(<Settings />, root);
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+  saveServers([DEFAULT_SERVER, { ...other, name: "Session" }]);
+  await tick();
+  const stale = clientFor(other);
+  write.mockRestore();
+  external();
+  await tick();
+  expect(loadServers()).toEqual([DEFAULT_SERVER]);
+  expect(root.querySelectorAll(".server")).toHaveLength(1);
+  expect(root.textContent).not.toContain("保存を再試行");
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  await expect(stale.listSeries()).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+});
+it("does not retain credentials when only verification fails and another tab deletes", () => {
+  const read = vi
+    .spyOn(Storage.prototype, "getItem")
+    .mockImplementationOnce(() => JSON.stringify(initial))
+    .mockImplementationOnce(blocked);
+  saveServers([{ ...other, name: "Edited" }]);
+  read.mockRestore();
+  external();
+  expect(loadServers()).toEqual([DEFAULT_SERVER]);
+});
+it("refreshes an edited token field and aborts in-flight requests after another tab clears storage", async () => {
+  render(<Settings />, root);
+  const active = clientFor(other);
+  const request = vi.fn(
+    (_url: string, init: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("revoked")), { once: true });
+      }),
+  );
+  vi.stubGlobal("fetch", request);
+  const inFlight = expect(active.listSeries()).rejects.toThrow("revoked");
+  const signal = request.mock.calls[0]?.[1].signal;
+  const field = root.querySelectorAll<HTMLInputElement>('input[type="password"]')[1];
+  expect(field?.value).toBe(other.token);
+  localStorage.clear();
+  dispatchEvent(new StorageEvent("storage", { key: null }));
+  await tick();
+  await inFlight;
+  expect(signal?.aborted).toBe(true);
+  expect(root.contains(field ?? null)).toBe(false);
+  expect(loadServers()).toEqual([DEFAULT_SERVER]);
+});
+it("rejects a stale form even before its storage event arrives", async () => {
+  render(<Settings />, root);
+  localStorage.setItem(key, JSON.stringify([DEFAULT_SERVER]));
+  click("接続先を追加");
+  await tick();
+  expect(loadServers()).toEqual([DEFAULT_SERVER]);
+  expect(root.querySelector('[role="alert"]')).toBeTruthy();
+});

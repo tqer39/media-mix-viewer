@@ -6,7 +6,6 @@
 import { HttpClient } from "./api/http";
 import { MockClient } from "./api/mock";
 import type { ApiClient } from "./api/types";
-import { readDevice, writeDevice } from "./deviceStorage";
 
 export interface ServerConfig {
   id: string;
@@ -24,23 +23,93 @@ export const DEFAULT_SERVER: ServerConfig = {
   token: "",
 };
 
-export function loadServers(): ServerConfig[] {
-  const raw = readDevice(STORAGE_KEY);
-  if (!raw) return [DEFAULT_SERVER];
+// Credentials must never use the generic device fallback. A missing key is
+// a fresh install, whereas an unreadable list cannot safely be replaced.
+export type ServerState = {
+  servers: ServerConfig[];
+  status: "ready" | "unreadable" | "unsaved" | "conflict";
+};
+let pending: { base: string | null; servers: ServerConfig[] } | undefined;
+function persisted() {
   try {
-    const list = JSON.parse(raw) as ServerConfig[];
-    return Array.isArray(list) && list.length > 0 ? list : [DEFAULT_SERVER];
+    const raw = globalThis.localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return { raw, servers: [DEFAULT_SERVER] };
+    const servers: ServerConfig[] = JSON.parse(raw);
+    if (
+      !Array.isArray(servers) ||
+      !servers.length ||
+      !servers.every(
+        (s) =>
+          s &&
+          typeof s.id === "string" &&
+          typeof s.name === "string" &&
+          typeof s.baseUrl === "string" &&
+          typeof s.token === "string",
+      )
+    )
+      return;
+    return { raw, servers };
   } catch {
-    return [DEFAULT_SERVER];
+    return;
   }
+}
+export function serverState(): ServerState {
+  const stored = persisted();
+  if (!stored) return { servers: [], status: "unreadable" };
+  if (pending && pending.base === stored.raw)
+    return { servers: pending.servers, status: "unsaved" };
+  pending = undefined;
+  return { servers: stored.servers, status: "ready" };
+}
+export function loadServers() {
+  return serverState().servers;
 }
 
 export const serversChanged = "mmv:servers-changed";
-
-export function saveServers(list: ServerConfig[]): void {
-  writeDevice(STORAGE_KEY, JSON.stringify(list));
+export function refreshServers() {
+  for (const client of clients.values()) if (client instanceof HttpClient) client.dispose();
   clients.clear();
   globalThis.dispatchEvent(new Event(serversChanged));
+}
+globalThis.addEventListener?.("storage", (event) => {
+  if (event.key !== null && event.key !== STORAGE_KEY) return;
+  pending = undefined;
+  refreshServers();
+});
+
+export function saveServers(list: ServerConfig[], expected?: ServerConfig[]): ServerState {
+  const before = persisted();
+  if (!before) {
+    refreshServers();
+    return { servers: [], status: "unreadable" };
+  }
+  // A storage event may still be queued. Check the snapshot the form edited
+  // before applying the whole list, including retries of failed deletions.
+  if (
+    (pending && pending.base !== before.raw) ||
+    (expected && JSON.stringify(expected) !== JSON.stringify(pending?.servers ?? before.servers))
+  ) {
+    pending = undefined;
+    refreshServers();
+    return { servers: before.servers, status: "conflict" };
+  }
+  const value = JSON.stringify(list);
+  const unsaved = (): ServerState => {
+    pending = { base: before.raw, servers: list };
+    refreshServers();
+    return { servers: list, status: "unsaved" };
+  };
+  try {
+    globalThis.localStorage.setItem(STORAGE_KEY, value);
+  } catch {
+    return unsaved();
+  }
+  pending = undefined;
+  const after = persisted();
+  if (after && after.raw === before.raw && after.raw !== value) return unsaved();
+  refreshServers();
+  if (!after) return { servers: [], status: "unreadable" };
+  return { servers: after.servers, status: after.raw === value ? "ready" : "conflict" };
 }
 
 export function newServerId(): string {

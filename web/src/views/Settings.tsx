@@ -1,17 +1,30 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { href } from "../router";
-import { clientFor, loadServers, newServerId, type ServerConfig, saveServers } from "../servers";
+import {
+  clientFor,
+  newServerId,
+  refreshServers,
+  type ServerConfig,
+  saveServers,
+  serverState,
+  serversChanged,
+} from "../servers";
 import { readPreference, writePreference } from "./playback";
 import { ScanPanel } from "./ScanPanel";
 
 function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) => void }) {
   const [s, setS] = useState(props.initial);
   const [status, setStatus] = useState("");
+  const testing = useRef<HttpClient | undefined>(undefined);
+  useLayoutEffect(() => () => testing.current?.dispose(), []);
   const test = async () => {
+    testing.current?.dispose();
+    const client = new HttpClient(s.baseUrl, s.token);
+    testing.current = client;
     setStatus("確認中…");
     try {
-      await new HttpClient(s.baseUrl, s.token).listSeries();
+      await client.listSeries();
       setStatus("接続できました");
     } catch (err) {
       setStatus(`接続できません: ${err instanceof Error ? err.message : String(err)}`);
@@ -59,13 +72,19 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
 }
 
 export function Settings() {
-  const [servers, setServers] = useState(loadServers);
+  const [{ servers, status }, setState] = useState(serverState);
   const [revision, setRevision] = useState(0);
   const update = (list: ServerConfig[]) => {
-    saveServers(list);
-    setServers(list);
-    setRevision((n) => n + 1);
+    setState(saveServers(list, servers));
   };
+  useLayoutEffect(() => {
+    const refresh = () => {
+      setState(serverState());
+      setRevision((n) => n + 1);
+    };
+    addEventListener(serversChanged, refresh);
+    return () => removeEventListener(serversChanged, refresh);
+  }, []);
   return (
     <main class="page">
       <header class="bar">
@@ -84,8 +103,27 @@ export function Settings() {
       <p class="muted">
         トークンはこの端末にだけ保存されます。サーバーごとに別のトークンを設定できます。
       </p>
+      {status === "unreadable" && (
+        <p role="alert">
+          接続先を読み込めません。保存済みの接続先を保護するため編集を停止しています。
+          <button type="button" onClick={refreshServers}>
+            再読み込み
+          </button>
+        </p>
+      )}
+      {status === "conflict" && (
+        <p role="alert">接続先が変更されたため保存しませんでした。最新の一覧を確認してください。</p>
+      )}
+      {status === "unsaved" && (
+        <p role="alert">
+          接続先を端末に保存できませんでした。変更はこのタブだけで有効です。再読み込みすると削除前の接続先やトークンが復元される場合があります。
+          <button type="button" onClick={() => update(servers)}>
+            保存を再試行
+          </button>
+        </p>
+      )}
       {servers.map((s) => (
-        <section key={s.id} class="server">
+        <section key={`${revision}:${s.id}`} class="server">
           <ServerForm
             initial={s}
             onSave={(next) => update(servers.map((x) => (x.id === s.id ? next : x)))}
@@ -105,14 +143,19 @@ export function Settings() {
           )}
         </section>
       ))}
-      <button
-        type="button"
-        onClick={() =>
-          update([...servers, { id: newServerId(), name: "新しい接続先", baseUrl: "", token: "" }])
-        }
-      >
-        接続先を追加
-      </button>
+      {status !== "unreadable" && (
+        <button
+          type="button"
+          onClick={() =>
+            update([
+              ...servers,
+              { id: newServerId(), name: "新しい接続先", baseUrl: "", token: "" },
+            ])
+          }
+        >
+          接続先を追加
+        </button>
+      )}
     </main>
   );
 }

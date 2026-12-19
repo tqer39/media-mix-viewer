@@ -109,9 +109,7 @@ export function Dock() {
     return same(s, entry.server) ? entry : undefined;
   }
   useLayoutEffect(() => {
-    const refresh = (event: Event) => {
-      if (event instanceof StorageEvent && event.key !== null && event.key !== "mmv.servers")
-        return;
+    const refresh = () => {
       const next = loadServers();
       const removed = (s: ServerConfig) => !next.some((v) => same(s, v));
       for (const [id, entry] of connections.current) {
@@ -140,10 +138,9 @@ export function Dock() {
       setServers(next);
     };
     addEventListener(serversChanged, refresh);
-    addEventListener("storage", refresh);
+
     return () => {
       removeEventListener(serversChanged, refresh);
-      removeEventListener("storage", refresh);
     };
   }, [item, selected, server]);
   useEffect(

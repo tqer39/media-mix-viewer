@@ -20,9 +20,14 @@ type Path = keyof paths;
 export class HttpClient implements ApiClient {
   constructor(
     private readonly baseUrl: string,
-    private readonly token: string,
+    private token: string,
   ) {}
 
+  private readonly lifetime = new AbortController();
+  dispose() {
+    this.token = "";
+    this.lifetime.abort();
+  }
   private async request(
     path: Path,
     params: Record<string, string | number>,
@@ -32,9 +37,16 @@ export class HttpClient implements ApiClient {
     const url = path.replace(/\{(\w+)\}/g, (_, k: string) =>
       encodeURIComponent(String(params[k] ?? "")),
     );
+    const lifetime = this.lifetime.signal;
+    lifetime.throwIfAborted();
+    const signal = init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime;
     const headers = new Headers(init.headers);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
-    const res = await fetch(this.baseUrl.replace(/\/$/, "") + url + query, { ...init, headers });
+    const res = await fetch(this.baseUrl.replace(/\/$/, "") + url + query, {
+      ...init,
+      headers,
+      signal,
+    });
     if (!res.ok) throw new ApiError(res.status, `${init.method ?? "GET"} ${url}: ${res.status}`);
     return res;
   }

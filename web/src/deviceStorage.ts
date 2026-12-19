@@ -1,5 +1,6 @@
 // A rejected write must shadow any older persisted value for this page session.
-// Do not retain a second copy of credentials once persistence works again.
+// Only non-sensitive preferences and reading progress use this fallback.
+// Connection credentials need explicit read, retry and conflict handling in servers.ts.
 const temporary = new Map<string, string>();
 
 export function readDevice(key: string): string | null {

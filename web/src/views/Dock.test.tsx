@@ -192,7 +192,21 @@ it.each([true, false])(
       throw new DOMException("disabled", "QuotaExceededError");
     };
     localStorage.setItem("mmv.continue", "true");
-    if (blockReads) vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+    if (blockReads) {
+      await begin();
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+      writePreference("continue", false);
+      expect(readPreference("continue", true)).toBe(false);
+      vi.mocked(video().pause).mockClear();
+      location.hash = "#/";
+      await vi.waitFor(() => expect(video().pause).toHaveBeenCalled());
+      expect(saveServers([DEFAULT_SERVER]).status).toBe("unreadable");
+      expect(loadServers()).toEqual([]);
+      await tick();
+      expect(video().hasAttribute("src")).toBe(false);
+      return;
+    }
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
     expect(loadServers()).toEqual([DEFAULT_SERVER]);
     const changed = { ...DEFAULT_SERVER, name: "Session", token: crypto.randomUUID() };
@@ -210,6 +224,23 @@ it.each([true, false])(
     await vi.waitFor(() => expect(video().pause).toHaveBeenCalled());
   },
 );
+it("revokes a temporary server and its stream on external deletion", async () => {
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("quota");
+  });
+  saveServers([{ ...DEFAULT_SERVER, token: crypto.randomUUID() }]);
+  await tick();
+  await begin();
+  expect(video().hasAttribute("src")).toBe(true);
+  const ticket = requests.at(-1);
+  blocked.mockRestore();
+  localStorage.removeItem("mmv.servers");
+  dispatchEvent(new StorageEvent("storage", { key: "mmv.servers", newValue: null }));
+  await tick();
+  expect(ticket?.signal?.aborted).toBe(true);
+  expect(video().hasAttribute("src")).toBe(false);
+  expect(loadServers()).toEqual([DEFAULT_SERVER]);
+});
 it("uses session values for read-only failures and clears them after recovery", () => {
   const reads = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
     throw new Error("blocked");

@@ -76,6 +76,9 @@ export function Home() {
         <h1>media-mix-viewer</h1>
         <a href={href({ name: "settings" })}>設定</a>
       </header>
+      {servers.length === 0 && (
+        <p role="alert">接続先を読み込めません。設定から再読み込みしてください。</p>
+      )}
       {cont.data && cont.data.length > 0 && (
         <section>
           <h2>続きから読む</h2>

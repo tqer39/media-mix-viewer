@@ -1,4 +1,6 @@
 import { render } from "preact";
+import { useLayoutEffect, useState } from "preact/hooks";
+
 import { useRoute } from "./router";
 import { Dock } from "./views/Dock";
 import "./style.css";
@@ -27,11 +29,24 @@ function App() {
   }
 }
 
+// Remount routed views to drop forms, queued work and client references
+// when another tab edits credentials. The dock handles its own teardown.
+function RoutedViews() {
+  const [revision, setRevision] = useState(0);
+  useLayoutEffect(() => {
+    const refresh = (event: StorageEvent) => {
+      if (event.key === null || event.key === "mmv.servers") setRevision((n) => n + 1);
+    };
+    addEventListener("storage", refresh);
+    return () => removeEventListener("storage", refresh);
+  }, []);
+  return <App key={revision} />;
+}
 const root = document.getElementById("app");
 if (root)
   render(
     <>
-      <App />
+      <RoutedViews />
       <Dock />
     </>,
     root,
