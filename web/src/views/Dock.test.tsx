@@ -252,6 +252,88 @@ it("uses session values for read-only failures and clears them after recovery", 
   localStorage.setItem("mmv.continue", "false");
   expect(readPreference("continue", true)).toBe(false);
 });
+it("cancels a delayed track change on pause", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "paused", { value: false });
+  el.dispatchEvent(new Event("play"));
+  await tick();
+  delay = "ticket";
+  button("次へ").click();
+  await tick();
+  button("一時停止").click();
+  release();
+  await tick();
+  expect(root.querySelector(".trackName")?.textContent).toBe("1.mp4");
+});
+it("continues the live track without fetching an older position", async () => {
+  await begin();
+  video().currentTime = 37;
+  const n = requests.length;
+  button("再生リスト").click();
+  await tick();
+  button("続きから再生").click();
+  await tick();
+  expect(requests).toHaveLength(n);
+  expect(video().currentTime).toBe(37);
+});
+it("handles unknown duration, native mute, keyboard corners and missing fullscreen", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "duration", { value: Infinity });
+  el.dispatchEvent(new Event("loadedmetadata"));
+  await tick();
+  expect(root.querySelector<HTMLInputElement>(".seek")?.disabled).toBe(true);
+  el.muted = true;
+  const slider = root.querySelector<HTMLInputElement>(".volume");
+  if (!slider) throw Error("volume");
+  slider.value = "0.6";
+  slider.dispatchEvent(new Event("input"));
+  expect(el.muted).toBe(false);
+  button("小窓").click();
+  await tick();
+  el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+  await tick();
+  expect(root.querySelector(".left-bottom")).toBeTruthy();
+  button("全画面").click();
+  await tick();
+  expect(el.controls).toBe(false);
+  expect(root.textContent).toContain("全画面にできません");
+  const enter = vi.fn();
+  Object.assign(el, { webkitEnterFullscreen: enter });
+  button("全画面").click();
+  await tick();
+  expect(enter).toHaveBeenCalled();
+  el.dispatchEvent(new Event("webkitendfullscreen"));
+  expect(el.controls).toBe(false);
+});
+it("keeps the latest pagehide position across a reload while a PUT is pending", async () => {
+  await begin();
+  Object.defineProperty(video(), "readyState", { value: 2 });
+  delay = "position";
+  video().currentTime = 4;
+  video().dispatchEvent(new Event("seeked"));
+  await tick();
+  const oldRelease = release;
+  video().currentTime = 17;
+  dispatchEvent(new Event("pagehide"));
+  expect(readPreference("playback-recovery.self/mix", null)).toEqual({
+    trackId: "one",
+    seconds: 17,
+  });
+  render(null, root);
+  delay = "";
+  oldRelease();
+  render(<Dock />, root);
+  await begin();
+  Object.defineProperty(video(), "duration", { value: 100 });
+  video().dispatchEvent(new Event("loadedmetadata"));
+  expect(video().currentTime).toBe(17);
+  expect(
+    requests.filter((r) => r.method === "PUT").map((r) => JSON.parse(String(r.body)).seconds),
+  ).toEqual([4, 17]);
+  expect(readPreference("playback-recovery.self/mix", null)).toBeNull();
+});
 it("serializes saves and keeps the last seek", async () => {
   await begin();
   delay = "position";

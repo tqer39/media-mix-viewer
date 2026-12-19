@@ -1,14 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useRoute } from "../router";
-import { loadServers, type ServerConfig, serversChanged } from "../servers";
+import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import {
   clock,
   displayMode,
   type Item,
   type Mode,
-  media,
-  originOf,
-  type Position,
   PositionWriter,
   readPreference,
   snap,
@@ -58,6 +55,7 @@ export function Dock() {
   const [duration, length] = useState(0);
   const [error, fail] = useState("");
   const sequence = useRef(0);
+  const renewingSeek = useRef(0);
   const issued = useRef(0);
   const lastSave = useRef(0);
   const resume = useRef(0);
@@ -168,7 +166,8 @@ export function Dock() {
     fail("");
     const signal = connection(server)?.controller.signal;
     if (!signal) return;
-    media<Work[]>(server, "", "GET", undefined, signal)
+    clientFor(server)
+      .listPlayback(signal)
       .then((data) => {
         if (live && !signal.aborted) list(data);
       })
@@ -191,23 +190,22 @@ export function Dock() {
       .catch(() => fail("再生位置を保存できません"));
   }
   useEffect(() => {
-    addEventListener("pagehide", save);
-    return () => removeEventListener("pagehide", save);
+    const flush = () => {
+      save();
+      for (const entry of connections.current.values()) entry.writer.checkpoint();
+    };
+    addEventListener("pagehide", flush);
+    return () => removeEventListener("pagehide", flush);
   }, [item]);
   async function start(next: Item, at = 0, auto: boolean | "preserve" = true) {
     const request = ++sequence.current;
     fail("");
     const el = player.current;
+    if (auto === "preserve") renewingSeek.current = request;
     const signal = connection(next.server)?.controller.signal;
     if (!el || !signal) return;
     try {
-      const ticket = await media<{ url: string }>(
-        next.server,
-        `/${next.work.id}/${next.track.id}/ticket`,
-        "POST",
-        undefined,
-        signal,
-      );
+      const url = await clientFor(next.server).playbackUrl(next.work.id, next.track.id, signal);
       if (signal.aborted || sequence.current !== request) return;
       // A seek can outlive a pause or play command. Sample before replacing the source.
       const shouldPlay = auto === "preserve" ? !el.paused : auto;
@@ -221,18 +219,25 @@ export function Dock() {
       length(0);
       open(null);
       show(false);
-      el.src = originOf(next.server) + ticket.url;
+      el.src = url;
       el.load();
     } catch {
       if (!signal.aborted && sequence.current === request) fail("再生を開始できません");
     }
   }
   async function continueWork(s: ServerConfig, w: Work) {
-    const signal = connection(s)?.controller.signal;
-    if (!signal) return;
+    const entry = connection(s);
+    if (!entry) return;
+    const signal = entry.controller.signal;
+    if (item && same(s, item.server) && item.work.id === w.id && player.current) {
+      sequence.current++;
+      open(null);
+      if (player.current.paused) toggle();
+      return;
+    }
     const request = ++sequence.current;
     try {
-      const pos = await media<Position>(s, `/${w.id}/position`, "GET", undefined, signal);
+      const pos = await entry.writer.resume(w.id);
       if (signal.aborted || sequence.current !== request) return;
       const track =
         w.tracks.find((t) => t.id === pos.trackId && t.mime) || w.tracks.find((t) => t.mime);
@@ -252,6 +257,9 @@ export function Dock() {
     const el = player.current;
     if (!el || !item) return;
     if (!el.paused) {
+      // Keep a pending seek target, but cancel an automatic track change.
+      if (renewingSeek.current !== sequence.current) sequence.current++;
+      autoplay.current = false;
       el.pause();
       return;
     }
@@ -319,6 +327,27 @@ export function Dock() {
         ref={player}
         playsInline
         tabIndex={floating ? 0 : undefined}
+        onKeyDown={(e) => {
+          if (!floating || document.fullscreenElement) return;
+          const [x, y] = corner.split("-");
+          switch (e.key) {
+            case "ArrowLeft":
+              setCorner(`left-${y}`);
+              break;
+            case "ArrowRight":
+              setCorner(`right-${y}`);
+              break;
+            case "ArrowUp":
+              setCorner(`${x}-top`);
+              break;
+            case "ArrowDown":
+              setCorner(`${x}-bottom`);
+              break;
+            default:
+              return;
+          }
+          e.preventDefault();
+        }}
         onFocus={(e) => {
           // Keep controls mounted across the blur between video and first button.
           if (floating && e.currentTarget.matches(":focus-visible")) show(true);
@@ -327,7 +356,7 @@ export function Dock() {
         class={video ? "movie" : "sound"}
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
-          length(el.duration);
+          length(Number.isFinite(el.duration) ? el.duration : 0);
           el.currentTime = resume.current < el.duration ? resume.current : 0;
           if (autoplay.current) void el.play().catch(() => fail("再生ボタンを押してください"));
         }}
@@ -418,6 +447,7 @@ export function Dock() {
               type="range"
               aria-label="再生位置"
               min="0"
+              disabled={!duration}
               max={duration || 1}
               step="0.1"
               value={seconds}
@@ -441,7 +471,10 @@ export function Dock() {
               max="1"
               step=".01"
               value={volume}
-              onInput={(e) => setVolume(Number(e.currentTarget.value))}
+              onInput={(e) => {
+                if (player.current) player.current.muted = false;
+                setVolume(Number(e.currentTarget.value));
+              }}
             />
             {video && (
               <>
@@ -476,14 +509,27 @@ export function Dock() {
                 )}
                 <button
                   type="button"
-                  onClick={() => {
-                    const el = player.current;
-                    if (el) {
-                      el.controls = true;
-                      void el.requestFullscreen().catch(() => {
-                        el.controls = false;
-                        fail("全画面にできません");
-                      });
+                  onClick={async () => {
+                    const el = player.current as
+                      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+                      | null;
+                    if (!el) return;
+                    el.controls = true;
+                    try {
+                      if (el.requestFullscreen) await el.requestFullscreen();
+                      else if (el.webkitEnterFullscreen) {
+                        el.addEventListener(
+                          "webkitendfullscreen",
+                          () => {
+                            el.controls = false;
+                          },
+                          { once: true },
+                        );
+                        el.webkitEnterFullscreen();
+                      } else throw new Error("unsupported");
+                    } catch {
+                      el.controls = false;
+                      fail("全画面にできません");
                     }
                   }}
                   aria-label="全画面"

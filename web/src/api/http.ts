@@ -6,6 +6,8 @@ import {
   type BookSettings,
   type ContinueItem,
   type Mount,
+  type PlaybackPosition,
+  type PlaybackWork,
   type ProgressInput,
   type ScanStatus,
   type Segment,
@@ -68,6 +70,39 @@ export class HttpClient implements ApiClient {
     );
   }
 
+  async listPlayback(signal?: AbortSignal): Promise<PlaybackWork[]> {
+    return (await this.request("/api/v1/playback", {}, { signal })).json();
+  }
+  async getPlayback(workId: string, signal?: AbortSignal): Promise<PlaybackWork> {
+    return (await this.request("/api/v1/playback/{workId}", { workId }, { signal })).json();
+  }
+  async playbackUrl(workId: string, trackId: string, signal?: AbortSignal): Promise<string> {
+    const response = await this.request(
+      "/api/v1/playback/{workId}/{trackId}/ticket",
+      { workId, trackId },
+      { method: "POST", signal },
+    );
+    const ticket = (await response.json()) as components["schemas"]["PlaybackTicket"];
+    return this.baseUrl.replace(/\/$/, "") + ticket.url;
+  }
+  async playbackPosition(workId: string, signal?: AbortSignal): Promise<PlaybackPosition> {
+    return (
+      await this.request("/api/v1/playback/{workId}/position", { workId }, { signal })
+    ).json();
+  }
+  async putPlaybackPosition(workId: string, position: PlaybackPosition, signal?: AbortSignal) {
+    await this.request(
+      "/api/v1/playback/{workId}/position",
+      { workId },
+      {
+        method: "PUT",
+        signal,
+        body: JSON.stringify(position),
+        headers: { "Content-Type": "application/json" },
+        keepalive: true,
+      },
+    );
+  }
   listSeries() {
     return this.json<SeriesSummary[]>("/api/v1/series");
   }

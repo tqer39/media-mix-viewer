@@ -20,3 +20,16 @@ it("collapses audio and keeps split inside the reader", () => {
   expect(displayMode("split", true, true)).toBe("split");
   expect(clock(65.7)).toBe("1:05");
 });
+
+it("provides a generated silent playback work in mock mode", async () => {
+  const { MockClient } = await import("../api/mock");
+  const client = new MockClient();
+  const [work] = await client.listPlayback();
+  if (!work) throw Error("missing demo work");
+  const track = work.tracks[0];
+  if (!track) throw Error("missing demo track");
+  expect(await client.playbackUrl(work.id, track.id)).toMatch(/^data:audio\/wav/);
+  const pos = { trackId: track.id, seconds: 1 };
+  await client.putPlaybackPosition(work.id, pos);
+  expect(await client.playbackPosition(work.id)).toEqual(pos);
+});

@@ -158,7 +158,7 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		if err != nil {
 			return res, err
 		}
-		title := path.Base(folder)
+		title := folder
 		if folder == "." {
 			title = m.Name
 		}

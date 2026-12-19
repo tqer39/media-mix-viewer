@@ -821,7 +821,9 @@ export interface operations {
       query: {
         ticket: string;
       };
-      header?: never;
+      header?: {
+        Range?: string;
+      };
       path: {
         workId: string;
         trackId: string;
@@ -830,21 +832,38 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Success */
+      /** @description Complete media */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/octet-stream": string;
+          "audio/mpeg": string;
+          "audio/mp4": string;
+          "audio/aac": string;
+          "audio/flac": string;
+          "audio/ogg": string;
+          "audio/wav": string;
+          "video/mp4": string;
+          "video/webm": string;
         };
       };
       /** @description Partial content */
       206: {
         headers: {
+          "Content-Range"?: string;
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          "audio/mpeg": string;
+          "audio/mp4": string;
+          "audio/aac": string;
+          "audio/flac": string;
+          "audio/ogg": string;
+          "audio/wav": string;
+          "video/mp4": string;
+          "video/webm": string;
+        };
       };
       /** @description Request failed */
       default: {

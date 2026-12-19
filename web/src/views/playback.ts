@@ -1,32 +1,11 @@
 import type { components } from "../api/schema.gen";
 import { readDevice, writeDevice } from "../deviceStorage";
-import type { ServerConfig } from "../servers";
+import { clientFor, contentKey, type ServerConfig } from "../servers";
 
 export type Work = components["schemas"]["PlaybackWork"];
 export type Track = components["schemas"]["PlaybackTrack"];
 export type Position = components["schemas"]["PlaybackPosition"];
 export type Item = { server: ServerConfig; work: Work; track: Track };
-export const originOf = (server: ServerConfig) => server.baseUrl.replace(/\/$/, "");
-export async function media<T>(
-  server: ServerConfig,
-  path = "",
-  method = "GET",
-  body?: Position,
-  signal?: AbortSignal,
-): Promise<T> {
-  const headers = new Headers();
-  if (server.token) headers.set("Authorization", `Bearer ${server.token}`);
-  if (body) headers.set("Content-Type", "application/json");
-  const response = await fetch(`${originOf(server)}/api/v1/playback${path}`, {
-    signal,
-    method,
-    headers,
-    body: JSON.stringify(body),
-    keepalive: !!body,
-  });
-  if (!response.ok) throw new Error(String(response.status));
-  return response.json();
-}
 // Keep one in-flight PUT per work. A later seek supersedes all pending values.
 export class PositionWriter {
   private pending = new Map<string, Position>();
@@ -34,6 +13,32 @@ export class PositionWriter {
     private server: ServerConfig,
     private signal: AbortSignal,
   ) {}
+  private key(id: string) {
+    return `playback-recovery.${contentKey(this.server.id, id)}`;
+  }
+  // A keepalive request may finish after the page is gone, when the next
+  // queued PUT can no longer start. Only persist the last unacknowledged seek.
+  checkpoint() {
+    for (const [id, pos] of this.pending) writePreference(this.key(id), pos);
+  }
+  async resume(id: string) {
+    const pending = this.pending.get(id);
+    if (pending) return pending;
+    const recovery = readPreference<Position | null>(this.key(id), null);
+    if (
+      recovery &&
+      typeof recovery.trackId === "string" &&
+      Number.isFinite(recovery.seconds) &&
+      recovery.seconds >= 0
+    ) {
+      void this.save(id, recovery).catch(() => {
+        /* Keep the checkpoint for the next retry. */
+      });
+      return recovery;
+    }
+    const stored = await clientFor(this.server).playbackPosition(id, this.signal);
+    return this.pending.get(id) ?? stored;
+  }
   async save(id: string, value: Position) {
     const busy = this.pending.has(id);
     this.pending.set(id, value);
@@ -43,7 +48,13 @@ export class PositionWriter {
         const next = this.pending.get(id);
         if (!next) return;
         try {
-          await media(this.server, `/${id}/position`, "PUT", next, this.signal);
+          await clientFor(this.server).putPlaybackPosition(id, next, this.signal);
+          if (
+            !this.signal.aborted &&
+            this.pending.get(id) === next &&
+            readPreference(this.key(id), null) !== null
+          )
+            writePreference(this.key(id), null);
         } catch (err) {
           if (this.pending.get(id) === next && !this.signal.aborted) throw err;
         }

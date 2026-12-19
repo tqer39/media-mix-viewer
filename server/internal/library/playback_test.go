@@ -48,6 +48,36 @@ func TestPlaybackRootChangedDuringWalk(t *testing.T) {
 	}
 }
 
+func TestPlaybackNestedTitles(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	root := t.TempDir()
+	s := Store{DB: db, Root: t.TempDir(), Extra: []config.Mount{{ID: "mix", Name: "Mix", Path: root, Kind: "video"}}}
+	if err = s.ConfigureMounts(); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Register(t.Context(), "mix", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{"A/Disc", "B/Disc", "."} {
+		if err = os.MkdirAll(filepath.Join(root, folder), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(root, folder, "track.wav"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = s.ScanRoots(t.Context(), "mix", slog.Default(), nil, false); err != nil {
+		t.Fatal(err)
+	}
+	works, err := s.Playback(t.Context(), "")
+	if err != nil || len(works) != 3 || works[0].Title != "A/Disc" || works[1].Title != "B/Disc" || works[2].Title != "Mix" {
+		t.Fatal(works, err)
+	}
+}
 func TestPlaybackScan(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

@@ -90,13 +90,32 @@ paths:
       security: []
       parameters:
         - { name: ticket, in: query, required: true, schema: { type: string } }
+        - { name: Range, in: header, schema: { type: string } }
       responses:
         "200":
-          description: Success
+          description: Complete media
           content:
-            application/octet-stream:
-              schema: { type: string, format: binary }
-        "206": { description: Partial content }
+            audio/mpeg: { schema: { type: string, format: binary } }
+            audio/mp4: { schema: { type: string, format: binary } }
+            audio/aac: { schema: { type: string, format: binary } }
+            audio/flac: { schema: { type: string, format: binary } }
+            audio/ogg: { schema: { type: string, format: binary } }
+            audio/wav: { schema: { type: string, format: binary } }
+            video/mp4: { schema: { type: string, format: binary } }
+            video/webm: { schema: { type: string, format: binary } }
+        "206":
+          description: Partial content
+          headers:
+            Content-Range: { schema: { type: string } }
+          content:
+            audio/mpeg: { schema: { type: string, format: binary } }
+            audio/mp4: { schema: { type: string, format: binary } }
+            audio/aac: { schema: { type: string, format: binary } }
+            audio/flac: { schema: { type: string, format: binary } }
+            audio/ogg: { schema: { type: string, format: binary } }
+            audio/wav: { schema: { type: string, format: binary } }
+            video/mp4: { schema: { type: string, format: binary } }
+            video/webm: { schema: { type: string, format: binary } }
         default: { description: Request failed }
   /api/v1/groups:
     get:
