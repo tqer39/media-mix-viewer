@@ -27,13 +27,18 @@ export const DEFAULT_SERVER: ServerConfig = {
 // a fresh install, whereas an unreadable list cannot safely be replaced.
 export type ServerState = {
   servers: ServerConfig[];
-  status: "ready" | "unreadable" | "unsaved" | "conflict";
+  status: "ready" | "invalid" | "unreadable" | "unsaved" | "conflict";
 };
 let pending: { base: string | null; servers: ServerConfig[] } | undefined;
 function persisted() {
+  let raw: string | null;
   try {
-    const raw = globalThis.localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return { raw, servers: [DEFAULT_SERVER] };
+    raw = globalThis.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return;
+  }
+  if (raw === null) return { raw, servers: [DEFAULT_SERVER] };
+  try {
     const servers: ServerConfig[] = JSON.parse(raw);
     if (
       !Array.isArray(servers) ||
@@ -47,15 +52,15 @@ function persisted() {
           typeof s.token === "string",
       )
     )
-      return;
+      return { raw, servers: null };
     return { raw, servers };
   } catch {
-    return;
+    return { raw, servers: null };
   }
 }
 export function serverState(): ServerState {
   const stored = persisted();
-  if (!stored) return { servers: [], status: "unreadable" };
+  if (!stored?.servers) return { servers: [], status: stored ? "invalid" : "unreadable" };
   if (pending && pending.base === stored.raw)
     return { servers: pending.servers, status: "unsaved" };
   pending = undefined;
@@ -67,8 +72,13 @@ export function loadServers() {
 
 export const serversChanged = "mmv:servers-changed";
 export function refreshServers() {
-  for (const client of clients.values()) if (client instanceof HttpClient) client.dispose();
-  clients.clear();
+  const next = loadServers();
+  for (const [id, { client, server }] of clients) {
+    if (next.some((s) => s.id === id && s.baseUrl === server.baseUrl && s.token === server.token))
+      continue;
+    if (client instanceof HttpClient) client.dispose();
+    clients.delete(id);
+  }
   globalThis.dispatchEvent(new Event(serversChanged));
 }
 globalThis.addEventListener?.("storage", (event) => {
@@ -77,11 +87,25 @@ globalThis.addEventListener?.("storage", (event) => {
   refreshServers();
 });
 
+// Never remove a valid list, including one repaired while the prompt was open.
+export function resetInvalidServers(confirmReset: () => boolean) {
+  const before = persisted();
+  if (before?.servers === null && confirmReset() && persisted()?.raw === before.raw) {
+    try {
+      globalThis.localStorage.removeItem(STORAGE_KEY);
+      pending = undefined;
+    } catch {
+      // Re-read below. The reset remains available if removal was denied.
+    }
+  }
+  refreshServers();
+}
+
 export function saveServers(list: ServerConfig[], expected?: ServerConfig[]): ServerState {
   const before = persisted();
-  if (!before) {
+  if (!before?.servers) {
     refreshServers();
-    return { servers: [], status: "unreadable" };
+    return { servers: [], status: before ? "invalid" : "unreadable" };
   }
   // A storage event may still be queued. Check the snapshot the form edited
   // before applying the whole list, including retries of failed deletions.
@@ -108,7 +132,7 @@ export function saveServers(list: ServerConfig[], expected?: ServerConfig[]): Se
   const after = persisted();
   if (after && after.raw === before.raw && after.raw !== value) return unsaved();
   refreshServers();
-  if (!after) return { servers: [], status: "unreadable" };
+  if (!after?.servers) return { servers: [], status: after ? "invalid" : "unreadable" };
   return { servers: after.servers, status: after.raw === value ? "ready" : "conflict" };
 }
 
@@ -129,14 +153,14 @@ export function contentKey(server: Endpoint, id: string): string | null {
   }
 }
 
-const clients = new Map<string, ApiClient>();
+const clients = new Map<string, { client: ApiClient; server: ServerConfig }>();
 const useMock = import.meta.env.MODE === "mock" || import.meta.env.VITE_MOCK === "1";
 
 export function clientFor(server: ServerConfig): ApiClient {
-  let c = clients.get(server.id);
+  let c = clients.get(server.id)?.client;
   if (!c) {
     c = useMock ? new MockClient(150) : new HttpClient(server.baseUrl, server.token);
-    clients.set(server.id, c);
+    clients.set(server.id, { client: c, server });
   }
   return c;
 }

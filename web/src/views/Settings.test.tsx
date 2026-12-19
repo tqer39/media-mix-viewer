@@ -40,6 +40,7 @@ it("blocks edits until reading the original list succeeds", async () => {
   expect(root.textContent).not.toContain("接続先を追加");
   saveServers([DEFAULT_SERVER]);
   expect(write).not.toHaveBeenCalled();
+  expect(root.textContent).not.toContain("接続先を初期化");
   read.mockRestore();
   click("再読み込み");
   await tick();
@@ -47,6 +48,73 @@ it("blocks edits until reading the original list succeeds", async () => {
   click("接続先を追加");
   await tick();
   expect(loadServers().slice(0, 2)).toEqual(initial);
+});
+it.each(["{", "[]"])("resets invalid settings only after confirmation: %s", async (raw) => {
+  localStorage.setItem(key, raw);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  render(<Settings />, root);
+  expect(root.textContent).not.toContain("接続先を追加");
+  click("接続先を初期化");
+  await tick();
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(localStorage.getItem(key)).toBe(raw);
+  confirm.mockReturnValue(true);
+  click("接続先を初期化");
+  await tick();
+  expect(loadServers()).toEqual([DEFAULT_SERVER]);
+  expect(root.querySelectorAll(".server")).toHaveLength(1);
+});
+it("does not reset data repaired while confirmation is open", async () => {
+  localStorage.setItem(key, "{");
+  vi.spyOn(window, "confirm").mockImplementation(() => {
+    localStorage.setItem(key, JSON.stringify(initial));
+    return true;
+  });
+  render(<Settings />, root);
+  click("接続先を初期化");
+  await tick();
+  expect(loadServers()).toEqual(initial);
+});
+it("preserves other drafts on add, delete, save and external edits", async () => {
+  render(<Settings />, root);
+  const fields = () => root.querySelectorAll<HTMLInputElement>(".server-form input");
+  const draft = crypto.randomUUID();
+  for (const [i, text] of [
+    [1, "/draft"],
+    [2, draft],
+  ] as const) {
+    const field = fields()[i];
+    if (!field) throw Error("field");
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+  }
+  function check() {
+    expect(fields()[1]?.value).toBe("/draft");
+    expect(fields()[2]?.value).toBe(draft);
+  }
+  click("接続先を追加");
+  await tick();
+  check();
+  root.querySelectorAll<HTMLButtonElement>(".danger")[2]?.click();
+  await tick();
+  check();
+  const second = fields()[3];
+  if (!second) throw Error("missing form");
+  second.value = "Changed";
+  second.dispatchEvent(new Event("input", { bubbles: true }));
+  await tick();
+  root.querySelectorAll("form")[1]?.dispatchEvent(new Event("submit", { cancelable: true }));
+  await tick();
+  check();
+  external();
+  await tick();
+  check();
+  const updated = { ...DEFAULT_SERVER, token: crypto.randomUUID() };
+  localStorage.setItem(key, JSON.stringify([updated]));
+  dispatchEvent(new StorageEvent("storage", { key }));
+  await tick();
+  expect(fields()[2]?.value).toBe(updated.token);
 });
 it("warns on failed deletion, retries and persists across reload", async () => {
   render(<Settings />, root);

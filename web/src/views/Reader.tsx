@@ -50,6 +50,7 @@ function ReaderBody(props: {
   client: ApiClient;
   book: BookDetail;
   startAt?: number;
+  currentPage: { current: number | undefined };
 }) {
   const { server, client, book } = props;
   const serverId = server.id;
@@ -60,6 +61,7 @@ function ReaderBody(props: {
       ? Math.min(props.startAt, Math.max(0, book.pageCount - 1))
       : startPage(newestProgress(book.progress, localProgress(server, book.id)), book.pageCount),
   );
+  props.currentPage.current = page;
   const [menu, setMenu] = useState(false);
 
   const spreads = useMemo(
@@ -249,7 +251,12 @@ function ReaderBody(props: {
   );
 }
 
-export function Reader(props: { serverId: string; bookId: string; startAt?: number }) {
+export function Reader(props: {
+  serverId: string;
+  bookId: string;
+  startAt?: number;
+  currentPage: { current: number | undefined };
+}) {
   const server = findServer(props.serverId);
   const client = server ? clientFor(server) : null;
   const state = useAsync(
@@ -273,6 +280,7 @@ export function Reader(props: { serverId: string; bookId: string; startAt?: numb
       client={client}
       book={state.data}
       startAt={props.startAt}
+      currentPage={props.currentPage}
     />
   );
 }

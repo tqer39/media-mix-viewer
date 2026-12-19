@@ -5,6 +5,7 @@ import {
   clientFor,
   newServerId,
   refreshServers,
+  resetInvalidServers,
   type ServerConfig,
   saveServers,
   serverState,
@@ -17,7 +18,12 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
   const [s, setS] = useState(props.initial);
   const [status, setStatus] = useState("");
   const testing = useRef<HttpClient | undefined>(undefined);
-  useLayoutEffect(() => () => testing.current?.dispose(), []);
+  // Only reset drafts whose own stored configuration changed.
+  useLayoutEffect(() => {
+    setS(props.initial);
+    setStatus("");
+    return () => testing.current?.dispose();
+  }, [props.initial.name, props.initial.baseUrl, props.initial.token]);
   const test = async () => {
     testing.current?.dispose();
     const client = new HttpClient(s.baseUrl, s.token);
@@ -103,6 +109,26 @@ export function Settings() {
       <p class="muted">
         トークンはこの端末にだけ保存されます。サーバーごとに別のトークンを設定できます。
       </p>
+      {status === "invalid" && (
+        <p role="alert">
+          保存済みの接続先の形式が正しくありません。初期化するとこの端末の接続先とトークンが削除されます。
+          <button type="button" onClick={refreshServers}>
+            再読み込み
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              resetInvalidServers(() =>
+                window.confirm(
+                  "この端末に保存した接続先とトークンをすべて削除し、初期設定に戻しますか？",
+                ),
+              )
+            }
+          >
+            接続先を初期化
+          </button>
+        </p>
+      )}
       {status === "unreadable" && (
         <p role="alert">
           接続先を読み込めません。保存済みの接続先を保護するため編集を停止しています。
@@ -123,7 +149,7 @@ export function Settings() {
         </p>
       )}
       {servers.map((s) => (
-        <section key={`${revision}:${s.id}`} class="server">
+        <section key={s.id} class="server">
           <ServerForm
             initial={s}
             onSave={(next) => update(servers.map((x) => (x.id === s.id ? next : x)))}
@@ -143,7 +169,7 @@ export function Settings() {
           )}
         </section>
       ))}
-      {status !== "unreadable" && (
+      {status !== "unreadable" && status !== "invalid" && (
         <button
           type="button"
           onClick={() =>

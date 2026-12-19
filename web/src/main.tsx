@@ -1,7 +1,8 @@
 import { render } from "preact";
-import { useLayoutEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 
-import { useRoute } from "./router";
+import { type Route, useRoute } from "./router";
+import { contentKey, findServer, serversChanged } from "./servers";
 import { Dock } from "./views/Dock";
 import "./style.css";
 import { Book } from "./views/Book";
@@ -11,8 +12,7 @@ import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
 import { SpreadCheck } from "./views/SpreadCheck";
 
-function App() {
-  const route = useRoute();
+function App({ route, page }: { route: Route; page: { current: number | undefined } }) {
   switch (route.name) {
     case "settings":
       return <Settings />;
@@ -23,24 +23,48 @@ function App() {
     case "spreads":
       return <SpreadCheck serverId={route.serverId} bookId={route.bookId} />;
     case "reader":
-      return <Reader serverId={route.serverId} bookId={route.bookId} startAt={route.page} />;
+      return (
+        <Reader
+          serverId={route.serverId}
+          bookId={route.bookId}
+          startAt={page.current}
+          currentPage={page}
+        />
+      );
     default:
       return <Home />;
   }
 }
 
-// Remount routed views to drop forms, queued work and client references
-// when another tab edits credentials. The dock handles its own teardown.
 function RoutedViews() {
+  const route = useRoute();
+  const page = useMemo(
+    () => ({ current: route.name === "reader" ? route.page : undefined }),
+    [route],
+  );
   const [revision, setRevision] = useState(0);
   useLayoutEffect(() => {
-    const refresh = (event: StorageEvent) => {
-      if (event.key === null || event.key === "mmv.servers") setRevision((n) => n + 1);
+    // Settings refreshes its individual forms. Home shows all servers.
+    if (route.name === "settings") return;
+    let active = "serverId" in route ? findServer(route.serverId) : undefined;
+    const refresh = () => {
+      if ("serverId" in route) {
+        const next = findServer(route.serverId);
+        if (active?.baseUrl === next?.baseUrl && active?.token === next?.token) return;
+        // Keep the live page for credential changes, never across endpoints.
+        if (route.name === "reader") {
+          const previousKey = active && contentKey(active, route.bookId);
+          if (!previousKey || !next || previousKey !== contentKey(next, route.bookId))
+            page.current = undefined;
+        }
+        active = next;
+      }
+      setRevision((n) => n + 1);
     };
-    addEventListener("storage", refresh);
-    return () => removeEventListener("storage", refresh);
-  }, []);
-  return <App key={revision} />;
+    addEventListener(serversChanged, refresh);
+    return () => removeEventListener(serversChanged, refresh);
+  }, [route, page]);
+  return <App key={revision} route={route} page={page} />;
 }
 const root = document.getElementById("app");
 if (root)
