@@ -11,6 +11,7 @@ export type BookSettings = S["BookSettings"];
 export type Progress = S["Progress"];
 export type ProgressInput = S["ProgressInput"];
 export type ContinueItem = S["ContinueItem"];
+export type Mount = S["Mount"];
 export type ScanStatus = S["ScanStatus"];
 export type Segment = S["Segment"];
 export type SegmentInput = S["SegmentInput"];
@@ -33,7 +34,9 @@ export interface ApiClient {
   updateSegment(bookId: string, segmentId: string, input: SegmentInput): Promise<Segment>;
   deleteSegment(bookId: string, segmentId: string): Promise<void>;
   getScanStatus(): Promise<ScanStatus>;
-  startScan(): Promise<void>;
+  listMounts(): Promise<Mount[]>;
+  registerMount(id: string, enabled: boolean): Promise<void>;
+  startScan(id?: string, confirmReplacement?: boolean): Promise<void>;
 }
 
 export class ApiError extends Error {

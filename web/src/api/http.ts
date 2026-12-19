@@ -5,6 +5,7 @@ import {
   type BookDetail,
   type BookSettings,
   type ContinueItem,
+  type Mount,
   type ProgressInput,
   type ScanStatus,
   type Segment,
@@ -26,13 +27,14 @@ export class HttpClient implements ApiClient {
     path: Path,
     params: Record<string, string | number>,
     init: RequestInit = {},
+    query = "",
   ): Promise<Response> {
     const url = path.replace(/\{(\w+)\}/g, (_, k: string) =>
       encodeURIComponent(String(params[k] ?? "")),
     );
     const headers = new Headers(init.headers);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
-    const res = await fetch(this.baseUrl.replace(/\/$/, "") + url, { ...init, headers });
+    const res = await fetch(this.baseUrl.replace(/\/$/, "") + url + query, { ...init, headers });
     if (!res.ok) throw new ApiError(res.status, `${init.method ?? "GET"} ${url}: ${res.status}`);
     return res;
   }
@@ -117,8 +119,36 @@ export class HttpClient implements ApiClient {
   getScanStatus() {
     return this.json<ScanStatus>("/api/v1/scan");
   }
-  async startScan() {
-    await this.request("/api/v1/scan", {}, { method: "POST" });
+  listMounts() {
+    return this.json<Mount[]>("/api/v1/admin/mounts");
+  }
+  async registerMount(mountId: string, enabled: boolean) {
+    await this.request(
+      "/api/v1/admin/mounts/{mountId}",
+      { mountId },
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      },
+    );
+  }
+  async startScan(mountId?: string, confirmReplacement = false) {
+    if (mountId) {
+      await this.request(
+        "/api/v1/admin/mounts/{mountId}/scan",
+        { mountId },
+        { method: "POST" },
+        confirmReplacement ? "?confirmReplacement=true" : "",
+      );
+      return;
+    }
+    await this.request(
+      "/api/v1/scan",
+      {},
+      { method: "POST" },
+      confirmReplacement ? "?confirmReplacement=true" : "",
+    );
   }
   async pageThumbnail(bookId: string, index: number, signal?: AbortSignal) {
     const res = await this.request(

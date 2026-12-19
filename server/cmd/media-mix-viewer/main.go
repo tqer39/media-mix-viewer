@@ -72,8 +72,11 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if st, err := os.Stat(settings.LibraryDir); err != nil || !st.IsDir() {
-		return fmt.Errorf("MMV_LIBRARY_DIR is not a readable directory")
+	if len(settings.Mounts) == 0 {
+		if st, err := os.Stat(settings.LibraryDir); err != nil || !st.IsDir() {
+			return fmt.Errorf("MMV_LIBRARY_DIR is not a readable directory")
+		}
+
 	}
 	if !settings.AuthEnabled() {
 		log.Warn("MMV_API_TOKEN is not set: the API is open to anyone who can reach this port")
@@ -91,13 +94,16 @@ func run(log *slog.Logger) error {
 	}
 	srv := &httpapi.Server{
 		Settings: settings,
-		Store:    &library.Store{DB: db, Root: settings.LibraryDir},
+		Store:    &library.Store{DB: db, Root: settings.LibraryDir, Extra: settings.Mounts},
 		Renderer: imaging.NewRenderer(settings.CacheDir, settings.ImageFormat, settings.ImageQuality),
 		UI:       ui,
 		Log:      log,
 		Now:      time.Now,
 	}
 
+	if err := srv.Store.ConfigureMounts(); err != nil {
+		return fmt.Errorf("configure mounts: %w", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if settings.ScanOnStartup {

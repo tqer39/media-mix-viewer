@@ -5,16 +5,20 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 )
 
 // The JSON shapes below follow api/openapi.yaml.
 
 type SeriesSummary struct {
+	MountName   string `json:"mountName,omitempty"`
 	ID          string `json:"id"`
 	Title       string `json:"title"`
 	BookCount   int    `json:"bookCount"`
@@ -67,15 +71,16 @@ type ContinueItem struct {
 
 // Store answers catalogue queries.
 type Store struct {
-	DB   *sql.DB
-	Root string // filesystem path of RootLibrary
+	DB    *sql.DB
+	Extra []config.Mount
+	Root  string // filesystem path of RootLibrary
 }
 
 func (s *Store) ListSeries(ctx context.Context) ([]SeriesSummary, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT s.id, s.title, COUNT(b.id),
-		  (SELECT b2.id FROM books b2 WHERE b2.series_id = s.id ORDER BY b2.rel_path LIMIT 1)
-		FROM series s JOIN books b ON b.series_id = s.id
+		SELECT s.root,s.id, s.title, COUNT(b.id),
+		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = s.id ORDER BY b2.rel_path LIMIT 1)
+		FROM visible_series s JOIN visible_books b ON b.series_id = s.id
 		GROUP BY s.id ORDER BY s.title`)
 	if err != nil {
 		return nil, err
@@ -84,8 +89,16 @@ func (s *Store) ListSeries(ctx context.Context) ([]SeriesSummary, error) {
 	out := []SeriesSummary{}
 	for rows.Next() {
 		var x SeriesSummary
-		if err := rows.Scan(&x.ID, &x.Title, &x.BookCount, &x.CoverBookID); err != nil {
+		var root string
+		if err := rows.Scan(&root, &x.ID, &x.Title, &x.BookCount, &x.CoverBookID); err != nil {
 			return nil, err
+		}
+		m, ok := s.Mount(root)
+		if !ok {
+			continue
+		}
+		if len(s.Extra) > 0 {
+			x.MountName = m.Name
 		}
 		out = append(out, x)
 	}
@@ -94,7 +107,7 @@ func (s *Store) ListSeries(ctx context.Context) ([]SeriesSummary, error) {
 
 const bookSummarySelect = `
 	SELECT b.id, b.title, s.id, s.title, b.page_count, p.page, p.completed, p.updated_at
-	FROM books b JOIN series s ON s.id = b.series_id
+	FROM visible_books b JOIN visible_series s ON s.id = b.series_id
 	LEFT JOIN progress p ON p.book_id = b.id`
 
 func scanBookSummary(sc interface{ Scan(...any) error }) (BookSummary, error) {
@@ -113,7 +126,7 @@ func scanBookSummary(sc interface{ Scan(...any) error }) (BookSummary, error) {
 
 func (s *Store) GetSeries(ctx context.Context, id string) (SeriesDetail, error) {
 	d := SeriesDetail{Books: []BookSummary{}}
-	err := s.DB.QueryRowContext(ctx, `SELECT id, title FROM series WHERE id = ?`, id).Scan(&d.ID, &d.Title)
+	err := s.DB.QueryRowContext(ctx, `SELECT id, title FROM visible_series WHERE id = ?`, id).Scan(&d.ID, &d.Title)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	} else if err != nil {
@@ -180,27 +193,54 @@ func (s *Store) GetBook(ctx context.Context, id string) (BookDetail, error) {
 	return d, err
 }
 
-// PagePath returns the archive's absolute path, its path relative to the library
-// root (for logs) and the entry name of one page.
-func (s *Store) PagePath(ctx context.Context, bookID string, index int) (abs, rel, name string, err error) {
+// OpenPage pins the archive under the registered mount, including during symlink changes.
+func (s *Store) OpenPage(ctx context.Context, bookID string, index int) (file *os.File, rel, name string, err error) {
+	var id, expected string
 	err = s.DB.QueryRowContext(ctx, `
-		SELECT b.rel_path, p.name FROM pages p JOIN books b ON b.id = p.book_id
-		WHERE p.book_id = ? AND p.idx = ?`, bookID, index).Scan(&rel, &name)
+ SELECT b.root,b.rel_path,p.name,COALESCE(m.identity,'')
+ FROM pages p JOIN visible_books b ON b.id=p.book_id
+ LEFT JOIN mount_identity m ON m.id=b.root
+ WHERE p.book_id=? AND p.idx=?`, bookID, index).Scan(&id, &rel, &name, &expected)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", "", ErrNotFound
-	} else if err != nil {
-		return "", "", "", err
+		return nil, "", "", ErrNotFound
 	}
-	abs, err = archive.ResolveWithin(s.Root, filepath.FromSlash(rel))
 	if err != nil {
-		return "", "", "", err
+		return nil, "", "", err
 	}
-	return abs, rel, name, nil
+	m, ok := s.Mount(id)
+	if !ok || !filepath.IsLocal(rel) {
+		return nil, "", "", ErrNotFound
+	}
+	dir, err := os.OpenRoot(m.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "", "", ErrNotFound
+	}
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer func() { _ = dir.Close() }()
+	if expected != "" {
+		actual, err := fsid.RootID(dir)
+		if err != nil {
+			return nil, "", "", err
+		}
+		if actual != expected {
+			return nil, "", "", ErrNotFound
+		}
+	}
+	file, err = dir.Open(filepath.FromSlash(rel))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "", "", ErrNotFound
+	}
+	if err != nil {
+		return nil, "", "", err
+	}
+	return file, rel, name, nil
 }
 
 func (s *Store) bookExists(ctx context.Context, id string) error {
 	var one int
-	err := s.DB.QueryRowContext(ctx, `SELECT 1 FROM books WHERE id = ?`, id).Scan(&one)
+	err := s.DB.QueryRowContext(ctx, `SELECT 1 FROM visible_books WHERE id = ?`, id).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -212,7 +252,7 @@ var ErrPageOutOfRange = errors.New("page out of range")
 
 func (s *Store) SaveProgress(ctx context.Context, id string, page int, completed bool, now time.Time) error {
 	var count int
-	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM books WHERE id = ?`, id).Scan(&count)
+	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM visible_books WHERE id = ?`, id).Scan(&count)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	} else if err != nil {
@@ -252,7 +292,7 @@ var ErrInvalidSettings = errors.New("invalid book settings")
 // de-duplicated; every index must be a page of the book.
 func (s *Store) SaveSettings(ctx context.Context, id string, st BookSettings) error {
 	var count int
-	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM books WHERE id = ?`, id).Scan(&count)
+	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM visible_books WHERE id = ?`, id).Scan(&count)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	} else if err != nil {

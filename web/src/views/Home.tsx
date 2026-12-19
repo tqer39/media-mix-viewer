@@ -41,7 +41,10 @@ function ServerSeries(props: { server: ServerConfig; showName: boolean }) {
             <a href={href({ name: "series", serverId: server.id, seriesId: s.id })} class="card">
               <Thumb client={client} serverId={server.id} bookId={s.coverBookId} alt="" />
               <span class="card-title">{s.title}</span>
-              <span class="card-sub">{s.bookCount} 冊</span>
+              <span class="card-sub">
+                {s.mountName && `${s.mountName} · `}
+                {s.bookCount} 冊
+              </span>
             </a>
           </li>
         ))}

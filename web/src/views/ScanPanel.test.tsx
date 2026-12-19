@@ -43,3 +43,49 @@ describe("ScanPanel", () => {
     expect(formatDuration(3_900_000)).toBe("1時間5分");
   });
 });
+
+it("shows free space and registration only to administrators", async () => {
+  const el = document.createElement("div");
+  let enabled = false;
+  const listMounts = vi.fn(async () => [
+    { id: "extra", name: "別冊", enabled, freeBytes: 2 ** 31 },
+    { id: "backup", name: "予備", enabled: false, freeBytes: null },
+  ]);
+  const registerMount = vi.fn(async (_id: string, next: boolean) => {
+    enabled = next;
+  });
+  const startScan = vi.fn();
+  const client = (admin: boolean) =>
+    ({
+      getScanStatus: async () => ({ ...base, running: false, admin, canScan: admin }),
+      listMounts,
+      registerMount,
+      startScan,
+    }) as unknown as ApiClient;
+  render(<ScanPanel client={client(false)} />, el);
+  await vi.waitFor(() => expect(el.textContent).toContain("走査済み"));
+  expect(listMounts).not.toHaveBeenCalled();
+  expect(el.querySelector("button")).toBeNull();
+  render(<ScanPanel client={client(true)} />, el);
+  await vi.waitFor(() => expect(el.textContent).toContain("空き 2 GiB"));
+  expect(el.textContent).toContain("空き容量を取得できません");
+  const button = (text: string) =>
+    Array.from(el.querySelectorAll("button")).find((b) => b.textContent === text);
+  expect(button("登録")?.getAttribute("aria-label")).toContain("別冊（extra）");
+  button("登録")?.click();
+  await vi.waitFor(() => expect(button("登録を解除")).toBeDefined());
+  expect(registerMount).toHaveBeenCalledWith("extra", true);
+  expect(button("この置き場を走査")?.getAttribute("aria-label")).toContain("別冊（extra）");
+  button("この置き場を走査")?.click();
+  await vi.waitFor(() => expect(startScan).toHaveBeenCalledWith("extra"));
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    button("一覧を作り直す")?.click();
+    expect(startScan).toHaveBeenCalledTimes(1);
+    button("一覧を作り直す")?.click();
+    await vi.waitFor(() => expect(startScan).toHaveBeenCalledWith("extra", true));
+  } finally {
+    confirm.mockRestore();
+  }
+  render(null, el);
+});

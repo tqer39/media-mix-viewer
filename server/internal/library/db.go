@@ -1,10 +1,7 @@
 // Package library keeps the catalogue of books in SQLite: what the scanner found,
 // page dimensions, per-book reader settings and reading progress.
 //
-// Books are addressed by (root, relPath). Only the "library" root exists today; it is
-// the read-only folder of CBZ files. A later importer can add another root (for
-// example a writable folder for uploaded books) without changing the schema, and
-// because IDs are derived from (root, relPath) they stay stable across rescans.
+// The original library keeps its stable root ID across configuration changes.
 package library
 
 import (
@@ -22,6 +19,17 @@ import (
 const RootLibrary = "library"
 
 const schema = `
+CREATE TABLE IF NOT EXISTS mount_identity (id TEXT PRIMARY KEY, identity TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mounts (
+  id TEXT PRIMARY KEY,
+  configured INTEGER NOT NULL,
+  enabled INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO mounts VALUES ('library',1,1);
+CREATE VIEW IF NOT EXISTS visible_books AS
+ SELECT * FROM books WHERE root IN (SELECT id FROM mounts WHERE configured AND enabled);
+CREATE VIEW IF NOT EXISTS visible_series AS
+ SELECT * FROM series WHERE root IN (SELECT id FROM mounts WHERE configured AND enabled);
 CREATE TABLE IF NOT EXISTS series (
   id       TEXT PRIMARY KEY,
   root     TEXT NOT NULL,

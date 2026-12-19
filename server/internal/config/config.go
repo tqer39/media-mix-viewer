@@ -6,9 +6,13 @@
 package config
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -26,9 +30,18 @@ func (f ImageFormat) MediaType() string {
 	return "image/" + string(f)
 }
 
+// Mount is a server-approved read-only directory.
+type Mount struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
 // Settings holds every runtime setting.
 type Settings struct {
 	LibraryDir     string
+	Mounts         []Mount
+	AdminToken     string
 	DBPath         string
 	CacheDir       string
 	StaticDir      string
@@ -94,6 +107,45 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 	if s.APIToken != "" && len(s.APIToken) < 16 {
 		errs = append(errs, errors.New("MMV_API_TOKEN must be at least 16 characters"))
 	}
+	s.AdminToken = get("MMV_ADMIN_TOKEN", "")
+	if s.AdminToken != "" && (len(s.AdminToken) < 16 || strings.TrimSpace(s.AdminToken) != s.AdminToken || strings.TrimSpace(s.APIToken) == s.AdminToken) {
+		errs = append(errs, errors.New("MMV_ADMIN_TOKEN must be distinct, trimmed and at least 16 characters"))
+	}
+	if raw := get("MMV_MOUNTS", ""); raw != "" {
+		if json.Unmarshal([]byte(raw), &s.Mounts) != nil || s.Mounts == nil {
+			return Settings{}, errors.New("MMV_MOUNTS must be a JSON array")
+		}
+		if len(s.Mounts) > 0 && s.AdminToken == "" {
+			return Settings{}, errors.New("MMV_MOUNTS requires MMV_ADMIN_TOKEN")
+		}
+		valid := regexp.MustCompile("^[a-z][a-z0-9_-]{0,63}$")
+		ids := map[string]bool{"library": true}
+		first, err := filepath.Abs(s.LibraryDir)
+		if err != nil {
+			return Settings{}, err
+		}
+		paths := []string{first}
+		for _, m := range s.Mounts {
+			if !valid.MatchString(m.ID) || ids[m.ID] || strings.TrimSpace(m.Name) == "" || strings.ContainsAny(m.Name, "/\\") || !filepath.IsAbs(m.Path) || filepath.Clean(m.Path) != filepath.FromSlash(m.Path) {
+				return Settings{}, errors.New("invalid or duplicate MMV_MOUNTS entry")
+			}
+			for _, other := range paths {
+				if overlaps(other, m.Path) {
+					return Settings{}, errors.New("mounts must not overlap")
+				}
+			}
+			ids[m.ID] = true
+			paths = append(paths, m.Path)
+		}
+	}
+	if len(s.Mounts) > 0 {
+		mounts := append([]Mount{{ID: "library", Path: s.LibraryDir}}, s.Mounts...)
+		for _, err := range ValidateMounts(context.Background(), mounts) {
+			if errors.Is(err, ErrOverlap) {
+				return Settings{}, err
+			}
+		}
+	}
 	for _, o := range strings.Split(get("MMV_CORS_ORIGINS", ""), ",") {
 		o = strings.TrimRight(strings.TrimSpace(o), "/")
 		if o == "" {
@@ -120,4 +172,34 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 // FromEnv loads Settings from the process environment.
 func FromEnv() (Settings, error) {
 	return Load(os.LookupEnv)
+}
+
+func overlaps(a, b string) bool {
+	ab, e1 := filepath.Rel(a, b)
+	ba, e2 := filepath.Rel(b, a)
+	return (e1 == nil && filepath.IsLocal(ab)) || (e2 == nil && filepath.IsLocal(ba))
+}
+
+// Resolve even an offline mount's existing ancestors before checking nesting.
+func resolveMount(p string) (string, error) {
+	p = filepath.Clean(p)
+	suffix := ""
+	for {
+		resolved, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			return filepath.Join(resolved, suffix), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		if info, statErr := os.Lstat(p); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+			return "", ErrOverlap
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return filepath.Join(p, suffix), nil
+		}
+		suffix = filepath.Join(filepath.Base(p), suffix)
+		p = parent
+	}
 }

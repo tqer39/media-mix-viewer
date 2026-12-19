@@ -9,6 +9,8 @@ import (
 
 // ScanStatus is the JSON shape of GET /api/v1/scan (see api/openapi.yaml).
 type ScanStatus struct {
+	Admin      bool    `json:"admin"`
+	CanScan    bool    `json:"canScan"`
 	Running    bool    `json:"running"`
 	StartedAt  *string `json:"startedAt"`
 	FinishedAt *string `json:"finishedAt"`

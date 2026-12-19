@@ -95,7 +95,7 @@ func (s *Store) validateSegment(ctx context.Context, bookID, exceptID string, in
 		return ErrInvalidSegment
 	}
 	var count int
-	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM books WHERE id = ?`, bookID).Scan(&count)
+	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM visible_books WHERE id = ?`, bookID).Scan(&count)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	} else if err != nil {
@@ -148,7 +148,7 @@ func (s *Store) UpdateSegment(ctx context.Context, bookID, segmentID string, in 
 
 // DeleteSegment removes one segment.
 func (s *Store) DeleteSegment(ctx context.Context, bookID, segmentID string) error {
-	res, err := s.DB.ExecContext(ctx, `DELETE FROM segments WHERE id = ? AND book_id = ?`, segmentID, bookID)
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM segments WHERE id = ? AND book_id = ? AND book_id IN (SELECT id FROM visible_books)`, segmentID, bookID)
 	if err != nil {
 		return err
 	}

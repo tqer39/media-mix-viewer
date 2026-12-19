@@ -59,9 +59,11 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
 
 export function Settings() {
   const [servers, setServers] = useState(loadServers);
+  const [revision, setRevision] = useState(0);
   const update = (list: ServerConfig[]) => {
     saveServers(list);
     setServers(list);
+    setRevision((n) => n + 1);
   };
   return (
     <main class="page">
@@ -80,7 +82,7 @@ export function Settings() {
           />
           <details class="scan-box">
             <summary>ライブラリの走査</summary>
-            <ScanPanel client={clientFor(s)} />
+            <ScanPanel key={revision} client={clientFor(s)} />
           </details>
           {servers.length > 1 && (
             <button
