@@ -328,10 +328,7 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 	id := m.ID
 	a := s.uploads.mount(id)
 	if !a.mu.TryLock() {
-		if method == "DELETE" {
-			return uploadFailure(503, "mount busy")
-		}
-		return uploadFailure(409, "mount busy")
+		return uploadFailure(503, "mount busy")
 	}
 	defer a.mu.Unlock()
 	if s.uploads.closing.Load() {
@@ -341,34 +338,43 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		return uploadFailure(403, "not registered")
 	}
 	u := a.active
-	// A published transfer can still own a locked staging name. A DELETE
-	// may retry that cleanup but must never report that the book was cancelled.
-	if method == "DELETE" {
-		if u != nil && u.ID == key && u.BookID != "" {
+	// A DELETE on a completed ID can retry part cleanup, but cannot
+	// cancel the book or an unrelated transfer currently using this mount.
+	var done receipt
+	switch method {
+	case "POST":
+		done = a.completed[in.target()]
+	case "DELETE":
+		if u != nil && u.ID == key {
+			if u.BookID == "" {
+				if err := a.discard(); err != nil {
+					return uploadFailure(503, "cleanup pending")
+				}
+				return uploadResponse{status: 204}
+			}
 			_ = a.discard() // failure retains the cleanup timer
 		}
-		for _, done := range a.completed {
-			if done.ID == key && time.Now().Before(done.expires) {
-				return uploadResponse{status: http.StatusConflict, value: done.uploadResult}
+		for _, candidate := range a.completed {
+			if candidate.ID == key {
+				done = candidate
+				break
 			}
 		}
-	}
-	if method != "POST" && (u == nil || u.ID != key || u.BookID != "") {
-		return uploadFailure(404, "unknown upload")
-	}
-	if method == "DELETE" {
-		if err := a.discard(); err != nil {
-			return uploadFailure(503, "cleanup pending")
+		if done.ID == "" {
+			return uploadFailure(404, "unknown upload")
 		}
-		return uploadResponse{status: 204}
+	default:
+		if u == nil || u.ID != key || u.BookID != "" {
+			return uploadFailure(404, "unknown upload")
+		}
 	}
 	path, err := filepath.EvalSymlinks(m.Path)
 	if err != nil {
-		return uploadFailure(409, "invalid mount")
+		return uploadFailure(503, "invalid mount")
 	}
 	dir, err := os.OpenRoot(path)
 	if err != nil {
-		return uploadFailure(409, "offline")
+		return uploadFailure(503, "offline")
 	}
 	keep := false
 	defer func() {
@@ -379,15 +385,31 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 	actual, err := fsid.RootID(dir)
 	var expected string
 	if err != nil || s.Store.DB.QueryRowContext(ctx, "SELECT identity FROM mount_identity WHERE id=?", id).Scan(&expected) != nil || actual != expected {
+		if method == "DELETE" {
+			return uploadFailure(503, "mount changed")
+		}
 		return uploadFailure(409, "mount changed")
 	}
-	if method == "POST" {
-		if done, ok := a.completed[in.target()]; ok && in.matches(done.manifest) && time.Now().Before(done.expires) {
-			info, e := dir.Lstat(in.target())
+	if done.ID != "" && (method == "DELETE" || in.matches(done.manifest)) {
+		target := done.target()
+		var registered bool
+		if err := s.Store.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM visible_books WHERE root=? AND rel_path=? AND id=?)", id, target, done.BookID).Scan(&registered); err != nil {
+			return uploadFailure(503, "catalogue unavailable")
+		}
+		if !registered || !time.Now().Before(done.expires) {
+			delete(a.completed, target)
+		} else {
+			info, e := dir.Lstat(target)
 			if e == nil && os.SameFile(info, done.info) && info.Size() == done.Size && info.ModTime().Equal(done.info.ModTime()) {
+				if method == "DELETE" {
+					return uploadResponse{status: http.StatusConflict, value: done.uploadResult}
+				}
 				return uploadResponse{value: done.uploadResult}
 			}
 		}
+	}
+	if method == "DELETE" {
+		return uploadFailure(404, "unknown upload")
 	}
 	if u != nil && (u.cleanup || !time.Now().Before(u.expires)) {
 		if err := a.discard(); err != nil {
@@ -426,9 +448,6 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		return uploadFailure(507, "insufficient storage")
 	}
 	if u == nil {
-		if err := s.Store.CheckImportTarget(ctx, id, in.target()); err != nil {
-			return uploadFailure(409, "catalogue path reserved")
-		}
 		if _, err := dir.Lstat(in.target()); !errors.Is(err, os.ErrNotExist) {
 			return uploadFailure(409, "name exists")
 		}
@@ -442,6 +461,15 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		u = &transfer{manifest: in, uploadResult: uploadResult{ID: key}, part: part, target: in.target(), dir: dir, file: file}
 
 		a.active = u
+		if err := s.Store.CheckImportTarget(ctx, id, u.target, dir, part); err != nil {
+			if cleanupErr := a.discard(); cleanupErr != nil {
+				return uploadFailure(503, "cleanup pending")
+			}
+			if errors.Is(err, os.ErrExist) {
+				return uploadFailure(409, "catalogue path reserved")
+			}
+			return uploadFailure(503, "catalogue unavailable")
+		}
 	}
 	if method == "POST" {
 		a.touch(u)

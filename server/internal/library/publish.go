@@ -106,17 +106,45 @@ func matchesBook(dir *os.Root, rel string, size, mtime int64) bool {
 	return true
 }
 
-// CheckImportTarget reserves catalogue names even when the disk is offline
-// or an indexed file was temporarily moved.
-func (s *Store) CheckImportTarget(ctx context.Context, id, target string) error {
-	var exists bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM books WHERE root=? AND rel_path=?)", id, target).Scan(&exists); err != nil {
+// CheckImportTarget protects temporarily absent catalogue entries. Probe
+// the staging name in this directory: a network share may use different
+// case semantics from the OS running the server.
+func (s *Store) CheckImportTarget(ctx context.Context, id, target string, dir *os.Root, part string) error {
+	alt := strings.ToUpper(part)
+	if alt == part {
+		alt = strings.ToLower(part)
+	}
+	_, err := dir.Lstat(alt)
+	if errors.Is(err, fs.ErrNotExist) {
+		var exists bool
+		if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM books WHERE root=? AND rel_path=?)", id, target).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return fs.ErrExist
+		}
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	if exists {
-		return fs.ErrExist
+	// SQLite NOCASE covers ASCII only. Compare root-level names with
+	// Unicode simple folding, without opening or scanning any books.
+	rows, err := s.DB.QueryContext(ctx, "SELECT rel_path FROM books WHERE root=? AND instr(rel_path,'/')=0", id)
+	if err != nil {
+		return err
 	}
-	return nil
+	defer rows.Close()
+	for rows.Next() {
+		var rel string
+		if err := rows.Scan(&rel); err != nil {
+			return err
+		}
+		if strings.EqualFold(rel, target) {
+			return fs.ErrExist
+		}
+	}
+	return rows.Err()
 }
 
 // Publish links a fully checked archive without replacing an existing name.
@@ -181,7 +209,7 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	if !ok || !m.Writable || ctx.Err() != nil {
 		return ErrUnavailable
 	}
-	if err := s.CheckImportTarget(ctx, id, target); err != nil {
+	if err := s.CheckImportTarget(ctx, id, target, dir, part); err != nil {
 		return err
 	}
 	if err := s.checkCatalogue(ctx, dir, id); err != nil {

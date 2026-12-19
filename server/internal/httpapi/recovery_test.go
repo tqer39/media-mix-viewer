@@ -333,3 +333,55 @@ func TestPublishedUploadCannotBeCancelled(t *testing.T) {
 		})
 	}
 }
+
+func TestCaseAndStaleReceipt(t *testing.T) {
+	for _, op := range []string{"post", "delete", "case"} {
+		t.Run(op, func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			src := filepath.Join(t.TempDir(), "image.zip")
+			testcbz.WriteEntries(t, src, []testcbz.Entry{{Name: "1.png", Data: testcbz.Image(t, "1.png", 9, 12)}})
+			data, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := f.put(f.begin("Book.zip", data, 200).ID, data, 200)
+			f.put(f.begin("other.zip", data, 200).ID, data, 200)
+			_, caseErr := os.Stat(filepath.Join(f.root, "book.cbz"))
+			original := filepath.Join(f.root, "Book.cbz")
+			away := filepath.Join(t.TempDir(), "away.cbz")
+			if err := os.Rename(original, away); err != nil {
+				t.Fatal(err)
+			}
+			if op == "case" {
+				if caseErr == nil {
+					f.begin("book.zip", data, 409)
+				} else if os.IsNotExist(caseErr) {
+					f.begin("book.zip", data, 200)
+				} else {
+					t.Fatal(caseErr)
+				}
+				return
+			}
+			// Reproduce the post-scan catalogue without walking any filesystem.
+			if _, err := f.srv.Store.DB.Exec("DELETE FROM books WHERE id=?", done.BookID); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(away, original); err != nil {
+				t.Fatal(err)
+			}
+			if op == "delete" {
+				if r := f.do("DELETE", recoveryURL+"/"+done.ID, nil); r.Code != 404 {
+					t.Fatal(r.Code, r.Body)
+				}
+			} else {
+				f.begin("Book.zip", data, 409)
+			}
+			a := f.srv.uploads.mount("extra")
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if _, ok := a.completed["Book.cbz"]; ok {
+				t.Fatal("retained stale receipt")
+			}
+		})
+	}
+}
