@@ -10,14 +10,15 @@ import { buildSpreads, neighbourPages, spreadIndexOf } from "../spread";
 import { ErrorNote, useAsync } from "./common";
 
 function useLandscape(): boolean {
-  const query = "(orientation: landscape)";
-  const [match, setMatch] = useState(() => globalThis.matchMedia?.(query).matches ?? true);
+  const [match, setMatch] = useState(false);
   useEffect(() => {
-    const mq = globalThis.matchMedia?.(query);
-    if (!mq) return;
-    const on = () => setMatch(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    const reader = document.querySelector(".reader");
+    if (!reader) return;
+    const measure = () => setMatch(reader.clientWidth > reader.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(reader);
+    return () => observer.disconnect();
   }, []);
   return match;
 }
@@ -117,6 +118,7 @@ function ReaderBody(props: {
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest(".dock")) return;
       if (e.key === "Escape") {
         setMenu((m) => !m);
         return;

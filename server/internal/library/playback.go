@@ -1,0 +1,203 @@
+package library
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"sort"
+	"strings"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/archive"
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
+)
+
+const playbackSchema = `
+CREATE TABLE IF NOT EXISTS playback(id TEXT PRIMARY KEY,root TEXT NOT NULL,folder TEXT NOT NULL,title TEXT NOT NULL,tracks TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS playback_root ON playback(root);
+CREATE TABLE IF NOT EXISTS playback_position(work TEXT PRIMARY KEY,track TEXT NOT NULL,seconds REAL NOT NULL);
+`
+
+type Track struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Mime string `json:"mime"`
+}
+type Work struct {
+	ID                     string  `json:"id"`
+	Title                  string  `json:"title"`
+	Tracks                 []Track `json:"tracks"`
+	root, folder, identity string
+}
+
+var formats = map[string]string{
+	".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
+	".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm",
+	".avi": "", ".wmv": "", ".mkv": "", ".mov": "", ".wma": "", ".mpg": "", ".mpeg": "", ".aiff": "", ".alac": "", ".ape": "", ".mka": "", ".flv": "", ".ts": "", ".3gp": "", ".m4b": "",
+}
+
+func playbackID(root, rel string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(root+"\x00"+rel)))
+}
+
+func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(ScanResult), res ScanResult, reset bool) (ScanResult, error) {
+	dir, err := os.OpenRoot(m.Path)
+	if err != nil {
+		return res, ErrUnavailable
+	}
+	defer func() { _ = dir.Close() }()
+	identity, err := fsid.RootID(dir)
+	if err != nil {
+		return res, ErrUnavailable
+	}
+	var prior string
+	err = s.DB.QueryRowContext(ctx, "SELECT identity FROM mount_identity WHERE id=?", m.ID).Scan(&prior)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return res, err
+	}
+	if !reset && prior != "" && prior != identity {
+		return res, ErrReplacement
+	}
+	folders := map[string][]Track{}
+	err = fs.WalkDir(dir.FS(), ".", func(rel string, d fs.DirEntry, e error) error {
+		if e != nil {
+			return e
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if strings.HasPrefix(d.Name(), ".") && rel != "." {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		mime, ok := formats[strings.ToLower(path.Ext(rel))]
+		if !ok {
+			return nil
+		}
+		folder := path.Dir(rel)
+		folders[folder] = append(folders[folder], Track{playbackID(m.ID, rel), d.Name(), mime})
+		pulse(res)
+		return nil
+	})
+	if err != nil {
+		return res, ErrIncomplete
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return res, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, "SELECT folder,tracks FROM playback WHERE root=?", m.ID)
+	if err != nil {
+		return res, err
+	}
+	known := map[string]string{}
+	overlap := false
+	for rows.Next() {
+		var folder, tracks string
+		if err = rows.Scan(&folder, &tracks); err != nil {
+			rows.Close()
+			return res, err
+		}
+		known[folder] = tracks
+		overlap = overlap || folders[folder] != nil
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return res, err
+	}
+	if !reset && len(known) > 0 && !overlap {
+		return res, ErrReplacement
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO mount_identity VALUES(?,?)", m.ID, identity); err != nil {
+		return res, err
+	}
+	for folder, tracks := range folders {
+		sort.SliceStable(tracks, func(i, j int) bool { return archive.NaturalLess(tracks[i].Name, tracks[j].Name) })
+		raw, err := json.Marshal(tracks)
+		if err != nil {
+			return res, err
+		}
+		title := path.Base(folder)
+		if folder == "." {
+			title = m.Name
+		}
+		switch known[folder] {
+		case "":
+			res.Added++
+		case string(raw):
+			res.Unchanged++
+		default:
+			res.Updated++
+		}
+		delete(known, folder)
+		if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO playback VALUES(?,?,?,?,?)", playbackID(m.ID, folder), m.ID, folder, title, string(raw)); err != nil {
+			return res, err
+		}
+	}
+	for folder := range known {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM playback WHERE root=? AND folder=?", m.ID, folder); err != nil {
+			return res, err
+		}
+		res.Removed++
+	}
+	return res, tx.Commit()
+}
+
+func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT p.id,p.title,p.tracks,p.root,p.folder,i.identity FROM playback p JOIN mounts m ON m.id=p.root JOIN mount_identity i ON i.id=p.root WHERE m.enabled AND m.configured AND (?='' OR p.id=?) ORDER BY p.title,p.id`, id, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Work{}
+	for rows.Next() {
+		var w Work
+		var raw string
+		if err = rows.Scan(&w.ID, &w.Title, &raw, &w.root, &w.folder, &w.identity); err != nil {
+			return nil, err
+		}
+		m, ok := s.Mount(w.root)
+		if !ok || (m.Kind != "audio" && m.Kind != "video") {
+			continue
+		}
+		if err = json.Unmarshal([]byte(raw), &w.Tracks); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) OpenTrack(w Work, t Track) (*os.File, error) {
+	m, ok := s.Mount(w.root)
+	if !ok || t.Mime == "" {
+		return nil, ErrUnavailable
+	}
+	dir, err := os.OpenRoot(m.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dir.Close() }()
+	identity, err := fsid.RootID(dir)
+	if err != nil || identity != w.identity {
+		return nil, ErrReplacement
+	}
+	rel := path.Join(w.folder, t.Name)
+	info, err := dir.Lstat(rel)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, ErrUnavailable
+	}
+	return dir.Open(rel)
+}

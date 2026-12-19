@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { useRoute } from "./router";
+import { Dock } from "./views/Dock";
 import "./style.css";
 import { Book } from "./views/Book";
 import { Home } from "./views/Home";
@@ -27,4 +28,11 @@ function App() {
 }
 
 const root = document.getElementById("app");
-if (root) render(<App />, root);
+if (root)
+  render(
+    <>
+      <App />
+      <Dock />
+    </>,
+    root,
+  );

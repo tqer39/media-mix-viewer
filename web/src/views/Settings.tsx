@@ -71,6 +71,15 @@ export function Settings() {
         <a href={href({ name: "home" })}>← 戻る</a>
         <h1>接続先</h1>
       </header>
+      <label>
+        <input
+          style={{ width: "auto" }}
+          type="checkbox"
+          defaultChecked={localStorage.getItem("mmv.continue") !== "false"}
+          onChange={(e) => localStorage.setItem("mmv.continue", String(e.currentTarget.checked))}
+        />{" "}
+        リーダーを閉じても再生を続ける
+      </label>
       <p class="muted">
         トークンはこの端末にだけ保存されます。サーバーごとに別のトークンを設定できます。
       </p>

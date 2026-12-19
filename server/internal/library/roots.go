@@ -50,6 +50,9 @@ func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, pr
 		}
 		base := total
 		result, err := fsid.Bounded(ctx, "scan:"+m.Path, 2*time.Minute, progress, func(scanCtx context.Context, pulse func(ScanResult)) (ScanResult, error) {
+			if m.Kind == "audio" || m.Kind == "video" {
+				return s.scanPlayback(scanCtx, m, pulse, base, rebaseline && only == m.ID)
+			}
 			return scanRoot(scanCtx, s.DB, m.ID, m.Path, log.With("mount", m.ID), pulse, base, rebaseline && only == m.ID)
 		})
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {

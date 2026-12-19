@@ -1,0 +1,68 @@
+package httpapi
+
+import (
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/library"
+)
+
+func TestPlaybackRange(t *testing.T) {
+	root := t.TempDir()
+	silence := []byte("RIFF\xa4\x3e\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x80\x3e\x00\x00" + strings.Repeat("\x80", 16000))
+	if err := os.WriteFile(filepath.Join(root, "sample.wav"), silence, 0600); err != nil {
+		t.Fatal(err)
+	}
+	admin := strings.Repeat("a", 24)
+	h := newHarness(t, func(s *config.Settings) {
+		s.AdminToken = admin
+		s.Mounts = []config.Mount{{ID: "test", Kind: "audio", Name: "Test", Path: root}}
+	})
+	h.auth = admin
+	mount := "/api/v1/admin/mounts/test"
+	if h.do("PUT", mount, map[string]bool{"enabled": true}).Code != 204 || h.do("POST", mount+"/scan", nil).Code != 202 {
+		t.Fatal("scan")
+	}
+	for deadline := time.Now().Add(5 * time.Second); decodeJSON[ScanStatus](t, h.do("GET", "/api/v1/scan", nil)).Running; {
+		if time.Now().After(deadline) {
+			t.Fatal("timeout")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	h.auth = token
+	works := decodeJSON[[]library.Work](t, h.do("GET", mediaPath, nil))
+	if len(works) != 1 {
+		t.Fatal(works)
+	}
+	work := works[0]
+	base := mediaPath + "/" + work.ID
+	track := work.Tracks[0].ID
+	h.do("GET", base, nil)
+	h.do("PUT", base+"/position", map[string]any{"trackId": track, "seconds": 1.25})
+	if !strings.Contains(h.do("GET", base+"/position", nil).Body.String(), "1.25") {
+		t.Fatal("position")
+	}
+	url := decodeJSON[map[string]string](t, h.do("POST", base+"/"+track+"/ticket", nil))["url"]
+	now := h.server.Now()
+	for i, u := range []string{url, url + "x", strings.Replace(url, track, "other", 1), url} {
+		if i == 3 {
+			h.server.Now = func() time.Time { return now.Add(10 * time.Minute) }
+		}
+		r := httptest.NewRequest("GET", u, nil)
+		r.Header.Set("Range", "bytes=8-11")
+		w := httptest.NewRecorder()
+		h.h.ServeHTTP(w, r)
+		if i == 0 {
+			if w.Code != 206 || w.Body.String() != "WAVE" {
+				t.Fatal(w.Code, w.Body)
+			}
+		} else if w.Code != 401 {
+			t.Fatal(w.Code)
+		}
+	}
+}

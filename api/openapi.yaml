@@ -10,7 +10,7 @@ info:
     Versioning: every endpoint lives under /api/v1. Backwards-incompatible changes
     get a new prefix (/api/v2) so that a UI can talk to servers of different ages.
 
-    Authentication: when the server has a token configured, every /api/v1 request
+    Authentication: when the server has a token configured, every /api/v1 request except a short-lived ticketed stream
     must send `Authorization: Bearer <token>`. Tokens are never put in URLs; the UI
     fetches images with the header and displays them through blob URLs. /healthz
     and the UI files are public. Cross-origin access is allowed only for origins the
@@ -20,6 +20,84 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /api/v1/playback:
+    get:
+      operationId: listPlayback
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/PlaybackWork' } }
+        default: { description: Request failed }
+  /api/v1/playback/{workId}:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: getPlayback
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaybackWork' }
+        default: { description: Request failed }
+  /api/v1/playback/{workId}/position:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: getPosition
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaybackPosition' }
+        default: { description: Request failed }
+    put:
+      operationId: putPosition
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlaybackPosition' }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaybackPosition' }
+        default: { description: Request failed }
+  /api/v1/playback/{workId}/{trackId}/ticket:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+      - { in: path, name: trackId, required: true, schema: { type: string } }
+    post:
+      operationId: issueTicket
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaybackTicket' }
+        default: { description: Request failed }
+  /api/v1/playback/{workId}/{trackId}/stream:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+      - { in: path, name: trackId, required: true, schema: { type: string } }
+    get:
+      operationId: streamTrack
+      security: []
+      parameters:
+        - { name: ticket, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "206": { description: Partial content }
+        default: { description: Request failed }
   /api/v1/groups:
     get:
       operationId: listGroups
@@ -613,6 +691,31 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    PlaybackTrack:
+      type: object
+      required: [id, name, mime]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        mime: { type: string }
+    PlaybackWork:
+      type: object
+      required: [id, title, tracks]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        tracks: { type: array, items: { $ref: '#/components/schemas/PlaybackTrack' } }
+    PlaybackPosition:
+      type: object
+      required: [trackId, seconds]
+      properties:
+        trackId: { type: string }
+        seconds: { type: number }
+    PlaybackTicket:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string }
     Group:
       type: object
       required:

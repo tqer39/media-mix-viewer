@@ -1,0 +1,248 @@
+.dock {
+  position: fixed;
+  z-index: 50;
+  background: #101319;
+  color: #eee;
+  display: flex;
+  align-items: center;
+  box-shadow: 0 0 18px #0007;
+  font-size: 14px;
+}
+.dock.bar {
+  inset: auto 0 0;
+  padding: 4px 8px max(4px, env(safe-area-inset-bottom));
+  min-height: 48px;
+  gap: 6px;
+}
+body:has(.dock.bar) .reader {
+  bottom: var(--dock-height, 48px);
+}
+body:has(.dock.bar) {
+  padding-bottom: var(--dock-height, 48px);
+}
+.dock .sound {
+  display: none;
+}
+.dock video {
+  object-fit: contain;
+  background: black;
+  min-height: 0;
+  touch-action: none;
+}
+.dock.bar video {
+  width: 54px;
+  height: 38px;
+}
+.dock .controls {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.dock button,
+.dock select {
+  padding: 5px 7px;
+  min-height: 32px;
+  background: #242b36;
+  color: inherit;
+  border: 1px solid #404957;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dock button:hover {
+  background: #374559;
+}
+.dock button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.dock .trackName {
+  flex: 1 1 70px;
+  min-width: 48px;
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dock input {
+  padding: 0;
+  margin: 0;
+  accent-color: #91cfff;
+}
+.dock .seek {
+  flex: 3 1 80px;
+  min-width: 60px;
+  width: auto;
+}
+.dock .volume {
+  width: 58px;
+}
+.dock small {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dock .catalog,
+.dockError {
+  position: fixed;
+  right: 10px;
+  bottom: calc(var(--dock-height, 48px) + 8px);
+  background: #171c24;
+  padding: 16px;
+  width: min(420px, 95vw);
+  max-height: 68dvh;
+  overflow: auto;
+  border-radius: 10px;
+  box-shadow: 0 6px 28px #0009;
+  overflow-wrap: anywhere;
+}
+.dock .catalog header,
+.dock .entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+  text-align: left;
+}
+.dock .catalog select {
+  max-width: 70%;
+}
+.dockError {
+  z-index: 2;
+  pointer-events: none;
+  color: #ffc198;
+}
+.dock.split {
+  inset: 0 0 0 auto;
+  width: var(--ratio);
+  flex-direction: column;
+}
+.dock.split.reverse {
+  left: 0;
+  right: auto;
+}
+.dock.split video {
+  flex: 1;
+  width: 100%;
+  height: 0;
+}
+.dock.split .controls {
+  flex: none;
+  width: 100%;
+  padding: 8px;
+}
+.dock.split .divider {
+  position: absolute;
+  left: -6px;
+  top: 0;
+  width: 12px;
+  height: 100%;
+  padding: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+.dock.split.reverse .divider {
+  left: auto;
+  right: -6px;
+}
+body:has(.dock.split) .reader {
+  right: var(--video-width);
+}
+body:has(.dock.split.reverse) .reader {
+  left: var(--video-width);
+  right: 0;
+}
+@media (orientation: portrait) {
+  .dock.split {
+    inset: 0 0 auto;
+    width: 100%;
+    height: var(--ratio);
+  }
+  .dock.split .divider,
+  .dock.split.reverse .divider {
+    inset: auto 0 -6px;
+    width: 100%;
+    height: 12px;
+    min-height: 0;
+    cursor: row-resize;
+  }
+  body:has(.dock.split) .reader,
+  body:has(.dock.split.reverse) .reader {
+    inset: var(--video-width) 0 0;
+  }
+}
+.dock.float {
+  width: min(var(--window), 94vw, 92dvh);
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+}
+.dock.size0 {
+  --window: 240px;
+}
+.dock.size1 {
+  --window: clamp(280px, 36vw, 440px);
+}
+.dock.size2 {
+  --window: clamp(340px, 52vw, 680px);
+}
+.dock.float video {
+  width: 100%;
+  height: 100%;
+  cursor: move;
+  border-radius: inherit;
+}
+.dock.left-top,
+.dock.left-bottom {
+  --x: 10px;
+}
+.dock.right-top,
+.dock.right-bottom {
+  --r: 10px;
+}
+.dock.left-top,
+.dock.right-top {
+  --y: 10px;
+}
+.dock.left-bottom,
+.dock.right-bottom {
+  --b: 10px;
+}
+.dock.float {
+  inset: var(--y, auto) var(--r, auto) var(--b, auto) var(--x, auto);
+}
+.dock.float .controls {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 5px;
+  background: #111c;
+  max-height: 85%;
+  overflow: auto;
+  display: none;
+}
+.dock.float.visible .controls {
+  display: flex;
+}
+@media (hover: hover) {
+  .dock.float:hover .controls {
+    display: flex;
+  }
+}
+@media (max-width: 600px) {
+  .dock button {
+    padding: 4px 5px;
+    font-size: 12px;
+  }
+  .dock.bar video {
+    width: 36px;
+  }
+  .dock.bar {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .dock .controls {
+    gap: 3px;
+  }
+}
