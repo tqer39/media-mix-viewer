@@ -45,10 +45,12 @@ func (s *Server) Scan(ctx context.Context) {
 }
 
 // Publish running status before returning 202, so the first poll cannot miss it.
-func (s *Server) enqueueScan(ctx context.Context, id string, rebaseline bool) {
+func (s *Server) enqueueScan(ctx context.Context, id string, rebaseline bool) bool {
 	if s.scan.begin(s.Now()) {
 		go s.scanMount(context.WithoutCancel(ctx), id, rebaseline)
+		return true
 	}
+	return false
 }
 
 func (s *Server) scanMount(ctx context.Context, id string, rebaseline bool) {
@@ -57,7 +59,16 @@ func (s *Server) scanMount(ctx context.Context, id string, rebaseline bool) {
 	res, err := s.Store.ScanRoots(ctx, id, s.Log, s.scan.progress, rebaseline)
 	var publicErr error
 	if err != nil {
-		publicErr = errors.New("scan incomplete")
+		switch {
+		case errors.Is(err, library.ErrUnavailable):
+			publicErr = errors.New("置き場の接続を確認してください")
+		case errors.Is(err, library.ErrIncomplete):
+			publicErr = errors.New("読み取れない作品があります。権限やファイルを確認してください")
+		case errors.Is(err, library.ErrReplacement):
+			publicErr = errors.New("以前の作品または置き場を確認できません。接続先を確認し、移動した場合は一覧を作り直してください")
+		default:
+			publicErr = errors.New("走査に失敗しました")
+		}
 	}
 	s.scan.end(s.Now(), res, publicErr)
 	if err != nil {
@@ -175,6 +186,8 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, library.ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "mount unavailable")
 	case errors.Is(err, library.ErrNotFound), errors.Is(err, archive.ErrNoEntry):
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, library.ErrPageOutOfRange):
@@ -334,7 +347,19 @@ func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "forbidden")
 		return
 	}
-	s.enqueueScan(r.Context(), "", false)
+	id := ""
+	confirm := r.URL.Query().Get("confirmReplacement") == "true"
+	if confirm {
+		if len(s.Store.Extra) > 0 || s.Settings.AdminToken != "" {
+			writeError(w, http.StatusForbidden, "use a single mount")
+			return
+		}
+		id = library.RootLibrary
+	}
+	if !s.enqueueScan(r.Context(), id, confirm) {
+		writeError(w, http.StatusConflict, "scan busy")
+		return
+	}
 	w.WriteHeader(http.StatusAccepted)
 }
 

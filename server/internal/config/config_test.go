@@ -101,3 +101,14 @@ func TestMountAlias(t *testing.T) {
 		}
 	}
 }
+
+func TestDanglingMountAlias(t *testing.T) {
+	root := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(filepath.Join(root, "missing"), alias); err != nil {
+		t.Skip(err)
+	}
+	if _, err := resolveMount(filepath.Join(alias, "child")); err == nil {
+		t.Fatal("accepted dangling alias")
+	}
+}

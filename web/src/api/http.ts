@@ -143,7 +143,12 @@ export class HttpClient implements ApiClient {
       );
       return;
     }
-    await this.request("/api/v1/scan", {}, { method: "POST" });
+    await this.request(
+      "/api/v1/scan",
+      {},
+      { method: "POST" },
+      confirmReplacement ? "?confirmReplacement=true" : "",
+    );
   }
   async pageThumbnail(bookId: string, index: number, signal?: AbortSignal) {
     const res = await this.request(

@@ -12,6 +12,7 @@ import (
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 )
 
 // The JSON shapes below follow api/openapi.yaml.
@@ -194,8 +195,12 @@ func (s *Store) GetBook(ctx context.Context, id string) (BookDetail, error) {
 
 // OpenPage pins the archive under the registered mount, including during symlink changes.
 func (s *Store) OpenPage(ctx context.Context, bookID string, index int) (file *os.File, rel, name string, err error) {
-	var id string
-	err = s.DB.QueryRowContext(ctx, `SELECT b.root,b.rel_path,p.name FROM pages p JOIN visible_books b ON b.id=p.book_id WHERE p.book_id=? AND p.idx=?`, bookID, index).Scan(&id, &rel, &name)
+	var id, expected string
+	err = s.DB.QueryRowContext(ctx, `
+ SELECT b.root,b.rel_path,p.name,COALESCE(m.identity,'')
+ FROM pages p JOIN visible_books b ON b.id=p.book_id
+ LEFT JOIN mount_identity m ON m.id=b.root
+ WHERE p.book_id=? AND p.idx=?`, bookID, index).Scan(&id, &rel, &name, &expected)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", "", ErrNotFound
 	}
@@ -206,7 +211,24 @@ func (s *Store) OpenPage(ctx context.Context, bookID string, index int) (file *o
 	if !ok || !filepath.IsLocal(rel) {
 		return nil, "", "", ErrNotFound
 	}
-	file, err = os.OpenInRoot(m.Path, filepath.FromSlash(rel))
+	dir, err := os.OpenRoot(m.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "", "", ErrNotFound
+	}
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer func() { _ = dir.Close() }()
+	if expected != "" {
+		actual, err := fsid.RootID(dir)
+		if err != nil {
+			return nil, "", "", err
+		}
+		if actual != expected {
+			return nil, "", "", ErrNotFound
+		}
+	}
+	file, err = dir.Open(filepath.FromSlash(rel))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, "", "", ErrNotFound
 	}

@@ -19,6 +19,7 @@ import (
 const RootLibrary = "library"
 
 const schema = `
+CREATE TABLE IF NOT EXISTS mount_identity (id TEXT PRIMARY KEY, identity TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mounts (
   id TEXT PRIMARY KEY,
   configured INTEGER NOT NULL,

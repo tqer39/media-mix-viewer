@@ -345,6 +345,8 @@ paths:
           description: Administrator token required
         "404":
           description: Unknown or fixed mount
+        "503":
+          description: Mount cannot be validated
   /api/v1/admin/mounts/{mountId}/scan:
     post:
       operationId: scanMount
@@ -363,7 +365,9 @@ paths:
             type: string
       responses:
         "202":
-          description: Scan started or already running
+          description: Scan started
+        "409":
+          description: Another scan is running
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -386,11 +390,20 @@ paths:
     post:
       operationId: startScan
       summary: Rescan all mounts (administrator or legacy single-library mode)
+      parameters:
+        - in: query
+          name: confirmReplacement
+          description: Explicitly approve catalogue replacement in legacy single-library mode only.
+          schema:
+            type: boolean
+            default: false
       responses:
         "403":
           description: Administrator token required
         "202":
-          description: Scan started (or already running)
+          description: Scan started
+        "409":
+          description: Another scan is running
         "401":
           $ref: "#/components/responses/Unauthorized"
 components:

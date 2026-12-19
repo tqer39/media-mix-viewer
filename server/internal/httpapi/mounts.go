@@ -8,6 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 )
 
 func (s *Server) admin(r *http.Request) bool {
@@ -34,6 +37,14 @@ func (s *Server) mounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out []mountStatus
+	type capacity struct {
+		index int
+		free  *uint64
+	}
+	results := make(chan capacity, len(s.Store.Mounts()))
+	count := 0
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
 	for _, m := range s.Store.Mounts() {
 		enabled, err := s.Store.Enabled(r.Context(), m.ID)
 		if err != nil {
@@ -42,9 +53,20 @@ func (s *Server) mounts(w http.ResponseWriter, r *http.Request) {
 		}
 		status := mountStatus{Enabled: enabled, ID: m.ID, Name: m.Name}
 		if enabled {
-			status.FreeBytes = s.mountSpace(r.Context(), m.ID, m.Path)
+			count++
+			index := len(out)
+			go func() {
+				free, _ := fsid.Bounded(ctx, "space:"+m.Path, 2*time.Second, nil, func(ctx context.Context, _ func(struct{})) (*uint64, error) {
+					return s.mountSpace(ctx, m.ID, m.Path), nil
+				})
+				results <- capacity{index, free}
+			}()
 		}
 		out = append(out, status)
+	}
+	for range count {
+		r := <-results
+		out[r.index].FreeBytes = r.free
 	}
 	writeJSON(w, out)
 }
@@ -68,7 +90,10 @@ func (s *Server) scanOne(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	s.enqueueScan(r.Context(), id, r.URL.Query().Get("confirmReplacement") == "true")
+	if !s.enqueueScan(r.Context(), id, r.URL.Query().Get("confirmReplacement") == "true") {
+		writeError(w, http.StatusConflict, "scan busy")
+		return
+	}
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -97,9 +122,9 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 // An empty mount point may belong to the parent filesystem. Require a
 // known archive on the same directory before and after the capacity query.
 func (s *Server) mountSpace(ctx context.Context, id, path string) *uint64 {
-	var rel string
+	var rel, expected string
 	var size, mtime int64
-	if err := s.Store.DB.QueryRowContext(ctx, `SELECT rel_path,size,mtime_ns FROM books WHERE root=? ORDER BY rel_path LIMIT 1`, id).Scan(&rel, &size, &mtime); err != nil {
+	if err := s.Store.DB.QueryRowContext(ctx, `SELECT rel_path,size,mtime_ns,identity FROM books JOIN mount_identity ON mount_identity.id=books.root WHERE root=? ORDER BY rel_path LIMIT 1`, id).Scan(&rel, &size, &mtime, &expected); err != nil {
 		return nil
 	}
 	dir, err := os.OpenRoot(path)
@@ -107,6 +132,10 @@ func (s *Server) mountSpace(ctx context.Context, id, path string) *uint64 {
 		return nil
 	}
 	defer func() { _ = dir.Close() }()
+	actual, err := fsid.RootID(dir)
+	if err != nil || actual != expected {
+		return nil
+	}
 	before, err := dir.Stat(".")
 	if err != nil {
 		return nil

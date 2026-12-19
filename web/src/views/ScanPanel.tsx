@@ -20,6 +20,7 @@ export function ScanPanel(props: { client: ApiClient; pollMs?: number }) {
   const { client, pollMs = 2000 } = props;
   const [status, setStatus] = useState<ScanStatus | null>(null);
   const [error, setError] = useState<unknown>(undefined);
+  const [scanError, setScanError] = useState<unknown>();
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -41,11 +42,12 @@ export function ScanPanel(props: { client: ApiClient; pollMs?: number }) {
   }, [client, tick, pollMs]);
 
   const rescan = async (id?: string, confirmReplacement = false) => {
+    setScanError(undefined);
     try {
       if (confirmReplacement) await client.startScan(id, true);
       else await client.startScan(id);
     } catch (err) {
-      setError(err);
+      setScanError(err);
     }
     setTick((n) => n + 1);
   };
@@ -58,6 +60,7 @@ export function ScanPanel(props: { client: ApiClient; pollMs?: number }) {
         {status.running ? "走査中" : status.startedAt ? "走査済み" : "まだ走査していません"}
         {status.error && <span class="error">（失敗: {status.error}）</span>}
       </p>
+      {scanError !== undefined && <ErrorNote error={scanError} />}
       <dl class="scan-stats">
         <dt>見た冊数</dt>
         <dd>{status.seen}</dd>
@@ -79,6 +82,22 @@ export function ScanPanel(props: { client: ApiClient; pollMs?: number }) {
       {status.canScan !== false && (
         <button type="button" onClick={() => rescan()} disabled={status.running}>
           ライブラリを走査し直す
+        </button>
+      )}
+      {status.canScan && !status.admin && status.error && (
+        <button
+          type="button"
+          disabled={status.running}
+          onClick={() => {
+            if (
+              window.confirm(
+                "接続先を確認しましたか？ 以前と同じ場所に作品がなくても、見つからない作品を一覧から削除します。",
+              )
+            )
+              rescan(undefined, true);
+          }}
+        >
+          一覧を作り直す
         </button>
       )}
       {status.admin && <Mounts client={client} running={status.running} scan={rescan} />}

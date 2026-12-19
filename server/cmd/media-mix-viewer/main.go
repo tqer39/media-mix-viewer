@@ -72,11 +72,11 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if st, err := os.Stat(settings.LibraryDir); err != nil || !st.IsDir() {
-		if len(settings.Mounts) == 0 {
+	if len(settings.Mounts) == 0 {
+		if st, err := os.Stat(settings.LibraryDir); err != nil || !st.IsDir() {
 			return fmt.Errorf("MMV_LIBRARY_DIR is not a readable directory")
 		}
-		log.Warn("primary library unavailable; continuing with additional mounts")
+
 	}
 	if !settings.AuthEnabled() {
 		log.Warn("MMV_API_TOKEN is not set: the API is open to anyone who can reach this port")

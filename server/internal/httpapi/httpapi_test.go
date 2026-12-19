@@ -382,7 +382,7 @@ func TestMountPermissionsAndBrowsing(t *testing.T) {
 	testcbz.Write(t, filepath.Join(other, "series-a", "vol 1.cbz"), testcbz.Mixed()[:1])
 	h := newHarness(t, func(s *config.Settings) {
 		s.AdminToken = admin
-		s.Mounts = []config.Mount{{ID: "extra", Name: "Other", Path: other}, {ID: "offline", Name: "Offline", Path: filepath.Join(other, "missing")}}
+		s.Mounts = []config.Mount{{ID: "extra", Name: "Other", Path: other}, {ID: "offline", Name: "Offline", Path: filepath.Join(t.TempDir(), "missing")}}
 	})
 	const mounts = "/api/v1/admin/mounts"
 	for _, req := range []struct {
@@ -463,5 +463,17 @@ func TestPublicLibraryHasNoAdmin(t *testing.T) {
 	h.auth = ""
 	if h.do("GET", "/api/v1/admin/mounts", nil).Code != 403 {
 		t.Fatal("public admin")
+	}
+}
+
+func TestBusyScanIsNotAccepted(t *testing.T) {
+	srv := &Server{Now: time.Now, Store: &library.Store{}, Settings: config.Settings{AdminToken: token}}
+	srv.scan.begin(time.Now())
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/v1/scan", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	srv.startScan(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatal(rec.Code)
 	}
 }

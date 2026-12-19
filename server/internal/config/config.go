@@ -6,6 +6,7 @@
 package config
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -129,20 +130,20 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 				return Settings{}, errors.New("invalid or duplicate MMV_MOUNTS entry")
 			}
 			for _, other := range paths {
-				a, err := resolveMount(other)
-				if err != nil {
-					return Settings{}, err
-				}
-				b, err := resolveMount(m.Path)
-				if err != nil {
-					return Settings{}, err
-				}
-				if overlaps(other, m.Path) || overlaps(a, b) {
+				if overlaps(other, m.Path) {
 					return Settings{}, errors.New("mounts must not overlap")
 				}
 			}
 			ids[m.ID] = true
 			paths = append(paths, m.Path)
+		}
+	}
+	if len(s.Mounts) > 0 {
+		mounts := append([]Mount{{ID: "library", Path: s.LibraryDir}}, s.Mounts...)
+		for _, err := range ValidateMounts(context.Background(), mounts) {
+			if errors.Is(err, ErrOverlap) {
+				return Settings{}, err
+			}
 		}
 	}
 	for _, o := range strings.Split(get("MMV_CORS_ORIGINS", ""), ",") {
@@ -190,6 +191,9 @@ func resolveMount(p string) (string, error) {
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return "", err
+		}
+		if info, statErr := os.Lstat(p); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+			return "", ErrOverlap
 		}
 		parent := filepath.Dir(p)
 		if parent == p {

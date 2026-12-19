@@ -28,7 +28,7 @@ func TestAddRootAndDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Reopen the pre-mount schema with real progress, segments and settings.
-	if _, err := s.DB.Exec(`DROP VIEW visible_books; DROP VIEW visible_series; DROP TABLE mounts`); err != nil {
+	if _, err := s.DB.Exec(`DROP VIEW visible_books; DROP VIEW visible_series; DROP TABLE mounts; DROP TABLE mount_identity`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DB.Close(); err != nil {
@@ -164,7 +164,7 @@ func TestLinkOnlyMount(t *testing.T) {
 	if res := scan(t, s); res.Added != 1 {
 		t.Fatal(res)
 	}
-	if res := scan(t, s); res.Unchanged != 1 {
+	if res := scan(t, s); res.Updated != 1 {
 		t.Fatal(res)
 	}
 }
@@ -194,5 +194,37 @@ func TestFailedMountDoesNotBlockPruningHealthyMount(t *testing.T) {
 	res, err := s.ScanRoots(t.Context(), "", quiet, nil, false)
 	if err == nil || res.Failed != 1 || res.Removed != 1 {
 		t.Fatal(res, err)
+	}
+}
+
+func TestReplacedVolumeAndFailedConfirmation(t *testing.T) {
+	s, root := setup(t)
+	scan(t, s)
+	if err := os.Rename(root, root+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	testcbz.Write(t, filepath.Join(root, "loose.cbz"), testcbz.Mixed())
+	if res, err := s.ScanRoots(t.Context(), RootLibrary, quiet, nil, false); !errors.Is(err, ErrReplacement) || res.Removed != 0 {
+		t.Fatal(res, err)
+	}
+	if _, _, _, err := s.OpenPage(t.Context(), ID("book", RootLibrary, "loose.cbz"), 0); !errors.Is(err, ErrNotFound) {
+		t.Fatal("read from replaced volume", err)
+	}
+	if err := os.Remove(filepath.Join(root, "loose.cbz")); err != nil {
+		t.Fatal(err)
+	}
+	testcbz.Write(t, filepath.Join(root, "a.cbz"), testcbz.Mixed())
+	if err := os.WriteFile(filepath.Join(root, "z.cbz"), []byte("invalid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.ScanRoots(t.Context(), RootLibrary, quiet, nil, true)
+	if !errors.Is(err, ErrIncomplete) || res.Removed != 0 || res.Added != 0 {
+		t.Fatal(res, err)
+	}
+	if _, err := s.GetBook(t.Context(), ID("book", RootLibrary, "a.cbz")); !errors.Is(err, ErrNotFound) {
+		t.Fatal("partial replacement persisted", err)
+	}
+	if _, err := s.GetBook(t.Context(), ID("book", RootLibrary, "loose.cbz")); err != nil {
+		t.Fatal(err)
 	}
 }

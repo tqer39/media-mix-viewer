@@ -1,4 +1,4 @@
-//go:build linux || darwin
+//go:build linux
 
 package httpapi
 
@@ -9,6 +9,10 @@ func freeBytes(path string) *uint64 {
 	if unix.Statfs(path, &st) != nil {
 		return nil
 	}
-	n := st.Bavail * uint64(st.Bsize)
+	size := st.Frsize
+	if size <= 0 {
+		size = st.Bsize
+	}
+	n := st.Bavail * uint64(size)
 	return &n
 }

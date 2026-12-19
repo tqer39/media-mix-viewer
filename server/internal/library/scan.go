@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -13,8 +14,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
+
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
+)
+
+var (
+	ErrUnavailable = errors.New("mount unavailable")
+	ErrReplacement = errors.New("mount or catalogue changed")
+	ErrIncomplete  = errors.New("incomplete mount scan")
 )
 
 // ScanResult summarises one scan.
@@ -45,12 +54,25 @@ func Scan(ctx context.Context, db *sql.DB, root string, log *slog.Logger) (ScanR
 func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger, onProgress func(ScanResult), res ScanResult, rebaseline bool) (ScanResult, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
-		return res, err
+		return res, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer func() { _ = dir.Close() }()
 	before, err := dir.Stat(".")
 	if err != nil {
 		return res, err
+	}
+	identity, err := fsid.RootID(dir)
+	if err != nil {
+		return res, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	var previous string
+	err = db.QueryRowContext(ctx, `SELECT identity FROM mount_identity WHERE id=?`, id).Scan(&previous)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return res, err
+	}
+	changed := previous != "" && identity != previous
+	if changed && !rebaseline {
+		return res, ErrReplacement
 	}
 	known := map[string]existing{}
 	rows, err := db.QueryContext(ctx, `SELECT id, rel_path, size, mtime_ns FROM books WHERE root = ?`, id)
@@ -86,8 +108,14 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if onProgress != nil {
+			onProgress(res)
+		}
 		if rel == "." {
-			return walkErr
+			if walkErr != nil {
+				return fmt.Errorf("%w: %w", ErrUnavailable, walkErr)
+			}
+			return nil
 		}
 		if walkErr != nil {
 			log.Warn("scan: unreadable entry", "path", rel, "err", walkErr)
@@ -117,11 +145,15 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		if ok {
 			overlap = true
 		}
-		if ok && prev.size == info.Size() && prev.mtimeNs == info.ModTime().UnixNano() {
-			res.Unchanged++
-			if onProgress != nil {
-				onProgress(res)
+		if !changed && d.Type()&os.ModeSymlink == 0 && ok && prev.size == info.Size() && prev.mtimeNs == info.ModTime().UnixNano() {
+			file, openErr := dir.Open(filepath.FromSlash(rel))
+			if openErr != nil {
+				log.Warn("scan: cannot open archive", "path", rel, "err", openErr)
+				res.Failed++
+				return nil
 			}
+			file.Close()
+			res.Unchanged++
 			return nil
 		}
 		pending = append(pending, candidate{rel, info.Size(), info.ModTime().UnixNano()})
@@ -135,11 +167,18 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		return err == nil && os.SameFile(before, after)
 	}
 	if !sameRoot() {
-		return res, errors.New("mount changed")
+		return res, ErrUnavailable
 	}
-	if !overlap && (!rebaseline || len(seen) == 0 || incomplete || res.Failed != initialFailures) {
-		return res, errors.New("no previously indexed archives found")
+	if (changed || !overlap) && (!rebaseline || len(seen) == 0 || incomplete || res.Failed != initialFailures) {
+		return res, ErrReplacement
 	}
+	// Keep replacement metadata out of the live catalogue until every
+	// archive has been read. Never hold a SQLite transaction over filesystem I/O.
+	type stagedBook struct {
+		candidate
+		pages []pageRow
+	}
+	var staged []stagedBook
 	start := time.Now()
 	lastReport := start
 	for _, c := range pending {
@@ -153,7 +192,15 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 			lastReport = now
 			log.Info("scan progress", "seen", res.Seen(), "added", res.Added, "updated", res.Updated, "failed", res.Failed, "elapsed", now.Sub(start).Round(time.Second))
 		}
-		if err := indexBook(ctx, db, dir, id, c.rel, c.size, c.mtime); err != nil {
+		pages, err := readBook(dir, c.rel)
+		if err == nil && rebaseline {
+			staged = append(staged, stagedBook{c, pages})
+			continue
+		}
+		if err == nil {
+			err = indexBook(ctx, db, id, c.rel, c.size, c.mtime, pages)
+		}
+		if err != nil {
 			log.Warn("scan: cannot index archive", "path", c.rel, "err", err)
 			res.Failed++
 			continue
@@ -165,22 +212,58 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		}
 	}
 	if incomplete || res.Failed != initialFailures {
-		return res, errors.New("incomplete mount scan")
+		return res, ErrIncomplete
 	}
 	if !sameRoot() {
-		return res, errors.New("mount changed")
+		return res, ErrUnavailable
+	}
+	// On migration, missing paths without a recorded identity require
+	// confirmation before any destructive reconciliation.
+	if previous == "" && !rebaseline {
+		for rel := range known {
+			if !seen[rel] {
+				return res, ErrReplacement
+			}
+		}
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return res, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	final := res
+	for _, b := range staged {
+		if err := saveBook(ctx, tx, id, b.rel, b.size, b.mtime, b.pages); err != nil {
+			return res, err
+		}
+		if _, ok := known[b.rel]; ok {
+			final.Updated++
+		} else {
+			final.Added++
+		}
 	}
 	for rel, e := range known {
 		if seen[rel] {
 			continue
 		}
-		if _, err := db.ExecContext(ctx, `DELETE FROM books WHERE id = ?`, e.id); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM books WHERE id = ?`, e.id); err != nil {
 			return res, err
 		}
-		res.Removed++
+		final.Removed++
 	}
-	_, err = db.ExecContext(ctx, `DELETE FROM series WHERE root=? AND id NOT IN (SELECT DISTINCT series_id FROM books WHERE root=?)`, id, id)
-	return res, err
+	_, err = tx.ExecContext(ctx, `DELETE FROM series WHERE root=? AND id NOT IN (SELECT DISTINCT series_id FROM books WHERE root=?)`, id, id)
+	if err != nil {
+		return res, err
+	}
+	if len(seen) > 0 {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO mount_identity VALUES (?,?) ON CONFLICT(id) DO UPDATE SET identity=excluded.identity`, id, identity); err != nil {
+			return res, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return res, err
+	}
+	return final, nil
 }
 
 type pageRow struct {
@@ -188,11 +271,11 @@ type pageRow struct {
 	width, height int
 }
 
-func indexBook(ctx context.Context, db *sql.DB, dir *os.Root, id, rel string, size, mtimeNs int64) error {
+func readBook(dir *os.Root, rel string) ([]pageRow, error) {
 	var pages []pageRow
 	file, err := dir.Open(filepath.FromSlash(rel))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer file.Close()
 	err = archive.WalkFile(file, func(p archive.PageEntry, r io.Reader) error {
@@ -204,9 +287,25 @@ func indexBook(ctx context.Context, db *sql.DB, dir *os.Root, id, rel string, si
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
+	return pages, nil
+}
+
+func indexBook(ctx context.Context, db *sql.DB, id, rel string, size, mtimeNs int64, pages []pageRow) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := saveBook(ctx, tx, id, rel, size, mtimeNs, pages); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func saveBook(ctx context.Context, tx *sql.Tx, id, rel string, size, mtimeNs int64, pages []pageRow) error {
 	seriesRel := path.Dir(rel)
 	if seriesRel == "." {
 		seriesRel = ""
@@ -219,11 +318,6 @@ func indexBook(ctx context.Context, db *sql.DB, dir *os.Root, id, rel string, si
 	bookID := ID("book", id, rel)
 	title := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
 
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO series (id, root, rel_path, title) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
 		seriesID, id, seriesRel, seriesTitle); err != nil {
@@ -250,7 +344,7 @@ func indexBook(ctx context.Context, db *sql.DB, dir *os.Root, id, rel string, si
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // ErrNotFound is returned when a series, book or page does not exist.

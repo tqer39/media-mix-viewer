@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 )
@@ -26,6 +29,7 @@ func (s *Store) Mount(id string) (config.Mount, bool) {
 func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, progress func(ScanResult), rebaseline bool) (ScanResult, error) {
 	var total ScanResult
 	var errs []error
+	issues := config.ValidateMounts(ctx, s.Mounts())
 	for _, m := range s.Mounts() {
 		if only != "" && only != m.ID {
 			continue
@@ -40,7 +44,19 @@ func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, pr
 		if !enabled {
 			continue
 		}
-		total, err = scanRoot(ctx, s.DB, m.ID, m.Path, log.With("mount", m.ID), progress, total, rebaseline && only == m.ID)
+		if issue := issues[m.ID]; issue != nil {
+			errs = append(errs, fmt.Errorf("mount %s: %w: %w", m.ID, ErrUnavailable, issue))
+			continue
+		}
+		base := total
+		result, err := fsid.Bounded(ctx, "scan:"+m.Path, 2*time.Minute, progress, func(scanCtx context.Context, pulse func(ScanResult)) (ScanResult, error) {
+			return scanRoot(scanCtx, s.DB, m.ID, m.Path, log.With("mount", m.ID), pulse, base, rebaseline && only == m.ID)
+		})
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			err = fmt.Errorf("%w: %w", ErrUnavailable, err)
+		} else {
+			total = result
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("mount %s: %w", m.ID, err))
 		}
@@ -76,6 +92,11 @@ func (s *Store) Enabled(ctx context.Context, id string) (bool, error) {
 func (s *Store) Register(ctx context.Context, id string, enabled bool) error {
 	if _, ok := s.Mount(id); !ok || id == RootLibrary {
 		return ErrNotFound
+	}
+	if enabled {
+		if err := config.ValidateMounts(ctx, s.Mounts())[id]; err != nil {
+			return fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
 	}
 	_, err := s.DB.ExecContext(ctx, `UPDATE mounts SET enabled=? WHERE id=? AND configured`, enabled, id)
 	return err

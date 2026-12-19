@@ -29,6 +29,7 @@ import (
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 )
 
 // Bump when encoder settings change so stale cache entries are not reused.
@@ -100,8 +101,12 @@ func (r *Renderer) fileKey(file *os.File, name string, maxEdge int) (string, err
 	if err != nil {
 		return "", err
 	}
-	raw := fmt.Sprintf("%d|%s|%d|%d|%s|%d|%s|%d",
-		cacheVersion, abs, st.ModTime().UnixNano(), st.Size(), name, maxEdge, r.Format, r.Quality)
+	identity, err := fsid.ID(file)
+	if err != nil {
+		return "", err
+	}
+	raw := fmt.Sprintf("%d|%s|%d|%d|%s|%d|%s|%d|%s",
+		cacheVersion, abs, st.ModTime().UnixNano(), st.Size(), name, maxEdge, r.Format, r.Quality, identity)
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:]), nil
 }

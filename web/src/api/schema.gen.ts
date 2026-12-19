@@ -881,6 +881,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description Mount cannot be validated */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   scanMount: {
@@ -897,7 +904,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Scan started or already running */
+      /** @description Scan started */
       202: {
         headers: {
           [name: string]: unknown;
@@ -914,6 +921,13 @@ export interface operations {
       };
       /** @description Unknown mount */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another scan is running */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -944,14 +958,17 @@ export interface operations {
   };
   startScan: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Explicitly approve catalogue replacement in legacy single-library mode only. */
+        confirmReplacement?: boolean;
+      };
       header?: never;
       path?: never;
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description Scan started (or already running) */
+      /** @description Scan started */
       202: {
         headers: {
           [name: string]: unknown;
@@ -961,6 +978,13 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
       /** @description Administrator token required */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another scan is running */
+      409: {
         headers: {
           [name: string]: unknown;
         };
