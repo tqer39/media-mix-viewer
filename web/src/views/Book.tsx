@@ -1,9 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
+import { HttpClient } from "../api/http";
 import type { Segment } from "../api/types";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, findServer } from "../servers";
 import { ErrorNote, Thumb, useAsync } from "./common";
+import { Groups } from "./Groups";
 import { SegmentEditor } from "./SegmentEditor";
 
 /** Book detail: cover, how far it has been read, and its segments. */
@@ -62,6 +64,15 @@ export function Book(props: { serverId: string; bookId: string }) {
               </p>
             </div>
           </section>
+          {client instanceof HttpClient && (
+            <Groups
+              key={JSON.stringify([props.serverId, book.id])}
+              client={client}
+              serverId={props.serverId}
+              bookId={book.id}
+              segments={segments}
+            />
+          )}
           <section>
             <h2>区切り（話・短編）</h2>
             <SegmentEditor

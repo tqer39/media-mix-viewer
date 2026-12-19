@@ -364,3 +364,26 @@ h3 {
   object-fit: contain;
   height: auto;
 }
+
+.groups fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+  border: 1px solid #777;
+  border-radius: 0.5rem;
+}
+.groups select,
+.groups input {
+  max-width: 100%;
+  font: inherit;
+  padding: 0.45rem;
+}
+.groups li {
+  margin-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.groups li > *,
+.groups p button {
+  margin-right: 0.5rem;
+}

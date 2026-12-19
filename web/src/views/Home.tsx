@@ -1,8 +1,11 @@
+import { useState } from "preact/hooks";
+import { HttpClient } from "../api/http";
 import type { ContinueItem, SeriesSummary } from "../api/types";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { ErrorNote, Thumb, useAsync } from "./common";
+import { Groups } from "./Groups";
 
 interface ContinueEntry {
   server: ServerConfig;
@@ -26,29 +29,40 @@ async function loadContinue(servers: ServerConfig[]): Promise<ContinueEntry[]> {
 }
 
 function ServerSeries(props: { server: ServerConfig; showName: boolean }) {
+  const [filter, setFilter] = useState(false);
   const { server } = props;
   const client = clientFor(server);
   const state = useAsync<SeriesSummary[]>(() => client.listSeries(), [server.id]);
   return (
     <section>
       <h2>{props.showName ? server.name : "ライブラリ"}</h2>
-      {state.loading && <p class="muted">読み込み中…</p>}
-      {state.error !== undefined && <ErrorNote error={state.error} />}
-      {state.data?.length === 0 && <p class="muted">作品がありません。</p>}
-      <ul class="grid">
-        {state.data?.map((s) => (
-          <li key={s.id}>
-            <a href={href({ name: "series", serverId: server.id, seriesId: s.id })} class="card">
-              <Thumb client={client} serverId={server.id} bookId={s.coverBookId} alt="" />
-              <span class="card-title">{s.title}</span>
-              <span class="card-sub">
-                {s.mountName && `${s.mountName} · `}
-                {s.bookCount} 冊
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      {client instanceof HttpClient && (
+        <Groups client={client} serverId={server.id} onFilter={setFilter} />
+      )}
+      {!filter && (
+        <>
+          {state.loading && <p class="muted">読み込み中…</p>}
+          {state.error !== undefined && <ErrorNote error={state.error} />}
+          {state.data?.length === 0 && <p class="muted">作品がありません。</p>}
+          <ul class="grid">
+            {state.data?.map((s) => (
+              <li key={s.id}>
+                <a
+                  href={href({ name: "series", serverId: server.id, seriesId: s.id })}
+                  class="card"
+                >
+                  <Thumb client={client} serverId={server.id} bookId={s.coverBookId} alt="" />
+                  <span class="card-title">{s.title}</span>
+                  <span class="card-sub">
+                    {s.mountName && `${s.mountName} · `}
+                    {s.bookCount} 冊
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }
