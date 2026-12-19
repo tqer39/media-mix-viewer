@@ -133,6 +133,32 @@ func TestUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	send(u.ID, chunkSize, large[chunkSize:], 200)
+	// Neither a matching mount identity nor a staged replacement proves
+	// that a previously indexed book is still present.
+	u = start("next.zip", data, 200)
+	away := t.TempDir()
+	move := func(name string, from, to string) {
+		t.Helper()
+		if err := os.Rename(filepath.Join(from, name), filepath.Join(to, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move("a.cbz", root, away)
+	move("large.cbz", root, away)
+	send(u.ID, 0, data, 412)
+	if _, err := os.Stat(filepath.Join(root, "next.cbz")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unexpected publication", err)
+	}
+	var n int
+	if err := h.srv.Store.DB.QueryRow("SELECT count(*) FROM books WHERE root='extra'").Scan(&n); err != nil || n != 2 {
+		t.Fatal("catalogue changed", err, n)
+	}
+	if retry := start("next.zip", data, 200); retry.ID != u.ID {
+		t.Fatal("lost stage", retry)
+	}
+	move("large.cbz", away, root)
+	send(u.ID, 0, data, 200)
+	move("a.cbz", away, root)
 	for _, name := range []string{"../page.jpg", "page.txt", "bad.png"} {
 		testcbz.WriteEntries(t, src, []testcbz.Entry{{Name: name, Data: []byte("fake")}})
 		invalid, e := os.ReadFile(src)
@@ -160,7 +186,7 @@ func TestUpload(t *testing.T) {
 		t.Fatal("cancel")
 	}
 	entries, _ := os.ReadDir(root)
-	if len(entries) != 2 || entries[0].Name() != "a.cbz" {
+	if len(entries) != 3 || entries[0].Name() != "a.cbz" {
 		t.Fatal(entries)
 	}
 }

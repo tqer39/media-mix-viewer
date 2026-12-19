@@ -4,11 +4,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"image"
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -36,6 +38,52 @@ func validatePage(f *zip.File) (pageRow, error) {
 		return pageRow{}, err
 	}
 	return pageRow{f.Name, c.Width, c.Height}, nil
+}
+
+// New rows must not establish overlap for a later scan when all previously
+// indexed books have disappeared. Release SQLite before each filesystem call
+// and stop at the first match, without walking or indexing the mount.
+func (s *Store) checkCatalogue(ctx context.Context, dir *os.Root, id string) error {
+	after := ""
+	for {
+		var rel string
+		var size, mtime int64
+		err := s.DB.QueryRowContext(ctx, `SELECT rel_path,size,mtime_ns FROM books
+ WHERE root=? AND rel_path>? ORDER BY rel_path LIMIT 1`, id, after).Scan(&rel, &size, &mtime)
+		if errors.Is(err, sql.ErrNoRows) {
+			if after == "" {
+				return nil
+			}
+			return ErrReplacement
+		}
+		if err != nil {
+			return err
+		}
+		after = rel
+		if matchesBook(dir, rel, size, mtime) {
+			return nil
+		}
+	}
+}
+
+// A symlinked directory is not traversed by the scanner, so a book under
+// one cannot serve as proof of overlap.
+func matchesBook(dir *os.Root, rel string, size, mtime int64) bool {
+	if !fs.ValidPath(rel) {
+		return false
+	}
+	name := filepath.FromSlash(rel)
+	info, err := dir.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != size || info.ModTime().UnixNano() != mtime {
+		return false
+	}
+	for parent := filepath.Dir(name); parent != "."; parent = filepath.Dir(parent) {
+		st, err := dir.Lstat(parent)
+		if err != nil || !st.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 // Publish links a fully checked archive without replacing an existing name.
@@ -99,6 +147,9 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	m, ok := s.Mount(id)
 	if !ok || !m.Writable || ctx.Err() != nil {
 		return ErrUnavailable
+	}
+	if err := s.checkCatalogue(ctx, dir, id); err != nil {
+		return err
 	}
 	pinned, err := dir.Stat(".")
 	if err != nil {

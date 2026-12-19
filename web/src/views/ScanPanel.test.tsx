@@ -100,6 +100,10 @@ it("shows free space and registration only to administrators", async () => {
   render(null, el);
 });
 
+it("asks for catalogue verification before resuming on a changed mount", () => {
+  expect(uploadProblem(new ApiError(412, "catalogue"))).toContain("置き場の接続と内容を確認");
+});
+
 it("asks for updated admin credentials when upload authorization expires", () => {
   expect(uploadProblem(new ApiError(401, "unauthorized"))).toContain(
     "設定で管理者トークンを保存し直してください",

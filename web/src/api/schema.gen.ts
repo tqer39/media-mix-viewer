@@ -1225,6 +1225,13 @@ export interface operations {
           "application/json": components["schemas"]["UploadResult"];
         };
       };
+      /** @description No previously indexed book could be confirmed. Verify the mount and reconcile its catalogue before resuming. */
+      412: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Bad chunk (400), forbidden (403), expired (404), conflict (409), invalid archive (422), unavailable (503) or storage unavailable (507) */
       default: {
         headers: {

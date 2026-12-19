@@ -374,6 +374,9 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 			return uploadFailure(507, "staging failed")
 		}
 		if err = s.Store.Publish(ctx, dir, id, u.part, u.target, u.file, u.Size); err != nil {
+			if errors.Is(err, library.ErrReplacement) {
+				return uploadFailure(412, "verify the existing catalogue before importing")
+			}
 			if errors.Is(err, library.ErrInvalidArchive) {
 				_ = a.discard()
 				return uploadFailure(422, "invalid archive")

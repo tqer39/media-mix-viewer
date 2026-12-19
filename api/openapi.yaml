@@ -492,6 +492,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UploadResult"
+        "412":
+          description: No previously indexed book could be confirmed. Verify the mount and reconcile its catalogue before resuming.
         default:
           description: Bad chunk (400), forbidden (403), expired (404), conflict (409), invalid archive (422), unavailable (503) or storage unavailable (507)
     delete:
