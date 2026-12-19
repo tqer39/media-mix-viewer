@@ -207,8 +207,11 @@ func (s *Store) OpenPage(ctx context.Context, bookID string, index int) (file *o
 		return nil, "", "", ErrNotFound
 	}
 	file, err = os.OpenInRoot(m.Path, filepath.FromSlash(rel))
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, "", "", ErrNotFound
+	}
+	if err != nil {
+		return nil, "", "", err
 	}
 	return file, rel, name, nil
 }

@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -83,6 +84,20 @@ func TestMountConfig(t *testing.T) {
 		_, err := Load(lookup(map[string]string{"MMV_LIBRARY_DIR": root, "MMV_MOUNTS": string(raw), "MMV_ADMIN_TOKEN": "admin-test-0123456789"}))
 		if (err == nil) != tc.ok {
 			t.Fatal(tc, err)
+		}
+	}
+}
+
+func TestMountAlias(t *testing.T) {
+	root := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skip(err)
+	}
+	for _, p := range []string{alias, filepath.Join(alias, "missing", "child")} {
+		raw, _ := json.Marshal([]Mount{{ID: "extra", Name: "Extra", Path: p}})
+		if _, err := Load(lookup(map[string]string{"MMV_LIBRARY_DIR": root, "MMV_MOUNTS": string(raw), "MMV_ADMIN_TOKEN": "admin-test-0123456789"})); err == nil {
+			t.Fatal("accepted alias")
 		}
 	}
 }

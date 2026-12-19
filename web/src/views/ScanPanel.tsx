@@ -40,9 +40,10 @@ export function ScanPanel(props: { client: ApiClient; pollMs?: number }) {
     };
   }, [client, tick, pollMs]);
 
-  const rescan = async (id?: string) => {
+  const rescan = async (id?: string, confirmReplacement = false) => {
     try {
-      await client.startScan(id);
+      if (confirmReplacement) await client.startScan(id, true);
+      else await client.startScan(id);
     } catch (err) {
       setError(err);
     }
@@ -92,7 +93,7 @@ function Mounts({
 }: {
   client: ApiClient;
   running: boolean;
-  scan: (id: string) => void;
+  scan: (id: string, confirmReplacement?: boolean) => void;
 }) {
   const [revision, refresh] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -128,14 +129,40 @@ function Mounts({
           </span>
           <div class="actions">
             {m.enabled && (
-              <button type="button" disabled={running || busy} onClick={() => scan(m.id)}>
+              <button
+                type="button"
+                aria-label={`この置き場を走査 ${m.name}（${m.id}）`}
+                disabled={running || busy}
+                onClick={() => scan(m.id)}
+              >
                 この置き場を走査
               </button>
+            )}
+            {m.enabled && (
+              <details>
+                <summary>全作品を移動した場合</summary>
+                <button
+                  type="button"
+                  disabled={running || busy}
+                  aria-label={`一覧を作り直す ${m.name}（${m.id}）`}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `${m.name}（${m.id}）の接続先を確認しましたか？ 以前と同じ場所に作品がなくても、見つからない作品を一覧から削除します。`,
+                      )
+                    )
+                      scan(m.id, true);
+                  }}
+                >
+                  一覧を作り直す
+                </button>
+              </details>
             )}
             {m.id !== "library" && (
               <button
                 type="button"
                 disabled={running || busy}
+                aria-label={`${m.enabled ? "登録を解除" : "登録"} ${m.name}（${m.id}）`}
                 onClick={() => register(m.id, !m.enabled)}
               >
                 {m.enabled ? "登録を解除" : "登録"}

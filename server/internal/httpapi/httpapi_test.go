@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -397,7 +398,7 @@ func TestMountPermissionsAndBrowsing(t *testing.T) {
 	}
 	h.auth = admin
 	list := decodeJSON[[]mountStatus](t, h.do("GET", mounts, nil))
-	if len(list) != 3 || list[1].Enabled || list[1].FreeBytes == nil || list[2].FreeBytes != nil {
+	if len(list) != 3 || list[1].Enabled || list[0].FreeBytes == nil || list[1].FreeBytes != nil || list[2].FreeBytes != nil {
 		t.Fatal(list)
 	}
 	enable := map[string]bool{"enabled": true}
@@ -436,6 +437,18 @@ func TestMountPermissionsAndBrowsing(t *testing.T) {
 		t.Fatal("second book unreadable")
 	}
 	h.auth = admin
+	if decodeJSON[[]mountStatus](t, h.do("GET", mounts, nil))[1].FreeBytes == nil {
+		t.Fatal("connected mount has no capacity")
+	}
+	if err := os.Rename(other, other+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if decodeJSON[[]mountStatus](t, h.do("GET", mounts, nil))[1].FreeBytes != nil {
+		t.Fatal("reported parent filesystem capacity")
+	}
 	if h.do("PUT", mounts+"/extra", map[string]bool{"enabled": false}).Code != 204 {
 		t.Fatal("disable")
 	}

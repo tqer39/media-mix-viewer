@@ -36,7 +36,7 @@ export interface ApiClient {
   getScanStatus(): Promise<ScanStatus>;
   listMounts(): Promise<Mount[]>;
   registerMount(id: string, enabled: boolean): Promise<void>;
-  startScan(id?: string): Promise<void>;
+  startScan(id?: string, confirmReplacement?: boolean): Promise<void>;
 }
 
 export class ApiError extends Error {

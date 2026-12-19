@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -39,8 +41,8 @@ func (s *Server) mounts(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		status := mountStatus{Enabled: enabled, ID: m.ID, Name: m.Name}
-		if st, err := os.Stat(m.Path); err == nil && st.IsDir() {
-			status.FreeBytes = freeBytes(m.Path)
+		if enabled {
+			status.FreeBytes = s.mountSpace(r.Context(), m.ID, m.Path)
 		}
 		out = append(out, status)
 	}
@@ -66,7 +68,7 @@ func (s *Server) scanOne(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	s.enqueueScan(r.Context(), id)
+	s.enqueueScan(r.Context(), id, r.URL.Query().Get("confirmReplacement") == "true")
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -90,4 +92,33 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// An empty mount point may belong to the parent filesystem. Require a
+// known archive on the same directory before and after the capacity query.
+func (s *Server) mountSpace(ctx context.Context, id, path string) *uint64 {
+	var rel string
+	var size, mtime int64
+	if err := s.Store.DB.QueryRowContext(ctx, `SELECT rel_path,size,mtime_ns FROM books WHERE root=? ORDER BY rel_path LIMIT 1`, id).Scan(&rel, &size, &mtime); err != nil {
+		return nil
+	}
+	dir, err := os.OpenRoot(path)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = dir.Close() }()
+	before, err := dir.Stat(".")
+	if err != nil {
+		return nil
+	}
+	info, err := dir.Stat(filepath.FromSlash(rel))
+	if err != nil || !info.Mode().IsRegular() || info.Size() != size || info.ModTime().UnixNano() != mtime {
+		return nil
+	}
+	free := freeBytes(path)
+	after, err := os.Stat(path)
+	if err != nil || !os.SameFile(before, after) {
+		return nil
+	}
+	return free
 }

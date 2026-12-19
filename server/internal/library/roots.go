@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
@@ -22,7 +23,7 @@ func (s *Store) Mount(id string) (config.Mount, bool) {
 }
 
 // ScanRoots continues with healthy mounts even if one cannot be read.
-func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, progress func(ScanResult)) (ScanResult, error) {
+func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, progress func(ScanResult), rebaseline bool) (ScanResult, error) {
 	var total ScanResult
 	var errs []error
 	for _, m := range s.Mounts() {
@@ -39,9 +40,9 @@ func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, pr
 		if !enabled {
 			continue
 		}
-		total, err = scanRoot(ctx, s.DB, m.ID, m.Path, log.With("mount", m.ID), progress, total)
+		total, err = scanRoot(ctx, s.DB, m.ID, m.Path, log.With("mount", m.ID), progress, total, rebaseline && only == m.ID)
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, fmt.Errorf("mount %s: %w", m.ID, err))
 		}
 	}
 	return total, errors.Join(errs...)

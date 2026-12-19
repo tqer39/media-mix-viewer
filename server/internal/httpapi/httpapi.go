@@ -40,21 +40,21 @@ type Server struct {
 // Scan rescans the library unless a scan is already running. It blocks.
 func (s *Server) Scan(ctx context.Context) {
 	if s.scan.begin(s.Now()) {
-		s.scanMount(ctx, "")
+		s.scanMount(ctx, "", false)
 	}
 }
 
 // Publish running status before returning 202, so the first poll cannot miss it.
-func (s *Server) enqueueScan(ctx context.Context, id string) {
+func (s *Server) enqueueScan(ctx context.Context, id string, rebaseline bool) {
 	if s.scan.begin(s.Now()) {
-		go s.scanMount(context.WithoutCancel(ctx), id)
+		go s.scanMount(context.WithoutCancel(ctx), id, rebaseline)
 	}
 }
 
-func (s *Server) scanMount(ctx context.Context, id string) {
+func (s *Server) scanMount(ctx context.Context, id string, rebaseline bool) {
 	start := time.Now()
 	s.Log.Info("scan started", "mount", id)
-	res, err := s.Store.ScanRoots(ctx, id, s.Log, s.scan.progress)
+	res, err := s.Store.ScanRoots(ctx, id, s.Log, s.scan.progress, rebaseline)
 	var publicErr error
 	if err != nil {
 		publicErr = errors.New("scan incomplete")
@@ -334,7 +334,7 @@ func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "forbidden")
 		return
 	}
-	s.enqueueScan(r.Context(), "")
+	s.enqueueScan(r.Context(), "", false)
 	w.WriteHeader(http.StatusAccepted)
 }
 

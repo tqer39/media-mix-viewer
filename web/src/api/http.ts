@@ -27,13 +27,14 @@ export class HttpClient implements ApiClient {
     path: Path,
     params: Record<string, string | number>,
     init: RequestInit = {},
+    query = "",
   ): Promise<Response> {
     const url = path.replace(/\{(\w+)\}/g, (_, k: string) =>
       encodeURIComponent(String(params[k] ?? "")),
     );
     const headers = new Headers(init.headers);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
-    const res = await fetch(this.baseUrl.replace(/\/$/, "") + url, { ...init, headers });
+    const res = await fetch(this.baseUrl.replace(/\/$/, "") + url + query, { ...init, headers });
     if (!res.ok) throw new ApiError(res.status, `${init.method ?? "GET"} ${url}: ${res.status}`);
     return res;
   }
@@ -132,9 +133,14 @@ export class HttpClient implements ApiClient {
       },
     );
   }
-  async startScan(mountId?: string) {
+  async startScan(mountId?: string, confirmReplacement = false) {
     if (mountId) {
-      await this.request("/api/v1/admin/mounts/{mountId}/scan", { mountId }, { method: "POST" });
+      await this.request(
+        "/api/v1/admin/mounts/{mountId}/scan",
+        { mountId },
+        { method: "POST" },
+        confirmReplacement ? "?confirmReplacement=true" : "",
+      );
       return;
     }
     await this.request("/api/v1/scan", {}, { method: "POST" });

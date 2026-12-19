@@ -23,8 +23,8 @@ func TestScanLogsRelativePathOfBadArchive(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	res, err := Scan(context.Background(), s.DB, s.Root, slog.New(slog.NewTextHandler(&buf, nil)))
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		t.Fatal("incomplete scan reported success")
 	}
 	if res.Failed != 1 || res.Added != 3 || res.Seen() != 4 {
 		t.Fatalf("result: %+v", res)

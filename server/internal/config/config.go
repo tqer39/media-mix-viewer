@@ -129,9 +129,15 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 				return Settings{}, errors.New("invalid or duplicate MMV_MOUNTS entry")
 			}
 			for _, other := range paths {
-				a, e1 := filepath.Rel(other, m.Path)
-				b, e2 := filepath.Rel(m.Path, other)
-				if (e1 == nil && filepath.IsLocal(a)) || (e2 == nil && filepath.IsLocal(b)) {
+				a, err := resolveMount(other)
+				if err != nil {
+					return Settings{}, err
+				}
+				b, err := resolveMount(m.Path)
+				if err != nil {
+					return Settings{}, err
+				}
+				if overlaps(other, m.Path) || overlaps(a, b) {
 					return Settings{}, errors.New("mounts must not overlap")
 				}
 			}
@@ -165,4 +171,31 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 // FromEnv loads Settings from the process environment.
 func FromEnv() (Settings, error) {
 	return Load(os.LookupEnv)
+}
+
+func overlaps(a, b string) bool {
+	ab, e1 := filepath.Rel(a, b)
+	ba, e2 := filepath.Rel(b, a)
+	return (e1 == nil && filepath.IsLocal(ab)) || (e2 == nil && filepath.IsLocal(ba))
+}
+
+// Resolve even an offline mount's existing ancestors before checking nesting.
+func resolveMount(p string) (string, error) {
+	p = filepath.Clean(p)
+	suffix := ""
+	for {
+		resolved, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			return filepath.Join(resolved, suffix), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return filepath.Join(p, suffix), nil
+		}
+		suffix = filepath.Join(filepath.Base(p), suffix)
+		p = parent
+	}
 }

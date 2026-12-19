@@ -71,10 +71,21 @@ it("shows free space and registration only to administrators", async () => {
   expect(el.textContent).toContain("空き容量を取得できません");
   const button = (text: string) =>
     Array.from(el.querySelectorAll("button")).find((b) => b.textContent === text);
+  expect(button("登録")?.getAttribute("aria-label")).toContain("別冊（extra）");
   button("登録")?.click();
   await vi.waitFor(() => expect(button("登録を解除")).toBeDefined());
   expect(registerMount).toHaveBeenCalledWith("extra", true);
+  expect(button("この置き場を走査")?.getAttribute("aria-label")).toContain("別冊（extra）");
   button("この置き場を走査")?.click();
   await vi.waitFor(() => expect(startScan).toHaveBeenCalledWith("extra"));
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    button("一覧を作り直す")?.click();
+    expect(startScan).toHaveBeenCalledTimes(1);
+    button("一覧を作り直す")?.click();
+    await vi.waitFor(() => expect(startScan).toHaveBeenCalledWith("extra", true));
+  } finally {
+    confirm.mockRestore();
+  }
   render(null, el);
 });

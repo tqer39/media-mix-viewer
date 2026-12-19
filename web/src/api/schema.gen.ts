@@ -336,7 +336,7 @@ export interface components {
       name: string;
       /**
        * Format: int64
-       * @description Available bytes or null when unavailable
+       * @description Available bytes or null until a registered archive confirms connectivity
        */
       freeBytes: number | null;
     };
@@ -885,7 +885,10 @@ export interface operations {
   };
   scanMount: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Explicitly approve replacing a catalogue with no matching paths after verifying the mount. Empty or incomplete scans never prune. */
+        confirmReplacement?: boolean;
+      };
       header?: never;
       path: {
         mountId: string;

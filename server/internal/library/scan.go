@@ -39,10 +39,10 @@ type existing struct {
 // Scan walks root for .cbz files and brings the catalogue in line with it. Archives
 // whose size and mtime are unchanged are skipped; the archives are only read.
 func Scan(ctx context.Context, db *sql.DB, root string, log *slog.Logger) (ScanResult, error) {
-	return scanRoot(ctx, db, RootLibrary, root, log, nil, ScanResult{})
+	return scanRoot(ctx, db, RootLibrary, root, log, nil, ScanResult{}, false)
 }
 
-func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger, onProgress func(ScanResult), res ScanResult) (ScanResult, error) {
+func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger, onProgress func(ScanResult), res ScanResult, rebaseline bool) (ScanResult, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return res, err
@@ -71,33 +71,27 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		return res, err
 	}
 
-	// Check before writing: indexing an unrelated volume would otherwise
-	// manufacture a matching path on the next scan.
-	overlap := len(known) == 0
-	for rel := range known {
-		if err := ctx.Err(); err != nil {
-			return res, err
-		}
-		if info, err := dir.Lstat(filepath.FromSlash(rel)); err == nil && info.Mode().IsRegular() {
-			overlap = true
-			break
-		}
+	// Stage metadata until the actual walk establishes overlap. No new row
+	// may become evidence of a match on a later scan after a rejected walk.
+	type candidate struct {
+		rel         string
+		size, mtime int64
 	}
-	if !overlap {
-		return res, errors.New("no previously indexed archives found")
-	}
-
+	var pending []candidate
 	seen := map[string]bool{}
-	start := time.Now()
-	lastReport := start
-	walkErr := fs.WalkDir(dir.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+	overlap := len(known) == 0
+	incomplete := false
+	initialFailures := res.Failed
+	walkErr := fs.WalkDir(dir.FS(), ".", func(rel string, d fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if rel == "." {
+			return walkErr
+		}
+		if walkErr != nil {
+			log.Warn("scan: unreadable entry", "path", rel, "err", walkErr)
+			incomplete = true
 			return nil
 		}
 		if strings.HasPrefix(d.Name(), ".") {
@@ -106,49 +100,74 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() || !strings.EqualFold(path.Ext(rel), ".cbz") {
+		if d.IsDir() || !strings.EqualFold(path.Ext(rel), ".cbz") {
 			return nil
 		}
-		seen[rel] = true
-		if onProgress != nil {
-			onProgress(res)
-		}
-		if now := time.Now(); now.Sub(lastReport) >= progressEvery {
-			lastReport = now
-			log.Info("scan progress", "seen", res.Seen(), "added", res.Added, "updated", res.Updated,
-				"failed", res.Failed, "elapsed", now.Sub(start).Round(time.Second))
-		}
-		info, err := d.Info()
+		info, err := dir.Stat(filepath.FromSlash(rel))
 		if err != nil {
 			log.Warn("scan: cannot stat archive", "path", rel, "err", err)
 			res.Failed++
 			return nil
 		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		seen[rel] = true
 		prev, ok := known[rel]
+		if ok {
+			overlap = true
+		}
 		if ok && prev.size == info.Size() && prev.mtimeNs == info.ModTime().UnixNano() {
 			res.Unchanged++
+			if onProgress != nil {
+				onProgress(res)
+			}
 			return nil
 		}
-		if err := indexBook(ctx, db, dir, id, rel, info.Size(), info.ModTime().UnixNano()); err != nil {
-			log.Warn("scan: cannot index archive", "path", rel, "err", err)
-			res.Failed++
-			return nil
-		}
-		if ok {
-			res.Updated++
-		} else {
-			res.Added++
-		}
+		pending = append(pending, candidate{rel, info.Size(), info.ModTime().UnixNano()})
 		return nil
 	})
 	if walkErr != nil {
 		return res, walkErr
 	}
-
-	// An unmounted volume can leave an empty directory behind. Never
-	// interpret a missing or replaced catalogue as a request to erase it.
-	after, err := os.Stat(root)
-	if err != nil || !os.SameFile(before, after) || (len(known) > 0 && len(seen) == 0) {
+	sameRoot := func() bool {
+		after, err := os.Stat(root)
+		return err == nil && os.SameFile(before, after)
+	}
+	if !sameRoot() {
+		return res, errors.New("mount changed")
+	}
+	if !overlap && (!rebaseline || len(seen) == 0 || incomplete || res.Failed != initialFailures) {
+		return res, errors.New("no previously indexed archives found")
+	}
+	start := time.Now()
+	lastReport := start
+	for _, c := range pending {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		if onProgress != nil {
+			onProgress(res)
+		}
+		if now := time.Now(); now.Sub(lastReport) >= progressEvery {
+			lastReport = now
+			log.Info("scan progress", "seen", res.Seen(), "added", res.Added, "updated", res.Updated, "failed", res.Failed, "elapsed", now.Sub(start).Round(time.Second))
+		}
+		if err := indexBook(ctx, db, dir, id, c.rel, c.size, c.mtime); err != nil {
+			log.Warn("scan: cannot index archive", "path", c.rel, "err", err)
+			res.Failed++
+			continue
+		}
+		if _, ok := known[c.rel]; ok {
+			res.Updated++
+		} else {
+			res.Added++
+		}
+	}
+	if incomplete || res.Failed != initialFailures {
+		return res, errors.New("incomplete mount scan")
+	}
+	if !sameRoot() {
 		return res, errors.New("mount changed")
 	}
 	for rel, e := range known {

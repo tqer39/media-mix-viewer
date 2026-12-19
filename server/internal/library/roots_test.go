@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,7 +52,7 @@ func TestAddRootAndDisconnect(t *testing.T) {
 	if err := s.ConfigureMounts(); err != nil {
 		t.Fatal(err)
 	}
-	res, err := s.ScanRoots(ctx, "", quiet, nil)
+	res, err := s.ScanRoots(ctx, "", quiet, nil, false)
 	if err != nil || res.Added != 1 || res.Unchanged != 3 {
 		t.Fatal(res, err)
 	}
@@ -65,7 +66,7 @@ func TestAddRootAndDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		res, err = s.ScanRoots(ctx, "", quiet, nil)
+		res, err = s.ScanRoots(ctx, "", quiet, nil, false)
 		if err == nil || res.Removed != 0 || res.Unchanged != 1 {
 			t.Fatal(res, err)
 		}
@@ -113,7 +114,85 @@ func TestArchiveEscape(t *testing.T) {
 	if _, _, _, err := s.OpenPage(t.Context(), id, 0); err == nil {
 		t.Fatal("escaped via link")
 	}
-	if res := scan(t, s); res.Updated != 0 || res.Added != 1 {
+	if res, err := Scan(t.Context(), s.DB, root, quiet); err == nil || res.Failed != 1 || res.Removed != 0 || res.Added != 1 {
 		t.Fatal(res)
+	}
+}
+
+func TestScanIncompleteDoesNotPrune(t *testing.T) {
+	s, root := setup(t)
+	scan(t, s)
+	if err := os.Remove(filepath.Join(root, "loose.cbz")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "bad.cbz"), []byte("bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testcbz.Write(t, filepath.Join(root, "z", "later.cbz"), testcbz.Mixed())
+	res, err := s.ScanRoots(t.Context(), "", quiet, nil, false)
+	if err == nil || !strings.Contains(err.Error(), RootLibrary) || res.Removed != 0 || res.Failed != 1 || res.Added != 1 {
+		t.Fatal(res, err)
+	}
+}
+
+func TestRebaselineRequiresApproval(t *testing.T) {
+	s, root := setup(t)
+	scan(t, s)
+	if err := os.Rename(root, root+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	testcbz.Write(t, filepath.Join(root, "new.cbz"), testcbz.Mixed())
+	for range 2 {
+		res, err := s.ScanRoots(t.Context(), "", quiet, nil, false)
+		if err == nil || res.Added != 0 || res.Removed != 0 {
+			t.Fatal(res, err)
+		}
+	}
+	res, err := s.ScanRoots(t.Context(), RootLibrary, quiet, nil, true)
+	if err != nil || res.Added != 1 || res.Removed != 3 {
+		t.Fatal(res, err)
+	}
+}
+
+func TestLinkOnlyMount(t *testing.T) {
+	s, _ := setup(t)
+	s.Root = t.TempDir()
+	testcbz.Write(t, filepath.Join(s.Root, "archive.zip"), testcbz.Mixed())
+	if err := os.Symlink("archive.zip", filepath.Join(s.Root, "linked.cbz")); err != nil {
+		t.Skip(err)
+	}
+	if res := scan(t, s); res.Added != 1 {
+		t.Fatal(res)
+	}
+	if res := scan(t, s); res.Unchanged != 1 {
+		t.Fatal(res)
+	}
+}
+
+func TestFailedMountDoesNotBlockPruningHealthyMount(t *testing.T) {
+	s, root := setup(t)
+	other := t.TempDir()
+	s.Extra = []config.Mount{{ID: "extra", Name: "Extra", Path: other}}
+	if err := s.ConfigureMounts(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Register(t.Context(), "extra", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.cbz", "b.cbz"} {
+		testcbz.Write(t, filepath.Join(other, name), testcbz.Mixed())
+	}
+	if _, err := s.ScanRoots(t.Context(), "", quiet, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(other, "b.cbz")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "bad.cbz"), []byte("bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.ScanRoots(t.Context(), "", quiet, nil, false)
+	if err == nil || res.Failed != 1 || res.Removed != 1 {
+		t.Fatal(res, err)
 	}
 }

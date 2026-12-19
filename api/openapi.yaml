@@ -350,6 +350,12 @@ paths:
       operationId: scanMount
       summary: Scan one registered mount (administrator only)
       parameters:
+        - in: query
+          name: confirmReplacement
+          description: Explicitly approve replacing a catalogue with no matching paths after verifying the mount. Empty or incomplete scans never prune.
+          schema:
+            type: boolean
+            default: false
         - in: path
           name: mountId
           required: true
@@ -534,7 +540,7 @@ components:
         freeBytes:
           type: [integer, "null"]
           format: int64
-          description: Available bytes or null when unavailable
+          description: Available bytes or null until a registered archive confirms connectivity
     SeriesSummary:
       type: object
       additionalProperties: false
