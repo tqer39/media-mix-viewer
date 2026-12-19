@@ -127,13 +127,16 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 			return true, nil
 		}
 		defer a.mu.Unlock()
+		if s.uploads.closing.Load() {
+			return false, context.Canceled
+		}
 		if err := s.Store.Register(ctx, id, enabled); err != nil {
 			return false, err
 		}
 		if !enabled {
 			clear(a.completed)
 			if a.active != nil {
-				a.discard()
+				_ = a.discard()
 			}
 		}
 		return false, nil

@@ -41,8 +41,11 @@ func validatePage(f *zip.File) (pageRow, error) {
 // Publish links a fully checked archive without replacing an existing name.
 // The caller reserves publication against scans and owns cleanup of the staging name.
 func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target string, file *os.File, size int64) error {
+	if !directoryAllowed(file, size) {
+		return ErrInvalidArchive
+	}
 	z, err := zip.NewReader(file, size)
-	if err != nil || len(z.File) > 2000 {
+	if err != nil || len(z.File) > maxEntries {
 		return ErrInvalidArchive
 	}
 	seen := map[string]bool{}

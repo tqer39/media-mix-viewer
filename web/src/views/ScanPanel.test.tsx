@@ -1,7 +1,8 @@
 import { render } from "preact";
 import { describe, expect, it, vi } from "vitest";
-import type { ApiClient, ScanStatus } from "../api/types";
+import { type ApiClient, ApiError, type ScanStatus } from "../api/types";
 import { formatDuration, ScanPanel } from "./ScanPanel";
+import { uploadProblem } from "./Upload";
 
 const base: ScanStatus = {
   running: true,
@@ -97,4 +98,10 @@ it("shows free space and registration only to administrators", async () => {
     confirm.mockRestore();
   }
   render(null, el);
+});
+
+it("asks for updated admin credentials when upload authorization expires", () => {
+  expect(uploadProblem(new ApiError(401, "unauthorized"))).toContain(
+    "設定で管理者トークンを保存し直してください",
+  );
 });

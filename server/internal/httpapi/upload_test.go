@@ -2,12 +2,15 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
@@ -190,5 +193,34 @@ func TestUploadConfiguredAlias(t *testing.T) {
 	}
 	if h.do("POST", url+"/uploads", in).Code != 409 {
 		t.Fatal("accepted changed mount")
+	}
+}
+
+func TestCloseUploadsWaitsForWorker(t *testing.T) {
+	s := &Server{}
+	root := t.TempDir()
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := dir.OpenFile("test.part", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := s.uploads.mount("test")
+	a.active = &transfer{dir: dir, file: file, part: "test.part"}
+	a.mu.Lock()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	err = s.CloseUploads(ctx)
+	a.mu.Unlock()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("shutdown reported success with a worker active", err)
+	}
+	if err = s.CloseUploads(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(filepath.Join(root, "test.part")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("stage not cleaned up")
 	}
 }

@@ -97,7 +97,11 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(srv.CloseUploads)
+	t.Cleanup(func() {
+		if err := srv.CloseUploads(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 	return &harness{srv: srv, auth: token, t: t, h: srv.Handler(), router: router, seen: map[string]bool{}}
 }
 

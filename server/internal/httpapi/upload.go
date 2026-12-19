@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
@@ -34,7 +35,13 @@ type uploadResult struct {
 	Offset int64  `json:"offset"`
 	BookID string `json:"bookId,omitempty"`
 }
-type uploadState struct{ mounts sync.Map }
+type uploadState struct {
+	mounts    sync.Map
+	closing   atomic.Bool
+	closeOnce sync.Once
+	done      chan struct{}
+	closeErr  error
+}
 type mountUploads struct {
 	mu        sync.Mutex
 	active    *transfer
@@ -106,18 +113,32 @@ func (m manifest) target() string {
 	return stem + ".cbz"
 }
 
-// CloseUploads removes incomplete files on orderly shutdown.
-func (s *Server) CloseUploads() {
-	s.uploads.mounts.Range(func(_, v any) bool {
-		a := v.(*mountUploads)
-		if a.mu.TryLock() {
-			if a.active != nil {
-				a.discard()
-			}
-			a.mu.Unlock()
-		}
-		return true
+// CloseUploads joins detached filesystem workers through their mount locks.
+// A timeout is a failed shutdown, never a claim that staging was cleaned.
+func (s *Server) CloseUploads(ctx context.Context) error {
+	state := &s.uploads
+	state.closeOnce.Do(func() {
+		state.closing.Store(true)
+		state.done = make(chan struct{})
+		go func() {
+			defer close(state.done)
+			state.mounts.Range(func(_, v any) bool {
+				a := v.(*mountUploads)
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				if a.active != nil {
+					state.closeErr = errors.Join(state.closeErr, a.discard())
+				}
+				return true
+			})
+		}()
 	})
+	select {
+	case <-state.done:
+		return state.closeErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (u *transfer) verified() bool {
@@ -144,18 +165,20 @@ func (u *transfer) intact() bool {
 	b, err := u.dir.Lstat(u.part)
 	return err == nil && b.Mode().IsRegular() && os.SameFile(a, b)
 }
-func (a *mountUploads) discard() {
+func (a *mountUploads) discard() error {
 	u := a.active
 	a.active = nil
 	if u.timer != nil {
 		u.timer.Stop()
 	}
 	same := u.intact()
-	_ = u.file.Close()
+	err := u.file.Close()
 	if same {
-		_ = u.dir.Remove(u.part)
+		err = errors.Join(err, u.dir.Remove(u.part))
+	} else {
+		err = errors.Join(err, errors.New("staging file changed"))
 	}
-	_ = u.dir.Close()
+	return errors.Join(err, u.dir.Close())
 }
 func (a *mountUploads) touch(u *transfer) {
 	u.expires = time.Now().Add(24 * time.Hour)
@@ -166,7 +189,7 @@ func (a *mountUploads) touch(u *transfer) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if a.active == u && !time.Now().Before(u.expires) {
-			a.discard()
+			_ = a.discard()
 		}
 	})
 }
@@ -237,6 +260,9 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		return uploadFailure(409, "mount busy")
 	}
 	defer a.mu.Unlock()
+	if s.uploads.closing.Load() {
+		return uploadFailure(503, "shutting down")
+	}
 	if enabled, err := s.Store.Enabled(ctx, id); err != nil || !enabled {
 		return uploadFailure(403, "not registered")
 	}
@@ -245,7 +271,7 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		return uploadFailure(404, "unknown upload")
 	}
 	if method == "DELETE" {
-		a.discard()
+		_ = a.discard()
 		return uploadResponse{status: 204}
 	}
 	path, err := filepath.EvalSymlinks(m.Path)
@@ -349,7 +375,7 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		}
 		if err = s.Store.Publish(ctx, dir, id, u.part, u.target, u.file, u.Size); err != nil {
 			if errors.Is(err, library.ErrInvalidArchive) {
-				a.discard()
+				_ = a.discard()
 				return uploadFailure(422, "invalid archive")
 			}
 			return uploadFailure(409, "cannot publish")
@@ -359,7 +385,7 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 	u.Offset += int64(len(data))
 	if final {
 		a.remember(u, info)
-		a.discard()
+		_ = a.discard()
 	}
 	return uploadResponse{value: u.uploadResult}
 }

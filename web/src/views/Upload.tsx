@@ -3,9 +3,11 @@ import { ApiError, type Mount, type UploadApi } from "../api/types";
 import { href } from "../router";
 
 const chunk = 4 * 1024 * 1024;
-function problem(e: unknown) {
+export function uploadProblem(e: unknown) {
   if (e instanceof ApiError) {
     switch (e.status) {
+      case 401:
+        return "認証に失敗しました。設定で管理者トークンを保存し直してください。";
       case 403:
         return "管理者権限と置き場の登録を確認してください。";
       case 404:
@@ -99,7 +101,7 @@ export function Upload({
       setId("");
       setMessage("取り込みました。");
     } catch (e) {
-      setMessage(problem(e));
+      setMessage(uploadProblem(e));
       if (e instanceof ApiError && [404, 422].includes(e.status)) setId("");
     } finally {
       setBusy(false);
@@ -113,7 +115,7 @@ export function Upload({
       setPercent(0);
       setMessage("転送を取り消しました。");
     } catch (e) {
-      setMessage(problem(e));
+      setMessage(uploadProblem(e));
       if (e instanceof ApiError && e.status === 404) setId("");
     } finally {
       setBusy(false);
