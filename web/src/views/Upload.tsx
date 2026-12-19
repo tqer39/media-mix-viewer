@@ -112,8 +112,14 @@ export function Upload({
   async function cancel() {
     setBusy(true);
     try {
-      await api.cancel(mount, id);
+      const published = await api.cancel(mount, id);
       setId("");
+      if (published) {
+        setBook(published);
+        setPercent(100);
+        setMessage("この本はすでに登録済みです。取り消しは行っていません。");
+        return;
+      }
       setPercent(0);
       setMessage("転送を取り消しました。");
     } catch (e) {

@@ -29,6 +29,7 @@ export class HttpClient implements ApiClient {
     params: Record<string, string | number>,
     init: RequestInit = {},
     query = "",
+    acceptedStatus?: number,
   ): Promise<Response> {
     const url = path.replace(/\{(\w+)\}/g, (_, k: string) =>
       encodeURIComponent(String(params[k] ?? "")),
@@ -36,7 +37,8 @@ export class HttpClient implements ApiClient {
     const headers = new Headers(init.headers);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
     const res = await fetch(this.baseUrl.replace(/\/$/, "") + url + query, { ...init, headers });
-    if (!res.ok) throw new ApiError(res.status, `${init.method ?? "GET"} ${url}: ${res.status}`);
+    if (!res.ok && res.status !== acceptedStatus)
+      throw new ApiError(res.status, `${init.method ?? "GET"} ${url}: ${res.status}`);
     return res;
   }
 
@@ -80,11 +82,24 @@ export class HttpClient implements ApiClient {
         )
       ).json(),
     cancel: async (mountId, uploadId) => {
-      await this.request(
+      const response = await this.request(
         "/api/v1/admin/mounts/{mountId}/uploads/{uploadId}",
         { mountId, uploadId },
         { method: "DELETE" },
+        "",
+        409,
       );
+      if (response.status === 204) return undefined;
+      const result = await response.json();
+      if (
+        response.status !== 409 ||
+        result?.id !== uploadId ||
+        typeof result.bookId !== "string" ||
+        !result.bookId
+      ) {
+        throw new ApiError(response.status, "Unexpected cancellation response");
+      }
+      return result.bookId;
     },
   };
   listSeries() {

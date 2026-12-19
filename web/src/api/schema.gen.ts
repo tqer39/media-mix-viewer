@@ -1253,14 +1253,25 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Discarded */
+      /** @description Unfinished transfer discarded */
       204: {
         headers: {
           [name: string]: unknown;
         };
         content?: never;
       };
-      /** @description Forbidden (403), expired (404), busy (409) or cleanup pending / unavailable (503). Retry cancellation after the file is released. */
+      /** @description Already published. The book remains registered even if staging cleanup is pending. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UploadResult"] & {
+            bookId: string;
+          };
+        };
+      };
+      /** @description Forbidden (403), expired or unknown (404), busy or cleanup pending (503). Retry cancellation after the file is released. */
       default: {
         headers: {
           [name: string]: unknown;

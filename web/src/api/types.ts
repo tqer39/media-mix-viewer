@@ -16,7 +16,8 @@ export type UploadResult = S["UploadResult"];
 export interface UploadApi {
   begin(mountId: string, input: UploadManifest): Promise<UploadResult>;
   append(mountId: string, uploadId: string, offset: number, chunk: Blob): Promise<UploadResult>;
-  cancel(mountId: string, uploadId: string): Promise<void>;
+  /** Returns the book ID if publication already finished. */
+  cancel(mountId: string, uploadId: string): Promise<string | undefined>;
 }
 export type Mount = S["Mount"];
 export type ScanStatus = S["ScanStatus"];

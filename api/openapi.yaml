@@ -501,9 +501,20 @@ paths:
       summary: Admin only. Discard an unfinished upload.
       responses:
         "204":
-          description: Discarded
+          description: Unfinished transfer discarded
+        "409":
+          description: Already published. The book remains registered even if staging cleanup is pending.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/UploadResult"
+                  - type: object
+                    required: [bookId]
+                    properties:
+                      bookId: {type: string}
         default:
-          description: Forbidden (403), expired (404), busy (409) or cleanup pending / unavailable (503). Retry cancellation after the file is released.
+          description: Forbidden (403), expired or unknown (404), busy or cleanup pending (503). Retry cancellation after the file is released.
   /api/v1/admin/mounts:
     get:
       operationId: listMounts

@@ -304,6 +304,13 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
+	if result.status == http.StatusConflict {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(result.status)
+		writeJSONBody(w, result.value)
+		return
+	}
 	writeJSON(w, result.value)
 }
 
@@ -321,6 +328,9 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 	id := m.ID
 	a := s.uploads.mount(id)
 	if !a.mu.TryLock() {
+		if method == "DELETE" {
+			return uploadFailure(503, "mount busy")
+		}
 		return uploadFailure(409, "mount busy")
 	}
 	defer a.mu.Unlock()
@@ -331,7 +341,19 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		return uploadFailure(403, "not registered")
 	}
 	u := a.active
-	if method != "POST" && (u == nil || u.ID != key) {
+	// A published transfer can still own a locked staging name. A DELETE
+	// may retry that cleanup but must never report that the book was cancelled.
+	if method == "DELETE" {
+		if u != nil && u.ID == key && u.BookID != "" {
+			_ = a.discard() // failure retains the cleanup timer
+		}
+		for _, done := range a.completed {
+			if done.ID == key && time.Now().Before(done.expires) {
+				return uploadResponse{status: http.StatusConflict, value: done.uploadResult}
+			}
+		}
+	}
+	if method != "POST" && (u == nil || u.ID != key || u.BookID != "") {
 		return uploadFailure(404, "unknown upload")
 	}
 	if method == "DELETE" {
@@ -339,18 +361,6 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 			return uploadFailure(503, "cleanup pending")
 		}
 		return uploadResponse{status: 204}
-	}
-	if u != nil && (u.cleanup || !time.Now().Before(u.expires)) {
-		if err := a.discard(); err != nil {
-			return uploadFailure(503, "cleanup pending")
-		}
-		if method != "POST" {
-			return uploadFailure(404, "upload expired")
-		}
-		u = nil
-	}
-	if u != nil && u.retryRollback() != nil {
-		return uploadFailure(503, "rollback pending")
 	}
 	path, err := filepath.EvalSymlinks(m.Path)
 	if err != nil {
@@ -378,6 +388,18 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 				return uploadResponse{value: done.uploadResult}
 			}
 		}
+	}
+	if u != nil && (u.cleanup || !time.Now().Before(u.expires)) {
+		if err := a.discard(); err != nil {
+			return uploadFailure(503, "cleanup pending")
+		}
+		if method != "POST" {
+			return uploadFailure(404, "upload expired")
+		}
+		u = nil
+	}
+	if u != nil && u.retryRollback() != nil {
+		return uploadFailure(503, "rollback pending")
 	}
 	if u != nil {
 		original, err := fsid.RootID(u.dir)

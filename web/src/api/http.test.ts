@@ -38,3 +38,13 @@ describe("HttpClient", () => {
     await expect(new HttpClient("", "bad").listSeries()).rejects.toMatchObject({ status: 401 });
   });
 });
+
+it("distinguishes a published book from a successful cancellation", async () => {
+  const api = new HttpClient("", "test").uploads;
+  stubFetch(Response.json({ id: "abc", offset: 23, bookId: "book" }, { status: 409 }));
+  expect(await api.cancel("extra", "abc")).toBe("book");
+  stubFetch(new Response(null, { status: 204 }));
+  expect(await api.cancel("extra", "abc")).toBeUndefined();
+  stubFetch(Response.json({ error: "busy" }, { status: 409 }));
+  await expect(api.cancel("extra", "abc")).rejects.toMatchObject({ status: 409 });
+});

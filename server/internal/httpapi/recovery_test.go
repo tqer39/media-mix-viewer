@@ -262,3 +262,74 @@ func TestPendingRollback(t *testing.T) {
 		})
 	}
 }
+
+func TestPublishedUploadCannotBeCancelled(t *testing.T) {
+	for _, locked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("locked=%v", locked), func(t *testing.T) {
+			if locked && runtime.GOOS != "windows" {
+				t.Skip("Windows sharing violation")
+			}
+			f := newRecoveryFixture(t)
+			src := filepath.Join(t.TempDir(), "demo.zip")
+			testcbz.WriteEntries(t, src, []testcbz.Entry{{Name: "1.png", Data: testcbz.Image(t, "1.png", 20, 30)}})
+			data, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u := f.begin("demo.zip", data, 200)
+			part := filepath.Join(f.root, ".mmv-"+u.ID+".part")
+			var lock *os.File
+			if locked {
+				lock, err = os.Open(part)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = lock.Close() }()
+			}
+			done := f.put(u.ID, data, 200)
+			if done.BookID == "" {
+				t.Fatal("missing book")
+			}
+			if locked {
+				if _, err := os.Stat(part); err != nil {
+					t.Fatal("expected pending cleanup", err)
+				}
+			}
+			// The client lost the final response. Recovery must not depend on unlinking the part.
+			if got := f.begin("demo.zip", data, 200); got != done {
+				t.Fatal("lost receipt", got)
+			}
+			rejectCancel := func() {
+				t.Helper()
+				r := f.do("DELETE", recoveryURL+"/"+u.ID, nil)
+				if r.Code != 409 || decodeJSON[uploadResult](t, r) != done {
+					t.Fatal(r.Code, r.Body)
+				}
+			}
+			if locked {
+				rejectCancel()
+				if err = lock.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rejectCancel()
+			if _, err := os.Stat(part); !os.IsNotExist(err) {
+				t.Fatal("stage not cleaned", err)
+			}
+			if got := f.begin("demo.zip", data, 200); got != done {
+				t.Fatal("lost book", got)
+			}
+			next := f.begin("next.zip", data, 200)
+			rejectCancel()
+			if r := f.do("DELETE", recoveryURL+"/"+next.ID, nil); r.Code != 204 {
+				t.Fatal("unfinished cancel", r.Code)
+			}
+			if r := f.do("GET", "/api/v1/books/"+done.BookID, nil); r.Code != 200 {
+				t.Fatal("book inaccessible", r.Code)
+			}
+			if b, err := os.ReadFile(filepath.Join(f.root, "demo.cbz")); err != nil || !bytes.Equal(data, b) {
+				t.Fatal("book changed", err)
+			}
+		})
+	}
+}
