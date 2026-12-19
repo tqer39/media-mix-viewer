@@ -141,6 +141,10 @@ it("syncs native volume and exposes floating controls to keyboard users", async 
   button("小窓").click();
   await tick();
   expect(video().tabIndex).toBe(0);
+  vi.spyOn(video(), "matches").mockReturnValue(true);
+  video().dispatchEvent(new FocusEvent("focus", { bubbles: true }));
+  await tick();
+  expect(root.querySelector(".dock.visible")).not.toBeNull();
 });
 it("tolerates blocked preference storage", () => {
   const blocked = () => {

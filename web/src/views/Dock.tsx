@@ -320,6 +320,10 @@ export function Dock() {
         ref={player}
         playsInline
         tabIndex={floating ? 0 : undefined}
+        onFocus={(e) => {
+          // Keep controls mounted across the blur between video and first button.
+          if (floating && e.currentTarget.matches(":focus-visible")) show(true);
+        }}
         onVolumeChange={(e) => setVolume(e.currentTarget.volume)}
         class={video ? "movie" : "sound"}
         onLoadedMetadata={(e) => {
