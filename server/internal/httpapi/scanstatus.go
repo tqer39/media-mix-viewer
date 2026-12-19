@@ -26,22 +26,39 @@ type ScanStatus struct {
 
 // scanState tracks the current or last scan.
 type scanState struct {
-	mu       sync.Mutex
-	running  bool
-	started  time.Time
-	finished time.Time
-	res      library.ScanResult
-	err      error
+	mu         sync.Mutex
+	publishing int
+	running    bool
+	started    time.Time
+	finished   time.Time
+	res        library.ScanResult
+	err        error
 }
 
 func (s *scanState) begin(now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.running {
+	if s.running || s.publishing > 0 {
 		return false
 	}
 	s.running, s.started, s.finished, s.res, s.err = true, now, time.Time{}, library.ScanResult{}, nil
 	return true
+}
+
+// Reserve against scans without holding the status lock during file I/O.
+func (s *scanState) reservePublish() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running {
+		return false
+	}
+	s.publishing++
+	return true
+}
+func (s *scanState) releasePublish() {
+	s.mu.Lock()
+	s.publishing--
+	s.mu.Unlock()
 }
 
 func (s *scanState) progress(res library.ScanResult) {

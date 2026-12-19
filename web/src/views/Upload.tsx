@@ -14,6 +14,8 @@ function problem(e: unknown) {
         return "同名の本、別の転送、走査中または置き場の変更を確認してください。";
       case 422:
         return "画像だけの正常な ZIP / CBZ を選んでください。";
+      case 503:
+        return "置き場が応答しません。時間をおいて再開してください。";
       case 507:
         return "空き容量と書き込み権限を確認してください。";
       case 400:
@@ -46,7 +48,7 @@ export function Upload({
     },
     [],
   );
-  if (!mounts.length) return null;
+  if (!mounts.length && !busy && !id) return null;
   async function run(f: File) {
     if (!crypto.subtle) {
       setMessage("HTTPS で開いてください。");

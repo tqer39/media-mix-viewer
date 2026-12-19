@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/library"
 	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 )
 
@@ -51,7 +52,20 @@ func TestUpload(t *testing.T) {
 		t.Fatal("read-only root")
 	}
 	start("../a.zip", data, 400)
+	other := h.srv.uploads.mount("other")
+	other.mu.Lock()
 	u := start("a.zip", data, 200)
+	other.mu.Unlock()
+	if !h.srv.scan.reservePublish() {
+		t.Fatal("reserve")
+	}
+	if h.srv.scan.begin(h.srv.Now()) {
+		t.Fatal("scan started during publish")
+	}
+	if h.do("GET", "/api/v1/scan", nil).Code != 200 {
+		t.Fatal("snapshot during publish")
+	}
+	h.srv.scan.releasePublish()
 	if start("a.zip", data, 200).ID != u.ID {
 		t.Fatal("resume")
 	}
@@ -67,11 +81,26 @@ func TestUpload(t *testing.T) {
 	}
 	send(u.ID, 1, data, 409)
 	send(u.ID, 0, make([]byte, len(data)), 400)
+	if !h.srv.scan.begin(h.srv.Now()) {
+		t.Fatal("scan busy")
+	}
+	send(u.ID, 0, data, 409)
+	if st, e := os.Stat(filepath.Join(root, ".mmv-"+u.ID+".part")); e != nil || st.Size() != 0 {
+		t.Fatal("wrote final chunk during scan")
+	}
+	h.srv.scan.end(h.srv.Now(), library.ScanResult{}, nil)
 	done := decodeJSON[uploadResult](t, send(u.ID, 0, data, 200))
 	if h.do("GET", "/api/v1/books/"+done.BookID, nil).Code != 200 {
 		t.Fatal("not indexed")
 	}
-	start("a.zip", data, 409)
+	pending := start("pending.zip", data, 200)
+	if result := start("a.zip", data, 200); result != done {
+		t.Fatal("lost completion", result)
+	}
+	if h.do("DELETE", url+"/"+pending.ID, nil).Code != 204 {
+		t.Fatal("cancel pending")
+	}
+	start("a.zip", append(bytes.Clone(data), 1), 409)
 	var entriesForZip []testcbz.Entry
 	page := testcbz.Image(t, "x.jpg", 1024, 1024)
 	for i := 0; i*len(page) <= chunkSize; i++ {
@@ -89,6 +118,17 @@ func TestUpload(t *testing.T) {
 	}
 	large[0] ^= 1
 	start("large.zip", large, 409)
+	if _, err := h.srv.Store.DB.Exec("CREATE TRIGGER reject_upload BEFORE INSERT ON books BEGIN SELECT RAISE(ABORT,'retry'); END"); err != nil {
+		t.Fatal(err)
+	}
+	send(u.ID, chunkSize, large[chunkSize:], 409)
+	large[0] ^= 1
+	if retry := start("large.zip", large, 200); retry.ID != u.ID || retry.Offset != chunkSize {
+		t.Fatal("lost stage", retry)
+	}
+	if _, err := h.srv.Store.DB.Exec("DROP TRIGGER reject_upload"); err != nil {
+		t.Fatal(err)
+	}
 	send(u.ID, chunkSize, large[chunkSize:], 200)
 	for _, name := range []string{"../page.jpg", "page.txt", "bad.png"} {
 		testcbz.WriteEntries(t, src, []testcbz.Entry{{Name: name, Data: []byte("fake")}})
@@ -119,5 +159,36 @@ func TestUpload(t *testing.T) {
 	entries, _ := os.ReadDir(root)
 	if len(entries) != 2 || entries[0].Name() != "a.cbz" {
 		t.Fatal(entries)
+	}
+}
+
+func TestUploadConfiguredAlias(t *testing.T) {
+	root := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skip(err)
+	}
+	const admin = "admin-test-0123456789"
+	h := newHarness(t, func(s *config.Settings) {
+		s.AdminToken = admin
+		s.Mounts = []config.Mount{{ID: "alias", Name: "Alias", Path: alias, Writable: true}}
+	})
+	h.auth = admin
+	const url = "/api/v1/admin/mounts/alias"
+	if h.do("PUT", url, map[string]bool{"enabled": true}).Code != 204 {
+		t.Fatal("register alias")
+	}
+	in := manifest{Name: "demo.zip", Size: 1, Hashes: []string{fmt.Sprintf("%x", sha256.Sum256([]byte{1}))}}
+	if h.do("POST", url+"/uploads", in).Code != 200 {
+		t.Fatal("alias unavailable")
+	}
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), alias); err != nil {
+		t.Fatal(err)
+	}
+	if h.do("POST", url+"/uploads", in).Code != 409 {
+		t.Fatal("accepted changed mount")
 	}
 }

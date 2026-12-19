@@ -39,7 +39,7 @@ func validatePage(f *zip.File) (pageRow, error) {
 }
 
 // Publish links a fully checked archive without replacing an existing name.
-// The caller holds the scan lock and owns cleanup of the staging name.
+// The caller reserves publication against scans and owns cleanup of the staging name.
 func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target string, file *os.File, size int64) error {
 	z, err := zip.NewReader(file, size)
 	if err != nil || len(z.File) > 2000 {
@@ -61,7 +61,10 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 			return ErrInvalidArchive
 		}
 		total += f.UncompressedSize64
-		if total > 1<<30 || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if total > 1<<30 {
 			return ErrInvalidArchive
 		}
 		p, err := validatePage(f)
@@ -89,6 +92,18 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	current, err := dir.Lstat(part)
 	if err != nil || !os.SameFile(st, current) || !fsid.SingleLink(file) {
 		return ErrInvalidArchive
+	}
+	m, ok := s.Mount(id)
+	if !ok || !m.Writable || ctx.Err() != nil {
+		return ErrUnavailable
+	}
+	pinned, err := dir.Stat(".")
+	if err != nil {
+		return ErrUnavailable
+	}
+	currentRoot, err := os.Stat(m.Path)
+	if err != nil || !os.SameFile(pinned, currentRoot) {
+		return ErrUnavailable
 	}
 	if err = dir.Link(part, target); err != nil {
 		return err

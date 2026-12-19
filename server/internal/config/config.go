@@ -127,6 +127,9 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 		}
 		paths := []string{first}
 		for _, m := range s.Mounts {
+			if m.Writable && strings.TrimSpace(s.APIToken) == "" {
+				return Settings{}, errors.New("writable mounts require MMV_API_TOKEN")
+			}
 			if !valid.MatchString(m.ID) || ids[m.ID] || strings.TrimSpace(m.Name) == "" || strings.ContainsAny(m.Name, "/\\") || !filepath.IsAbs(m.Path) || filepath.Clean(m.Path) != filepath.FromSlash(m.Path) {
 				return Settings{}, errors.New("invalid or duplicate MMV_MOUNTS entry")
 			}

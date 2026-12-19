@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
 )
@@ -32,10 +34,44 @@ type uploadResult struct {
 	Offset int64  `json:"offset"`
 	BookID string `json:"bookId,omitempty"`
 }
-type uploadState struct {
-	mu     sync.Mutex
-	active map[string]*transfer
+type uploadState struct{ mounts sync.Map }
+type mountUploads struct {
+	mu        sync.Mutex
+	active    *transfer
+	completed map[string]receipt
 }
+type receipt struct {
+	manifest
+	uploadResult
+	info    os.FileInfo
+	expires time.Time
+}
+
+func (a *uploadState) mount(id string) *mountUploads {
+	v, _ := a.mounts.LoadOrStore(id, &mountUploads{})
+	return v.(*mountUploads)
+}
+
+func (m manifest) matches(other manifest) bool {
+	return m.Name == other.Name && m.Size == other.Size && slices.Equal(m.Hashes, other.Hashes)
+}
+
+func (a *mountUploads) remember(u *transfer, info os.FileInfo) {
+	if a.completed == nil {
+		a.completed = map[string]receipt{}
+	}
+	key := u.target
+	expires := time.Now().Add(24 * time.Hour)
+	a.completed[key] = receipt{u.manifest, u.uploadResult, info, expires}
+	time.AfterFunc(24*time.Hour, func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.completed[key].expires.Equal(expires) {
+			delete(a.completed, key)
+		}
+	})
+}
+
 type transfer struct {
 	manifest
 	uploadResult
@@ -72,12 +108,16 @@ func (m manifest) target() string {
 
 // CloseUploads removes incomplete files on orderly shutdown.
 func (s *Server) CloseUploads() {
-	a := &s.uploads
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for id := range a.active {
-		a.discard(id)
-	}
+	s.uploads.mounts.Range(func(_, v any) bool {
+		a := v.(*mountUploads)
+		if a.mu.TryLock() {
+			if a.active != nil {
+				a.discard()
+			}
+			a.mu.Unlock()
+		}
+		return true
+	})
 }
 
 func (u *transfer) verified() bool {
@@ -104,9 +144,9 @@ func (u *transfer) intact() bool {
 	b, err := u.dir.Lstat(u.part)
 	return err == nil && b.Mode().IsRegular() && os.SameFile(a, b)
 }
-func (a *uploadState) discard(id string) {
-	u := a.active[id]
-	delete(a.active, id)
+func (a *mountUploads) discard() {
+	u := a.active
+	a.active = nil
 	if u.timer != nil {
 		u.timer.Stop()
 	}
@@ -117,7 +157,7 @@ func (a *uploadState) discard(id string) {
 	}
 	_ = u.dir.Close()
 }
-func (a *uploadState) touch(id string, u *transfer) {
+func (a *mountUploads) touch(u *transfer) {
 	u.expires = time.Now().Add(24 * time.Hour)
 	if u.timer != nil {
 		u.timer.Stop()
@@ -125,8 +165,8 @@ func (a *uploadState) touch(id string, u *transfer) {
 	u.timer = time.AfterFunc(24*time.Hour, func() {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		if a.active[id] == u && !time.Now().Before(u.expires) {
-			a.discard(id)
+		if a.active == u && !time.Now().Before(u.expires) {
+			a.discard()
 		}
 	})
 }
@@ -161,33 +201,60 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	a := &s.uploads
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	ctx := r.Context()
-	if enabled, err := s.Store.Enabled(ctx, id); err != nil || !enabled {
-		writeError(w, 403, "not registered")
+	method, key := r.Method, r.PathValue("uploadId")
+	result, err := fsid.Bounded(r.Context(), "upload:"+m.Path, 2*time.Minute, nil, func(ctx context.Context, _ func(struct{})) (uploadResponse, error) {
+		return s.processUpload(ctx, m, method, key, in, data, offset), nil
+	})
+	if err != nil {
+		writeError(w, 503, "mount busy or unavailable")
 		return
 	}
-	u := a.active[id]
-	if r.Method != "POST" && (u == nil || u.ID != r.PathValue("uploadId")) {
-		writeError(w, 404, "unknown upload")
+	if result.message != "" {
+		writeError(w, result.status, result.message)
 		return
 	}
-	if r.Method == "DELETE" {
-		a.discard(id)
+	if result.status == 204 {
 		w.WriteHeader(204)
 		return
 	}
+	writeJSON(w, result.value)
+}
+
+type uploadResponse struct {
+	status  int
+	message string
+	value   uploadResult
+}
+
+func uploadFailure(status int, message string) uploadResponse {
+	return uploadResponse{status: status, message: message}
+}
+
+func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key string, in manifest, data []byte, offset int64) uploadResponse {
+	id := m.ID
+	a := s.uploads.mount(id)
+	if !a.mu.TryLock() {
+		return uploadFailure(409, "mount busy")
+	}
+	defer a.mu.Unlock()
+	if enabled, err := s.Store.Enabled(ctx, id); err != nil || !enabled {
+		return uploadFailure(403, "not registered")
+	}
+	u := a.active
+	if method != "POST" && (u == nil || u.ID != key) {
+		return uploadFailure(404, "unknown upload")
+	}
+	if method == "DELETE" {
+		a.discard()
+		return uploadResponse{status: 204}
+	}
 	path, err := filepath.EvalSymlinks(m.Path)
-	if err != nil || filepath.Clean(m.Path) != path {
-		writeError(w, 409, "invalid mount")
-		return
+	if err != nil {
+		return uploadFailure(409, "invalid mount")
 	}
 	dir, err := os.OpenRoot(path)
 	if err != nil {
-		writeError(w, 409, "offline")
-		return
+		return uploadFailure(409, "offline")
 	}
 	keep := false
 	defer func() {
@@ -198,87 +265,101 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	actual, err := fsid.RootID(dir)
 	var expected string
 	if err != nil || s.Store.DB.QueryRowContext(ctx, "SELECT identity FROM mount_identity WHERE id=?", id).Scan(&expected) != nil || actual != expected {
-		writeError(w, 409, "mount changed")
-		return
+		return uploadFailure(409, "mount changed")
+	}
+	if method == "POST" {
+		if done, ok := a.completed[in.target()]; ok && in.matches(done.manifest) && time.Now().Before(done.expires) {
+			info, e := dir.Lstat(in.target())
+			if e == nil && os.SameFile(info, done.info) && info.Size() == done.Size && info.ModTime().Equal(done.info.ModTime()) {
+				return uploadResponse{value: done.uploadResult}
+			}
+		}
 	}
 	if u != nil {
 		original, err := fsid.RootID(u.dir)
 		if err != nil || original != actual || !u.intact() || !fsid.SingleLink(u.file) {
-			writeError(w, 409, "staging changed")
-			return
+			return uploadFailure(409, "staging changed")
 		}
-		if r.Method == "POST" && (in.Name != u.Name || in.Size != u.Size || !slices.Equal(in.Hashes, u.Hashes)) {
-			writeError(w, 409, "another upload active")
-			return
+		if method == "POST" && !in.matches(u.manifest) {
+			return uploadFailure(409, "another upload active")
 		}
 	}
 	remaining := in.Size
 	if u != nil {
 		remaining = u.Size - u.Offset
 	}
-	if free := freeBytes(path); free == nil || *free < uint64(remaining)+(16<<20) {
-		writeError(w, 507, "insufficient storage")
-		return
+	needed := remaining
+	if u != nil {
+		st, e := u.file.Stat()
+		if e != nil || st.Size() < u.Offset || st.Size() > u.Size {
+			return uploadFailure(409, "invalid stage")
+		}
+		needed = u.Size - st.Size()
+	}
+	if free := freeBytes(path); free == nil || *free < uint64(needed)+(16<<20) {
+		return uploadFailure(507, "insufficient storage")
 	}
 	if u == nil {
 		if _, err := dir.Lstat(in.target()); !errors.Is(err, os.ErrNotExist) {
-			writeError(w, 409, "name exists")
-			return
+			return uploadFailure(409, "name exists")
 		}
 		key := rand.Text()
 		part := ".mmv-" + key + ".part"
 		file, err := dir.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 		if err != nil {
-			writeError(w, 507, "cannot stage")
-			return
+			return uploadFailure(507, "cannot stage")
 		}
 		keep = true
 		u = &transfer{manifest: in, uploadResult: uploadResult{ID: key}, part: part, target: in.target(), dir: dir, file: file}
-		if a.active == nil {
-			a.active = map[string]*transfer{}
-		}
-		a.active[id] = u
+
+		a.active = u
 	}
-	a.touch(id, u)
-	if r.Method == "POST" {
-		writeJSON(w, u.uploadResult)
-		return
+	a.touch(u)
+	if method == "POST" {
+		return uploadResponse{value: u.uploadResult}
 	}
 	if offset != u.Offset {
-		writeError(w, 409, "offset mismatch")
-		return
+		return uploadFailure(409, "offset mismatch")
 	}
 	hash := sha256.Sum256(data)
 	if int64(len(data)) != min(remaining, chunkSize) || hex.EncodeToString(hash[:]) != u.Hashes[offset/chunkSize] {
-		writeError(w, 400, "chunk mismatch")
-		return
+		return uploadFailure(400, "chunk mismatch")
+	}
+	var info os.FileInfo
+	final := int64(len(data)) == remaining
+	if final {
+		if !s.scan.reservePublish() {
+			return uploadFailure(409, "scan busy")
+		}
+		defer s.scan.releasePublish()
+	}
+	if ctx.Err() != nil {
+		return uploadFailure(503, "request cancelled")
 	}
 	if _, err = u.file.WriteAt(data, offset); err != nil {
-		writeError(w, 507, "write failed")
-		return
+		return uploadFailure(507, "write failed")
 	}
-	if int64(len(data)) == remaining {
-		s.scan.mu.Lock()
-		defer s.scan.mu.Unlock()
-		if s.scan.running {
-			writeError(w, 409, "scan busy")
-			return
-		}
-		defer a.discard(id)
+	if final {
 		if u.file.Sync() != nil || !u.intact() || !fsid.SingleLink(u.file) || !u.verified() {
-			writeError(w, 507, "staging failed")
-			return
+			return uploadFailure(507, "staging failed")
+		}
+		info, err = u.file.Stat()
+		if err != nil {
+			return uploadFailure(507, "staging failed")
 		}
 		if err = s.Store.Publish(ctx, dir, id, u.part, u.target, u.file, u.Size); err != nil {
 			if errors.Is(err, library.ErrInvalidArchive) {
-				writeError(w, 422, "invalid archive")
-			} else {
-				writeError(w, 409, "cannot publish")
+				a.discard()
+				return uploadFailure(422, "invalid archive")
 			}
-			return
+			return uploadFailure(409, "cannot publish")
 		}
 		u.BookID = library.ID("book", id, u.target)
 	}
 	u.Offset += int64(len(data))
-	writeJSON(w, u.uploadResult)
+	if final {
+		a.remember(u, info)
+		a.discard()
+	}
+	return uploadResponse{value: u.uploadResult}
 }

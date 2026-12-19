@@ -1180,7 +1180,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Next byte offset */
+      /** @description Next byte offset, or the completed book for an identical manifest within 24 hours */
       200: {
         headers: {
           [name: string]: unknown;
@@ -1189,7 +1189,7 @@ export interface operations {
           "application/json": components["schemas"]["UploadResult"];
         };
       };
-      /** @description Invalid manifest (400), forbidden (403), conflict (409) or storage unavailable (507) */
+      /** @description Invalid manifest (400), forbidden (403), conflict (409), unavailable (503) or storage unavailable (507) */
       default: {
         headers: {
           [name: string]: unknown;
@@ -1225,7 +1225,7 @@ export interface operations {
           "application/json": components["schemas"]["UploadResult"];
         };
       };
-      /** @description Bad chunk (400), forbidden (403), expired (404), conflict (409), invalid archive (422) or storage unavailable (507) */
+      /** @description Bad chunk (400), forbidden (403), expired (404), conflict (409), invalid archive (422), unavailable (503) or storage unavailable (507) */
       default: {
         headers: {
           [name: string]: unknown;
@@ -1253,7 +1253,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Forbidden (403) or expired (404) */
+      /** @description Forbidden (403), expired (404), busy (409) or unavailable (503) */
       default: {
         headers: {
           [name: string]: unknown;
@@ -1331,6 +1331,13 @@ export interface operations {
       };
       /** @description Unknown or fixed mount */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Mount busy */
+      409: {
         headers: {
           [name: string]: unknown;
         };

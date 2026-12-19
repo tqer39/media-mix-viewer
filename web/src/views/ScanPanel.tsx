@@ -122,7 +122,7 @@ function Mounts({
   const [revision, refresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const state = useAsync(() => client.listMounts(), [client, revision]);
+  const state = useAsync(() => client.listMounts(), [client, revision], true);
   const register = async (id: string, enabled: boolean) => {
     setBusy(true);
     setError(undefined);
@@ -141,11 +141,11 @@ function Mounts({
       <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
       {state.error !== undefined && <ErrorNote error={state.error} />}
       {error !== undefined && <ErrorNote error={error} />}
-      {client.uploads && state.data && (
+      {client.uploads && (
         <Upload
           serverId={serverId}
           api={client.uploads}
-          mounts={state.data.filter((m) => m.enabled && m.writable)}
+          mounts={(state.data ?? []).filter((m) => m.enabled && m.writable)}
         />
       )}
       {state.data?.map((m) => (

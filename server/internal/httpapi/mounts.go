@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -113,14 +114,41 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "enabled is required")
 		return
 	}
-	s.uploads.mu.Lock()
-	defer s.uploads.mu.Unlock()
-	if err := s.Store.Register(r.Context(), r.PathValue("mountId"), *in.Enabled); err != nil {
-		s.fail(w, err)
+	id := r.PathValue("mountId")
+	m, ok := s.Store.Mount(id)
+	if !ok {
+		writeError(w, 404, "not found")
 		return
 	}
-	if id := r.PathValue("mountId"); !*in.Enabled && s.uploads.active[id] != nil {
-		s.uploads.discard(id)
+	enabled := *in.Enabled
+	busy, err := fsid.Bounded(r.Context(), "register:"+m.Path, 10*time.Second, nil, func(ctx context.Context, _ func(struct{})) (bool, error) {
+		a := s.uploads.mount(id)
+		if !a.mu.TryLock() {
+			return true, nil
+		}
+		defer a.mu.Unlock()
+		if err := s.Store.Register(ctx, id, enabled); err != nil {
+			return false, err
+		}
+		if !enabled {
+			clear(a.completed)
+			if a.active != nil {
+				a.discard()
+			}
+		}
+		return false, nil
+	})
+	if busy {
+		writeError(w, 409, "mount busy")
+		return
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		writeError(w, 503, "mount unavailable")
+		return
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

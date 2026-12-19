@@ -78,6 +78,11 @@ it("shows free space and registration only to administrators", async () => {
   await vi.waitFor(() => expect(button("登録を解除")).toBeDefined());
   expect(el.querySelector(".upload select")?.textContent).toContain("別冊");
   expect(el.querySelector(".upload select")?.textContent).not.toContain("予備");
+  const input = el.querySelector(".upload input");
+  const calls = listMounts.mock.calls.length;
+  button("空き容量を更新")?.click();
+  await vi.waitFor(() => expect(listMounts.mock.calls.length).toBeGreaterThan(calls));
+  expect(el.querySelector(".upload input")).toBe(input);
   expect(registerMount).toHaveBeenCalledWith("extra", true);
   expect(button("この置き場を走査")?.getAttribute("aria-label")).toContain("別冊（extra）");
   button("この置き場を走査")?.click();

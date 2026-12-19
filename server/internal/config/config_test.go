@@ -76,6 +76,7 @@ func TestMountConfig(t *testing.T) {
 		mounts []Mount
 		ok     bool
 	}{
+		{[]Mount{{Writable: true, ID: "books", Name: "Books", Path: other}}, false},
 		{[]Mount{valid}, true}, {[]Mount{valid, valid}, false},
 		{[]Mount{{false, "library", "Main", other}}, false}, {[]Mount{{false, "../escape", "Other", other}}, false},
 		{[]Mount{{false, "other", "Other", "../relative"}}, false}, {[]Mount{{false, "other", "Other", filepath.Join(root, "sub")}}, false},

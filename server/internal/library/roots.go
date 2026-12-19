@@ -108,7 +108,8 @@ func (s *Store) Register(ctx context.Context, id string, enabled bool) error {
 			if err != nil {
 				return ErrUnavailable
 			}
-			if _, err = s.DB.ExecContext(ctx, "INSERT OR IGNORE INTO mount_identity VALUES (?,?)", id, identity); err != nil {
+			if _, err = s.DB.ExecContext(ctx, `INSERT INTO mount_identity(id,identity) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM books WHERE root=?)
+ ON CONFLICT(id) DO UPDATE SET identity=excluded.identity`, id, identity, id); err != nil {
 				return err
 			}
 		}

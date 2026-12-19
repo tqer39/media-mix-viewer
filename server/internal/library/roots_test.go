@@ -243,3 +243,67 @@ func TestReplacedVolumeAndFailedConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWritableRegistrationBaseline(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	s.Extra = []config.Mount{{ID: "extra", Path: root, Name: "Books", Writable: true}}
+	if err := s.ConfigureMounts(); err != nil {
+		t.Fatal(err)
+	}
+	register := func() {
+		t.Helper()
+		if err := s.Register(ctx, "extra", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	register()
+	if _, err := s.DB.Exec("UPDATE mount_identity SET identity='old' WHERE id='extra'"); err != nil {
+		t.Fatal(err)
+	}
+	register()
+	var current string
+	if err := s.DB.QueryRow("SELECT identity FROM mount_identity WHERE id='extra'").Scan(&current); err != nil || current == "old" {
+		t.Fatal("empty mount not refreshed", err)
+	}
+	testcbz.Write(t, filepath.Join(root, "a.cbz"), testcbz.Mixed()[:1])
+	if _, err := s.ScanRoots(ctx, "extra", quiet, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("DELETE FROM mount_identity WHERE id='extra'"); err != nil {
+		t.Fatal(err)
+	}
+	register()
+	var n int
+	if err := s.DB.QueryRow("SELECT count(*) FROM mount_identity WHERE id='extra'").Scan(&n); err != nil || n != 0 {
+		t.Fatal("registration bypassed migration check", err)
+	}
+}
+
+func TestPublishChecksConfiguredRoot(t *testing.T) {
+	s, _ := setup(t)
+	old := t.TempDir()
+	s.Extra = []config.Mount{{ID: "extra", Name: "Books", Path: t.TempDir(), Writable: true}}
+	dir, err := os.OpenRoot(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }()
+	testcbz.WriteEntries(t, filepath.Join(old, "book.part"), []testcbz.Entry{{Name: "p.png", Data: testcbz.Image(t, "p.png", 5, 5)}})
+	file, err := dir.Open("book.part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	st, err := file.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Publish(context.Background(), dir, "extra", "book.part", "book.cbz", file, st.Size()); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err = dir.Stat("book.cbz"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("published on old root")
+	}
+}

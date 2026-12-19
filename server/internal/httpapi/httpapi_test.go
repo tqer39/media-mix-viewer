@@ -29,6 +29,7 @@ import (
 const token = "test-token-0123456789"
 
 type harness struct {
+	srv    *Server
 	t      *testing.T
 	h      http.Handler
 	router routers.Router
@@ -96,7 +97,8 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &harness{auth: token, t: t, h: srv.Handler(), router: router, seen: map[string]bool{}}
+	t.Cleanup(srv.CloseUploads)
+	return &harness{srv: srv, auth: token, t: t, h: srv.Handler(), router: router, seen: map[string]bool{}}
 }
 
 // do sends a request with the token and checks both request and response against

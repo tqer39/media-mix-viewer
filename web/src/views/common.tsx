@@ -76,16 +76,18 @@ export function Thumb(props: {
   );
 }
 
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], keepPrevious = false) {
   const [state, setState] = useState<{ data?: T; error?: unknown; loading: boolean }>({
     loading: true,
   });
   useEffect(() => {
     let live = true;
-    setState({ loading: true });
+    setState((prev) => ({ data: keepPrevious ? prev.data : undefined, loading: true }));
     fn().then(
       (data) => live && setState({ data, loading: false }),
-      (error: unknown) => live && setState({ error, loading: false }),
+      (error: unknown) =>
+        live &&
+        setState((prev) => ({ data: keepPrevious ? prev.data : undefined, error, loading: false })),
     );
     return () => {
       live = false;
