@@ -34,7 +34,8 @@ type Server struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
-	scan scanState
+	uploads uploadState
+	scan    scanState
 }
 
 // Scan rescans the library unless a scan is already running. It blocks.
@@ -104,6 +105,9 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/continue", s.listContinue)
 	api.HandleFunc("PUT /api/v1/admin/mounts/{mountId}", s.register)
 	api.HandleFunc("GET /api/v1/admin/mounts", s.mounts)
+	api.HandleFunc("POST /api/v1/admin/mounts/{mountId}/uploads", s.upload)
+	api.HandleFunc("PUT /api/v1/admin/mounts/{mountId}/uploads/{uploadId}", s.upload)
+	api.HandleFunc("DELETE /api/v1/admin/mounts/{mountId}/uploads/{uploadId}", s.upload)
 	api.HandleFunc("POST /api/v1/admin/mounts/{mountId}/scan", s.scanOne)
 	api.HandleFunc("POST /api/v1/scan", s.startScan)
 	api.HandleFunc("GET /api/v1/scan", func(w http.ResponseWriter, r *http.Request) {

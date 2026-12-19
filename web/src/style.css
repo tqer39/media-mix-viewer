@@ -387,3 +387,12 @@ h3 {
 .groups p button {
   margin-right: 0.5rem;
 }
+
+.upload {
+  grid-template-columns: minmax(0, 1fr);
+}
+.upload :is(input, select, progress) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}

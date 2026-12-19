@@ -25,6 +25,7 @@ func (s *Server) canScan(r *http.Request) bool {
 }
 
 type mountStatus struct {
+	Writable  bool    `json:"writable"`
 	Enabled   bool    `json:"enabled"`
 	ID        string  `json:"id"`
 	Name      string  `json:"name"`
@@ -51,7 +52,7 @@ func (s *Server) mounts(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-		status := mountStatus{Enabled: enabled, ID: m.ID, Name: m.Name}
+		status := mountStatus{Writable: m.Writable, Enabled: enabled, ID: m.ID, Name: m.Name}
 		if enabled {
 			count++
 			index := len(out)
@@ -112,9 +113,14 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "enabled is required")
 		return
 	}
+	s.uploads.mu.Lock()
+	defer s.uploads.mu.Unlock()
 	if err := s.Store.Register(r.Context(), r.PathValue("mountId"), *in.Enabled); err != nil {
 		s.fail(w, err)
 		return
+	}
+	if id := r.PathValue("mountId"); !*in.Enabled && s.uploads.active[id] != nil {
+		s.uploads.discard(id)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

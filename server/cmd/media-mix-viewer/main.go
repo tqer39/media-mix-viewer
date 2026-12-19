@@ -101,6 +101,7 @@ func run(log *slog.Logger) error {
 		Now:      time.Now,
 	}
 
+	defer srv.CloseUploads()
 	if err := srv.Store.ConfigureMounts(); err != nil {
 		return fmt.Errorf("configure mounts: %w", err)
 	}

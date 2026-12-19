@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { ApiClient, ScanStatus } from "../api/types";
 import { ErrorNote, useAsync } from "./common";
+import { Upload } from "./Upload";
 
 export function formatDuration(ms: number | null): string {
   if (ms === null) return "-";
@@ -16,7 +17,7 @@ function formatTime(iso: string | null): string {
 }
 
 /** Shows the library scan state of one server and lets the user start a rescan. */
-export function ScanPanel(props: { client: ApiClient; pollMs?: number }) {
+export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?: number }) {
   const { client, pollMs = 2000 } = props;
   const [status, setStatus] = useState<ScanStatus | null>(null);
   const [error, setError] = useState<unknown>(undefined);
@@ -100,16 +101,20 @@ export function ScanPanel(props: { client: ApiClient; pollMs?: number }) {
           一覧を作り直す
         </button>
       )}
-      {status.admin && <Mounts client={client} running={status.running} scan={rescan} />}
+      {status.admin && (
+        <Mounts serverId={props.serverId} client={client} running={status.running} scan={rescan} />
+      )}
     </div>
   );
 }
 
 function Mounts({
+  serverId,
   client,
   running,
   scan,
 }: {
+  serverId: string;
   client: ApiClient;
   running: boolean;
   scan: (id: string, confirmReplacement?: boolean) => void;
@@ -136,6 +141,13 @@ function Mounts({
       <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
       {state.error !== undefined && <ErrorNote error={state.error} />}
       {error !== undefined && <ErrorNote error={error} />}
+      {client.uploads && state.data && (
+        <Upload
+          serverId={serverId}
+          api={client.uploads}
+          mounts={state.data.filter((m) => m.enabled && m.writable)}
+        />
+      )}
       {state.data?.map((m) => (
         <div class="server-form" key={m.id}>
           <strong>

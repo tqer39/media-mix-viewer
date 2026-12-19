@@ -8,3 +8,6 @@ import (
 )
 
 func ID(*os.File) (string, error) { return "", errors.New("filesystem identity unavailable") }
+
+// SingleLink rejects staging files that have acquired another name.
+func SingleLink(file *os.File) bool { return false }

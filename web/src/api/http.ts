@@ -12,6 +12,7 @@ import {
   type SegmentInput,
   type SeriesDetail,
   type SeriesSummary,
+  type UploadApi,
 } from "./types";
 
 type Path = keyof paths;
@@ -56,6 +57,36 @@ export class HttpClient implements ApiClient {
     );
   }
 
+  uploads: UploadApi = {
+    begin: async (mountId, input) =>
+      (
+        await this.request(
+          "/api/v1/admin/mounts/{mountId}/uploads",
+          { mountId },
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(input),
+          },
+        )
+      ).json(),
+    append: async (mountId, uploadId, offset, chunk) =>
+      (
+        await this.request(
+          "/api/v1/admin/mounts/{mountId}/uploads/{uploadId}",
+          { mountId, uploadId },
+          { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: chunk },
+          `?offset=${offset}`,
+        )
+      ).json(),
+    cancel: async (mountId, uploadId) => {
+      await this.request(
+        "/api/v1/admin/mounts/{mountId}/uploads/{uploadId}",
+        { mountId, uploadId },
+        { method: "DELETE" },
+      );
+    },
+  };
   listSeries() {
     return this.json<SeriesSummary[]>("/api/v1/series");
   }

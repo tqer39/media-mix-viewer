@@ -292,6 +292,44 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/mounts/{mountId}/uploads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Admin only. Start or resume the same file on a registered writable mount. */
+    post: operations["beginUpload"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/mounts/{mountId}/uploads/{uploadId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mountId: string;
+        uploadId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** Admin only. Append exactly 4 MiB or the final remainder and publish on completion. */
+    put: operations["uploadChunk"];
+    post?: never;
+    /** Admin only. Discard an unfinished upload. */
+    delete: operations["cancelUpload"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/mounts": {
     parameters: {
       query?: never;
@@ -433,7 +471,19 @@ export interface components {
       /** @description Why the last scan stopped, when it failed as a whole */
       error: string | null;
     };
+    UploadManifest: {
+      name: string;
+      size: number;
+      /** @description Lowercase SHA-256 per consecutive 4 MiB chunk, including the last remainder */
+      hashes: string[];
+    };
+    UploadResult: {
+      id: string;
+      offset: number;
+      bookId?: string;
+    };
     Mount: {
+      writable?: boolean;
       enabled: boolean;
       id: string;
       name: string;
@@ -1113,6 +1163,103 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthorized"];
+    };
+  };
+  beginUpload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UploadManifest"];
+      };
+    };
+    responses: {
+      /** @description Next byte offset */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UploadResult"];
+        };
+      };
+      /** @description Invalid manifest (400), forbidden (403), conflict (409) or storage unavailable (507) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  uploadChunk: {
+    parameters: {
+      query: {
+        offset: number;
+      };
+      header?: never;
+      path: {
+        mountId: string;
+        uploadId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": string;
+      };
+    };
+    responses: {
+      /** @description Next offset and, once indexed, book ID */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UploadResult"];
+        };
+      };
+      /** @description Bad chunk (400), forbidden (403), expired (404), conflict (409), invalid archive (422) or storage unavailable (507) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  cancelUpload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mountId: string;
+        uploadId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Discarded */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Forbidden (403) or expired (404) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   listMounts: {

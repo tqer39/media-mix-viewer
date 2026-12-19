@@ -1,0 +1,193 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { ApiError, type Mount, type UploadApi } from "../api/types";
+import { href } from "../router";
+
+const chunk = 4 * 1024 * 1024;
+function problem(e: unknown) {
+  if (e instanceof ApiError) {
+    switch (e.status) {
+      case 403:
+        return "管理者権限と置き場の登録を確認してください。";
+      case 404:
+        return "再開期限が切れました。もう一度選択してください。";
+      case 409:
+        return "同名の本、別の転送、走査中または置き場の変更を確認してください。";
+      case 422:
+        return "画像だけの正常な ZIP / CBZ を選んでください。";
+      case 507:
+        return "空き容量と書き込み権限を確認してください。";
+      case 400:
+        return "ファイル名、サイズまたは内容を確認してください。";
+    }
+  }
+  return "通信に失敗しました。同じファイルで再開できます。";
+}
+
+export function Upload({
+  api,
+  mounts,
+  serverId,
+}: {
+  api: UploadApi;
+  mounts: Mount[];
+  serverId: string;
+}) {
+  const [mount, setMount] = useState("");
+  const [file, setFile] = useState<File>();
+  const [busy, setBusy] = useState(false);
+  const [id, setId] = useState("");
+  const [book, setBook] = useState("");
+  const [message, setMessage] = useState("");
+  const [percent, setPercent] = useState(0);
+  const stop = useRef(false);
+  useEffect(
+    () => () => {
+      stop.current = true;
+    },
+    [],
+  );
+  if (!mounts.length) return null;
+  async function run(f: File) {
+    if (!crypto.subtle) {
+      setMessage("HTTPS で開いてください。");
+      return;
+    }
+    if (!f.size || f.size > 224 * 1024 * 1024 || !/\.(zip|cbz)$/i.test(f.name)) {
+      setMessage("224 MiB 以下の ZIP / CBZ を選んでください。");
+      return;
+    }
+    stop.current = false;
+    setBusy(true);
+    setBook("");
+    setMessage("ファイルを照合中…");
+    setPercent(0);
+    try {
+      const hashes: string[] = [];
+      for (let i = 0; i < f.size; i += chunk) {
+        const hash = await crypto.subtle.digest(
+          "SHA-256",
+          await f.slice(i, i + chunk).arrayBuffer(),
+        );
+        hashes.push(
+          Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join(""),
+        );
+        if (stop.current) {
+          setMessage("一時停止しました。");
+          return;
+        }
+      }
+      let result = await api.begin(mount, { name: f.name, size: f.size, hashes });
+      setId(result.id);
+      while (result.offset < f.size) {
+        setPercent(Math.floor((100 * result.offset) / f.size));
+        if (stop.current) {
+          setMessage("一時停止しました。");
+          return;
+        }
+        setMessage(result.offset + chunk >= f.size ? "最終部分を送信し、画像を検証中…" : "送信中…");
+        result = await api.append(
+          mount,
+          result.id,
+          result.offset,
+          f.slice(result.offset, result.offset + chunk),
+        );
+      }
+      setPercent(100);
+      setBook(result.bookId ?? "");
+      setId("");
+      setMessage("取り込みました。");
+    } catch (e) {
+      setMessage(problem(e));
+      if (e instanceof ApiError && [404, 422].includes(e.status)) setId("");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function cancel() {
+    setBusy(true);
+    try {
+      await api.cancel(mount, id);
+      setId("");
+      setPercent(0);
+      setMessage("転送を取り消しました。");
+    } catch (e) {
+      setMessage(problem(e));
+      if (e instanceof ApiError && e.status === 404) setId("");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div class="server-form upload">
+      <strong>漫画を取り込む</strong>
+      <label>
+        保存する置き場
+        <select
+          value={mount}
+          disabled={busy || !!id}
+          onChange={(e) => {
+            setMount(e.currentTarget.value);
+            setMessage("");
+            setBook("");
+            setPercent(0);
+          }}
+        >
+          <option value="">選択してください</option>
+          {mounts.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}（{m.id}）
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        画像だけの ZIP / CBZ（224 MiB まで）
+        <input
+          type="file"
+          accept=".zip,.cbz"
+          disabled={busy || !!id}
+          onChange={(e) => {
+            setFile(e.currentTarget.files?.[0]);
+            setMessage("");
+            setBook("");
+            setPercent(0);
+          }}
+        />
+      </label>
+      <small>
+        中断後は同じ置き場とファイルを選ぶと続きから送信できます。再開期限は最後の通信から24時間です。
+      </small>
+      <progress aria-label="送信の進み具合" value={percent} max={100} />
+      <span role="status">
+        {percent}% {message}
+      </span>
+      <div class="actions">
+        {busy ? (
+          <button
+            type="button"
+            onClick={() => {
+              stop.current = true;
+              setMessage("処理中の部分が終わると停止します。");
+            }}
+          >
+            一時停止
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!file || !mounts.some((m) => m.id === mount) || !!book}
+            onClick={() => file && run(file)}
+          >
+            {id ? "再開" : "取り込み・再開"}
+          </button>
+        )}
+        {id && !busy && (
+          <button type="button" onClick={cancel}>
+            キャンセル
+          </button>
+        )}
+        {book && <a href={href({ name: "book", serverId, bookId: book })}>本を開く</a>}
+      </div>
+    </div>
+  );
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
@@ -96,6 +97,20 @@ func (s *Store) Register(ctx context.Context, id string, enabled bool) error {
 	if enabled {
 		if err := config.ValidateMounts(ctx, s.Mounts())[id]; err != nil {
 			return fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		if m, _ := s.Mount(id); m.Writable {
+			dir, err := os.OpenRoot(m.Path)
+			if err != nil {
+				return ErrUnavailable
+			}
+			defer func() { _ = dir.Close() }()
+			identity, err := fsid.RootID(dir)
+			if err != nil {
+				return ErrUnavailable
+			}
+			if _, err = s.DB.ExecContext(ctx, "INSERT OR IGNORE INTO mount_identity VALUES (?,?)", id, identity); err != nil {
+				return err
+			}
 		}
 	}
 	_, err := s.DB.ExecContext(ctx, `UPDATE mounts SET enabled=? WHERE id=? AND configured`, enabled, id)

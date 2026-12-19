@@ -81,8 +81,8 @@ export function Settings() {
             onSave={(next) => update(servers.map((x) => (x.id === s.id ? next : x)))}
           />
           <details class="scan-box">
-            <summary>ライブラリの走査</summary>
-            <ScanPanel key={revision} client={clientFor(s)} />
+            <summary>ライブラリの走査・取り込み</summary>
+            <ScanPanel serverId={s.id} key={revision} client={clientFor(s)} />
           </details>
           {servers.length > 1 && (
             <button

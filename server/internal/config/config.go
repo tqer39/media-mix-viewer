@@ -30,11 +30,12 @@ func (f ImageFormat) MediaType() string {
 	return "image/" + string(f)
 }
 
-// Mount is a server-approved read-only directory.
+// Mount is read-only unless explicitly configured for imports.
 type Mount struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Path string `json:"path"`
+	Writable bool   `json:"writable"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
 }
 
 // Settings holds every runtime setting.
