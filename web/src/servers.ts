@@ -2,9 +2,11 @@
 // time. The default entry is the server that served this page, so a fresh install
 // works with no setup. Content from different servers is told apart by
 // (serverId, bookId) everywhere, including device-side state.
+
 import { HttpClient } from "./api/http";
 import { MockClient } from "./api/mock";
 import type { ApiClient } from "./api/types";
+import { readDevice, writeDevice } from "./deviceStorage";
 
 export interface ServerConfig {
   id: string;
@@ -22,16 +24,8 @@ export const DEFAULT_SERVER: ServerConfig = {
   token: "",
 };
 
-function storage(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export function loadServers(): ServerConfig[] {
-  const raw = storage()?.getItem(STORAGE_KEY);
+  const raw = readDevice(STORAGE_KEY);
   if (!raw) return [DEFAULT_SERVER];
   try {
     const list = JSON.parse(raw) as ServerConfig[];
@@ -44,7 +38,7 @@ export function loadServers(): ServerConfig[] {
 export const serversChanged = "mmv:servers-changed";
 
 export function saveServers(list: ServerConfig[]): void {
-  storage()?.setItem(STORAGE_KEY, JSON.stringify(list));
+  writeDevice(STORAGE_KEY, JSON.stringify(list));
   clients.clear();
   globalThis.dispatchEvent(new Event(serversChanged));
 }

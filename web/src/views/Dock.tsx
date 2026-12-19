@@ -197,7 +197,7 @@ export function Dock() {
     addEventListener("pagehide", save);
     return () => removeEventListener("pagehide", save);
   }, [item]);
-  async function start(next: Item, at = 0, auto = true) {
+  async function start(next: Item, at = 0, auto: boolean | "preserve" = true) {
     const request = ++sequence.current;
     fail("");
     const el = player.current;
@@ -212,11 +212,13 @@ export function Dock() {
         signal,
       );
       if (signal.aborted || sequence.current !== request) return;
+      // A seek can outlive a pause or play command. Sample before replacing the source.
+      const shouldPlay = auto === "preserve" ? !el.paused : auto;
       save();
       el.pause();
       issued.current = Date.now();
       resume.current = at;
-      autoplay.current = auto;
+      autoplay.current = shouldPlay;
       current(next);
       time(at);
       length(0);
@@ -427,7 +429,7 @@ export function Dock() {
                 if (!el) return;
                 const target = Number(e.currentTarget.value);
                 if (Date.now() - issued.current > 570000) {
-                  void start(item, target, !el.paused);
+                  void start(item, target, "preserve");
                 } else el.currentTime = target;
               }}
             />

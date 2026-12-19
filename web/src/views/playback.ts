@@ -1,4 +1,5 @@
 import type { components } from "../api/schema.gen";
+import { readDevice, writeDevice } from "../deviceStorage";
 import type { ServerConfig } from "../servers";
 
 export type Work = components["schemas"]["PlaybackWork"];
@@ -55,17 +56,13 @@ export class PositionWriter {
 }
 export function readPreference<T>(key: string, fallback: T): T {
   try {
-    return JSON.parse(localStorage.getItem(`mmv.${key}`) ?? "null") ?? fallback;
+    return JSON.parse(readDevice(`mmv.${key}`) ?? "null") ?? fallback;
   } catch {
     return fallback;
   }
 }
 export function writePreference<T>(key: string, value: T) {
-  try {
-    localStorage.setItem(`mmv.${key}`, JSON.stringify(value));
-  } catch {
-    // Device storage may be disabled. Keep the in-memory control usable.
-  }
+  writeDevice(`mmv.${key}`, JSON.stringify(value));
 }
 export function clock(seconds: number) {
   const n = Number.isFinite(seconds) ? Math.floor(seconds) : 0;

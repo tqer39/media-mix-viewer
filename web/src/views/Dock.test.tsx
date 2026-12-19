@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { DEFAULT_SERVER, saveServers } from "../servers";
+import { DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
 import { readPreference, writePreference } from "./playback";
 
@@ -68,6 +68,8 @@ afterEach(() => {
   render(null, root);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  writePreference("continue", true);
+  saveServers([DEFAULT_SERVER]);
   localStorage.clear();
 });
 it.each(
@@ -132,6 +134,34 @@ it("renews an expired ticket before seeking past ten minutes", async () => {
   el.dispatchEvent(new Event("loadedmetadata"));
   expect(el.currentTime).toBe(650);
 });
+it("keeps a pause made while the seek ticket is pending", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "duration", { value: 720 });
+  let paused = false;
+  Object.defineProperty(el, "paused", { get: () => paused });
+  vi.mocked(el.pause).mockImplementation(() => {
+    paused = true;
+    el.dispatchEvent(new Event("pause"));
+  });
+  el.dispatchEvent(new Event("loadedmetadata"));
+  el.dispatchEvent(new Event("play"));
+  await tick();
+  vi.mocked(el.play).mockClear();
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 571000);
+  delay = "ticket";
+  const slider = root.querySelector(".seek") as HTMLInputElement;
+  slider.value = "650";
+  slider.dispatchEvent(new Event("input"));
+  await tick();
+  button("一時停止").click();
+  expect(paused).toBe(true);
+  release();
+  await tick();
+  el.dispatchEvent(new Event("loadedmetadata"));
+  expect(el.currentTime).toBe(650);
+  expect(el.play).not.toHaveBeenCalled();
+});
 it("syncs native volume and exposes floating controls to keyboard users", async () => {
   await begin();
   video().volume = 0.45;
@@ -154,6 +184,42 @@ it("tolerates blocked preference storage", () => {
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
   expect(readPreference("continue", true)).toBe(true);
   expect(() => writePreference("continue", false)).not.toThrow();
+});
+it.each([true, false])(
+  "shares server and continuation settings when writes fail (blocked reads: %s)",
+  async (blockReads) => {
+    const blocked = () => {
+      throw new DOMException("disabled", "QuotaExceededError");
+    };
+    localStorage.setItem("mmv.continue", "true");
+    if (blockReads) vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+    expect(loadServers()).toEqual([DEFAULT_SERVER]);
+    const changed = { ...DEFAULT_SERVER, name: "Session", token: crypto.randomUUID() };
+    saveServers([changed]);
+    expect(loadServers()).toEqual([changed]);
+    writePreference("continue", false);
+    expect(readPreference("continue", true)).toBe(false);
+    await tick();
+    await begin();
+    expect(new Headers(requests.at(-1)?.headers).get("Authorization")).toBe(
+      `Bearer ${changed.token}`,
+    );
+    vi.mocked(video().pause).mockClear();
+    location.hash = "#/";
+    await vi.waitFor(() => expect(video().pause).toHaveBeenCalled());
+  },
+);
+it("uses session values for read-only failures and clears them after recovery", () => {
+  const reads = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  writePreference("continue", false);
+  expect(readPreference("continue", true)).toBe(false);
+  reads.mockRestore();
+  writePreference("continue", true);
+  localStorage.setItem("mmv.continue", "false");
+  expect(readPreference("continue", true)).toBe(false);
 });
 it("serializes saves and keeps the last seek", async () => {
   await begin();

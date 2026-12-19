@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
 import { localProgress, newestProgress, saveProgress, startPage } from "./progress";
 
@@ -14,6 +14,21 @@ describe("progress", () => {
     expect(cont.map((c) => [c.book.id, c.progress.page])).toEqual([["b1", 5]]);
   });
 
+  it("still sends progress and shares the session copy when storage throws", async () => {
+    const client = new MockClient();
+    const blocked = () => {
+      throw new Error("disabled");
+    };
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+    try {
+      await saveProgress(client, "session", "b1", 4, false);
+      expect(localProgress("session", "b1")?.page).toBe(4);
+      expect((await client.listContinue())[0]?.progress.page).toBe(4);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
   it("keeps the device copy when the server rejects the write", async () => {
     const client = new MockClient();
     await saveProgress(client, "srv-a", "missing", 1, false);
