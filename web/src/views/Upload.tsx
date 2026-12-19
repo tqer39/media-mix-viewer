@@ -13,7 +13,7 @@ export function uploadProblem(e: unknown) {
       case 404:
         return "再開期限が切れました。もう一度選択してください。";
       case 409:
-        return "同名の本、別の転送、走査中または置き場の変更を確認してください。";
+        return "一覧や保存先の同名の本、別の転送、走査中または置き場の変更を確認してください。";
       case 412:
         return "登録済みの本を確認できません。置き場の接続と内容を確認し、本を復元するか、移動済みなら一覧を作り直してから再開してください。";
       case 422:
@@ -117,7 +117,11 @@ export function Upload({
       setPercent(0);
       setMessage("転送を取り消しました。");
     } catch (e) {
-      setMessage(uploadProblem(e));
+      setMessage(
+        e instanceof ApiError && e.status === 503
+          ? "取り消しを確認できません。時間をおいてもう一度キャンセルしてください。"
+          : uploadProblem(e),
+      );
       if (e instanceof ApiError && e.status === 404) setId("");
     } finally {
       setBusy(false);

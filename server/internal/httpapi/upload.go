@@ -85,6 +85,8 @@ type transfer struct {
 	dir          *os.Root
 	file         *os.File
 	part, target string
+	cleanup      bool
+	original     os.FileInfo
 	timer        *time.Timer
 	expires      time.Time
 }
@@ -165,30 +167,62 @@ func (u *transfer) intact() bool {
 	b, err := u.dir.Lstat(u.part)
 	return err == nil && b.Mode().IsRegular() && os.SameFile(a, b)
 }
+
+// discard quarantines the transfer until removal succeeds. Windows requires
+// closing the writer before removal, so retain its identity across retries.
 func (a *mountUploads) discard() error {
 	u := a.active
-	a.active = nil
+	u.cleanup = true
 	if u.timer != nil {
 		u.timer.Stop()
 	}
-	same := u.intact()
-	err := u.file.Close()
-	if same {
-		err = errors.Join(err, u.dir.Remove(u.part))
-	} else {
-		err = errors.Join(err, errors.New("staging file changed"))
+	if err := u.removePart(); err != nil {
+		a.schedule(u, time.Minute)
+		return err
 	}
-	return errors.Join(err, u.dir.Close())
+	a.active = nil
+	return u.dir.Close()
 }
+
+func (u *transfer) removePart() error {
+	if u.file != nil {
+		info, err := u.file.Stat()
+		if err != nil {
+			return err
+		}
+		u.original = info
+		err = u.file.Close()
+		u.file = nil
+		if err != nil {
+			return err
+		}
+	}
+	current, err := u.dir.Lstat(u.part)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !current.Mode().IsRegular() || !os.SameFile(u.original, current) {
+		return errors.New("staging file changed")
+	}
+	return u.dir.Remove(u.part)
+}
+
 func (a *mountUploads) touch(u *transfer) {
 	u.expires = time.Now().Add(24 * time.Hour)
+	a.schedule(u, 24*time.Hour)
+}
+func (a *mountUploads) schedule(u *transfer, delay time.Duration) {
 	if u.timer != nil {
 		u.timer.Stop()
 	}
-	u.timer = time.AfterFunc(24*time.Hour, func() {
+	u.timer = time.AfterFunc(delay, func() {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		if a.active == u && !time.Now().Before(u.expires) {
+		if a.active == u && (u.cleanup || !time.Now().Before(u.expires)) {
+			// discard schedules another attempt on failure.
 			_ = a.discard()
 		}
 	})
@@ -271,8 +305,19 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		return uploadFailure(404, "unknown upload")
 	}
 	if method == "DELETE" {
-		_ = a.discard()
+		if err := a.discard(); err != nil {
+			return uploadFailure(503, "cleanup pending")
+		}
 		return uploadResponse{status: 204}
+	}
+	if u != nil && (u.cleanup || !time.Now().Before(u.expires)) {
+		if err := a.discard(); err != nil {
+			return uploadFailure(503, "cleanup pending")
+		}
+		if method != "POST" {
+			return uploadFailure(404, "upload expired")
+		}
+		u = nil
 	}
 	path, err := filepath.EvalSymlinks(m.Path)
 	if err != nil {
@@ -326,6 +371,9 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		return uploadFailure(507, "insufficient storage")
 	}
 	if u == nil {
+		if err := s.Store.CheckImportTarget(ctx, id, in.target()); err != nil {
+			return uploadFailure(409, "catalogue path reserved")
+		}
 		if _, err := dir.Lstat(in.target()); !errors.Is(err, os.ErrNotExist) {
 			return uploadFailure(409, "name exists")
 		}
@@ -340,8 +388,8 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 
 		a.active = u
 	}
-	a.touch(u)
 	if method == "POST" {
+		a.touch(u)
 		return uploadResponse{value: u.uploadResult}
 	}
 	if offset != u.Offset {
@@ -351,6 +399,7 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 	if int64(len(data)) != min(remaining, chunkSize) || hex.EncodeToString(hash[:]) != u.Hashes[offset/chunkSize] {
 		return uploadFailure(400, "chunk mismatch")
 	}
+	a.touch(u)
 	var info os.FileInfo
 	final := int64(len(data)) == remaining
 	if final {

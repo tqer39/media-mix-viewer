@@ -503,7 +503,7 @@ paths:
         "204":
           description: Discarded
         default:
-          description: Forbidden (403), expired (404), busy (409) or unavailable (503)
+          description: Forbidden (403), expired (404), busy (409) or cleanup pending / unavailable (503). Retry cancellation after the file is released.
   /api/v1/admin/mounts:
     get:
       operationId: listMounts
@@ -556,7 +556,7 @@ paths:
         "409":
           description: Mount busy
         "503":
-          description: Mount cannot be validated
+          description: Mount cannot be validated or staging cleanup is pending. Unregistration disables access even if cleanup fails.
   /api/v1/admin/mounts/{mountId}/scan:
     post:
       operationId: scanMount

@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"testing"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 )
 
 func TestZipDirectoryLimit(t *testing.T) {
@@ -12,8 +14,14 @@ func TestZipDirectoryLimit(t *testing.T) {
 		var b bytes.Buffer
 		w := zip.NewWriter(&b)
 		for range n {
-			if _, err := w.CreateHeader(&zip.FileHeader{Name: "a.jpg", Method: zip.Store}); err != nil {
+			entry, err := w.CreateHeader(&zip.FileHeader{Name: "a.png", Method: zip.Store})
+			if err != nil {
 				t.Fatal(err)
+			}
+			if n == 1 {
+				if _, err = entry.Write(testcbz.Image(t, "a.png", 10, 20)); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		if err := w.Close(); err != nil {
@@ -50,6 +58,20 @@ func TestZipDirectoryLimit(t *testing.T) {
 	le.PutUint32(extra[56:], 0x07064b50)
 	le.PutUint64(extra[64:], uint64(pos))
 	le.PutUint32(extra[72:], 1)
+	normal := append(append(simple[:pos:pos], extra[:]...), end...)
+	reader, err := zip.NewReader(bytes.NewReader(normal), int64(len(normal)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page, err := validatePage(reader.File[0]); err != nil || page.width != 10 || page.height != 20 {
+		t.Fatal("invalid PNG in ZIP64", err)
+	}
+	check(normal, true)
+	for _, at := range []int{8, 10, 12, 16} {
+		bad := bytes.Clone(normal)
+		bad[pos+76+at]++
+		check(bad, false)
+	}
 	for i := 8; i < 20; i++ {
 		end[i] = 0xff
 	}

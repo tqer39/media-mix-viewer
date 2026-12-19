@@ -1260,7 +1260,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Forbidden (403), expired (404), busy (409) or unavailable (503) */
+      /** @description Forbidden (403), expired (404), busy (409) or cleanup pending / unavailable (503). Retry cancellation after the file is released. */
       default: {
         headers: {
           [name: string]: unknown;
@@ -1350,7 +1350,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Mount cannot be validated */
+      /** @description Mount cannot be validated or staging cleanup is pending. Unregistration disables access even if cleanup fails. */
       503: {
         headers: {
           [name: string]: unknown;

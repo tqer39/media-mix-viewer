@@ -86,6 +86,19 @@ func matchesBook(dir *os.Root, rel string, size, mtime int64) bool {
 	return true
 }
 
+// CheckImportTarget reserves catalogue names even when the disk is offline
+// or an indexed file was temporarily moved.
+func (s *Store) CheckImportTarget(ctx context.Context, id, target string) error {
+	var exists bool
+	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM books WHERE root=? AND rel_path=?)", id, target).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return fs.ErrExist
+	}
+	return nil
+}
+
 // Publish links a fully checked archive without replacing an existing name.
 // The caller reserves publication against scans and owns cleanup of the staging name.
 func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target string, file *os.File, size int64) error {
@@ -148,6 +161,9 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	if !ok || !m.Writable || ctx.Err() != nil {
 		return ErrUnavailable
 	}
+	if err := s.CheckImportTarget(ctx, id, target); err != nil {
+		return err
+	}
 	if err := s.checkCatalogue(ctx, dir, id); err != nil {
 		return err
 	}
@@ -162,7 +178,7 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	if err = dir.Link(part, target); err != nil {
 		return err
 	}
-	if err = indexBook(ctx, s.DB, id, target, size, st.ModTime().UnixNano(), pages); err != nil {
+	if err = indexBook(ctx, s.DB, id, target, size, st.ModTime().UnixNano(), pages, false); err != nil {
 		if final, e := dir.Lstat(target); e == nil && os.SameFile(st, final) {
 			_ = dir.Remove(target)
 		}

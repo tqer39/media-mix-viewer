@@ -1,0 +1,203 @@
+package httpapi
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
+)
+
+const recoveryMount = "/api/v1/admin/mounts/extra"
+const recoveryURL = recoveryMount + "/uploads"
+
+type recoveryFixture struct {
+	*harness
+	root string
+}
+
+func newRecoveryFixture(t *testing.T) *recoveryFixture {
+	root := t.TempDir()
+	const admin = "upload-admin-0123456789"
+	h := newHarness(t, func(s *config.Settings) {
+		s.AdminToken = admin
+		s.Mounts = []config.Mount{{ID: "extra", Name: "Other", Path: root, Writable: true}}
+	})
+	h.auth = admin
+	if r := h.do("PUT", recoveryMount, map[string]bool{"enabled": true}); r.Code != 204 {
+		t.Fatal(r.Code)
+	}
+	return &recoveryFixture{h, root}
+}
+func (f *recoveryFixture) begin(name string, data []byte, status int) uploadResult {
+	f.t.Helper()
+	r := f.do("POST", recoveryURL, manifest{Name: name, Size: int64(len(data)), Hashes: []string{fmt.Sprintf("%x", sha256.Sum256(data))}})
+	if r.Code != status {
+		f.t.Fatal(r.Code, r.Body)
+	}
+	if status != 200 {
+		return uploadResult{}
+	}
+	return decodeJSON[uploadResult](f.t, r)
+}
+func (f *recoveryFixture) put(id string, data []byte, status int) uploadResult {
+	f.t.Helper()
+	req := httptest.NewRequest("PUT", recoveryURL+"/"+id+"?offset=0", bytes.NewReader(data))
+	req.Header.Set("Authorization", "Bearer "+f.auth)
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, req)
+	if w.Code != status {
+		f.t.Fatal(w.Code, w.Body)
+	}
+	if status != 200 {
+		return uploadResult{}
+	}
+	return decodeJSON[uploadResult](f.t, w)
+}
+func TestMissingBookPathReserved(t *testing.T) {
+	f := newRecoveryFixture(t)
+	archive := func(width int) []byte {
+		p := filepath.Join(t.TempDir(), "test.zip")
+		testcbz.WriteEntries(t, p, []testcbz.Entry{{Name: "p.png", Data: testcbz.Image(t, "p.png", width, 30)}})
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	old, next := archive(20), archive(40)
+	a := f.put(f.begin("a.zip", old, 200).ID, old, 200)
+	f.put(f.begin("b.zip", old, 200).ID, old, 200)
+	store := f.srv.Store
+	if err := store.SaveProgress(t.Context(), a.BookID, 0, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(f.root, "a.cbz"), filepath.Join(t.TempDir(), "a.cbz")); err != nil {
+		t.Fatal(err)
+	}
+	f.begin("a.zip", next, 409)
+	// A scan can also register the target between POST and the last PUT.
+	u := f.begin("c.zip", next, 200)
+	if _, err := store.DB.Exec("UPDATE books SET rel_path='c.cbz' WHERE id=?", a.BookID); err != nil {
+		t.Fatal(err)
+	}
+	f.put(u.ID, next, 409)
+	if _, err := os.Stat(filepath.Join(f.root, "c.cbz")); !os.IsNotExist(err) {
+		t.Fatal("published reserved path")
+	}
+	var width int
+	var complete bool
+	if err := store.DB.QueryRow("SELECT width,completed FROM pages JOIN progress USING(book_id) WHERE book_id=?", a.BookID).Scan(&width, &complete); err != nil || width != 20 || !complete {
+		t.Fatal(err, width, complete)
+	}
+	if _, err := store.DB.Exec("UPDATE books SET rel_path='a.cbz' WHERE id=?", a.BookID); err != nil {
+		t.Fatal(err)
+	}
+	if f.begin("c.zip", next, 200).ID != u.ID {
+		t.Fatal("lost retry")
+	}
+	f.put(u.ID, next, 200)
+}
+func TestExpiredBeforeTimer(t *testing.T) {
+	f := newRecoveryFixture(t)
+	data := []byte("test")
+	expire := func() {
+		a := f.srv.uploads.mount("extra")
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.active.timer.Stop()
+		a.active.expires = time.Now().Add(-time.Minute)
+	}
+	u := f.begin("a.zip", data, 200)
+	expire()
+	next := f.begin("a.zip", data, 200)
+	if next.ID == u.ID {
+		t.Fatal("expired session revived")
+	}
+	expire()
+	f.put(next.ID, data, 404)
+	if parts, err := os.ReadDir(f.root); err != nil || len(parts) != 0 {
+		t.Fatal("expired stage retained", err)
+	}
+}
+func TestLockedStageRetry(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows open handles prevent removal")
+	}
+	for _, op := range []string{"delete", "unregister", "expiry"} {
+		t.Run(op, func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			data := []byte("test")
+			u := f.begin("a.zip", data, 200)
+			path := filepath.Join(f.root, ".mmv-"+u.ID+".part")
+			lock, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = lock.Close() })
+			attempt := func() int {
+				switch op {
+				case "unregister":
+					return f.do("PUT", recoveryMount, map[string]bool{"enabled": false}).Code
+				case "expiry":
+					return f.do("POST", recoveryURL, manifest{Name: "b.zip", Size: 4, Hashes: []string{fmt.Sprintf("%x", sha256.Sum256(data))}}).Code
+				default:
+					return f.do("DELETE", recoveryURL+"/"+u.ID, nil).Code
+				}
+			}
+			a := f.srv.uploads.mount("extra")
+			if op == "expiry" {
+				a.mu.Lock()
+				a.active.timer.Stop()
+				a.active.expires = time.Now().Add(-time.Minute)
+				a.mu.Unlock()
+			}
+			if code := attempt(); code != 503 {
+				t.Fatalf("cleanup returned %d", code)
+			}
+			a.mu.Lock()
+			retained := a.active != nil && a.active.ID == u.ID && a.active.cleanup
+			a.mu.Unlock()
+			if !retained {
+				t.Fatal("cleanup state lost")
+			}
+			if op == "delete" {
+				f.put(u.ID, data, 503)
+			}
+			if err := lock.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if op == "expiry" {
+				a.mu.Lock()
+				a.schedule(a.active, time.Millisecond)
+				a.mu.Unlock()
+				deadline := time.Now().Add(time.Second * 3)
+				for {
+					a.mu.Lock()
+					removed := a.active == nil
+					a.mu.Unlock()
+					if removed {
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatal("timer did not retry cleanup")
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}
+			if code := attempt(); (op == "expiry" && code != 200) || (op != "expiry" && code != 204) {
+				t.Fatal(code)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatal("stage remains", err)
+			}
+		})
+	}
+}

@@ -34,7 +34,10 @@ func directoryAllowed(r io.ReaderAt, size int64) bool {
 	count := uint64(le.Uint16(end[10:]))
 	length := uint64(le.Uint32(end[12:]))
 	offset := uint64(le.Uint32(end[16:]))
-	if count == 0xffff || length == 0xffffffff || offset == 0xffffffff {
+	diskCount := uint64(le.Uint16(end[8:]))
+	// Some writers emit fixed ZIP64 records even when all actual values
+	// fit in the legacy end record. A real directory then ends 76 bytes earlier.
+	if diskCount == 0xffff || count == 0xffff || length == 0xffffffff || offset == 0xffffffff || offset+length != uint64(limit) {
 		// The ZIP64 locator follows a fixed-size ZIP64 end record. Reject
 		// split archives and extensible records instead of guessing offsets.
 		var record [76]byte
@@ -52,12 +55,15 @@ func directoryAllowed(r io.ReaderAt, size int64) bool {
 		if le.Uint32(record[:]) != 0x06064b50 || le.Uint64(record[4:]) != 44 || le.Uint64(record[16:]) != 0 {
 			return false
 		}
-		count = le.Uint64(record[32:])
-		if count != le.Uint64(record[24:]) {
+		n := le.Uint64(record[32:])
+		directorySize := le.Uint64(record[40:])
+		start := le.Uint64(record[48:])
+		if n != le.Uint64(record[24:]) ||
+			(diskCount != 0xffff && diskCount != n) || (count != 0xffff && count != n) ||
+			(length != 0xffffffff && length != directorySize) || (offset != 0xffffffff && offset != start) {
 			return false
 		}
-		length = le.Uint64(record[40:])
-		offset = le.Uint64(record[48:])
+		count, length, offset = n, directorySize, start
 	} else if uint64(le.Uint16(end[8:])) != count {
 		return false
 	}

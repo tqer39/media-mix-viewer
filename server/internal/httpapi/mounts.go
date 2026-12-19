@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
+	"github.com/tqer39/media-mix-viewer/server/internal/library"
 )
 
 func (s *Server) admin(r *http.Request) bool {
@@ -136,7 +137,9 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		if !enabled {
 			clear(a.completed)
 			if a.active != nil {
-				_ = a.discard()
+				if err := a.discard(); err != nil {
+					return false, library.ErrUnavailable
+				}
 			}
 		}
 		return false, nil

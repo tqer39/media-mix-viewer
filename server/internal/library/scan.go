@@ -198,7 +198,7 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 			continue
 		}
 		if err == nil {
-			err = indexBook(ctx, db, id, c.rel, c.size, c.mtime, pages)
+			err = indexBook(ctx, db, id, c.rel, c.size, c.mtime, pages, true)
 		}
 		if err != nil {
 			log.Warn("scan: cannot index archive", "path", c.rel, "err", err)
@@ -233,7 +233,7 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 	defer func() { _ = tx.Rollback() }()
 	final := res
 	for _, b := range staged {
-		if err := saveBook(ctx, tx, id, b.rel, b.size, b.mtime, b.pages); err != nil {
+		if err := saveBook(ctx, tx, id, b.rel, b.size, b.mtime, b.pages, true); err != nil {
 			return res, err
 		}
 		if _, ok := known[b.rel]; ok {
@@ -293,19 +293,19 @@ func readBook(dir *os.Root, rel string) ([]pageRow, error) {
 	return pages, nil
 }
 
-func indexBook(ctx context.Context, db *sql.DB, id, rel string, size, mtimeNs int64, pages []pageRow) error {
+func indexBook(ctx context.Context, db *sql.DB, id, rel string, size, mtimeNs int64, pages []pageRow, allowUpdate bool) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := saveBook(ctx, tx, id, rel, size, mtimeNs, pages); err != nil {
+	if err := saveBook(ctx, tx, id, rel, size, mtimeNs, pages, allowUpdate); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func saveBook(ctx context.Context, tx *sql.Tx, id, rel string, size, mtimeNs int64, pages []pageRow) error {
+func saveBook(ctx context.Context, tx *sql.Tx, id, rel string, size, mtimeNs int64, pages []pageRow, allowUpdate bool) error {
 	seriesRel := path.Dir(rel)
 	if seriesRel == "." {
 		seriesRel = ""
@@ -323,11 +323,15 @@ func saveBook(ctx context.Context, tx *sql.Tx, id, rel string, size, mtimeNs int
 		seriesID, id, seriesRel, seriesTitle); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO books (id, series_id, root, rel_path, title, size, mtime_ns, page_count)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET size = excluded.size, mtime_ns = excluded.mtime_ns,
-		  page_count = excluded.page_count, title = excluded.title`,
+	// Scans refresh existing metadata. Imports must never inherit a book's
+	// pages or reading state if a competing transaction registered its path.
+	query := `INSERT INTO books (id, series_id, root, rel_path, title, size, mtime_ns, page_count)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	if allowUpdate {
+		query += ` ON CONFLICT(id) DO UPDATE SET size = excluded.size, mtime_ns = excluded.mtime_ns,
+ page_count = excluded.page_count, title = excluded.title`
+	}
+	if _, err := tx.ExecContext(ctx, query,
 		bookID, seriesID, id, rel, title, size, mtimeNs, len(pages)); err != nil {
 		return err
 	}
