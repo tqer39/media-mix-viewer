@@ -60,3 +60,61 @@ button.link {
 .meta-job progress {
   flex: 1 1 10rem;
 }
+.facet-list {
+  margin: 0 0 1rem;
+  padding: 1rem;
+  background: #1c1c1c;
+  border: 1px solid #444;
+  border-radius: 10px;
+}
+.facet-head,
+.facet-list a,
+.facet-values {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.facet-values {
+  flex-wrap: wrap;
+}
+.facet-values a {
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.facet-head,
+.facet-list a {
+  justify-content: space-between;
+}
+.facet-head h2 {
+  margin: 0 0 0.5rem;
+}
+.facet-list small {
+  color: var(--muted, #bbb);
+  white-space: nowrap;
+  font-weight: 400;
+}
+.facet-list input {
+  width: 100%;
+  max-width: 32rem;
+}
+.facet-list ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  list-style: none;
+  padding: 0;
+  margin: 0.65rem 0 0;
+  max-height: 45vh;
+  overflow: auto;
+  gap: 0.4rem;
+}
+.facet-list a {
+  padding: 0.65rem 0.8rem;
+  background: #292929;
+  border-radius: 6px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.facet-list a:hover,
+.facet-list a:focus-visible {
+  background: #383838;
+}

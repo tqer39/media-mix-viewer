@@ -76,16 +76,11 @@ func TestTagKindsFromNamesAndComicInfo(t *testing.T) {
 		t.Fatalf("original from a doujin name: %v", tags)
 	}
 	both := kindsOf(t, s, ID("book", RootLibrary, withCIx))
-	for _, want := range []kindTag{{"original", "架空原作"}, {"character", "架空の主人公"}, {"character", "架空の相棒"}} {
-		if !both[want] {
-			t.Fatalf("%v missing: %v", want, both)
-		}
+	if len(both) != 1 || !both[kindTag{"original", "架空原作"}] {
+		t.Fatalf("unexpected automatic tags: %v", both)
 	}
-	// Characters found with an original are linked to it.
-	hero := tagByName(t, s, "character", "架空の主人公")
-	orig := tagByName(t, s, "original", "架空原作")
-	if !slices.Equal(hero.Originals, []string{orig.ID}) || orig.Count != 2 {
-		t.Fatalf("link: %+v %+v", hero, orig)
+	if got := bookByPath(t, s, withCIx).Meta.Characters; !slices.Equal(got, []string{"架空の主人公", "架空の相棒"}) {
+		t.Fatalf("character metadata: %v", got)
 	}
 	// Unsure brackets are only suggested.
 	if tags := kindsOf(t, s, ID("book", RootLibrary, unsure)); len(tags) != 0 {
@@ -210,10 +205,26 @@ func TestAliasesRenameMergeAndDelete(t *testing.T) {
 	}
 }
 
+func manualHero(t *testing.T, s *Store) Group {
+	t.Helper()
+	ctx := context.Background()
+	g, err := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "character", Name: "架空の主人公"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EditMember(ctx, g.ID, MemberEdit{Action: "add", BookID: ID("book", RootLibrary, withCIx)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOriginals(ctx, g.ID, []string{tagByName(t, s, "original", "架空原作").ID}); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
 func TestCharacterOriginals(t *testing.T) {
 	s := tagSetup(t)
 	ctx := context.Background()
-	hero := tagByName(t, s, "character", "架空の主人公")
+	hero := manualHero(t, s)
 	other, _ := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "original", Name: "別の原作"})
 	content := tagByName(t, s, "content", "DL版")
 	if err := s.SetOriginals(ctx, hero.ID, []string{other.ID}); err != nil {
@@ -311,7 +322,7 @@ func TestCrossKindMergeStays(t *testing.T) {
 	s := tagSetup(t)
 	ctx := context.Background()
 	orig := tagByName(t, s, "original", "架空原作")
-	hero := tagByName(t, s, "character", "架空の主人公")
+	hero := manualHero(t, s)
 	if err := s.SetAliases(ctx, orig.ID, []string{"共通の別名"}); err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +353,7 @@ func TestCrossKindMergeStays(t *testing.T) {
 func TestCharacterOriginalsSetByHandStay(t *testing.T) {
 	s := tagSetup(t)
 	ctx := context.Background()
-	hero := tagByName(t, s, "character", "架空の主人公")
+	hero := manualHero(t, s)
 	other, _ := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "original", Name: "別の原作"})
 	if err := s.SetOriginals(ctx, hero.ID, []string{other.ID}); err != nil {
 		t.Fatal(err)
@@ -364,7 +375,7 @@ func TestCharacterOriginalsSetByHandStay(t *testing.T) {
 func TestViewersSeeOnlyVisibleOriginals(t *testing.T) {
 	s := tagSetup(t)
 	ctx := context.Background()
-	hero := tagByName(t, s, "character", "架空の主人公")
+	hero := manualHero(t, s)
 	orig := tagByName(t, s, "original", "架空原作")
 	hidden, _ := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "original", Name: "非公開の原作"})
 	if err := s.SetOriginals(ctx, hero.ID, []string{orig.ID, hidden.ID}); err != nil {

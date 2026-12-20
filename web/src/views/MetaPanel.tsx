@@ -2,10 +2,24 @@ import { useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
 import type { MetaValue, WorkMeta, WorkMetaEdit } from "../api/types";
 import { ErrorNote, useAsync } from "./common";
+import { homeHref } from "./Search";
 
 export function PublicationDetails({ meta }: { meta?: WorkMeta }) {
   return (
     <>
+      {(["genre", "character"] as const).map((field) => {
+        const names = field === "genre" ? meta?.genres : meta?.characters;
+        return names?.length ? (
+          <p class="facet-values" key={field}>
+            {field === "genre" ? "ジャンル" : "キャラクター"}{" "}
+            {names.map((name) => (
+              <a key={name} href={homeHref({ [field]: name })}>
+                {name}
+              </a>
+            ))}
+          </p>
+        ) : null;
+      })}
       {meta?.publicationSeries && <p>シリーズ {meta.publicationSeries}</p>}
       {!!meta?.publishers?.length && <p>出版社・レーベル {meta.publishers.join("、")}</p>}
       {!!meta?.fanzaNumbers?.length && <p>FANZA商品番号 {meta.fanzaNumbers.join("、")}</p>}

@@ -429,6 +429,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/facets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Genres or characters with counts of visible books */
+    get: operations["listFacets"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/people": {
     parameters: {
       query?: never;
@@ -952,6 +969,8 @@ export interface components {
       /** @description Display title. Never contains a mount name or a path outside the library. */
       title: string;
       titleSource: components["schemas"]["MetaSource"];
+      genres?: string[];
+      characters?: string[];
       /** @description ComicInfo series when the work has no named library series. */
       publicationSeries?: string;
       /** @description Publishers and imprints explicitly identified in ComicInfo. */
@@ -1333,7 +1352,7 @@ export interface components {
     /** @description Part of the display title, original name, an author or a circle */
     Q: string;
     /**
-     * @description Limits q to the display and original titles, to author or circle names, to tag
+     * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
      *     names and aliases of any kind (tag) or of one tag kind (for example character).
      */
     Target: string;
@@ -1343,6 +1362,10 @@ export interface components {
     Author: string;
     /** @description Exact circle name */
     Circle: string;
+    /** @description Exact genre */
+    Genre: string;
+    /** @description Exact character name from metadata */
+    Character: string;
     /**
      * @description Works without an author or circle come last when sorting by it. path sorts by the
      *     folder's own name and file name. Every key follows order; ties end with the ID.
@@ -2202,7 +2225,7 @@ export interface operations {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author or circle names, to tag
+         * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -2210,6 +2233,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle name */
         circle?: components["parameters"]["Circle"];
+        /** @description Exact genre */
+        genre?: components["parameters"]["Genre"];
+        /** @description Exact character name from metadata */
+        character?: components["parameters"]["Character"];
         /**
          * @description Works without an author or circle come last when sorting by it. path sorts by the
          *     folder's own name and file name. Every key follows order; ties end with the ID.
@@ -2312,7 +2339,7 @@ export interface operations {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author or circle names, to tag
+         * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -2322,6 +2349,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle name */
         circle?: components["parameters"]["Circle"];
+        /** @description Exact genre */
+        genre?: components["parameters"]["Genre"];
+        /** @description Exact character name from metadata */
+        character?: components["parameters"]["Character"];
         /**
          * @description Works without an author or circle come last when sorting by it. path sorts by the
          *     folder's own name and file name. Every key follows order; ties end with the ID.
@@ -2343,6 +2374,32 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BookSummary"][];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  listFacets: {
+    parameters: {
+      query: {
+        field: "genre" | "character";
+        /** @description Part of the display title, original name, an author or a circle */
+        q?: components["parameters"]["Q"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Most books first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Person"][];
         };
       };
       400: components["responses"]["BadRequest"];
@@ -2579,7 +2636,7 @@ export interface operations {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author or circle names, to tag
+         * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -2589,6 +2646,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle name */
         circle?: components["parameters"]["Circle"];
+        /** @description Exact genre */
+        genre?: components["parameters"]["Genre"];
+        /** @description Exact character name from metadata */
+        character?: components["parameters"]["Character"];
         /**
          * @description Works without an author or circle come last when sorting by it. path sorts by the
          *     folder's own name and file name. Every key follows order; ties end with the ID.

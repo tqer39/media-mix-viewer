@@ -48,9 +48,10 @@ type Extract struct {
 	// MaybeOriginals are trailing round brackets of a name without a people
 	// bracket. They are only suggested, never attached automatically.
 	MaybeOriginals []string `json:"maybeOriginals,omitempty"`
-	// Characters come from ComicInfo.xml. They are stored with the extract so
-	// that tag kinds can use them without reading archives again.
-	Characters []string `json:"characters,omitempty"`
+	// Never infer Genres from legacy Tags: they used to share one array.
+	SeparateGenres bool     `json:"separateGenres,omitempty"`
+	Genres         []string `json:"genres,omitempty"`
+	Characters     []string `json:"characters,omitempty"`
 }
 
 // Limits keep odd names from producing unusable values.

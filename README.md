@@ -275,9 +275,9 @@ API は `/api/v1/groups`（一覧・作成）、`/api/v1/groups/{groupId}`（改
 本の作者・サークルを多い順に最大 30 件まとめます。
 
 ComicInfo.xml は cbz の直下のものを読みます。Writer・Penciller・Inker・Colorist・Letterer・CoverArtist を作者、
-Teams をサークル、Publisher・Imprint を出版社・レーベル、Tags・Genre・LanguageISO（`ja` は「日本語」など）をタグにし、Title（なければ Series と Number）をタイトルにします。
+Teams をサークル、Publisher・Imprint を出版社・レーベル、Tags・LanguageISO（`ja` は「日本語」など）をタグにし、Title（なければ Series と Number）をタイトルにします。
 旧版からの更新前に [自動タグの移行と非公開の確認方法](docs/tag-fields.md) を確認してください。
-Characters は保存だけ、末尾の丸括弧は原作の候補として区別して読んでおき、どちらもタグの種類を入れるときに使います。
+Genre と Characters は複数のジャンル・キャラクターとして作品詳細に表示します。末尾の丸括弧は原作の候補です。
 
 ### いつ取るか
 
@@ -299,12 +299,13 @@ Characters は保存だけ、末尾の丸括弧は原作の候補として区別
 
 ### 検索と並び替え
 
-ホームの検索欄で、対象（すべて・タイトル・作者・サークル）を選んで検索できます。作者・サークルを選ぶと名前の候補が件数つきで出ます。
+ホームの検索欄で、対象（すべて・タイトル・作者・サークル・ジャンル・キャラクター）を選んで検索できます。作者・サークルを選ぶと名前の候補が件数つきで出ます。
+ジャンル・キャラクターは一覧で名前を検索でき、一覧や詳細の名前を押すと該当作品に絞り込めます。
 作者やサークルの名前を押すとその作品に絞り込みます。並び替えはタイトル・作者・サークル・フォルダーの昇順・降順です。
 絞り込み中は本の単位で一覧し、最大 500 件まで表示します。
 
-API は `GET /api/v1/series` と `GET /api/v1/books`（`q` `target` `author` `circle` `sort` `order`）、
-`GET /api/v1/people?role=author|circle`（件数つき。シリーズに手で付けた作者も本の件数に入る）、`GET /api/v1/works/{workId}/metadata`、
+API は `GET /api/v1/series` と `GET /api/v1/books`（`q` `target` `author` `circle` `genre` `character` `sort` `order`）、
+`GET /api/v1/facets?field=genre|character&q=...`、`GET /api/v1/people?role=author|circle`（件数つき。シリーズに手で付けた作者も本の件数に入る）、`GET /api/v1/works/{workId}/metadata`、
 `GET /api/v1/works/{workId}/groups`（音声・動画のタグも）、管理者だけの `PUT /api/v1/admin/works/{workId}/metadata`
 と `GET|POST|DELETE /api/v1/admin/metadata/comicinfo` です。
 音声・動画の作品にも漫画と同じタグを付けられます（`PUT /api/v1/groups/{groupId}/books` の `bookId` に作品 ID。コレクションは漫画だけ）。
@@ -332,7 +333,7 @@ API は `GET /api/v1/series` と `GET /api/v1/books`（`q` `target` `author` `ci
 
 - 原作: 「[サークル (作者)] タイトル (原作名)」のように、人名の角括弧がある名前の末尾の丸括弧。フォルダー階層の `original`
 - 内容: 末尾の丸括弧でも、言語・翻訳・版・修正・カラー・成年向けなどの注記（`(英訳)` `(DL版)` `(〇〇訳)` `(オリジナル)` など）。先頭の丸括弧、角括弧、【】
-- キャラクター: ComicInfo.xml の Characters
+- キャラクター: 手動タグと既存の保留分。ComicInfo.xml の Characters は作品情報として扱います。
 - 確信が低いもの（人名の角括弧がない名前の末尾の丸括弧）は自動で付けず、提案（`suggestions` 表）に回します。同じ名前の原作タグが既にあれば付けます
 
 画面: 作品詳細と再生ドックの作品（音声・動画）に「タグ」欄を出し、管理者は種類ごとに追加・削除、区切りごとの付け外しができます。

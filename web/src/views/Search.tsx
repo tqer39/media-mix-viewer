@@ -12,6 +12,7 @@ const targets = [
   ["title", "タイトル"],
   ["author", "作者"],
   ["circle", "サークル"],
+  ["genre", "ジャンル"],
   ["tag", "タグ"],
   ["content", "内容"],
   ["character", "キャラクター"],
@@ -20,7 +21,17 @@ const targets = [
 
 const sortLabels = { title: "タイトル", author: "作者", circle: "サークル", path: "フォルダー" };
 
-const FILTER_KEYS = ["q", "target", "tag", "author", "circle", "sort", "order"] as const;
+const FILTER_KEYS = [
+  "q",
+  "target",
+  "tag",
+  "author",
+  "circle",
+  "genre",
+  "character",
+  "sort",
+  "order",
+] as const;
 
 /** The search and sort part of the home list parameters. */
 export function filterFromParams(params?: Record<string, string>): ListFilter {
@@ -32,6 +43,8 @@ export function filterFromParams(params?: Record<string, string>): ListFilter {
   if (p.tag) f.tag = p.tag;
   if (p.author) f.author = p.author;
   if (p.circle) f.circle = p.circle;
+  if (p.genre) f.genre = p.genre;
+  if (p.character) f.character = p.character;
   if (p.sort === "title" || p.sort === "author" || p.sort === "circle" || p.sort === "path")
     f.sort = p.sort;
   if (p.order === "desc") f.order = "desc";
@@ -42,7 +55,13 @@ export function filterFromParams(params?: Record<string, string>): ListFilter {
 export function withFilter(params: Record<string, string>, filter: ListFilter) {
   const next: Record<string, string> = {};
   for (const [k, v] of Object.entries(params))
-    if (!k.startsWith("page.") && !(FILTER_KEYS as readonly string[]).includes(k)) next[k] = v;
+    if (
+      !k.startsWith("page.") &&
+      k !== "browse" &&
+      k !== "browseQ" &&
+      !(FILTER_KEYS as readonly string[]).includes(k)
+    )
+      next[k] = v;
   for (const k of FILTER_KEYS) {
     const v = filter[k];
     if (v && !(k === "target" && v === "all")) next[k] = v;
@@ -54,14 +73,24 @@ export function withFilter(params: Record<string, string>, filter: ListFilter) {
 export function homeHref(filter: ListFilter) {
   const route = parseRoute(location.hash);
   return href({
-    name: "home",
-    params: withFilter(route.name === "home" ? (route.params ?? {}) : {}, filter),
+    name: route.name === "manga" ? "manga" : "home",
+    params: withFilter(
+      route.name === "home" || route.name === "manga" ? (route.params ?? {}) : {},
+      filter,
+    ),
   });
 }
 
 /** True when the filter narrows the list, so results are listed per book. */
 export function narrows(filter: ListFilter | undefined): boolean {
-  return !!(filter?.q || filter?.author || filter?.circle || filter?.tag);
+  return !!(
+    filter?.q ||
+    filter?.author ||
+    filter?.circle ||
+    filter?.tag ||
+    filter?.genre ||
+    filter?.character
+  );
 }
 
 async function loadPeople(servers: ServerConfig[], role: "author" | "circle"): Promise<Person[]> {
@@ -105,6 +134,8 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
   if (current.q) chips.push(["q", `「${current.q}」`]);
   if (current.author) chips.push(["author", `作者 ${current.author}`]);
   if (current.circle) chips.push(["circle", `サークル ${current.circle}`]);
+  if (current.genre) chips.push(["genre", `ジャンル ${current.genre}`]);
+  if (current.character) chips.push(["character", `キャラクター ${current.character}`]);
   if (current.tag) chips.push(["tag", "選んだタグ"]);
   return (
     <form
@@ -170,6 +201,7 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
             )),
           )}
         </select>
+        <FacetLinks params={props.params} />
       </div>
       {chips.length > 0 && (
         <p class="chips">
@@ -190,6 +222,115 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
         </p>
       )}
     </form>
+  );
+}
+
+const labels = { genre: "ジャンル", character: "キャラクター" } as const;
+type Facet = keyof typeof labels;
+
+function browseHref(params: Record<string, string> = {}, field?: Facet, term = "") {
+  const next = { ...params };
+  delete next.browse;
+  delete next.browseQ;
+  if (field) next.browse = field;
+  if (term) next.browseQ = term;
+  return href({
+    name: parseRoute(location.hash).name === "manga" ? "manga" : "home",
+    params: next,
+  });
+}
+
+function FacetLinks({ params }: { params?: Record<string, string> }) {
+  return (
+    <>
+      {(["genre", "character"] as const).map((field) => (
+        <a
+          key={field}
+          class="button"
+          aria-expanded={params?.browse === field}
+          href={browseHref(params, params?.browse === field ? undefined : field)}
+        >
+          {labels[field]}一覧
+        </a>
+      ))}
+    </>
+  );
+}
+
+export function FacetBrowser({
+  servers,
+  params,
+}: {
+  servers: ServerConfig[];
+  params?: Record<string, string>;
+}) {
+  const field = params?.browse;
+  if (field !== "genre" && field !== "character") return null;
+  return <FacetList key={field} field={field} servers={servers} params={params ?? {}} />;
+}
+
+function FacetList({
+  field,
+  servers,
+  params,
+}: {
+  field: Facet;
+  servers: ServerConfig[];
+  params: Record<string, string>;
+}) {
+  const state = useAsync(async () => {
+    const clients = servers.map(clientFor).filter((c): c is HttpClient => c instanceof HttpClient);
+    const lists = await Promise.allSettled(clients.map((c) => c.listFacets(field)));
+    const counts = new Map<string, number>();
+    for (const list of lists)
+      if (list.status === "fulfilled")
+        for (const item of list.value) {
+          if (item.books > 0) counts.set(item.name, (counts.get(item.name) ?? 0) + item.books);
+        }
+    return {
+      partial: lists.some((l) => l.status === "rejected"),
+      items: [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja")),
+    };
+  }, [field, ...servers.map(clientFor)]);
+  const term = params.browseQ ?? "";
+  const matches =
+    state.data?.items.filter(([name]) => name.toLowerCase().includes(term.trim().toLowerCase())) ??
+    [];
+  const label = labels[field];
+  return (
+    <section class="facet-list" aria-label={`${label}一覧`}>
+      <div class="facet-head">
+        <h2>
+          {label}一覧 <small>{matches.length} 件</small>
+        </h2>
+        <a href={browseHref(params)}>閉じる</a>
+      </div>
+      <input
+        type="search"
+        aria-label={`${label}名で検索`}
+        placeholder={`${label}名で検索`}
+        value={term}
+        onInput={(e) => location.replace(browseHref(params, field, e.currentTarget.value))}
+      />
+      {state.loading ? (
+        <p>読み込み中…</p>
+      ) : (
+        <>
+          {state.data?.partial && <p role="status">読み込めない接続先があります。</p>}
+          {!matches.length && <p>該当する{label}はありません。</p>}
+          <ul>
+            {matches.map(([name, n]) => (
+              <li key={name}>
+                <a href={homeHref({ ...filterFromParams(params), [field]: name })}>
+                  <span>{name}</span>
+                  <small>{n} 件</small>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 

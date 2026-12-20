@@ -80,6 +80,8 @@ func (s *Store) metaVersion() string {
 
 // WorkMeta follows the WorkMeta schema in api/openapi.yaml.
 type WorkMeta struct {
+	Genres            []string         `json:"genres,omitempty"`
+	Characters        []string         `json:"characters,omitempty"`
 	PublicationSeries string           `json:"publicationSeries,omitempty"`
 	Publishers        []string         `json:"publishers,omitempty"`
 	FanzaNumbers      []string         `json:"fanzaNumbers,omitempty"`
@@ -113,6 +115,9 @@ func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, si
 	}
 	failed := e == unreadComic || e == invalidComic
 	if !failed {
+		if err := reconcileFacetConflicts(ctx, tx, bookID, e); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO superseded_tag_fields(work_id,role,name)
  SELECT work_id,role,name FROM work_tag_moves WHERE work_id=? AND source IN ('comicinfo','filename')`, bookID); err != nil {
 			return err
@@ -122,6 +127,16 @@ func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, si
  ON CONFLICT(work_id) DO UPDATE SET comicinfo=CASE WHEN ? THEN work_meta.comicinfo ELSE excluded.comicinfo END, comic_stamp=excluded.comic_stamp, version=''`,
 		bookID, raw, stamp, failed); err != nil {
 		return err
+	}
+	if !failed {
+		if err := syncFacets(ctx, tx, bookID); err != nil {
+			return err
+		}
+		if e != nil && (len(e.Genres) > 0 || len(e.Characters) > 0) {
+			if err := migrateTagLinks(ctx, tx, bookID, map[string]fieldCounts{}); err != nil {
+				return err
+			}
+		}
 	}
 	return markStale(ctx, tx, seriesID, "series")
 }
@@ -220,6 +235,7 @@ func writePeople(ctx context.Context, tx *sql.Tx, id string, manual bool, author
 func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.TagValue) error {
 	keep := []string{}
 	var evidence *tagEvidence
+	reviewFacets := false
 	var characters, originals []string
 	for _, t := range tags {
 		if t.Kind == metadata.KindContent {
@@ -229,6 +245,9 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 				if err != nil {
 					return err
 				}
+			}
+			if slices.Contains(evidence.comic.Tags, t.Name) && (slices.Contains(evidence.comic.Genres, t.Name) || slices.Contains(evidence.comic.Characters, t.Name)) {
+				reviewFacets = true
 			}
 			if evidence.confirmed(t.Name) {
 				continue
@@ -290,6 +309,12 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 			characters = append(characters, group)
 		case metadata.KindOriginal:
 			originals = append(originals, group)
+		}
+	}
+	// Newly inserted memberships did not exist during storeComicInfo.
+	if reviewFacets {
+		if err := migrateTagLinks(ctx, tx, id, map[string]fieldCounts{}); err != nil {
+			return err
 		}
 	}
 	for _, c := range characters {
@@ -653,7 +678,10 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	query = `SELECT work_id, role, name, source FROM effective_people WHERE work_id IN (` + in + `) ORDER BY position`
+	query = `WITH requested AS (SELECT work_id FROM work_meta WHERE work_id IN (` + in + `))
+ SELECT work_id, role, name, source, position FROM effective_people JOIN requested USING(work_id)
+ UNION ALL SELECT work_id, role, name, 'comicinfo', position FROM visible_facets JOIN requested USING(work_id)
+ ORDER BY position`
 	rows, err = s.DB.QueryContext(ctx, query, ids...)
 	if err != nil {
 		return err
@@ -661,13 +689,19 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 	defer rows.Close()
 	for rows.Next() {
 		var id, role, name, source string
-		if err := rows.Scan(&id, &role, &name, &source); err != nil {
+		var position int64
+		if err := rows.Scan(&id, &role, &name, &source, &position); err != nil {
 			return err
 		}
 		v := metadata.Value{Name: name, Source: metadata.Source(source)}
-		if role == "author" {
+		switch role {
+		case "genre":
+			out[id].Genres = append(out[id].Genres, name)
+		case "character":
+			out[id].Characters = append(out[id].Characters, name)
+		case "author":
 			out[id].Authors = append(out[id].Authors, v)
-		} else {
+		case "circle":
 			out[id].Circles = append(out[id].Circles, v)
 		}
 	}

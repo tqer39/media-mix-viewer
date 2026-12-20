@@ -195,6 +195,11 @@ export class HttpClient implements ApiClient {
   searchBooks(filter: ListFilter, window?: ListWindow) {
     return this.page<components["schemas"]["BookSummary"]>("/api/v1/books", {}, window, filter);
   }
+  async listFacets(field: "genre" | "character"): Promise<components["schemas"]["Person"][]> {
+    return (
+      await this.request("/api/v1/facets", {}, {}, `?${new URLSearchParams({ field })}`)
+    ).json();
+  }
   async listPeople(role: "author" | "circle"): Promise<components["schemas"]["Person"][]> {
     return (
       await this.request("/api/v1/people", {}, {}, `?${new URLSearchParams({ role })}`)

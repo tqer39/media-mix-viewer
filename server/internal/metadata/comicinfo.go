@@ -89,6 +89,7 @@ func ParseComicInfo(data []byte) (Extract, error) {
 		}
 	}
 	e.PublisherFields = true
+	e.SeparateGenres = true
 	for _, name := range SplitNames(x.Teams) {
 		e.Circles = appendUnique(e.Circles, name, MaxName)
 	}
@@ -97,10 +98,14 @@ func ParseComicInfo(data []byte) (Extract, error) {
 			e.Publishers = appendUnique(e.Publishers, name, MaxName)
 		}
 	}
-	for _, field := range []string{x.Tags, x.Genre} {
-		for _, tag := range strings.FieldsFunc(field, func(r rune) bool { return strings.ContainsRune(",，、;；", r) }) {
-			e.Tags = appendTag(e.Tags, tag)
-		}
+	split := func(field string) []string {
+		return strings.FieldsFunc(field, func(r rune) bool { return strings.ContainsRune(",，、;；", r) })
+	}
+	for _, tag := range split(x.Tags) {
+		e.Tags = appendTag(e.Tags, tag)
+	}
+	for _, genre := range split(x.Genre) {
+		e.Genres = appendUnique(e.Genres, genre, MaxName)
 	}
 	for _, name := range SplitNames(x.Characters) {
 		e.Characters = appendUnique(e.Characters, name, MaxName)

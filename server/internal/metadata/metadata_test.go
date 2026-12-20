@@ -74,8 +74,9 @@ func TestParseComicInfo(t *testing.T) {
 	want := Extract{
 		Title: "星の庭", Series: "庭シリーズ",
 		Authors: []string{"山田花子", "鈴木一郎"}, Circles: []string{"架空サークル"},
-		PublisherFields: true, Publishers: []string{"架空出版"},
-		Tags:       []string{"ファンタジー", "日常", "学園", "日本語"},
+		SeparateGenres: true, PublisherFields: true, Publishers: []string{"架空出版"},
+		Tags:       []string{"ファンタジー", "日常", "日本語"},
+		Genres:     []string{"日常", "学園"},
 		Characters: []string{"架空の主人公", "架空の相棒"},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -154,7 +155,7 @@ func TestResolve(t *testing.T) {
 	}
 	// The same name in two kinds is two tags.
 	want := []TagValue{
-		{"日常", KindContent, ComicInfo}, {"架空の主人公", KindCharacter, ComicInfo},
+		{"日常", KindContent, ComicInfo},
 		{"DL版", KindContent, FileName}, {"日常", KindOriginal, FileName},
 	}
 	if !reflect.DeepEqual(r.Tags, want) || !reflect.DeepEqual(r.Suggested, []TagValue{{"架空原作", KindOriginal, FileName}}) {
