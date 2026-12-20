@@ -4,7 +4,7 @@ import type { Segment, WorkMeta } from "../api/types";
 import { listHref } from "../listing";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
-import { clientFor, findServer } from "../servers";
+import { clientFor, endpointTagOf, findServer } from "../servers";
 import { useShortcut } from "../shortcuts";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
@@ -119,7 +119,13 @@ export function Book(props: { serverId: string; bookId: string }) {
               segments={segments}
               onChange={setSegments}
               readHref={(page) =>
-                href({ name: "reader", serverId: props.serverId, bookId: props.bookId, page })
+                href({
+                  name: "reader",
+                  serverId: props.serverId,
+                  bookId: props.bookId,
+                  page,
+                  at: endpointTagOf(props.serverId),
+                })
               }
             />
           </section>
