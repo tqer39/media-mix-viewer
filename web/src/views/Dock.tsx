@@ -17,6 +17,7 @@ import {
   type Work,
   writePreference,
 } from "./playback";
+import { DockTags } from "./WorkTags";
 import { workLabels } from "./workLabels";
 import "./dock.css";
 
@@ -749,6 +750,7 @@ export function Dock() {
                   server={selected.server}
                   id={selected.work.id}
                 />
+                <DockTags server={selected.server} workId={selected.work.id} />
                 <button
                   type="button"
                   disabled={!selected.work.tracks.some((t) => t.mime)}

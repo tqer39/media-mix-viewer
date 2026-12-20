@@ -4,9 +4,12 @@ import type { HttpClient } from "../api/http";
 import { ApiError, type ListFilter, type Segment } from "../api/types";
 import { pageCount } from "../listing";
 import { href } from "../router";
+import { findServer } from "../servers";
 import { ErrorNote, LinkMark, useAsync } from "./common";
 import { Pager } from "./Pager";
-import { useLinkData, useLinkRevision } from "./pairs";
+import { dockRequests, OpenPair, useLinkData, useLinkRevision } from "./pairs";
+import { narrows } from "./Search";
+import { TagAdmin } from "./TagAdmin";
 
 export function Groups({
   client,
@@ -44,12 +47,13 @@ export function Groups({
   const filterKey = JSON.stringify(filter ?? {});
   // Up and down swap neighbours in the whole collection, so they only make
   // sense while every book of it is listed.
-  const narrowed = !!(filter?.q || filter?.author || filter?.circle);
+  const narrowed = narrows(filter);
   const [ownId, setId] = useState("");
   const id = onSelect ? (selected ?? "") : ownId;
   const page = list?.page ?? 1;
   const size = list?.size ?? 500;
   const [name, setName] = useState("");
+  const [tagKind, setTagKind] = useState("content");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   // The pending deletion names its group: the selection can also change through
@@ -62,12 +66,13 @@ export function Groups({
     setName("");
   }, [id]);
   const data = useAsync(async () => {
-    const [groups, status, members] = await Promise.all([
+    const [groups, status, members, kinds] = await Promise.all([
       client.listGroups(),
       client.getScanStatus(),
       bookId ? client.memberships(bookId) : [],
+      client.tagKinds(),
     ]);
-    return { groups, admin: status.admin, members };
+    return { groups, admin: status.admin, members, kinds };
   }, [client, version, bookId]);
   const linkRevision = useLinkRevision(client);
   // The error a list keeps showing may belong to the previous group; remember
@@ -98,6 +103,24 @@ export function Groups({
       list.onPage(pageCount(total, size), true);
   }, [books.data]);
   const group = data.data?.groups.find((g) => g.id === id);
+  // Audio and video works with the chosen tag, listed after the books.
+  const playback = useLinkData(
+    () => (id && !bookId && group?.kind === "tag" ? client.groupPlayback(id) : Promise.resolve([])),
+    [client, id, bookId, group?.kind],
+    version,
+  );
+  // On a book page this panel handles collections; tags have their own
+  // section (WorkTags), so the two never show different states of a tag.
+  const [find, setFind] = useState("");
+  const needle = find.trim().toLowerCase();
+  const shownGroups = (data.data?.groups ?? []).filter(
+    (g) =>
+      g.id === id ||
+      (bookId
+        ? g.kind === "collection"
+        : !needle || [g.name, ...(g.aliases ?? [])].some((n) => n.toLowerCase().includes(needle))),
+  );
+  const kindLabel = (k?: string) => data.data?.kinds.find((x) => x.id === k)?.label ?? "タグ";
   useEffect(() => {
     // A filter from history or a link may name a group that was deleted: drop it
     // from the URL instead of leaving an error the selector cannot clear.
@@ -152,12 +175,11 @@ export function Groups({
           {data.data?.members.map((m) => {
             const g = data.data?.groups.find((g) => g.id === m.groupId);
             const segment = segments?.find((s) => s.id === m.segmentId);
-            if (!g || (m.segmentId && !segment)) return null;
+            // Tags are shown by kind in the tag section of the page.
+            if (!g || g.kind === "tag" || (m.segmentId && !segment)) return null;
             return (
               <button type="button" key={JSON.stringify(m)} onClick={() => choose(g.id)}>
-                {segment?.title ?? (g.kind === "tag" ? "作品" : "コレクション")} ·{" "}
-                {m.auto && "自動 ・ "}
-                {g.name}
+                {segment?.title ?? "コレクション"} · {g.name}
               </button>
             );
           })}
@@ -165,15 +187,24 @@ export function Groups({
       )}
       <fieldset disabled={busy}>
         <legend>タグ・コレクション</legend>
+        {!bookId && (
+          <input
+            type="search"
+            aria-label="タグを検索"
+            placeholder="タグを検索"
+            value={find}
+            onInput={(e) => setFind(e.currentTarget.value)}
+          />
+        )}
         <select
           aria-label="タグ・コレクション"
           value={id}
           onChange={(e) => choose(e.currentTarget.value)}
         >
           <option value="">{bookId ? "選択してください" : "すべての作品"}</option>
-          {data.data?.groups.map((g) => (
+          {shownGroups.map((g) => (
             <option key={g.id} value={g.id}>
-              {g.kind === "tag" ? "タグ" : "コレクション"} · {g.name}
+              {g.kind === "tag" ? kindLabel(g.tagKind) : "コレクション"} · {g.name}（{g.count}）
             </option>
           ))}
         </select>
@@ -185,14 +216,35 @@ export function Groups({
               placeholder="名前"
               onInput={(e) => setName(e.currentTarget.value)}
             />
-            {(["tag", "collection"] as const).map((kind) => (
+            {!bookId && (
+              <select
+                aria-label="タグの種類"
+                value={tagKind}
+                onChange={(e) => setTagKind(e.currentTarget.value)}
+              >
+                {data.data?.kinds.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            {(bookId ? (["collection"] as const) : (["tag", "collection"] as const)).map((kind) => (
               <button
                 type="button"
                 key={kind}
                 disabled={!name.trim()}
-                onClick={() => run(async () => choose(await client.saveGroup({ kind, name })))}
+                onClick={() =>
+                  run(async () =>
+                    choose(
+                      await client.saveGroup(
+                        kind === "tag" ? { kind, name, tagKind } : { kind, name },
+                      ),
+                    ),
+                  )
+                }
               >
-                {kind === "tag" ? "タグ" : "コレクション"}を作成
+                {kind === "tag" ? `${kindLabel(tagKind)}のタグ` : "コレクション"}を作成
               </button>
             ))}
             {group && (
@@ -257,6 +309,19 @@ export function Groups({
           </>
         )}
       </fieldset>
+      {admin && !bookId && group?.kind === "tag" && data.data && (
+        <TagAdmin
+          key={group.id}
+          client={client}
+          group={group}
+          groups={data.data.groups}
+          kinds={data.data.kinds}
+          onChange={(next) => {
+            refresh((v) => v + 1);
+            if (next !== undefined) choose(next);
+          }}
+        />
+      )}
       {!bookId && tools}
       {failure !== undefined && <ErrorNote error={failure} />}
       {id && !bookId && (
@@ -266,10 +331,12 @@ export function Groups({
           )}
           {admin && group?.kind === "collection" && narrowed && (
             <p class="muted">
-              検索や作者・サークルで絞り込んでいる間は順番を入れ替えられません。絞り込みを解除してから並べ替えてください。
+              検索や作者・サークル・タグで絞り込んでいる間は順番を入れ替えられません。絞り込みを解除してから並べ替えてください。
             </p>
           )}
-          {books.data && total === 0 && <p>作品はありません。作品詳細から追加できます。</p>}
+          {books.data && total === 0 && playback.data?.length === 0 && (
+            <p>作品はありません。作品詳細から追加できます。</p>
+          )}
           {list && total > 0 && (
             <Pager
               label="ページ（上）"
@@ -286,7 +353,7 @@ export function Groups({
               return (
                 <li key={b.id}>
                   <a href={href({ ...route, name: "book" })}>
-                    {b.seriesTitle} · {b.title}
+                    {b.seriesTitle} · {b.meta?.title ?? b.title}
                     {b.linked && <LinkMark />}
                   </a>{" "}
                   <a href={href({ ...route, name: "reader" })}>読む</a>
@@ -320,6 +387,26 @@ export function Groups({
               onPage={(n) => list.onPage(n)}
               jump
             />
+          )}
+          {(playback.data?.length ?? 0) > 0 && (
+            <ul>
+              {playback.data?.map((w) => {
+                const server = findServer(serverId);
+                return (
+                  <li key={w.id}>
+                    {w.meta?.title ?? w.title}{" "}
+                    {server && w.tracks.some((t) => t.mime) && (
+                      <button
+                        type="button"
+                        onClick={() => dockRequests.dispatchEvent(new OpenPair(server, w.id))}
+                      >
+                        再生
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </>
       )}

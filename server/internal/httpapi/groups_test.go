@@ -21,7 +21,7 @@ func TestGroups(t *testing.T) {
 			t.Fatal("reader write")
 		}
 		h.auth = "admin-fixture"
-		id := decodeJSON[map[string]string](t, h.do("POST", base, input))["id"]
+		id := decodeJSON[map[string]any](t, h.do("POST", base, input))["id"].(string)
 		path := base + "/" + id
 		if h.do("PUT", path, map[string]string{"name": "New"}).Code != 204 || len(decodeJSON[[]any](t, h.do("GET", base, nil))) != 1 {
 			t.Fatal("rename")

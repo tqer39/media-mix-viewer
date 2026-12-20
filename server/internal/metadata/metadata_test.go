@@ -18,9 +18,19 @@ func TestParseName(t *testing.T) {
 		{"[架空サークル (山田花子, 鈴木一郎)] 合同本", Extract{Title: "合同本", Circles: []string{"架空サークル"}, Authors: []string{"山田花子", "鈴木一郎"}}},
 		{"(架空イベント5) [架空サークル (山田花子)] 星の庭 (架空原作) [DL版] {架空グループ}", Extract{
 			Title: "星の庭", Circles: []string{"架空サークル"}, Authors: []string{"山田花子"},
-			Tags: []string{"架空イベント5", "DL版", "架空原作"}, Originals: []string{"架空原作"},
+			Tags: []string{"架空イベント5", "DL版"}, Originals: []string{"架空原作"},
 		}},
-		{"［山田花子］　星の庭　（架空原作）", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"架空原作"}, Originals: []string{"架空原作"}}},
+		{"［山田花子］　星の庭　（架空原作）", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Originals: []string{"架空原作"}}},
+		// Trailing round brackets: notes about the copy are content tags, names are
+		// originals only next to a people bracket, otherwise merely suggested.
+		{"[山田花子] 星の庭 (英訳) (架空原作)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"英訳"}, Originals: []string{"架空原作"}}},
+		{"[山田花子] 星の庭 (オリジナル)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"オリジナル"}}},
+		{"[山田花子] 星の庭 (架空翻訳者 訳)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"架空翻訳者 訳"}}},
+		{"星の庭 (架空原作)", Extract{Title: "星の庭", MaybeOriginals: []string{"架空原作"}}},
+		// Editions and languages by their words; "物語" is a name, not a language.
+		{"[山田花子] 星の庭 (新装)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"新装"}}},
+		{"[山田花子] 星の庭 (中国語)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"中国語"}}},
+		{"[山田花子] 星の庭 (架空物語)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Originals: []string{"架空物語"}}},
 		{"[山田花子] 星の庭 (2)", Extract{Title: "星の庭 (2)", Authors: []string{"山田花子"}}},
 		{"[山田花子] 星の庭 (上) [英訳]", Extract{Title: "星の庭 (上)", Authors: []string{"山田花子"}, Tags: []string{"英訳"}}},
 		{"[DL版] 星の庭", Extract{Title: "星の庭", Tags: []string{"DL版"}}},
@@ -130,8 +140,9 @@ func TestLayouts(t *testing.T) {
 
 func TestResolve(t *testing.T) {
 	r := Resolve(
-		Candidate{ComicInfo, Extract{Tags: []string{"日常"}}},
-		Candidate{FileName, Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"日常", "DL版"}}},
+		Candidate{ComicInfo, Extract{Tags: []string{"日常"}, Characters: []string{"架空の主人公"}}},
+		Candidate{FileName, Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"日常", "DL版"},
+			Originals: []string{"日常"}, MaybeOriginals: []string{"架空原作"}}},
 		Candidate{Folder, Extract{Title: "庭", Authors: []string{"鈴木一郎"}, Circles: []string{"架空サークル"}}},
 	)
 	if r.Title != "星の庭" || r.TitleSource != FileName {
@@ -140,7 +151,12 @@ func TestResolve(t *testing.T) {
 	if !reflect.DeepEqual(r.Authors, []Value{{"山田花子", FileName}}) || !reflect.DeepEqual(r.Circles, []Value{{"架空サークル", Folder}}) {
 		t.Fatalf("%#v", r)
 	}
-	if !reflect.DeepEqual(r.Tags, []Value{{"日常", ComicInfo}, {"DL版", FileName}}) {
-		t.Fatalf("%#v", r.Tags)
+	// The same name in two kinds is two tags.
+	want := []TagValue{
+		{"日常", KindContent, ComicInfo}, {"架空の主人公", KindCharacter, ComicInfo},
+		{"DL版", KindContent, FileName}, {"日常", KindOriginal, FileName},
+	}
+	if !reflect.DeepEqual(r.Tags, want) || !reflect.DeepEqual(r.Suggested, []TagValue{{"架空原作", KindOriginal, FileName}}) {
+		t.Fatalf("%#v %#v", r.Tags, r.Suggested)
 	}
 }

@@ -336,10 +336,52 @@ export class HttpClient implements ApiClient {
       {
         method: groupId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(groupId ? { name: input.name } : input),
+        body: JSON.stringify(
+          groupId ? { name: input.name, ...(input.tagKind && { tagKind: input.tagKind }) } : input,
+        ),
       },
     );
     return groupId ?? ((await res.json()) as components["schemas"]["Group"]).id;
+  }
+  tagKinds() {
+    return this.json<components["schemas"]["TagKind"][]>("/api/v1/tag-kinds");
+  }
+  groupPlayback(groupId: string) {
+    return this.json<components["schemas"]["PlaybackWork"][]>("/api/v1/groups/{groupId}/playback", {
+      groupId,
+    });
+  }
+  private async tagEdit(
+    path: "/api/v1/groups/{groupId}/aliases" | "/api/v1/groups/{groupId}/originals",
+    groupId: string,
+    body: components["schemas"]["TagEdit"],
+  ) {
+    await this.request(
+      path,
+      { groupId },
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+  setAliases(groupId: string, aliases: string[]) {
+    return this.tagEdit("/api/v1/groups/{groupId}/aliases", groupId, { aliases });
+  }
+  setOriginals(groupId: string, originals: string[]) {
+    return this.tagEdit("/api/v1/groups/{groupId}/originals", groupId, { originals });
+  }
+  async mergeTags(groupId: string, into: string) {
+    await this.request(
+      "/api/v1/groups/{groupId}/merge",
+      { groupId },
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ into }),
+      },
+    );
   }
   async deleteGroup(groupId: string) {
     await this.request("/api/v1/groups/{groupId}", { groupId }, { method: "DELETE" });

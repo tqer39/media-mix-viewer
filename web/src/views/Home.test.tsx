@@ -403,7 +403,7 @@ it("sorts and searches inside a chosen tag", async () => {
 
 // Reordering a collection needs the whole list: up and down are off while
 // a search or an author or circle narrows it. All names are invented.
-it("does not reorder a collection while it is narrowed", async () => {
+it.each(["author=A", "tag=t"])("does not reorder a collection narrowed by %s", async (query) => {
   vi.stubGlobal("fetch", async (url: string) => {
     urls.push(url);
     if (url === "/api/v1/groups")
@@ -415,7 +415,7 @@ it("does not reorder a collection while it is narrowed", async () => {
     if (url.endsWith("/scan")) return Response.json({ admin: true });
     return Response.json([]);
   });
-  location.hash = "#/?size=48&group.self=c&author=A";
+  location.hash = `#/?size=48&group.self=c&${query}`;
   render(<RoutedHome />, root);
   await vi.waitFor(() => expect(root.querySelectorAll(".groups ol li")).toHaveLength(2));
   const buttons = (label: string) =>
