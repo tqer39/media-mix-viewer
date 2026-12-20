@@ -123,3 +123,15 @@ it("shows a saved page past the end as the last page, as the reader opens it", a
   await vi.waitFor(() => expect(root.querySelector(".resume")).toBeTruthy());
   expect(root.querySelector(".resume")?.textContent).toContain("5 / 5 ページ");
 });
+
+it("shows reading progress from the series page without fetching the continue shelf", async () => {
+  const urls:string[]=[];
+  serve(url=>{
+    urls.push(url);
+    return url.includes("/series?")?[{id:"s",title:"Series",coverBookId:"1",bookCount:2,reading:book("2",reading)}]:[];
+  });
+  render(<Home shelf={false}/>,root);
+  await vi.waitFor(()=>expect(root.querySelector(".grid progress")?.getAttribute("value")).toBe("4"));
+  expect(root.querySelector(".cover-details")?.textContent).toContain("Vol 2");
+  expect(urls.some(url=>url.includes("/continue")||url.includes("/series/"))).toBe(false);
+});
