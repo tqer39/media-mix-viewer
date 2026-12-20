@@ -120,6 +120,9 @@ func omitPages(src, dst *os.File, names []string, first, last int) error {
 	}
 	order := make(map[string]int, len(names))
 	for i, name := range names {
+		if _, duplicate := order[name]; duplicate {
+			return ErrPageConflict
+		}
 		order[name] = i
 	}
 	zw := zip.NewWriter(dst)

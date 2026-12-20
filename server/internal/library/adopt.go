@@ -37,7 +37,7 @@ func (s *Store) AdoptBook(ctx context.Context, id, target, backup string) error 
 		if err != nil {
 			return err
 		}
-		defer dir.Close()
+		defer func() { _ = dir.Close() }()
 		identity, err := fsid.RootID(dir)
 		if err != nil || identity != v.identity {
 			return ErrPageConflict
@@ -72,7 +72,7 @@ func (s *Store) AdoptBook(ctx context.Context, id, target, backup string) error 
 	if err != nil {
 		return err
 	}
-	defer parent.Close()
+	defer func() { _ = parent.Close() }()
 	if _, err = os.Lstat(backup); !errors.Is(err, os.ErrNotExist) {
 		return ErrPageConflict
 	}
@@ -86,7 +86,7 @@ func (s *Store) AdoptBook(ctx context.Context, id, target, backup string) error 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	series := seriesPath(rel)
 	title := series
 	if strings.TrimSpace(title) == "" {

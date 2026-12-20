@@ -1,11 +1,12 @@
 package library
 
 import (
-	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
 )
 
 func TestAdoptBook(t *testing.T) {
@@ -42,7 +43,10 @@ func TestAdoptBook(t *testing.T) {
 	if s.AdoptBook(ctx, id, "edit", backup) == nil {
 		t.Fatal("different content accepted")
 	}
-	check(os.WriteFile(dst, raw, 0600))
+	copyRoot, err := os.OpenRoot(target)
+	check(err)
+	check(copyRoot.WriteFile(filepath.FromSlash(rel), raw, 0600))
+	check(copyRoot.Close())
 	check(s.AdoptBook(ctx, id, "edit", backup))
 	check(os.Rename(src, filepath.Join(t.TempDir(), "offline.cbz")))
 	future := time.Now().Add(time.Minute)

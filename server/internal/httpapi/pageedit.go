@@ -1,9 +1,10 @@
 package httpapi
 
 import (
-	"github.com/tqer39/media-mix-viewer/server/internal/library"
 	"net/http"
 	"strings"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/library"
 )
 
 // Hold a consistent view across multi-query book reads and archive swaps.
@@ -12,6 +13,18 @@ func (s *Server) guardPageEdit(next http.Handler) http.Handler {
 		if s.Settings.PageTrash != "" && (strings.HasPrefix(r.URL.Path, "/api/v1/books/") || strings.HasPrefix(r.URL.Path, "/api/v1/admin/mounts/")) {
 			s.pageGate.RLock()
 			defer s.pageGate.RUnlock()
+			if version := r.URL.Query().Get("pageRevision"); version != "" && r.Method != http.MethodGet {
+				parts := strings.Split(r.URL.Path, "/")
+				if len(parts) < 5 {
+					writeError(w, 400, "invalid path")
+					return
+				}
+				state, err := s.Store.PageEditState(r.Context(), parts[4])
+				if err != nil || state.Version != version {
+					writeError(w, 409, "page revision changed")
+					return
+				}
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 )
@@ -42,7 +43,7 @@ func (s *Store) editDirectory(id string) (*os.Root, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	actual, err := fsid.RootID(root)
 	if err != nil || actual != identity {
 		return nil, "", ErrPageConflict
@@ -83,7 +84,28 @@ func (s *Store) recoverSwap(id string) error {
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
+	// An interruption between Link and Remove leaves two names for the
+	// new file. Only remove our own staging link, never an unrelated file.
+	temp := strings.TrimSuffix(witness, ".old") + ".part"
+	if !committed {
+		stage, stageErr := dir.Lstat(temp)
+		dst, dstErr := dir.Lstat(name)
+		if stageErr == nil && dstErr == nil && stage.Mode().IsRegular() && dst.Mode().IsRegular() && os.SameFile(stage, dst) {
+			f, e := dir.Open(temp)
+			if e != nil {
+				return e
+			}
+			actual, e := fsid.ID(f)
+			_ = f.Close()
+			if e != nil || actual != newID {
+				return ErrPageConflict
+			}
+			if err = dir.Remove(temp); err != nil {
+				return err
+			}
+		}
+	}
 	current, err := entryID(dir, name)
 	if err != nil {
 		return err

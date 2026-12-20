@@ -51,6 +51,10 @@ export class HttpClient implements ApiClient {
     const url = path.replace(/\{(\w+)\}/g, (_, k: string) =>
       encodeURIComponent(String(params[k] ?? "")),
     );
+    const revision = typeof params.bookId === "string" && this.revisions.get(params.bookId);
+    if (revision && path.startsWith("/api/v1/books/{bookId}/") && init.method) {
+      query += `${query ? "&" : "?"}pageRevision=${encodeURIComponent(revision)}`;
+    }
     const lifetime = this.lifetime.signal;
     lifetime.throwIfAborted();
     const signal = init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime;
@@ -262,6 +266,7 @@ export class HttpClient implements ApiClient {
   async getBook(id: string) {
     const book = await this.json<BookDetail>("/api/v1/books/{bookId}", { bookId: id });
     if (book.pageRevision) this.revisions.set(id, book.pageRevision);
+    else this.revisions.delete(id);
     return book;
   }
   async editPages(bookId: string, input: components["schemas"]["PageAction"]) {

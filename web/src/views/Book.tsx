@@ -41,7 +41,9 @@ function BookDetail(props: { serverId: string; bookId: string }) {
   });
   const read = href({ name: "reader", serverId: props.serverId, bookId: props.bookId });
   const progress =
-    book && server ? newestProgress(book.progress, localProgress(server, book.id)) : null;
+    book && server
+      ? newestProgress(book.progress, localProgress(server, book.id, book.pageRevision))
+      : null;
   const resume = progress && !progress.completed ? progress : null;
 
   return (

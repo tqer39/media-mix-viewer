@@ -140,8 +140,8 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 		}
 		paths := []string{first}
 		for _, m := range s.Mounts {
-			if m.PageEdit && ((m.Kind != "" && m.Kind != "manga") || s.APIToken == "" || s.PageTrash == "") {
-				return Settings{}, errors.New("page editing requires a manga mount, MMV_API_TOKEN and MMV_PAGE_TRASH")
+			if m.PageEdit && (m.ID != "page-edit" || m.Writable || (m.Kind != "" && m.Kind != "manga") || s.APIToken == "" || s.PageTrash == "") {
+				return Settings{}, errors.New("page editing requires the dedicated page-edit manga mount without imports, MMV_API_TOKEN and MMV_PAGE_TRASH")
 			}
 			if m.Writable && !m.CanImport() {
 				return Settings{}, errors.New("only manga mounts can be writable")

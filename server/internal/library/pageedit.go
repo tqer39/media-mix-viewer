@@ -48,7 +48,7 @@ func (s *Store) PageEditState(ctx context.Context, id string) (EditState, error)
 	if err != nil {
 		return state, err
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	if !matchesBook(dir, name, size, mtime) {
 		return state, ErrPageConflict
 	}
@@ -72,7 +72,8 @@ func (s *Store) latestEdit(id string) (*trashItem, error) {
 
 func (s *Store) emptyTrash(dir *os.Root, id string) error {
 	for {
-		item, err := s.latestEdit(id)
+		var item trashItem
+		err := s.DB.QueryRow("SELECT token,before_hash FROM page_trash WHERE book=? ORDER BY seq LIMIT 1", id).Scan(&item.token, &item.before)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -81,18 +82,38 @@ func (s *Store) emptyTrash(dir *os.Root, id string) error {
 		}
 		name := item.token + ".original"
 		file, _, err := pageFile(dir, name)
+		if err == nil {
+			sum, e := fileDigest(file)
+			_ = file.Close()
+			if e != nil || sum != item.before {
+				return ErrPageConflict
+			}
+			if err = dir.Rename(name, name+".discard"); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		// A previous empty operation may have stopped after the rename.
+		discard, _, err := pageFile(dir, name+".discard")
 		if err != nil {
 			return err
 		}
-		sum, err := fileDigest(file)
-		_ = file.Close()
+		sum, err := fileDigest(discard)
+		_ = discard.Close()
 		if err != nil || sum != item.before {
 			return ErrPageConflict
 		}
-		if err = dir.Remove(name); err != nil {
+		if err = syncPublication(dir, ""); err != nil {
 			return err
 		}
 		if _, err = s.DB.Exec("DELETE FROM page_trash WHERE book=? AND token=?", id, item.token); err != nil {
+			return err
+		}
+		if err = dir.Remove(name + ".discard"); err != nil {
+			return err
+		}
+		if err = syncPublication(dir, ""); err != nil {
 			return err
 		}
 	}
@@ -114,17 +135,14 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	if err != nil {
 		return err
 	}
-	defer trash.Close()
-	if in.Action == "empty" && state.Depth > 0 {
-		return s.emptyTrash(trash, id)
-	}
+	defer func() { _ = trash.Close() }()
 	var restore *trashItem
 	switch in.Action {
 	case "delete":
 		if in.First < 0 || in.Last < in.First || in.Last >= state.Count || in.Last-in.First+1 >= state.Count {
 			return ErrPageConflict
 		}
-	case "restore":
+	case "restore", "empty":
 		restore, err = s.latestEdit(id)
 		if err != nil {
 			return err
@@ -137,7 +155,7 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	src, oldID, err := pageFile(dir, name)
 	if err != nil {
 		return err
@@ -146,6 +164,12 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	before, err := fileDigest(src)
 	if err != nil {
 		return err
+	}
+	if in.Action == "empty" {
+		if restore == nil || before != restore.after {
+			return ErrPageConflict
+		}
+		return s.emptyTrash(trash, id)
 	}
 	token := newSegmentID() + newSegmentID()
 	temp, witness := token+".part", token+".old"
@@ -162,6 +186,16 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		if err != nil || sum != before {
 			return ErrPageConflict
 		}
+		defer func() {
+			// If a failed write never reached publication, discard only this
+			// attempt's unreferenced staging copy. Keep it on uncertain DB state.
+			if err != nil {
+				var safe bool
+				if e := s.DB.QueryRow("SELECT NOT EXISTS(SELECT 1 FROM page_trash WHERE token=?) AND NOT EXISTS(SELECT 1 FROM page_swap WHERE book=?)", token, id).Scan(&safe); e == nil && safe {
+					_ = trash.Remove(backup)
+				}
+			}
+		}()
 		var raw string
 		if err = s.DB.QueryRowContext(ctx, `SELECT json_group_array(name ORDER BY idx) FROM pages WHERE book_id=?`, id).Scan(&raw); err != nil {
 			return err
@@ -179,8 +213,8 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		if err != nil {
 			return err
 		}
+		writer = func(out *os.File) error { return errors.Join(duplicate(backup)(out), backup.Close()) }
 		defer backup.Close()
-		writer = duplicate(backup)
 	}
 	after, newID, err := stageFile(dir, temp, writer)
 	if err != nil {
@@ -209,7 +243,7 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	original, err := snapshotPages(tx, id)
 	if err != nil {
 		return err
@@ -260,21 +294,30 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	if err = syncPublication(dir, ""); err != nil {
 		return err
 	}
-	if err = dir.Rename(temp, name); err != nil {
+	// Publish without replacing a file created concurrently at the original path.
+	if staged, e := entryID(dir, temp); e != nil || staged != newID {
+		return ErrPageConflict
+	}
+	if err = dir.Link(temp, name); err != nil {
+		return err
+	}
+	if err = dir.Remove(temp); err != nil {
 		return err
 	}
 	if err = syncPublication(dir, name); err != nil {
 		return err
 	}
+	if published, e := entryID(dir, name); e != nil || published != newID {
+		return ErrPageConflict
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
 	if restore != nil {
-		_ = restoreBackupCloseAndRemove(trash, restore.token)
+		if err = trash.Remove(restore.token + ".original"); err != nil {
+			return err
+		}
+		return syncPublication(trash, "")
 	}
 	return nil
-}
-
-func restoreBackupCloseAndRemove(trash *os.Root, token string) error {
-	return trash.Remove(token + ".original")
 }

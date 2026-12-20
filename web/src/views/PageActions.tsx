@@ -56,7 +56,12 @@ export function PageActions({
     if (busy) return;
     setBusy(true);
     try {
-      await client.editPages(bookId, { action, version: edit.version, first, last });
+      await client.editPages(bookId, {
+        action,
+        version: edit.version,
+        first: action === "delete" ? first : 0,
+        last: action === "delete" ? last : 0,
+      });
       if (live.current) location.reload();
     } catch {
       if (live.current) {
