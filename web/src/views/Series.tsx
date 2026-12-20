@@ -29,7 +29,10 @@ export function Series(props: { serverId: string; seriesId: string }) {
               <li key={b.id}>
                 <a href={href({ name: "book", serverId: server.id, bookId: b.id })} class="card">
                   <Thumb client={clientFor(server)} serverId={server.id} bookId={b.id} alt="" />
-                  <span class="card-title">{b.title}</span>
+                  <span class="card-title">
+                    {b.title}
+                    {b.linked && <span title="紐付いた作品あり"> 🔗</span>}
+                  </span>
                   <span class="card-sub">
                     {b.pageCount} ページ · {status}
                   </span>

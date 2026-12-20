@@ -178,6 +178,7 @@ export function Groups({
                 <li key={b.id}>
                   <a href={href({ ...route, name: "book" })}>
                     {b.seriesTitle} · {b.title}
+                    {b.linked && <span title="紐付いた作品あり"> 🔗</span>}
                   </a>{" "}
                   <a href={href({ ...route, name: "reader" })}>読む</a>
                   {admin &&

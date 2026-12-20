@@ -224,6 +224,33 @@ export class HttpClient implements ApiClient {
       { method: "DELETE" },
     );
   }
+  links(workId: string) {
+    return this.json<components["schemas"]["WorkLinks"]>("/api/v1/works/{workId}/links", {
+      workId,
+    });
+  }
+  async candidates(
+    workId: string,
+    q: string,
+    kind: string,
+    signal: AbortSignal,
+  ): Promise<components["schemas"]["LinkedWork"][]> {
+    return (
+      await this.request(
+        "/api/v1/works/{workId}/candidates",
+        { workId },
+        { signal },
+        `?${new URLSearchParams({ q, kind })}`,
+      )
+    ).json();
+  }
+  async editLink(workId: string, targetId: string, add: boolean) {
+    await this.request(
+      "/api/v1/works/{workId}/links/{targetId}",
+      { workId, targetId },
+      { method: add ? "PUT" : "DELETE" },
+    );
+  }
   listGroups() {
     return this.json<components["schemas"]["Group"][]>("/api/v1/groups");
   }

@@ -32,6 +32,7 @@ type Progress struct {
 }
 
 type BookSummary struct {
+	Linked      bool      `json:"linked"`
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
 	SeriesID    string    `json:"seriesId"`
@@ -106,7 +107,7 @@ func (s *Store) ListSeries(ctx context.Context) ([]SeriesSummary, error) {
 }
 
 const bookSummarySelect = `
-	SELECT b.id, b.title, s.id, s.title, b.page_count, p.page, p.completed, p.updated_at
+	SELECT b.id, b.title, s.id, s.title, b.page_count, p.page, p.completed, p.updated_at, EXISTS(SELECT 1 FROM visible_links WHERE source=b.id)
 	FROM visible_books b JOIN visible_series s ON s.id = b.series_id
 	LEFT JOIN progress p ON p.book_id = b.id`
 
@@ -115,7 +116,7 @@ func scanBookSummary(sc interface{ Scan(...any) error }) (BookSummary, error) {
 	var page sql.NullInt64
 	var completed sql.NullBool
 	var updated sql.NullString
-	if err := sc.Scan(&b.ID, &b.Title, &b.SeriesID, &b.SeriesTitle, &b.PageCount, &page, &completed, &updated); err != nil {
+	if err := sc.Scan(&b.ID, &b.Title, &b.SeriesID, &b.SeriesTitle, &b.PageCount, &page, &completed, &updated, &b.Linked); err != nil {
 		return b, err
 	}
 	if page.Valid {

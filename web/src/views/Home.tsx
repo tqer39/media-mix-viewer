@@ -97,7 +97,9 @@ export function Home() {
                   />
                   <span class="card-title">{item.book.seriesTitle}</span>
                   <span class="card-sub">
-                    {item.book.title} · {item.progress.page + 1}/{item.book.pageCount}
+                    {item.book.title}
+                    {item.book.linked && <span title="紐付いた作品あり"> 🔗</span>} ·{" "}
+                    {item.progress.page + 1}/{item.book.pageCount}
                   </span>
                 </a>
               </li>

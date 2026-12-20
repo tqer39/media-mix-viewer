@@ -51,7 +51,11 @@ beforeEach(() => {
   requests.length = 0;
   delay = "";
   fetchMock.mockClear();
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    url.endsWith("/links")
+      ? Promise.resolve(reply({ works: [], admin: false }))
+      : fetchMock(url, init),
+  );
   vi.stubGlobal(
     "ResizeObserver",
     class {

@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { useRoute } from "../router";
+import { href, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
+import { Links } from "./Links";
+import { dockRequests, OpenPair, remember } from "./pairs";
 import {
   clock,
   displayMode,
@@ -47,6 +49,15 @@ export function Dock() {
   const [volume, setVolume] = usePreference("volume", 0.8);
   const [visible, show] = useState(false);
   const [panel, open] = useState<"library" | "tracks" | null>(null);
+  const [linkRevision, refreshLinks] = useState(0);
+  useLayoutEffect(() => {
+    const changed = (event: Event) => {
+      if (server && event instanceof CustomEvent && event.detail === clientFor(server))
+        refreshLinks((n) => n + 1);
+    };
+    dockRequests.addEventListener("linksChanged", changed);
+    return () => dockRequests.removeEventListener("linksChanged", changed);
+  });
   const [works, list] = useState<Work[]>([]);
   const [selected, select] = useState<{ server: ServerConfig; work: Work }>();
   const [item, current] = useState<Item>();
@@ -82,6 +93,7 @@ export function Dock() {
   const drag = useRef<{ x: number; y: number } | undefined>(undefined);
   const lastTap = useRef(0);
   const [servers, setServers] = useState(loadServers);
+  const readerServer = reading ? servers.find((s) => s.id === route.serverId) : undefined;
   const [serverId, choose] = useState("");
   const server =
     servers.find((s) => s.id === serverId) ??
@@ -133,6 +145,7 @@ export function Dock() {
         open(null);
       }
       if (server && removed(server)) list([]);
+      if (readerServer && removed(readerServer)) open(null);
       setServers(next);
     };
     addEventListener(serversChanged, refresh);
@@ -140,7 +153,7 @@ export function Dock() {
     return () => {
       removeEventListener(serversChanged, refresh);
     };
-  }, [item, selected, server]);
+  }, [item, selected, server, readerServer]);
   useEffect(
     () => () => {
       for (const c of connections.current.values()) c.controller.abort();
@@ -177,7 +190,7 @@ export function Dock() {
     return () => {
       live = false;
     };
-  }, [panel, server?.id, server?.baseUrl, server?.token]);
+  }, [panel, server?.id, server?.baseUrl, server?.token, linkRevision]);
   function save() {
     const el = player.current;
     if (!item || !el?.readyState || !el.hasAttribute("src") || el.error) return;
@@ -266,6 +279,34 @@ export function Dock() {
       if (!signal.aborted && sequence.current === request) fail("再生位置を取得できません");
     }
   }
+  useLayoutEffect(() => {
+    async function handle(event: Event) {
+      if (!(event instanceof OpenPair)) return;
+      const { server: s, book, media } = event;
+      const origin = location.hash;
+      const signal = connection(s)?.controller.signal;
+      if (!signal) return;
+      const request = ++sequence.current;
+      try {
+        const w = await clientFor(s).getPlayback(media, signal);
+        if (signal.aborted || request !== sequence.current) return;
+        if (origin !== location.hash) return;
+        if (!w.tracks.some((t) => t.mime)) {
+          fail("再生できるファイルがありません");
+          return;
+        }
+        if (book) {
+          remember(s, book, media);
+          location.hash = href({ name: "reader", serverId: s.id, bookId: book });
+        }
+        await continueWork(s, w);
+      } catch {
+        if (!signal.aborted && request === sequence.current) fail("作品を取得できません");
+      }
+    }
+    dockRequests.addEventListener("openPair", handle);
+    return () => dockRequests.removeEventListener("openPair", handle);
+  });
   function move(delta: number) {
     if (!item) return;
     const tracks = item.work.tracks.filter((t) => t.mime);
@@ -603,7 +644,16 @@ export function Dock() {
           </header>
           {panel === "library" && server ? (
             <>
-              <h2>音声・動画</h2>
+              {reading && readerServer && (
+                <Links
+                  key={JSON.stringify([readerServer.id, readerServer.baseUrl, route.bookId])}
+                  reader
+                  server={readerServer}
+                  id={route.bookId}
+                  playing={item && same(item.server, readerServer) ? item.work.id : undefined}
+                />
+              )}
+              <h2>{reading ? "全体から選ぶ" : "音声・動画"}</h2>
               {!works.length && <p>表示できる作品がありません</p>}
               {works.map((w) => (
                 <div class="entry" key={w.id}>
@@ -614,7 +664,8 @@ export function Dock() {
                       open("tracks");
                     }}
                   >
-                    {w.title} · {w.tracks.length} 件
+                    {w.title}
+                    {w.linked && " 🔗"} · {w.tracks.length} 件
                   </button>
                   {w.tracks.some((t) => t.mime) ? (
                     <button type="button" onClick={() => continueWork(server, w)}>
@@ -630,6 +681,12 @@ export function Dock() {
             selected && (
               <>
                 <h2>{selected.work.title}</h2>
+                <Links
+                  key={selected.work.id}
+                  media
+                  server={selected.server}
+                  id={selected.work.id}
+                />
                 <button
                   type="button"
                   disabled={!selected.work.tracks.some((t) => t.mime)}
