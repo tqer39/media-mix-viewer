@@ -205,6 +205,30 @@ func (s *Store) SaveGroup(ctx context.Context, g Group) (Group, error) {
 			return err
 		}
 		if g.TagKind != oldKind {
+			// Every alias must stay unambiguous in the new kind: reject the
+			// change if another tag there already uses one as a name or alias.
+			rows, err := tx.QueryContext(ctx, `SELECT alias FROM tag_aliases WHERE group_id=? AND tag_kind=?`, g.ID, oldKind)
+			if err != nil {
+				return err
+			}
+			var aliases []string
+			for rows.Next() {
+				var a string
+				if err := rows.Scan(&a); err != nil {
+					rows.Close()
+					return err
+				}
+				aliases = append(aliases, a)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			for _, a := range aliases {
+				if taken, err := nameTaken(ctx, tx, g.TagKind, a, g.ID); err != nil || taken {
+					return errors.Join(err, ErrGroup)
+				}
+			}
 			// The old kind's names keep pointing here, so automatic collection
 			// that still finds this name as the old kind lands on this tag
 			// instead of recreating it. The aliases also apply in the new kind.

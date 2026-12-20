@@ -394,3 +394,45 @@ func TestViewersSeeOnlyVisibleOriginals(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A kind change whose alias is another tag's name or alias in the new kind
+// is refused, so the screen and collection never pick different tags.
+func TestKindChangeRefusesAliasCollision(t *testing.T) {
+	s := tagSetup(t)
+	ctx := context.Background()
+	first, _ := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "original", Name: "A-first"})
+	if err := s.SetAliases(ctx, first.ID, []string{"Z-last"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "content", Name: "Z-last"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveGroup(ctx, Group{ID: first.ID, Name: "A-first", TagKind: "content"}); !errors.Is(err, ErrGroup) {
+		t.Fatal("collision accepted", err)
+	}
+	other, _ := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "content", Name: "別のタグ"})
+	if err := s.SetAliases(ctx, other.ID, []string{"Y-alias"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAliases(ctx, first.ID, []string{"Y-alias"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveGroup(ctx, Group{ID: first.ID, Name: "A-first", TagKind: "content"}); !errors.Is(err, ErrGroup) {
+		t.Fatal("alias collision accepted", err)
+	}
+	// Without a collision the change goes through and the names resolve to it.
+	if err := s.SetAliases(ctx, first.ID, []string{"固有の別名"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveGroup(ctx, Group{ID: first.ID, Name: "A-first", TagKind: "content"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"A-first", "固有の別名"} {
+		if id, _ := findTag(ctx, s.DB, "content", name); id != first.ID {
+			t.Fatalf("%s: %q", name, id)
+		}
+	}
+	if id, _ := findTag(ctx, s.DB, "content", "Z-last"); id == first.ID {
+		t.Fatal("collision resolved to the changed tag")
+	}
+}
