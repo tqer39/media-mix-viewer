@@ -128,3 +128,75 @@ it("resumes at the acknowledged byte and links the completed book", async () => 
     render(null, el);
   }
 });
+
+it("asks before any route change while a file is being sent, and only then", async () => {
+  const { useRoute } = await import("../router");
+  function Screen() {
+    const route = useRoute();
+    return <p class="route">{route.name}</p>;
+  }
+  history.replaceState(null, "", "#/admin");
+  const el = document.createElement("div");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  let begun: (r: { id: string; offset: number }) => void = () => {};
+  const api = {
+    begin: () =>
+      new Promise<{ id: string; offset: number }>((resolve) => {
+        begun = resolve;
+      }),
+    append: async () => ({ id: "u", offset: 1, bookId: "b" }),
+    cancel: async () => "",
+  };
+  vi.stubGlobal("crypto", { subtle: { digest: async () => new ArrayBuffer(32) } });
+  render(
+    <>
+      <Screen />
+      <Upload
+        api={api}
+        serverId="self"
+        mounts={[{ id: "extra", name: "Books", enabled: true, writable: true, freeBytes: null }]}
+      />
+    </>,
+    el,
+  );
+  const go = async (hash: string) => {
+    const oldURL = location.href;
+    history.pushState(null, "", hash);
+    dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: location.href }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+  try {
+    const select = el.querySelector("select") as HTMLSelectElement;
+    select.value = "extra";
+    select.dispatchEvent(new Event("change"));
+    const input = el.querySelector("input") as HTMLInputElement;
+    const file = {
+      name: "demo.zip",
+      size: 1,
+      slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }),
+    };
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(el.querySelector("button")?.disabled).toBe(false));
+    el.querySelector("button")?.click();
+    await vi.waitFor(() => expect(el.textContent).toContain("ファイルを照合中"));
+    // Back button or any link: refused, and the screen and URL stay on 管理.
+    await go("#/settings");
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(el.querySelector(".route")?.textContent).toBe("admin");
+    expect(location.hash).toBe("#/admin");
+    // Another part of 管理 is not leaving.
+    await go("#/admin?server=self&focus=mounts");
+    expect(confirm).toHaveBeenCalledOnce();
+    begun({ id: "u", offset: 0 });
+    await vi.waitFor(() => expect(el.textContent).toContain("取り込みました"));
+    // Finished: no more questions.
+    await go("#/settings");
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(el.querySelector(".route")?.textContent).toBe("settings");
+  } finally {
+    render(null, el);
+    confirm.mockRestore();
+    history.replaceState(null, "", "#/");
+  }
+});

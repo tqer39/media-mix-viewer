@@ -87,26 +87,3 @@ it("closes the list when pressed again or when a link is followed", () => {
     throw e;
   }
 });
-
-it("asks before leaving while a manga file is being sent", () => {
-  const upload = document.createElement("div");
-  upload.className = "upload";
-  upload.innerHTML = '<input type="file" disabled>';
-  document.body.append(upload);
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-  try {
-    render(<Nav route={{ name: "admin" }} />, root);
-    const link = root.querySelector<HTMLAnchorElement>('a[href="#/settings"]') as HTMLAnchorElement;
-    const event = new MouseEvent("click", { cancelable: true, bubbles: true });
-    link.dispatchEvent(event);
-    expect(confirm).toHaveBeenCalledOnce();
-    expect(event.defaultPrevented).toBe(true);
-    upload.remove();
-    const again = new MouseEvent("click", { cancelable: true, bubbles: true });
-    link.dispatchEvent(again);
-    expect(again.defaultPrevented).toBe(false);
-  } finally {
-    upload.remove();
-    confirm.mockRestore();
-  }
-});

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiError, type Mount, type UploadApi } from "../api/types";
-import { href } from "../router";
+import { guardLeaving, href } from "../router";
 
 const chunk = 4 * 1024 * 1024;
 export function uploadProblem(e: unknown) {
@@ -54,6 +54,24 @@ export function Upload({
     },
     [],
   );
+  // While a file is actually being read or sent, leaving 管理 (any link, the
+  // browser's back button, or closing the page) would interrupt it: ask first.
+  useEffect(() => {
+    if (!busy) return;
+    const unload = (e: Event) => e.preventDefault();
+    addEventListener("beforeunload", unload);
+    const release = guardLeaving(
+      (next) =>
+        next.name === "admin" ||
+        window.confirm(
+          "漫画を送信中です。移動すると送信を中断します（同じ置き場とファイルを選ぶと続きから送信できます）。移動しますか？",
+        ),
+    );
+    return () => {
+      release();
+      removeEventListener("beforeunload", unload);
+    };
+  }, [busy]);
   const unavailable = mount !== "" && !mounts.some((m) => m.id === mount);
   useEffect(() => {
     if (!unavailable) return;

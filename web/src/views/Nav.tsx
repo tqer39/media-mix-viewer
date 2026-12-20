@@ -16,23 +16,6 @@ function closeMediaList() {
   dockRequests.dispatchEvent(new Event("closeCatalog"));
 }
 
-/**
- * Leaving 管理 unmounts its import form, which stops a transfer in progress.
- * Ask first; the transfer can be resumed later with the same file.
- */
-function confirmLeave(e: MouseEvent) {
-  if (
-    document.querySelector(".upload input[type=file]:disabled") &&
-    !window.confirm(
-      "漫画を送信中です。移動すると送信を中断します（同じ置き場とファイルを選ぶと続きから送信できます）。移動しますか？",
-    )
-  ) {
-    e.preventDefault();
-    return;
-  }
-  closeMediaList();
-}
-
 /** The dock reports whether its list is open, so the menu can show where the user is. */
 export function reportMediaList(open: boolean) {
   dockRequests.dispatchEvent(new CustomEvent("catalogShown", { detail: open }));
@@ -82,7 +65,7 @@ export function Nav({ route }: { route: Route }) {
     <a
       class={`nav-item ${extra}`}
       href={href({ name: to })}
-      onClick={confirmLeave}
+      onClick={closeMediaList}
       aria-current={!media && section === to ? "page" : undefined}
     >
       {label}
@@ -91,7 +74,7 @@ export function Nav({ route }: { route: Route }) {
   const more = section === "more" || section === "admin" || section === "settings";
   return (
     <nav class="app-nav" aria-label="メニュー">
-      <a class="nav-brand wide-only" href={href({ name: "home" })} onClick={confirmLeave}>
+      <a class="nav-brand wide-only" href={href({ name: "home" })} onClick={closeMediaList}>
         media-mix-viewer
       </a>
       {link("home", "ホーム")}
@@ -99,7 +82,7 @@ export function Nav({ route }: { route: Route }) {
       <a
         class="nav-item"
         href={href({ name: "tags" })}
-        onClick={confirmLeave}
+        onClick={closeMediaList}
         aria-current={!media && section === "tags" ? "page" : undefined}
       >
         <span class="wide-only">タグ・コレクション</span>
@@ -128,7 +111,7 @@ export function Nav({ route }: { route: Route }) {
       <a
         class="nav-item narrow-only"
         href={href({ name: "more" })}
-        onClick={confirmLeave}
+        onClick={closeMediaList}
         aria-current={!media && more ? "page" : undefined}
       >
         その他

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { connectionError, secureConnection, tokenValue } from "../connection";
 import { href } from "../router";
-import { type ServerConfig, saveServers } from "../servers";
+import { loadServers, type ServerConfig, saveServers, serversChanged } from "../servers";
 import { clearConflict, reportConflict } from "./StorageNotice";
 
 /**
@@ -12,11 +12,24 @@ import { clearConflict, reportConflict } from "./StorageNotice";
  */
 // What was typed into each form survives the screen being rebuilt, for example
 // when another rejected connection is saved first.
-const drafts = new Map<string, string>();
+// A draft belongs to one endpoint and stored credential: if another tab changes
+// this connection's URL or token (or removes it), the draft is dropped so it can
+// never be sent to a different server.
+const drafts = new Map<string, { owner: string; value: string }>();
+const owner = (s: ServerConfig) => JSON.stringify([s.baseUrl, s.token]);
+globalThis.addEventListener?.(serversChanged, () => {
+  const current = new Map(loadServers().map((s) => [s.id, owner(s)]));
+  for (const [id, draft] of drafts) if (current.get(id) !== draft.owner) drafts.delete(id);
+});
+function draftFor(server: ServerConfig) {
+  const draft = drafts.get(server.id);
+  if (draft && draft.owner !== owner(server)) drafts.delete(server.id);
+  return draft?.owner === owner(server) ? draft.value : "";
+}
 
 export function Connect(props: { server: ServerConfig; servers: ServerConfig[]; alone: boolean }) {
   const { server, servers } = props;
-  const [token, setToken] = useState(() => drafts.get(server.id) ?? "");
+  const [token, setToken] = useState(() => draftFor(server));
   const [busy, setBusy] = useState(false);
   const [failure, fail] = useState(
     server.token ? "保存されているトークンでは接続できません。" : "",
@@ -81,7 +94,7 @@ export function Connect(props: { server: ServerConfig; servers: ServerConfig[]; 
         readOnly={busy}
         onInput={(e) => {
           setToken(e.currentTarget.value);
-          drafts.set(server.id, e.currentTarget.value);
+          drafts.set(server.id, { owner: owner(server), value: e.currentTarget.value });
           fail("");
         }}
       />

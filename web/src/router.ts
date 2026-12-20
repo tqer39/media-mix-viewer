@@ -73,10 +73,35 @@ export function href(route: Route): string {
   }
 }
 
+// A screen doing work that leaving would interrupt can veto a route change, from
+// any link, the menu or the browser's back and forward buttons alike.
+type LeaveGuard = (next: Route) => boolean;
+const guards = new Set<LeaveGuard>();
+export function guardLeaving(guard: LeaveGuard): () => void {
+  guards.add(guard);
+  return () => guards.delete(guard);
+}
+// Every useRoute sees the same hashchange; ask once and remember the answer.
+const decisions = new WeakMap<Event, boolean>();
+function allowed(event: Event): boolean {
+  let ok = decisions.get(event);
+  if (ok === undefined) {
+    const next = parseRoute(location.hash);
+    ok = [...guards].every((guard) => guard(next));
+    decisions.set(event, ok);
+    // Stay where we were; the screen below is never left, so nothing is lost.
+    if (!ok && event instanceof HashChangeEvent)
+      history.replaceState(history.state, "", event.oldURL);
+  }
+  return ok;
+}
+
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   useEffect(() => {
-    const on = () => setRoute(parseRoute(location.hash));
+    const on = (event: Event) => {
+      if (allowed(event)) setRoute(parseRoute(location.hash));
+    };
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);

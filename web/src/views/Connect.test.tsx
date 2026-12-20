@@ -155,3 +155,30 @@ it("reloads the continue shelf too when retrying after a network failure", async
     expect(urls.filter((u) => u.includes("/continue")).length).toBeGreaterThan(before),
   );
 });
+
+it("drops a typed token when another tab points the connection elsewhere", async () => {
+  const other = { ...DEFAULT_SERVER, id: "other", name: "Other", baseUrl: "/o" };
+  saveServers([DEFAULT_SERVER, other]);
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
+  render(<Home />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll("form.connect")).toHaveLength(2));
+  const typed = root.querySelectorAll<HTMLInputElement>("form.connect input")[1];
+  if (!typed) throw Error("form");
+  typed.value = "meant-for-o";
+  typed.dispatchEvent(new Event("input", { bubbles: true }));
+  // Another tab moves the same connection ID to a different server.
+  const moved = [DEFAULT_SERVER, { ...other, baseUrl: "/elsewhere" }];
+  localStorage.setItem("mmv.servers", JSON.stringify(moved));
+  dispatchEvent(new StorageEvent("storage", { key: "mmv.servers" }));
+  render(null, root);
+  render(<Home />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll("form.connect")).toHaveLength(2));
+  expect(root.querySelectorAll<HTMLInputElement>("form.connect input")[1]?.value).toBe("");
+  // Moving it back does not bring the old draft back either.
+  localStorage.setItem("mmv.servers", JSON.stringify([DEFAULT_SERVER, other]));
+  dispatchEvent(new StorageEvent("storage", { key: "mmv.servers" }));
+  render(null, root);
+  render(<Home />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll("form.connect")).toHaveLength(2));
+  expect(root.querySelectorAll<HTMLInputElement>("form.connect input")[1]?.value).toBe("");
+});
