@@ -8,7 +8,7 @@ import (
 
 func (s *Server) groupRoutes(api *http.ServeMux) {
 	api.HandleFunc("GET /api/v1/groups", func(w http.ResponseWriter, r *http.Request) {
-		v, err := s.Store.Groups(r.Context())
+		v, err := s.Store.Groups(r.Context(), s.admin(r))
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -20,7 +20,11 @@ func (s *Server) groupRoutes(api *http.ServeMux) {
 		if !ok {
 			return
 		}
-		v, total, err := s.Store.GroupBooks(r.Context(), r.PathValue("groupId"), win)
+		f, ok := s.filterOf(w, r)
+		if !ok {
+			return
+		}
+		v, total, err := s.Store.GroupBooks(r.Context(), r.PathValue("groupId"), f, win)
 		if err != nil {
 			s.fail(w, err)
 			return

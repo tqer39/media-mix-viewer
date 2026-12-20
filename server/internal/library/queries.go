@@ -8,21 +8,24 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
+	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
 )
 
 // The JSON shapes below follow api/openapi.yaml.
 
 type SeriesSummary struct {
-	MountName   string `json:"mountName,omitempty"`
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	BookCount   int    `json:"bookCount"`
-	CoverBookID string `json:"coverBookId"`
+	MountName   string    `json:"mountName,omitempty"`
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	BookCount   int       `json:"bookCount"`
+	CoverBookID string    `json:"coverBookId"`
+	Meta        *WorkMeta `json:"meta,omitempty"`
 }
 
 type Progress struct {
@@ -39,12 +42,14 @@ type BookSummary struct {
 	SeriesTitle string    `json:"seriesTitle"`
 	PageCount   int       `json:"pageCount"`
 	Progress    *Progress `json:"progress"`
+	Meta        *WorkMeta `json:"meta,omitempty"`
 }
 
 type SeriesDetail struct {
 	ID    string        `json:"id"`
 	Title string        `json:"title"`
 	Books []BookSummary `json:"books"`
+	Meta  *WorkMeta     `json:"meta,omitempty"`
 }
 
 type Page struct {
@@ -75,54 +80,20 @@ type Store struct {
 	DB    *sql.DB
 	Extra []config.Mount
 	Root  string // filesystem path of RootLibrary
+	// Layouts gives folder levels a meaning for automatic metadata.
+	Layouts metadata.Layouts
+
+	metaMu sync.Mutex
 }
 
-// visible_series covers exactly the configured, enabled mounts (ConfigureMounts).
-const seriesWithBooks = ` FROM visible_series s
-	WHERE EXISTS(SELECT 1 FROM visible_books b WHERE b.series_id = s.id)`
-
-// ListSeries returns one window of the series that have visible books, ordered by
-// title and then ID so that pages of an unchanged library never overlap, and the
-// number of such series.
+// ListSeries returns one window of the series that have visible books, by
+// display title and then ID, and the number of such series.
 func (s *Store) ListSeries(ctx context.Context, w Window) ([]SeriesSummary, int, error) {
-	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var total int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*)`+seriesWithBooks).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	limit, offset := w.sql()
-	// Window first, so the per-series count and cover run only for the rows returned.
-	rows, err := tx.QueryContext(ctx, `
-		SELECT v.root, v.id, v.title,
-		  (SELECT COUNT(*) FROM visible_books b WHERE b.series_id = v.id),
-		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = v.id ORDER BY b2.rel_path LIMIT 1)
-		FROM (SELECT s.root, s.id, s.title`+seriesWithBooks+` ORDER BY s.title, s.id LIMIT ? OFFSET ?) v
-		ORDER BY v.title, v.id`, limit, offset)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	out := []SeriesSummary{}
-	for rows.Next() {
-		var x SeriesSummary
-		var root string
-		if err := rows.Scan(&root, &x.ID, &x.Title, &x.BookCount, &x.CoverBookID); err != nil {
-			return nil, 0, err
-		}
-		if m, ok := s.Mount(root); ok && len(s.Extra) > 0 {
-			x.MountName = m.Name
-		}
-		out = append(out, x)
-	}
-	return out, total, rows.Err()
+	return s.SearchSeries(ctx, Filter{}, w)
 }
 
 const bookSummarySelect = `
-	SELECT b.id, b.title, s.id, s.title, b.page_count, p.page, p.completed, p.updated_at, EXISTS(SELECT 1 FROM visible_links WHERE source=b.id)
+	SELECT b.id, b.title, s.id, public_name(s.title), b.page_count, p.page, p.completed, p.updated_at, EXISTS(SELECT 1 FROM visible_links WHERE source=b.id)
 	FROM visible_books b JOIN visible_series s ON s.id = b.series_id
 	LEFT JOIN progress p ON p.book_id = b.id`
 
@@ -142,7 +113,7 @@ func scanBookSummary(sc interface{ Scan(...any) error }) (BookSummary, error) {
 
 func (s *Store) GetSeries(ctx context.Context, id string) (SeriesDetail, error) {
 	d := SeriesDetail{Books: []BookSummary{}}
-	err := s.DB.QueryRowContext(ctx, `SELECT id, title FROM visible_series WHERE id = ?`, id).Scan(&d.ID, &d.Title)
+	err := s.DB.QueryRowContext(ctx, `SELECT id, public_name(title) FROM visible_series WHERE id = ?`, id).Scan(&d.ID, &d.Title)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	} else if err != nil {
@@ -164,7 +135,12 @@ func (s *Store) GetSeries(ctx context.Context, id string) (SeriesDetail, error) 
 		return d, err
 	}
 	sortBooks(d.Books)
-	return d, nil
+	meta, err := s.loadMeta(ctx, map[string]string{d.ID: d.Title})
+	if err != nil {
+		return d, err
+	}
+	d.Meta = meta[d.ID]
+	return d, s.withMeta(ctx, d.Books)
 }
 
 func sortBooks(books []BookSummary) {
@@ -184,7 +160,11 @@ func (s *Store) GetBook(ctx context.Context, id string) (BookDetail, error) {
 	} else if err != nil {
 		return d, err
 	}
-	d.BookSummary = b
+	one := []BookSummary{b}
+	if err := s.withMeta(ctx, one); err != nil {
+		return d, err
+	}
+	d.BookSummary = one[0]
 	d.Pages = make([]Page, 0, b.PageCount)
 	rows, err := s.DB.QueryContext(ctx, `SELECT idx, width, height FROM pages WHERE book_id = ? ORDER BY idx`, id)
 	if err != nil {
@@ -352,5 +332,18 @@ func (s *Store) ListContinue(ctx context.Context, limit int) ([]ContinueItem, er
 		}
 		out = append(out, ContinueItem{Book: b, Progress: *b.Progress})
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	books := make([]BookSummary, len(out))
+	for i := range out {
+		books[i] = out[i].Book
+	}
+	if err := s.withMeta(ctx, books); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Book = books[i]
+	}
+	return out, nil
 }

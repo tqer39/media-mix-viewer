@@ -31,10 +31,12 @@ type Track struct {
 	Mime string `json:"mime"`
 }
 type Work struct {
-	Linked                 bool    `json:"linked"`
-	ID                     string  `json:"id"`
-	Title                  string  `json:"title"`
-	Tracks                 []Track `json:"tracks"`
+	Linked bool    `json:"linked"`
+	ID     string  `json:"id"`
+	Title  string  `json:"title"`
+	Tracks []Track `json:"tracks"`
+	// Meta is derived from the work folder's own name only.
+	Meta                   *WorkMeta `json:"meta,omitempty"`
 	root, folder, identity string
 }
 
@@ -220,13 +222,27 @@ func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
 		w.Title = publicPlaybackTitle(w.folder)
 		out = append(out, w)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Title == out[j].Title {
 			return out[i].ID < out[j].ID
 		}
 		return out[i].Title < out[j].Title
 	})
-	return out, rows.Err()
+	fallback := make(map[string]string, len(out))
+	for _, w := range out {
+		fallback[w.ID] = w.Title
+	}
+	meta, err := s.loadMeta(ctx, fallback)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Meta = meta[out[i].ID]
+	}
+	return out, nil
 }
 
 func (s *Store) OpenTrack(w Work, t Track) (*os.File, error) {

@@ -4,7 +4,10 @@ import {
   ApiError,
   type BookDetail,
   type BookSettings,
+  type ComicInfoJob,
   type ContinueItem,
+  filterQuery,
+  type ListFilter,
   type ListWindow,
   type Mount,
   type Paged,
@@ -19,6 +22,8 @@ import {
   type SeriesDetail,
   type SeriesSummary,
   type UploadApi,
+  type WorkMeta,
+  type WorkMetaEdit,
 } from "./types";
 
 type Path = keyof paths;
@@ -76,11 +81,14 @@ export class HttpClient implements ApiClient {
     path: Path,
     params: Record<string, string>,
     window?: ListWindow,
+    filter?: ListFilter,
   ): Promise<Paged<T>> {
-    const query = window
-      ? `?${new URLSearchParams({ offset: String(window.offset), limit: String(window.limit) })}`
-      : "";
-    const res = await this.request(path, params, {}, query);
+    const query = new URLSearchParams(filterQuery(filter));
+    if (window) {
+      query.set("offset", String(window.offset));
+      query.set("limit", String(window.limit));
+    }
+    const res = await this.request(path, params, {}, query.size ? `?${query}` : "");
     return pageOf((await res.json()) as T[], res.headers.get("X-Total-Count"), window);
   }
 
@@ -179,8 +187,46 @@ export class HttpClient implements ApiClient {
     );
     return response.json();
   }
-  listSeries(window?: ListWindow) {
-    return this.page<SeriesSummary>("/api/v1/series", {}, window);
+  listSeries(window?: ListWindow, filter?: ListFilter) {
+    return this.page<SeriesSummary>("/api/v1/series", {}, window, filter);
+  }
+  /** Without a window the first 500 matching books are returned. */
+  searchBooks(filter: ListFilter, window?: ListWindow) {
+    return this.page<components["schemas"]["BookSummary"]>("/api/v1/books", {}, window, filter);
+  }
+  async listPeople(role: "author" | "circle"): Promise<components["schemas"]["Person"][]> {
+    return (
+      await this.request("/api/v1/people", {}, {}, `?${new URLSearchParams({ role })}`)
+    ).json();
+  }
+  workMemberships(workId: string) {
+    return this.json<components["schemas"]["Membership"][]>("/api/v1/works/{workId}/groups", {
+      workId,
+    });
+  }
+  async editWorkMetadata(workId: string, edit: WorkMetaEdit): Promise<WorkMeta> {
+    const res = await this.request(
+      "/api/v1/admin/works/{workId}/metadata",
+      { workId },
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(edit),
+      },
+    );
+    return res.json();
+  }
+  comicInfoJob() {
+    return this.json<ComicInfoJob>("/api/v1/admin/metadata/comicinfo");
+  }
+  async controlComicInfoJob(start: boolean) {
+    await this.request(
+      "/api/v1/admin/metadata/comicinfo",
+      {},
+      { method: start ? "POST" : "DELETE" },
+      "",
+      start ? 409 : undefined,
+    );
   }
   getSeries(id: string) {
     return this.json<SeriesDetail>("/api/v1/series/{seriesId}", { seriesId: id });
@@ -274,11 +320,13 @@ export class HttpClient implements ApiClient {
       bookId,
     });
   }
-  groupBooks(groupId: string, window?: ListWindow) {
+  /** The books of a tag or collection, searched and sorted like the library list. */
+  groupBooks(groupId: string, window?: ListWindow, filter?: ListFilter) {
     return this.page<components["schemas"]["BookSummary"]>(
       "/api/v1/groups/{groupId}/books",
       { groupId },
       window,
+      filter,
     );
   }
   async saveGroup(input: components["schemas"]["GroupInput"], groupId?: string) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { ContinueItem } from "../api/types";
+import type { BookSummary, ContinueItem, Paged, SeriesSummary } from "../api/types";
 import {
   listPosition,
   listState,
@@ -19,6 +19,7 @@ import { Groups } from "./Groups";
 import { ListTools } from "./ListTools";
 import { Pager } from "./Pager";
 import { useLinkData, useLinkRevision } from "./pairs";
+import { Byline, FilterBar, filterFromParams, narrows } from "./Search";
 
 interface ContinueEntry {
   server: ServerConfig;
@@ -66,8 +67,13 @@ function ServerSeries(props: {
   const { server, params } = props;
   const client = clientFor(server);
   const { size, page, group } = listState(params, server.id);
+  // Search and sort apply to every server; a search lists books instead of series.
+  const filter = filterFromParams(params);
+  // With a tag or collection chosen, the search and sort apply to its books
+  // (listed by Groups); otherwise a search lists matching books.
+  const byBook = narrows(filter) && !group && client instanceof HttpClient;
   const section = useRef<HTMLElement>(null);
-  const want = JSON.stringify([page, size, group]);
+  const want = JSON.stringify([page, size, group, filter]);
   // Keep the previous page on screen while the next one loads, so the layout
   // does not collapse; this component never changes server. A filtered view
   // lists the group instead (in Groups), so the series are not fetched.
@@ -77,7 +83,9 @@ function ServerSeries(props: {
     async () => {
       try {
         const window = { offset: (page - 1) * size, limit: size };
-        return { want, page: group ? undefined : await client.listSeries(window) };
+        if (byBook && client instanceof HttpClient)
+          return { want, page: undefined, books: await client.searchBooks(filter, window) };
+        return { want, page: group ? undefined : await client.listSeries(window, filter) };
       } catch (error) {
         return { want, page: undefined, error: error ?? new Error("failed") };
       }
@@ -85,11 +93,13 @@ function ServerSeries(props: {
     [server.id, want],
     true,
   );
-  const data = state.data?.page;
+  const books: Paged<BookSummary> | undefined = state.data?.books;
+  const data: Paged<SeriesSummary | BookSummary> | undefined = state.data?.page ?? books;
   const failure = state.data?.error;
   const total = data?.total ?? 0;
   const [groupTotal, setGroupTotal] = useState<{ want: string; total: number }>();
-  const settled = group ? groupTotal?.want === want : !state.loading && state.data?.want === want;
+  const grouped = group && !byBook;
+  const settled = grouped ? groupTotal?.want === want : !state.loading && state.data?.want === want;
   useEffect(() => {
     if (settled) props.onSettled(server.id, props.listKey);
   }, [settled, props.listKey]);
@@ -111,7 +121,7 @@ function ServerSeries(props: {
   );
   const tools = <ListTools size={size} onSize={(n) => go((p) => withPageSize(p, n))} />;
   // The heading shows how many works the current view holds (all, or the filter).
-  const shown = group ? (groupTotal?.want === want ? groupTotal.total : undefined) : data?.total;
+  const shown = grouped ? (groupTotal?.want === want ? groupTotal.total : undefined) : data?.total;
   return (
     <section ref={section}>
       <h2>
@@ -119,13 +129,14 @@ function ServerSeries(props: {
         {shown !== undefined && <span class="list-count">{shown.toLocaleString()} 件</span>}
       </h2>
       {!(client instanceof HttpClient) && tools}
-      {state.data && !failure && client instanceof HttpClient && (
+      {state.data && !failure && !byBook && client instanceof HttpClient && (
         <Groups
           client={client}
           serverId={server.id}
           selected={group}
           onSelect={(id, replace) => go((p) => withList(p, server.id, { group: id }), replace)}
           tools={tools}
+          filter={filter}
           list={{
             page,
             size,
@@ -134,22 +145,41 @@ function ServerSeries(props: {
           }}
         />
       )}
-      {!group && (
+      {byBook && tools}
+      {(!group || byBook) && (
         <>
           {state.loading && !data && <p class="muted">読み込み中…</p>}
           {failure !== undefined && <ErrorNote error={failure} />}
-          {data && total === 0 && <p class="muted">作品がありません。</p>}
+          {data && total === 0 && (
+            <p class="muted">{byBook ? "見つかりませんでした。" : "作品がありません。"}</p>
+          )}
           {data && total > 0 && pager("ページ（上）", false)}
           <ul class="grid" aria-busy={state.loading}>
-            {data?.items.map((s) => (
+            {books?.items.map((b) => (
+              <li key={b.id}>
+                <a href={href({ name: "book", serverId: server.id, bookId: b.id })} class="card">
+                  <Thumb client={client} serverId={server.id} bookId={b.id} alt="" />
+                  <span class="card-title">
+                    {b.meta?.title ?? b.title}
+                    {b.linked && <LinkMark />}
+                  </span>
+                  <span class="card-sub">
+                    <Byline meta={b.meta} limit={2} link={false} />
+                  </span>
+                </a>
+              </li>
+            ))}
+            {state.data?.page?.items.map((s) => (
               <li key={s.id}>
                 <a
                   href={href({ name: "series", serverId: server.id, seriesId: s.id })}
                   class="card"
                 >
                   <Thumb client={client} serverId={server.id} bookId={s.coverBookId} alt="" />
-                  <span class="card-title">{s.title}</span>
+                  <span class="card-title">{s.meta?.title ?? s.title}</span>
                   <span class="card-sub">
+                    <Byline meta={s.meta} limit={2} link={false} />
+                    {s.meta && s.meta.authors.length + s.meta.circles.length > 0 && " · "}
                     {s.mountName && `${s.mountName} · `}
                     {s.bookCount} 冊
                   </span>
@@ -245,7 +275,7 @@ export function Home(props: { params?: ListParams }) {
                   />
                   <span class="card-title">{item.book.seriesTitle}</span>
                   <span class="card-sub">
-                    {item.book.title}
+                    {item.book.meta?.title ?? item.book.title}
                     {item.book.linked && <LinkMark />} · {item.progress.page + 1}/
                     {item.book.pageCount}
                   </span>
@@ -254,6 +284,13 @@ export function Home(props: { params?: ListParams }) {
             ))}
           </ul>
         </section>
+      )}
+      {servers.length > 0 && (
+        <FilterBar
+          key={JSON.stringify(filterFromParams(params))}
+          servers={servers}
+          params={params}
+        />
       )}
       {servers.map((s) => (
         <ServerSeries

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { Segment } from "../api/types";
+import type { Segment, WorkMeta } from "../api/types";
 import { listHref } from "../listing";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
@@ -8,6 +8,8 @@ import { clientFor, findServer } from "../servers";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
 import { Links } from "./Links";
+import { MetaEditor } from "./MetaPanel";
+import { Byline } from "./Search";
 import { SegmentEditor } from "./SegmentEditor";
 
 /** Book detail: cover, how far it has been read, and its segments. */
@@ -20,6 +22,10 @@ export function Book(props: { serverId: string; bookId: string }) {
     [props.serverId, props.bookId],
   );
   const [segments, setSegments] = useState<Segment[]>([]);
+  // A correction belongs to one book on one server; the view is reused across both.
+  const workKey = JSON.stringify([props.serverId, props.bookId]);
+  const [edited, setEdited] = useState<{ key: string; meta: WorkMeta }>();
+  const meta = edited?.key === workKey ? edited.meta : undefined;
   useEffect(() => {
     if (state.data) setSegments(state.data.segments);
   }, [state.data]);
@@ -39,8 +45,13 @@ export function Book(props: { serverId: string; bookId: string }) {
         ) : (
           <a href={listHref()}>← 戻る</a>
         )}
-        <h1>{book?.title ?? ""}</h1>
+        <h1>{(meta ?? book?.meta)?.title ?? book?.title ?? ""}</h1>
       </header>
+      {book && (
+        <p>
+          <Byline meta={meta ?? book.meta} />
+        </p>
+      )}
       {state.loading && <p class="muted">読み込み中…</p>}
       {state.error !== undefined && <ErrorNote error={state.error} />}
       {book && client && (
@@ -63,6 +74,15 @@ export function Book(props: { serverId: string; bookId: string }) {
                   見開きを確認・修正する
                 </a>
               </p>
+              {client instanceof HttpClient && (
+                <MetaEditor
+                  key={JSON.stringify([props.serverId, book.id])}
+                  client={client}
+                  workId={book.id}
+                  meta={meta ?? book.meta}
+                  onChange={(m) => setEdited({ key: workKey, meta: m })}
+                />
+              )}
             </div>
           </section>
           {server && <Links key={book.id} server={server} id={book.id} />}

@@ -357,3 +357,71 @@ it("does not treat the previous group's 404 as the next group's", async () => {
   expect(count("/api/v1/groups/b/books?")).toBe(1);
   expect(groupLists()).toBe(lists);
 });
+
+// With a tag chosen, sort and search apply to its books in the same request,
+// and the heading counts the combined result. All names are invented.
+it("sorts and searches inside a chosen tag", async () => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    urls.push(url);
+    if (url === "/api/v1/groups") return Response.json([{ id: "g", kind: "tag", name: "T" }]);
+    if (url.startsWith("/api/v1/groups/g/books?")) {
+      const q = new URLSearchParams(url.split("?")[1]);
+      const n = q.get("q") ? 2 : 7;
+      const items = Array.from({ length: n }, (_, i) => ({
+        id: `b${i}`,
+        title: `Vol ${i}`,
+        seriesTitle: "S",
+        pageCount: 1,
+      }));
+      return Response.json(items, { headers: { "X-Total-Count": String(n) } });
+    }
+    if (url.endsWith("/scan")) return Response.json({ admin: false });
+    return Response.json([]);
+  });
+  location.hash = "#/?size=48&group.self=g";
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(root.querySelector(".list-count")?.textContent).toBe("7 件"));
+  const sort = root.querySelector('select[aria-label="並び替え"]') as HTMLSelectElement;
+  sort.value = "author:desc";
+  sort.dispatchEvent(new Event("change"));
+  await vi.waitFor(() =>
+    expect(urls).toContain("/api/v1/groups/g/books?sort=author&order=desc&offset=0&limit=48"),
+  );
+  await vi.waitFor(() => expect(root.querySelector(".list-count")?.textContent).toBe("7 件"));
+  expect(location.hash).toContain("group.self=g");
+
+  const box = root.querySelector('input[type="search"]') as HTMLInputElement;
+  box.value = "Vol";
+  box.dispatchEvent(new Event("input"));
+  await new Promise((r) => setTimeout(r));
+  root.querySelector("form")?.dispatchEvent(new Event("submit"));
+  await vi.waitFor(() => expect(root.querySelector(".list-count")?.textContent).toBe("2 件"));
+  // The tag stays chosen and no search outside it is made.
+  expect(urls.some((u) => u.startsWith("/api/v1/books?"))).toBe(false);
+  expect((root.querySelector(".groups select") as HTMLSelectElement).value).toBe("g");
+});
+
+// Reordering a collection needs the whole list: up and down are off while
+// a search or an author or circle narrows it. All names are invented.
+it("does not reorder a collection while it is narrowed", async () => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    urls.push(url);
+    if (url === "/api/v1/groups")
+      return Response.json([{ id: "c", kind: "collection", name: "棚" }]);
+    if (url.startsWith("/api/v1/groups/c/books?")) {
+      const items = ["A1", "A2"].map((t) => ({ id: t, title: t, seriesTitle: "S", pageCount: 1 }));
+      return Response.json(items, { headers: { "X-Total-Count": "2" } });
+    }
+    if (url.endsWith("/scan")) return Response.json({ admin: true });
+    return Response.json([]);
+  });
+  location.hash = "#/?size=48&group.self=c&author=A";
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll(".groups ol li")).toHaveLength(2));
+  const buttons = (label: string) =>
+    [...root.querySelectorAll(".groups ol button")].filter((b) => b.textContent === label);
+  expect(buttons("上へ").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+  expect(buttons("下へ").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+  expect(buttons("外す").some((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
+  expect(root.textContent).toContain("絞り込みを解除してから並べ替えてください");
+});

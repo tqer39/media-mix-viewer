@@ -583,6 +583,8 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 			return uploadFailure(409, "cannot publish")
 		}
 		u.BookID = library.ID("book", id, u.target)
+		// Give the new book its title, people and tags before reporting it.
+		s.RefreshMetadata(context.WithoutCancel(ctx))
 	}
 	u.Offset += int64(len(data))
 	if final {
