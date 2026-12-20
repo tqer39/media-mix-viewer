@@ -332,6 +332,11 @@ func (s *Store) EditMember(ctx context.Context, id string, m MemberEdit) error {
 			_, err = tx.ExecContext(ctx, "DELETE FROM tag_suppressions WHERE work_id=? AND group_id=?", m.BookID, id)
 		}
 	case "remove":
+		if kind == "tag" {
+			if err := s.reopenRemovedTag(ctx, tx, m.BookID, m.SegmentID, id); err != nil {
+				return err
+			}
+		}
 		_, err = tx.ExecContext(ctx, "DELETE FROM group_members WHERE group_id=? AND book_id=? AND segment_id=?", id, m.BookID, m.SegmentID)
 		if err == nil && whole {
 			_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO tag_suppressions(work_id,group_id) VALUES (?,?)", m.BookID, id)

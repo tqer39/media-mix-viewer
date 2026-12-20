@@ -658,12 +658,53 @@ func (s *Store) reopen(ctx context.Context, tx *sql.Tx, work, segment, key strin
 	return err
 }
 
+// A normal removal also reverses any acceptance for this membership.
+// New terms may have several different keys pointing to the same tag.
+func (s *Store) reopenRemovedTag(ctx context.Context, tx *sql.Tx, work, segment, group string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT value_key,value FROM suggestions WHERE target=? AND segment_id=? AND kind='add_tag'
+ AND source=? AND state='accepted' AND json_extract(value,'$.groupId')=?`, work, segment, sourceDecision, group)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	decisions := map[string]decision{}
+	for rows.Next() {
+		var key, raw string
+		if err := rows.Scan(&key, &raw); err != nil {
+			return err
+		}
+		var d decision
+		if err := json.Unmarshal([]byte(raw), &d); err != nil {
+			return err
+		}
+		decisions[key] = d
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for key, d := range decisions {
+		if err := s.reopen(ctx, tx, work, segment, key, d, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // HideSuggestion stops offering a candidate for this work or segment
 // ("今後出さない"), or offers it again.
 func (s *Store) HideSuggestion(ctx context.Context, work string, a SuggestionAction, hide bool) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := s.checkTarget(ctx, tx, work, a.SegmentID); err != nil {
 			return err
+		}
+		// A stale tab must not replace an acceptance or discard its undo record.
+		var state string
+		err := tx.QueryRowContext(ctx, `SELECT state FROM suggestions WHERE target=? AND segment_id=? AND kind='add_tag' AND source=? AND value_key=?`, work, a.SegmentID, sourceDecision, a.Key).Scan(&state)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if state == "accepted" || (!hide && state != "never") {
+			return ErrSuggestion
 		}
 		group, isNew, err := parseKey(a)
 		if err != nil {

@@ -234,3 +234,50 @@ func TestSuggestionsForSegmentsAndAudio(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSuggestionMembershipTransitions(t *testing.T) {
+	for _, op := range []string{"merge-manual", "remove", "stale-hide", "stale-show"} {
+		t.Run(op, func(t *testing.T) {
+			s, ids := suggestSetup(t)
+			ctx := context.Background()
+			work, tag := ids["a3"], ids["夏"]
+			a := SuggestionAction{Key: "g:" + tag}
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			must(s.AcceptSuggestions(ctx, work, []SuggestionAction{a}))
+			switch op {
+			case "merge-manual":
+				must(s.EditMember(ctx, ids["夜"], MemberEdit{Action: "add", BookID: work}))
+				must(s.MergeTags(ctx, ids["夜"], tag))
+				must(s.UndoSuggestion(ctx, work, a))
+				if !slices.Contains(keys(tagsOf(t, s, work)), "夏") {
+					t.Fatal("undo removed manual membership")
+				}
+			case "remove":
+				must(s.EditMember(ctx, tag, MemberEdit{Action: "remove", BookID: work}))
+				got, err := s.SuggestTags(ctx, work, "")
+				must(err)
+				if find(got.Open, "夏") == nil || len(got.Accepted) != 0 {
+					t.Fatal("removed tag is still suppressed")
+				}
+			default:
+				if err := s.HideSuggestion(ctx, work, a, op == "stale-hide"); !errors.Is(err, ErrSuggestion) {
+					t.Fatalf("stale action: %v", err)
+				}
+				got, err := s.SuggestTags(ctx, work, "")
+				must(err)
+				if find(got.Accepted, "夏") == nil {
+					t.Fatal("lost accepted decision")
+				}
+				must(s.UndoSuggestion(ctx, work, a))
+				if slices.Contains(keys(tagsOf(t, s, work)), "夏") {
+					t.Fatal("could not undo")
+				}
+			}
+		})
+	}
+}

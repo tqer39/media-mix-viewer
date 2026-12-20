@@ -303,7 +303,7 @@ func (s *Store) MergeTags(ctx context.Context, src, dst string) error {
 		}{
 			{`INSERT INTO group_members(group_id,book_id,segment_id,position,origin)
  SELECT ?2,book_id,segment_id,position,origin FROM group_members WHERE group_id=?1 AND true
- ON CONFLICT(group_id,book_id,segment_id) DO UPDATE SET origin=CASE WHEN group_members.origin='auto' THEN excluded.origin ELSE group_members.origin END`, []any{src, dst}},
+ ON CONFLICT(group_id,book_id,segment_id) DO UPDATE SET origin=CASE WHEN excluded.origin='manual' OR group_members.origin='auto' THEN excluded.origin ELSE group_members.origin END`, []any{src, dst}},
 			// Aliases keep their kind, so names collected as the merged tag's
 			// kind (even another kind) resolve to the target. The key
 			// (kind, alias) does not change, so no alias is lost.
