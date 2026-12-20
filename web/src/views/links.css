@@ -1,0 +1,43 @@
+.linkRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0.6rem 0;
+  overflow-wrap: anywhere;
+}
+.linkRow > span:not(.linkCover) {
+  flex: 1;
+  min-width: 6rem;
+}
+.linkRow select,
+.linkRow input[type="search"] {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1;
+}
+.linkCover {
+  width: 42px;
+  display: block;
+}
+.linkPicker {
+  background: #171c24;
+  color: #fff;
+  border: 1px solid #56647a;
+  border-radius: 12px;
+  width: min(92vw, 32rem);
+  max-height: 90dvh;
+  padding: 1rem;
+}
+.linkPicker::backdrop {
+  background: #0009;
+}
+.linkChoices {
+  overflow: auto;
+  max-height: 48dvh;
+}
+.linkChoices label {
+  padding: 0.55rem;
+  cursor: pointer;
+  border-bottom: 1px solid #ffffff26;
+}

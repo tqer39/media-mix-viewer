@@ -46,7 +46,7 @@ func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, pr
 			continue
 		}
 		if issue := issues[m.ID]; issue != nil {
-			errs = append(errs, fmt.Errorf("mount %s: %w: %w", m.ID, ErrUnavailable, issue))
+			errs = append(errs, fmt.Errorf("mount %s: %w: %w", m.ID, ErrUnavailable, issue), s.setLinkAvailability(ctx, m.ID, false))
 			continue
 		}
 		base := total
@@ -63,6 +63,10 @@ func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, pr
 			err = fmt.Errorf("%w: %w", ErrUnavailable, err)
 		} else {
 			total = result
+		}
+		available := err == nil || errors.Is(err, errIncompleteOnline)
+		if available || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrReplacement) {
+			err = errors.Join(err, s.setLinkAvailability(ctx, m.ID, available))
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("mount %s: %w", m.ID, err))
@@ -82,7 +86,15 @@ func (s *Store) ConfigureMounts() error {
 	if _, err = tx.Exec(`UPDATE mounts SET configured=0 WHERE id<>?`, RootLibrary); err != nil {
 		return err
 	}
+	if _, err = tx.Exec("DELETE FROM media_kinds"); err != nil {
+		return err
+	}
 	for _, m := range s.Extra {
+		if m.Kind == "audio" || m.Kind == "video" {
+			if _, err = tx.Exec("INSERT INTO media_kinds VALUES(?,?)", m.ID, m.Kind); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.Exec(`INSERT INTO mounts VALUES (?,1,0) ON CONFLICT(id) DO UPDATE SET configured=1`, m.ID); err != nil {
 			return err
 		}

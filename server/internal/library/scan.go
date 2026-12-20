@@ -24,6 +24,8 @@ var (
 	ErrUnavailable = errors.New("mount unavailable")
 	ErrReplacement = errors.New("mount or catalogue changed")
 	ErrIncomplete  = errors.New("incomplete mount scan")
+	// Only a verified, unchanged root may recover visibility on partial scans.
+	errIncompleteOnline = fmt.Errorf("%w: verified root", ErrIncomplete)
 )
 
 // ScanResult summarises one scan.
@@ -211,11 +213,14 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 			res.Added++
 		}
 	}
-	if incomplete || res.Failed != initialFailures {
-		return res, ErrIncomplete
-	}
 	if !sameRoot() {
 		return res, ErrUnavailable
+	}
+	if incomplete || res.Failed != initialFailures {
+		if previous != "" && !changed && overlap {
+			return res, errIncompleteOnline
+		}
+		return res, ErrIncomplete
 	}
 	// On migration, missing paths without a recorded identity require
 	// confirmation before any destructive reconciliation.

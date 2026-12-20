@@ -20,6 +20,47 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /api/v1/works/{workId}/links:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: listLinks
+      responses:
+        "200":
+          description: Visible linked works and edit permission
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkLinks' }
+        default: { description: Request failed }
+  /api/v1/works/{workId}/candidates:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: searchCandidates
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: kind, schema: { type: string, enum: [manga, audio, video] } }
+      responses:
+        "200":
+          description: Unlinked candidates ranked by title and shared tags
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/LinkedWork' } }
+        default: { description: Request failed }
+  /api/v1/works/{workId}/links/{targetId}:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+      - { in: path, name: targetId, required: true, schema: { type: string } }
+    put:
+      operationId: addLink
+      responses:
+        "204": { description: Linked }
+        default: { description: Request failed }
+    delete:
+      operationId: removeLink
+      responses:
+        "204": { description: Unlinked }
+        default: { description: Request failed }
   /api/v1/playback:
     get:
       operationId: listPlayback
@@ -778,6 +819,21 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    LinkedWork:
+      type: object
+      required: [id, title, kind]
+      properties:
+        id: { type: string, description: Use the book thumbnail endpoint for manga. }
+        title: { type: string }
+        kind: { type: string, enum: [manga, audio, video] }
+        seriesTitle: { type: string, description: Manga series display name when available. }
+        mountName: { type: string, description: Display name of the visible mount for administrators only. }
+    WorkLinks:
+      type: object
+      required: [admin, works]
+      properties:
+        admin: { type: boolean }
+        works: { type: array, items: { $ref: '#/components/schemas/LinkedWork' } }
     PlaybackTrack:
       type: object
       required: [id, name, mime]
@@ -789,6 +845,7 @@ components:
       type: object
       required: [id, title, tracks]
       properties:
+        linked: { type: boolean }
         id: { type: string }
         title: { type: string }
         tracks: { type: array, items: { $ref: '#/components/schemas/PlaybackTrack' } }
@@ -1019,6 +1076,7 @@ components:
       additionalProperties: false
       required: [id, title, seriesId, seriesTitle, pageCount, progress]
       properties:
+        linked: { type: boolean }
         id:
           type: string
         title:
@@ -1107,6 +1165,7 @@ components:
       additionalProperties: false
       required: [id, title, seriesId, seriesTitle, pageCount, pages, settings, progress, segments]
       properties:
+        linked: { type: boolean }
         id:
           type: string
         title:

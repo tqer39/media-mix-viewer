@@ -4,8 +4,9 @@ import type { ContinueItem, SeriesSummary } from "../api/types";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
-import { ErrorNote, Thumb, useAsync } from "./common";
+import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
+import { useLinkData, useLinkRevision } from "./pairs";
 
 interface ContinueEntry {
   server: ServerConfig;
@@ -69,7 +70,9 @@ function ServerSeries(props: { server: ServerConfig; showName: boolean }) {
 
 export function Home() {
   const servers = loadServers();
-  const cont = useAsync(() => loadContinue(servers), []);
+  const clients = servers.map(clientFor);
+  const linkRevision = useLinkRevision(...clients);
+  const cont = useLinkData(() => loadContinue(servers), clients, linkRevision);
   return (
     <main class="page">
       <header class="bar">
@@ -97,7 +100,9 @@ export function Home() {
                   />
                   <span class="card-title">{item.book.seriesTitle}</span>
                   <span class="card-sub">
-                    {item.book.title} · {item.progress.page + 1}/{item.book.pageCount}
+                    {item.book.title}
+                    {item.book.linked && <LinkMark />} · {item.progress.page + 1}/
+                    {item.book.pageCount}
                   </span>
                 </a>
               </li>

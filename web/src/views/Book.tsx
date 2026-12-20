@@ -6,6 +6,7 @@ import { href } from "../router";
 import { clientFor, findServer } from "../servers";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
+import { Links } from "./Links";
 import { SegmentEditor } from "./SegmentEditor";
 
 /** Book detail: cover, how far it has been read, and its segments. */
@@ -63,6 +64,7 @@ export function Book(props: { serverId: string; bookId: string }) {
               </p>
             </div>
           </section>
+          {server && <Links key={book.id} server={server} id={book.id} />}
           {client instanceof HttpClient && (
             <Groups
               key={JSON.stringify([props.serverId, book.id])}

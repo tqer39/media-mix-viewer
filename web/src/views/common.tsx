@@ -109,3 +109,12 @@ export function ErrorNote(props: { error: unknown }) {
   const msg = props.error instanceof Error ? props.error.message : String(props.error);
   return <p class="error">読み込めませんでした: {msg}</p>;
 }
+
+export function LinkMark() {
+  return (
+    <span role="img" aria-label="紐付いた作品あり" title="紐付いた作品あり">
+      {" "}
+      🔗
+    </span>
+  );
+}

@@ -4,6 +4,61 @@
  */
 
 export interface paths {
+  "/api/v1/works/{workId}/links": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    get: operations["listLinks"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/works/{workId}/candidates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    get: operations["searchCandidates"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/works/{workId}/links/{targetId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+        targetId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["addLink"];
+    post?: never;
+    delete: operations["removeLink"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/playback": {
     parameters: {
       query?: never;
@@ -494,12 +549,28 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    LinkedWork: {
+      /** @description Use the book thumbnail endpoint for manga. */
+      id: string;
+      title: string;
+      /** @enum {string} */
+      kind: "manga" | "audio" | "video";
+      /** @description Manga series display name when available. */
+      seriesTitle?: string;
+      /** @description Display name of the visible mount for administrators only. */
+      mountName?: string;
+    };
+    WorkLinks: {
+      admin: boolean;
+      works: components["schemas"]["LinkedWork"][];
+    };
     PlaybackTrack: {
       id: string;
       name: string;
       mime: string;
     };
     PlaybackWork: {
+      linked?: boolean;
       id: string;
       title: string;
       tracks: components["schemas"]["PlaybackTrack"][];
@@ -620,6 +691,7 @@ export interface components {
       coverBookId: string;
     };
     BookSummary: {
+      linked?: boolean;
       id: string;
       title: string;
       seriesId: string;
@@ -665,6 +737,7 @@ export interface components {
       completed: boolean;
     };
     BookDetail: {
+      linked?: boolean;
       id: string;
       title: string;
       seriesId: string;
@@ -728,6 +801,123 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  listLinks: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Visible linked works and edit permission */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WorkLinks"];
+        };
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  searchCandidates: {
+    parameters: {
+      query?: {
+        q?: string;
+        kind?: "manga" | "audio" | "video";
+      };
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unlinked candidates ranked by title and shared tags */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LinkedWork"][];
+        };
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  addLink: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+        targetId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Linked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  removeLink: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+        targetId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unlinked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listPlayback: {
     parameters: {
       query?: never;

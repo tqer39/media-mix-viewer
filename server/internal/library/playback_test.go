@@ -74,7 +74,7 @@ func TestPlaybackNestedTitles(t *testing.T) {
 		t.Fatal(err)
 	}
 	works, err := s.Playback(t.Context(), "")
-	if err != nil || len(works) != 3 || works[0].Title != "A/Disc" || works[1].Title != "B/Disc" || works[2].Title != "Mix" {
+	if err != nil || len(works) != 3 || works[0].Title != "Disc" || works[1].Title != "Disc" || works[0].ID == works[1].ID || works[2].Title != "直下の作品" {
 		t.Fatal(works, err)
 	}
 }

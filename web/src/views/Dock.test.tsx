@@ -1,7 +1,8 @@
 import { render } from "preact";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { clientFor, contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
+import { dockRequests, OpenPair, preferred, remember } from "./pairs";
 import { readPreference, writePreference } from "./playback";
 
 const root = document.createElement("div");
@@ -51,7 +52,11 @@ beforeEach(() => {
   requests.length = 0;
   delay = "";
   fetchMock.mockClear();
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    url.endsWith("/links")
+      ? Promise.resolve(reply({ works: [], admin: false }))
+      : fetchMock(url, init),
+  );
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -66,6 +71,10 @@ beforeEach(() => {
   localStorage.clear();
   saveServers([DEFAULT_SERVER]);
   render(<Dock />, root);
+});
+// Let Preact finish its pending after-paint callback while jsdom still owns rAF.
+afterAll(async () => {
+  await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 });
 afterEach(() => {
   render(null, root);
@@ -435,4 +444,176 @@ it("measures a reversed vertical pane from the bottom", async () => {
   divider.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
   await tick();
   expect(localStorage.getItem("mmv.ratio")).toBe("50");
+});
+
+it.each(["position", "ticket"])("preserves the previous pair on failed %s", async (failure) => {
+  remember(DEFAULT_SERVER, "demo", "old");
+  remember(DEFAULT_SERVER, "previous", work.id);
+  fetchMock.mockResolvedValueOnce(reply(work));
+  if (failure === "ticket")
+    fetchMock.mockResolvedValueOnce(reply({ trackId: "one", seconds: 0, revision: "" }));
+  fetchMock.mockRejectedValueOnce(new Error("unavailable"));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeTruthy());
+  expect(preferred(DEFAULT_SERVER, "demo", [work.id, "old"])).toBe("old");
+  expect(preferred(DEFAULT_SERVER, work.id, ["demo", "previous"])).toBe("previous");
+});
+
+it("remembers only after playback starts or is already playing", async () => {
+  remember(DEFAULT_SERVER, "demo", "old");
+  fetchMock.mockResolvedValueOnce(reply(work));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await vi.waitFor(() => expect(video().getAttribute("src")).toBe("/stream"));
+  expect(preferred(DEFAULT_SERVER, "demo", [work.id, "old"])).toBe("old");
+  Object.defineProperty(video(), "paused", { value: false });
+  Object.defineProperty(video(), "readyState", { value: 4 });
+  video().dispatchEvent(new Event("playing"));
+  expect(preferred(DEFAULT_SERVER, "demo", ["old", work.id])).toBe(work.id);
+  expect(preferred(DEFAULT_SERVER, work.id, ["old", "demo"])).toBe("demo");
+  fetchMock.mockResolvedValueOnce(reply(work));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "next"));
+  await vi.waitFor(() => expect(preferred(DEFAULT_SERVER, work.id, ["demo", "next"])).toBe("next"));
+});
+
+it("keeps a page-specific reader route when playing its partner", async () => {
+  const hash = "#/s/self/read/demo?page=4";
+  history.replaceState(null, "", hash);
+  fetchMock.mockResolvedValueOnce(reply(work));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await vi.waitFor(() => expect(video().getAttribute("src")).toBe("/stream"));
+  expect(location.hash).toBe(hash);
+});
+
+it("names the linked-work marker in the catalog", async () => {
+  fetchMock.mockResolvedValueOnce(reply([{ ...work, linked: true }]));
+  button("再生物を選ぶ").click();
+  await vi.waitFor(() =>
+    expect(root.querySelector('.entry [role="img"]')?.getAttribute("aria-label")).toBe(
+      "紐付いた作品あり",
+    ),
+  );
+});
+
+it("names each unlink action and the picker dialog", async () => {
+  vi.stubGlobal("fetch", async (url: string) =>
+    url.endsWith("/links")
+      ? reply({
+          admin: true,
+          works: ["A", "B"].map((title) => ({ id: title, title, kind: "audio" })),
+        })
+      : reply([work]),
+  );
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    value: vi.fn(),
+    configurable: true,
+  });
+  try {
+    button("再生物を選ぶ").click();
+    await vi.waitFor(() => expect(root.textContent).toContain("Mix"));
+    button("動画 · Mix · 2 件").click();
+    await vi.waitFor(() => expect(root.textContent).toContain("＋ 紐付ける"));
+    const labels = Array.from(root.querySelectorAll(".workLinks button"))
+      .filter((b) => b.textContent?.trim() === "解除")
+      .map((b) => b.getAttribute("aria-label"));
+    expect.soft(labels).toEqual(["音声 · A の紐付けを解除", "音声 · B の紐付けを解除"]);
+    button("＋ 紐付ける").click();
+    await vi.waitFor(() =>
+      expect(root.querySelector("dialog")?.getAttribute("aria-label")).toBe("紐付ける作品を探す"),
+    );
+  } finally {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+  }
+});
+
+it("distinguishes same-title playback works in the full picker", async () => {
+  fetchMock.mockResolvedValueOnce(
+    reply([
+      work,
+      ...["aaaaaa1", "aaaaaa2"].map((id) => ({ ...work, id, tracks: work.tracks.slice(1) })),
+    ]),
+  );
+  button("再生物を選ぶ").click();
+  await vi.waitFor(() => expect(root.querySelectorAll(".entry")).toHaveLength(3));
+  const names = Array.from(
+    root.querySelectorAll(".entry button:first-child"),
+    (el) => el.textContent,
+  );
+  expect(new Set(names).size).toBe(3);
+  expect(names[0]).toContain("動画");
+  expect(names[1]).toContain("音声");
+});
+
+it("keeps a pending pair during automatic stream renewal", async () => {
+  await begin();
+  remember(DEFAULT_SERVER, "demo", "old");
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 550000);
+  fetchMock.mockResolvedValueOnce(reply(work));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await tick();
+  const el = video();
+  el.dispatchEvent(new Event("play"));
+  await tick();
+  const loads = vi.mocked(el.load).mock.calls.length;
+  el.dispatchEvent(new Event("error"));
+  await vi.waitFor(() => expect(el.load).toHaveBeenCalledTimes(loads + 1));
+  expect(preferred(DEFAULT_SERVER, "demo", [work.id, "old"])).toBe("old");
+  el.dispatchEvent(new Event("playing"));
+  expect(preferred(DEFAULT_SERVER, "demo", ["old", work.id])).toBe(work.id);
+});
+
+it("clears an unsupported work error when reusing live playback", async () => {
+  await begin();
+  Object.defineProperty(video(), "paused", { value: false });
+  Object.defineProperty(video(), "readyState", { value: 4 });
+  fetchMock.mockResolvedValueOnce(reply({ ...work, id: "other", tracks: [] }));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, "other", "demo"));
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeTruthy());
+  fetchMock.mockResolvedValueOnce(reply(work));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeNull());
+});
+
+it("preserves the catalog and playback error on link refresh but resets on server change", async () => {
+  document.body.append(root);
+  try {
+    saveServers([DEFAULT_SERVER, { ...DEFAULT_SERVER, id: "other", baseUrl: "/other" }]);
+    button("再生物を選ぶ").click();
+    await vi.waitFor(() => expect(root.querySelector(".entry")).toBeTruthy());
+    fetchMock.mockResolvedValueOnce(reply({ ...work, tracks: [] }));
+    dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+    const message = "再生できるファイルがありません";
+    await vi.waitFor(() => expect(root.textContent).toContain(message));
+    const catalog = root.querySelector(".catalog") as HTMLElement;
+    const focused = button("再生");
+    focused.focus();
+    catalog.scrollTop = 123;
+    delay = "/playback";
+    const calls = requests.length;
+    dockRequests.dispatchEvent(
+      new CustomEvent("linksChanged", { detail: clientFor(DEFAULT_SERVER) }),
+    );
+    await vi.waitFor(() => expect(requests.length).toBeGreaterThan(calls));
+    const retained = () => {
+      expect(root.querySelector(".entry")).toBeTruthy();
+      expect(document.activeElement).toBe(focused);
+      expect(catalog.scrollTop).toBe(123);
+      expect(root.textContent).toContain(message);
+    };
+    retained();
+    release();
+    await tick();
+    retained();
+    const select = root.querySelector(".catalog select") as HTMLSelectElement;
+    select.value = "other";
+    select.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(requests.length).toBeGreaterThan(calls + 1));
+    expect(root.querySelector(".entry")).toBeNull();
+    expect(root.textContent).not.toContain(message);
+    expect(document.activeElement).not.toBe(focused);
+    expect(root.querySelector(".catalog")?.scrollTop).toBe(0);
+    release();
+    await tick();
+  } finally {
+    root.remove();
+  }
 });

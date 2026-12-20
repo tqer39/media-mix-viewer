@@ -31,6 +31,7 @@ type Track struct {
 	Mime string `json:"mime"`
 }
 type Work struct {
+	Linked                 bool    `json:"linked"`
 	ID                     string  `json:"id"`
 	Title                  string  `json:"title"`
 	Tracks                 []Track `json:"tracks"`
@@ -104,9 +105,7 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		folders[folder] = append(folders[folder], Track{playbackID(m.ID, rel), d.Name(), mime})
 		return nil
 	})
-	if err != nil {
-		return res, ErrIncomplete
-	}
+	walkErr := err
 	// The open handle can outlive a disconnected or replaced mount.
 	after, err := os.Stat(m.Path)
 	if err != nil || !os.SameFile(before, after) {
@@ -136,6 +135,13 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 	if err = rows.Err(); err != nil {
 		return res, err
 	}
+	if walkErr != nil {
+		// A partial walk can confirm the mount but must never reconcile the catalogue.
+		if prior != "" && prior == identity && overlap {
+			return res, errIncompleteOnline
+		}
+		return res, ErrIncomplete
+	}
 	// Do not pin an empty placeholder or reconcile against one, even on reset.
 	if len(folders) == 0 {
 		if len(known) > 0 {
@@ -158,10 +164,7 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		if err != nil {
 			return res, err
 		}
-		title := folder
-		if folder == "." {
-			title = m.Name
-		}
+		title := publicPlaybackTitle(folder)
 		switch known[folder] {
 		case "":
 			res.Added++
@@ -171,7 +174,7 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 			res.Updated++
 		}
 		delete(known, folder)
-		if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO playback VALUES(?,?,?,?,?)", playbackID(m.ID, folder), m.ID, folder, title, string(raw)); err != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO playback VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,tracks=excluded.tracks", playbackID(m.ID, folder), m.ID, folder, title, string(raw)); err != nil {
 			return res, err
 		}
 	}
@@ -184,8 +187,18 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 	return res, tx.Commit()
 }
 
+// Older databases store a mount name or relative path in playback.title.
+// Derive the public name from the folder even before the next scan.
+func publicPlaybackTitle(folder string) string {
+	name := path.Base(strings.ReplaceAll(folder, "\\", "/"))
+	if name == "." || name == "/" {
+		return "直下の作品"
+	}
+	return name
+}
+
 func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT p.id,p.title,p.tracks,p.root,p.folder,i.identity FROM playback p JOIN mounts m ON m.id=p.root JOIN mount_identity i ON i.id=p.root WHERE m.enabled AND m.configured AND (?='' OR p.id=?) ORDER BY p.title,p.id`, id, id)
+	rows, err := s.DB.QueryContext(ctx, `SELECT p.id,p.tracks,p.root,p.folder,i.identity, EXISTS(SELECT 1 FROM visible_links WHERE source=p.id) FROM playback p JOIN mounts m ON m.id=p.root JOIN mount_identity i ON i.id=p.root WHERE m.enabled AND m.configured AND (?='' OR p.id=?)`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +207,7 @@ func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
 	for rows.Next() {
 		var w Work
 		var raw string
-		if err = rows.Scan(&w.ID, &w.Title, &raw, &w.root, &w.folder, &w.identity); err != nil {
+		if err = rows.Scan(&w.ID, &raw, &w.root, &w.folder, &w.identity, &w.Linked); err != nil {
 			return nil, err
 		}
 		m, ok := s.Mount(w.root)
@@ -204,8 +217,15 @@ func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
 		if err = json.Unmarshal([]byte(raw), &w.Tracks); err != nil {
 			return nil, err
 		}
+		w.Title = publicPlaybackTitle(w.folder)
 		out = append(out, w)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Title == out[j].Title {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Title < out[j].Title
+	})
 	return out, rows.Err()
 }
 

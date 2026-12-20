@@ -46,7 +46,7 @@ export class HttpClient implements ApiClient {
     lifetime.throwIfAborted();
     const signal = init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime;
     let destination = this.baseUrl.replace(/\/$/, "") + url + query;
-    if (path.startsWith("/api/v1/admin/")) {
+    if (path.startsWith("/api/v1/admin/") || path === "/api/v1/works/{workId}/links/{targetId}") {
       const endpoint = new URL(destination, document.baseURI);
       const loopback =
         ["localhost", "[::1]"].includes(endpoint.hostname) ||
@@ -222,6 +222,33 @@ export class HttpClient implements ApiClient {
       "/api/v1/books/{bookId}/segments/{segmentId}",
       { bookId, segmentId },
       { method: "DELETE" },
+    );
+  }
+  links(workId: string) {
+    return this.json<components["schemas"]["WorkLinks"]>("/api/v1/works/{workId}/links", {
+      workId,
+    });
+  }
+  async candidates(
+    workId: string,
+    q: string,
+    kind: string,
+    signal: AbortSignal,
+  ): Promise<components["schemas"]["LinkedWork"][]> {
+    return (
+      await this.request(
+        "/api/v1/works/{workId}/candidates",
+        { workId },
+        { signal },
+        `?${new URLSearchParams({ q, kind })}`,
+      )
+    ).json();
+  }
+  async editLink(workId: string, targetId: string, add: boolean) {
+    await this.request(
+      "/api/v1/works/{workId}/links/{targetId}",
+      { workId, targetId },
+      { method: add ? "PUT" : "DELETE" },
     );
   }
   listGroups() {

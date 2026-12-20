@@ -98,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/books/{bookId}/progress", s.putProgress)
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.putSettings)
 	s.groupRoutes(api)
+	s.linkRoutes(api)
 	s.playbackRoutes(api, mux)
 	api.HandleFunc("GET /api/v1/books/{bookId}/segments", s.listSegments)
 	api.HandleFunc("POST /api/v1/books/{bookId}/segments", s.createSegment)
@@ -198,7 +199,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, library.ErrPageOutOfRange):
 		writeError(w, http.StatusBadRequest, "page out of range")
-	case errors.Is(err, library.ErrGroup):
+	case errors.Is(err, library.ErrLink), errors.Is(err, library.ErrGroup):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, library.ErrInvalidSettings):
 		writeError(w, http.StatusBadRequest, "singlePages must list pages of the book")

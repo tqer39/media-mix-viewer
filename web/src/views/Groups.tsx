@@ -2,7 +2,8 @@ import { useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
 import type { Segment } from "../api/types";
 import { href } from "../router";
-import { ErrorNote, useAsync } from "./common";
+import { ErrorNote, LinkMark, useAsync } from "./common";
+import { useLinkData, useLinkRevision } from "./pairs";
 
 export function Groups({
   client,
@@ -31,9 +32,12 @@ export function Groups({
     ]);
     return { groups, admin: status.admin, members };
   }, [client, version, bookId]);
-  const books = useAsync(
+  const linkRevision = useLinkRevision(client);
+  const books = useLinkData(
     () => (id && !bookId ? client.groupBooks(id) : Promise.resolve([])),
-    [client, id, version, bookId],
+    [client, id, bookId],
+    version,
+    linkRevision,
   );
   const group = data.data?.groups.find((g) => g.id === id);
   const admin = data.data?.admin;
@@ -178,6 +182,7 @@ export function Groups({
                 <li key={b.id}>
                   <a href={href({ ...route, name: "book" })}>
                     {b.seriesTitle} · {b.title}
+                    {b.linked && <LinkMark />}
                   </a>{" "}
                   <a href={href({ ...route, name: "reader" })}>読む</a>
                   {admin &&
