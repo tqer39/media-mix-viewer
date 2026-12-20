@@ -1,6 +1,9 @@
 // Friendly names for the schemas in api/openapi.yaml (generated into schema.gen.ts).
 import type { components } from "./schema.gen";
 
+export type PlaybackUpdate = components["schemas"]["PlaybackUpdate"];
+export type PlaybackPosition = components["schemas"]["PlaybackPosition"];
+export type PlaybackWork = components["schemas"]["PlaybackWork"];
 type S = components["schemas"];
 export type SeriesSummary = S["SeriesSummary"];
 export type SeriesDetail = S["SeriesDetail"];
@@ -18,6 +21,15 @@ export type SegmentInput = S["SegmentInput"];
 
 /** Everything the UI needs from one server. HTTP and mock implementations exist. */
 export interface ApiClient {
+  listPlayback(signal?: AbortSignal): Promise<S["PlaybackWork"][]>;
+  getPlayback(workId: string, signal?: AbortSignal): Promise<S["PlaybackWork"]>;
+  playbackUrl(workId: string, trackId: string, signal?: AbortSignal): Promise<string>;
+  playbackPosition(workId: string, signal?: AbortSignal): Promise<S["PlaybackPosition"]>;
+  putPlaybackPosition(
+    workId: string,
+    position: PlaybackUpdate,
+    signal?: AbortSignal,
+  ): Promise<PlaybackPosition>;
   listSeries(): Promise<SeriesSummary[]>;
   getSeries(id: string): Promise<SeriesDetail>;
   getBook(id: string): Promise<BookDetail>;

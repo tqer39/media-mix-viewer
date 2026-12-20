@@ -32,6 +32,7 @@ func (f ImageFormat) MediaType() string {
 
 // Mount is a server-approved read-only directory.
 type Mount struct {
+	Kind string `json:"kind,omitempty"`
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Path string `json:"path"`
@@ -126,7 +127,7 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 		}
 		paths := []string{first}
 		for _, m := range s.Mounts {
-			if !valid.MatchString(m.ID) || ids[m.ID] || strings.TrimSpace(m.Name) == "" || strings.ContainsAny(m.Name, "/\\") || !filepath.IsAbs(m.Path) || filepath.Clean(m.Path) != filepath.FromSlash(m.Path) {
+			if (m.Kind != "" && m.Kind != "manga" && m.Kind != "audio" && m.Kind != "video") || !valid.MatchString(m.ID) || ids[m.ID] || strings.TrimSpace(m.Name) == "" || strings.ContainsAny(m.Name, "/\\") || !filepath.IsAbs(m.Path) || filepath.Clean(m.Path) != filepath.FromSlash(m.Path) {
 				return Settings{}, errors.New("invalid or duplicate MMV_MOUNTS entry")
 			}
 			for _, other := range paths {

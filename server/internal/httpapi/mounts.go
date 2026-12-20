@@ -120,11 +120,15 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 }
 
 // An empty mount point may belong to the parent filesystem. Require a
-// known archive on the same directory before and after the capacity query.
+// known file on the same directory before and after the capacity query.
 func (s *Server) mountSpace(ctx context.Context, id, path string) *uint64 {
 	var rel, expected string
 	var size, mtime int64
-	if err := s.Store.DB.QueryRowContext(ctx, `SELECT rel_path,size,mtime_ns,identity FROM books JOIN mount_identity ON mount_identity.id=books.root WHERE root=? ORDER BY rel_path LIMIT 1`, id).Scan(&rel, &size, &mtime, &expected); err != nil {
+	query := `SELECT rel_path,size,mtime_ns,identity FROM books JOIN mount_identity ON mount_identity.id=books.root WHERE root=? ORDER BY rel_path LIMIT 1`
+	if m, ok := s.Store.Mount(id); ok && (m.Kind == "audio" || m.Kind == "video") {
+		query = `SELECT rel_path,size,mtime_ns,identity FROM playback_probe JOIN mount_identity ON mount_identity.id=playback_probe.root WHERE root=?`
+	}
+	if err := s.Store.DB.QueryRowContext(ctx, query, id).Scan(&rel, &size, &mtime, &expected); err != nil {
 		return nil
 	}
 	dir, err := os.OpenRoot(path)

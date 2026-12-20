@@ -23,7 +23,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
       {server && state.data && (
         <ul class="grid">
           {state.data.books.map((b) => {
-            const p = newestProgress(b.progress, localProgress(server.id, b.id));
+            const p = newestProgress(b.progress, localProgress(server, b.id));
             const status = !p ? "未読" : p.completed ? "読了" : `${p.page + 1}/${b.pageCount}`;
             return (
               <li key={b.id}>

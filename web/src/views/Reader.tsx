@@ -5,19 +5,20 @@ import { type Action, keyAction, swipeAction, tapAction } from "../input";
 import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
 import { href } from "../router";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
-import { clientFor, findServer } from "../servers";
+import { clientFor, type Endpoint, findServer } from "../servers";
 import { buildSpreads, neighbourPages, spreadIndexOf } from "../spread";
 import { ErrorNote, useAsync } from "./common";
 
 function useLandscape(): boolean {
-  const query = "(orientation: landscape)";
-  const [match, setMatch] = useState(() => globalThis.matchMedia?.(query).matches ?? true);
+  const [match, setMatch] = useState(false);
   useEffect(() => {
-    const mq = globalThis.matchMedia?.(query);
-    if (!mq) return;
-    const on = () => setMatch(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    const reader = document.querySelector(".reader");
+    if (!reader) return;
+    const measure = () => setMatch(reader.clientWidth > reader.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(reader);
+    return () => observer.disconnect();
   }, []);
   return match;
 }
@@ -45,19 +46,22 @@ function PageImage(props: { client: ApiClient; serverId: string; bookId: string;
 }
 
 function ReaderBody(props: {
-  serverId: string;
+  server: Endpoint;
   client: ApiClient;
   book: BookDetail;
   startAt?: number;
+  currentPage: { current: number | undefined };
 }) {
-  const { serverId, client, book } = props;
+  const { server, client, book } = props;
+  const serverId = server.id;
   const landscape = useLandscape();
   const [shift, setShift] = useState(book.settings.shift);
   const [page, setPage] = useState(() =>
     props.startAt !== undefined
       ? Math.min(props.startAt, Math.max(0, book.pageCount - 1))
-      : startPage(newestProgress(book.progress, localProgress(serverId, book.id)), book.pageCount),
+      : startPage(newestProgress(book.progress, localProgress(server, book.id)), book.pageCount),
   );
+  props.currentPage.current = page;
   const [menu, setMenu] = useState(false);
 
   const spreads = useMemo(
@@ -90,21 +94,21 @@ function ReaderBody(props: {
   latest.current = { page: current[0] ?? 0, last };
   useEffect(() => {
     const t = setTimeout(() => {
-      void saveProgress(client, serverId, book.id, current[0] ?? 0, last);
+      void saveProgress(client, server, book.id, current[0] ?? 0, last);
     }, 300);
     return () => clearTimeout(t);
-  }, [client, serverId, book.id, current[0], last]);
+  }, [client, server, book.id, current[0], last]);
   useEffect(() => {
     const flush = () => {
       const { page: p, last: l } = latest.current;
-      void saveProgress(client, serverId, book.id, p, l, { keepalive: true });
+      void saveProgress(client, server, book.id, p, l, { keepalive: true });
     };
     addEventListener("pagehide", flush);
     return () => {
       removeEventListener("pagehide", flush);
       flush();
     };
-  }, [client, serverId, book.id]);
+  }, [client, server, book.id]);
 
   const act = useCallback(
     (a: Action) => {
@@ -117,6 +121,7 @@ function ReaderBody(props: {
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest(".dock")) return;
       if (e.key === "Escape") {
         setMenu((m) => !m);
         return;
@@ -246,7 +251,12 @@ function ReaderBody(props: {
   );
 }
 
-export function Reader(props: { serverId: string; bookId: string; startAt?: number }) {
+export function Reader(props: {
+  serverId: string;
+  bookId: string;
+  startAt?: number;
+  currentPage: { current: number | undefined };
+}) {
   const server = findServer(props.serverId);
   const client = server ? clientFor(server) : null;
   const state = useAsync(
@@ -262,14 +272,15 @@ export function Reader(props: { serverId: string; bookId: string; startAt?: numb
       </main>
     );
   }
-  if (!state.data || !client) return <div class="reader" />;
+  if (!state.data || !client || !server) return <div class="reader" />;
   return (
     <ReaderBody
       key={`${props.bookId}/${props.startAt ?? ""}`}
-      serverId={props.serverId}
+      server={server}
       client={client}
       book={state.data}
       startAt={props.startAt}
+      currentPage={props.currentPage}
     />
   );
 }

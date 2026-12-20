@@ -65,6 +65,18 @@ export interface Lease {
 
 export class ImageCache {
   private readonly entries = new Map<string, Entry>();
+  // URL or credential changes replace the client. Do not retain it or put secrets in keys.
+  private readonly generations = new WeakMap<ApiClient, number>();
+  private nextGeneration = 0;
+
+  private key(client: ApiClient, serverId: string, bookId: string, kind: Kind, index: number) {
+    let generation = this.generations.get(client);
+    if (generation === undefined) {
+      generation = this.nextGeneration++;
+      this.generations.set(client, generation);
+    }
+    return `${generation}/${serverId}/${bookId}/${kind}/${index}`;
+  }
 
   constructor(
     private readonly capacity: number,
@@ -73,7 +85,7 @@ export class ImageCache {
 
   /** Loads (or reuses) an image and pins it until release() is called. */
   acquire(client: ApiClient, serverId: string, bookId: string, kind: Kind, index = 0): Lease {
-    const key = `${serverId}/${bookId}/${kind}/${index}`;
+    const key = this.key(client, serverId, bookId, kind, index);
     const entry = this.load(key, client, bookId, kind, index);
     entry.refs++;
     let released = false;
@@ -91,7 +103,7 @@ export class ImageCache {
 
   /** Loads an image without pinning it (preloading). */
   prefetch(client: ApiClient, serverId: string, bookId: string, kind: Kind, index = 0): void {
-    const key = `${serverId}/${bookId}/${kind}/${index}`;
+    const key = this.key(client, serverId, bookId, kind, index);
     this.load(key, client, bookId, kind, index).url.catch(() => {});
     this.evict();
   }

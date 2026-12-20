@@ -1,18 +1,42 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { href } from "../router";
-import { clientFor, loadServers, newServerId, type ServerConfig, saveServers } from "../servers";
+import {
+  clientFor,
+  newServerId,
+  refreshServers,
+  resetInvalidServers,
+  type ServerConfig,
+  saveServers,
+  serverState,
+  serversChanged,
+} from "../servers";
+import { readPreference, writePreference } from "./playback";
 import { ScanPanel } from "./ScanPanel";
 
 function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) => void }) {
   const [s, setS] = useState(props.initial);
   const [status, setStatus] = useState("");
+  const testing = useRef<HttpClient | undefined>(undefined);
+  // Only reset drafts whose own stored configuration changed.
+  useLayoutEffect(() => {
+    setS(props.initial);
+    setStatus("");
+    return () => {
+      testing.current?.dispose();
+      testing.current = undefined;
+    };
+  }, [props.initial.name, props.initial.baseUrl, props.initial.token]);
   const test = async () => {
+    testing.current?.dispose();
+    const client = new HttpClient(s.baseUrl, s.token);
+    testing.current = client;
     setStatus("確認中…");
     try {
-      await new HttpClient(s.baseUrl, s.token).listSeries();
-      setStatus("接続できました");
+      await client.listSeries();
+      if (testing.current === client) setStatus("接続できました");
     } catch (err) {
+      if (testing.current !== client) return;
       setStatus(`接続できません: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
@@ -58,22 +82,76 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
 }
 
 export function Settings() {
-  const [servers, setServers] = useState(loadServers);
+  const [{ servers, status }, setState] = useState(serverState);
   const [revision, setRevision] = useState(0);
   const update = (list: ServerConfig[]) => {
-    saveServers(list);
-    setServers(list);
-    setRevision((n) => n + 1);
+    setState(saveServers(list, servers));
   };
+  useLayoutEffect(() => {
+    const refresh = () => {
+      setState(serverState());
+      setRevision((n) => n + 1);
+    };
+    addEventListener(serversChanged, refresh);
+    return () => removeEventListener(serversChanged, refresh);
+  }, []);
   return (
     <main class="page">
       <header class="bar">
         <a href={href({ name: "home" })}>← 戻る</a>
         <h1>接続先</h1>
       </header>
+      <label>
+        <input
+          style={{ width: "auto" }}
+          type="checkbox"
+          defaultChecked={readPreference("continue", true)}
+          onChange={(e) => writePreference("continue", e.currentTarget.checked)}
+        />{" "}
+        リーダーを閉じても再生を続ける
+      </label>
       <p class="muted">
         トークンはこの端末にだけ保存されます。サーバーごとに別のトークンを設定できます。
       </p>
+      {status === "invalid" && (
+        <p role="alert">
+          保存済みの接続先の形式が正しくありません。初期化するとこの端末の接続先とトークンが削除されます。
+          <button type="button" onClick={refreshServers}>
+            再読み込み
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              resetInvalidServers(() =>
+                window.confirm(
+                  "この端末に保存した接続先とトークンをすべて削除し、初期設定に戻しますか？",
+                ),
+              )
+            }
+          >
+            接続先を初期化
+          </button>
+        </p>
+      )}
+      {status === "unreadable" && (
+        <p role="alert">
+          接続先を読み込めません。保存済みの接続先を保護するため編集を停止しています。
+          <button type="button" onClick={refreshServers}>
+            再読み込み
+          </button>
+        </p>
+      )}
+      {status === "conflict" && (
+        <p role="alert">接続先が変更されたため保存しませんでした。最新の一覧を確認してください。</p>
+      )}
+      {status === "unsaved" && (
+        <p role="alert">
+          接続先を端末に保存できませんでした。変更はこのタブだけで有効です。再読み込みすると削除前の接続先やトークンが復元される場合があります。
+          <button type="button" onClick={() => update(servers)}>
+            保存を再試行
+          </button>
+        </p>
+      )}
       {servers.map((s) => (
         <section key={s.id} class="server">
           <ServerForm
@@ -95,14 +173,19 @@ export function Settings() {
           )}
         </section>
       ))}
-      <button
-        type="button"
-        onClick={() =>
-          update([...servers, { id: newServerId(), name: "新しい接続先", baseUrl: "", token: "" }])
-        }
-      >
-        接続先を追加
-      </button>
+      {status !== "unreadable" && status !== "invalid" && (
+        <button
+          type="button"
+          onClick={() =>
+            update([
+              ...servers,
+              { id: newServerId(), name: "新しい接続先", baseUrl: "", token: "" },
+            ])
+          }
+        >
+          接続先を追加
+        </button>
+      )}
     </main>
   );
 }

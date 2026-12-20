@@ -6,6 +6,9 @@ import type {
   BookSettings,
   ContinueItem,
   Page,
+  PlaybackPosition,
+  PlaybackUpdate,
+  PlaybackWork,
   Progress,
   ProgressInput,
   ScanStatus,
@@ -64,7 +67,58 @@ function pageSvg(book: MockBook, index: number, maxEdge: number): string {
 </svg>`;
 }
 
+// Generate two seconds of unsigned 8-bit PCM silence without bundled media.
+function silentWav() {
+  const bytes = new Uint8Array(44 + 16000);
+  const view = new DataView(bytes.buffer);
+  bytes.set(new TextEncoder().encode("RIFF    WAVEfmt "));
+  view.setUint32(4, bytes.length - 8, true);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 8000, true);
+  view.setUint32(28, 8000, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  bytes.set(new TextEncoder().encode("data"), 36);
+  view.setUint32(40, 16000, true);
+  bytes.fill(128, 44);
+  return `data:audio/wav;base64,${btoa(String.fromCharCode(...bytes))}`;
+}
 export class MockClient implements ApiClient {
+  private position: PlaybackPosition = { trackId: "", seconds: 0, revision: "" };
+  async listPlayback(): Promise<PlaybackWork[]> {
+    return [
+      {
+        id: "demo",
+        title: "再生テスト",
+        tracks: [{ id: "silent", name: "無音.wav", mime: "audio/wav" }],
+      },
+    ];
+  }
+  async getPlayback(workId: string) {
+    const work = (await this.listPlayback()).find((w) => w.id === workId);
+    if (!work) throw new ApiError(404, "Unknown work");
+    return work;
+  }
+  async playbackUrl(workId: string, trackId: string) {
+    const work = await this.getPlayback(workId);
+    if (!work.tracks.some((t) => t.id === trackId)) throw new ApiError(404, "Unknown track");
+    return silentWav();
+  }
+  async playbackPosition(workId: string) {
+    await this.getPlayback(workId);
+    return this.position;
+  }
+  async putPlaybackPosition(workId: string, position: PlaybackUpdate) {
+    await this.getPlayback(workId);
+    const { trackId, seconds, revision, base } = position;
+    const current = this.position.revision;
+    if (current.slice(0, 32) === revision.slice(0, 32) ? revision > current : base === current)
+      this.position = { trackId, seconds, revision };
+    return this.position;
+  }
+
   private readonly lib = makeLibrary();
   private readonly progress = new Map<string, Progress>();
   private readonly settings = new Map<string, BookSettings>();
