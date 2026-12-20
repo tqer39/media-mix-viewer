@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"fmt"
 	"image"
 	"net/http"
@@ -69,11 +70,12 @@ func (s *Server) chapterAgent(w http.ResponseWriter, r *http.Request) {
 	c.Lock()
 	g := c.grants[id]
 	c.Unlock()
-	if g == nil || !s.Now().Before(g.expires) || r.Header.Get("Authorization") != "Bearer "+g.token {
+	if g == nil || !s.Now().Before(g.expires) || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+g.token)) != 1 {
 		writeError(w, 403, "invalid grant")
 		return
 	}
-	if r.Method == http.MethodGet {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		w.Header().Set("Cache-Control", "no-store")
 		s.getPage(w, r)
 		return
 	}
@@ -147,9 +149,9 @@ func estimate(p []signal, at int) (int, int) {
 		if i+1 < len(p) && p[i+1].valid {
 			next := p[i+1]
 			boundary = boundary || (cur.ink < 0.14 && prev.ink > cur.ink*3 && next.ink > cur.ink*3)
-			if i >= 3 && p[i-2].valid && p[i-3].valid {
+			if i >= 3 && i+2 < len(p) && p[i+2].valid && p[i-2].valid && p[i-3].valid {
 				color := cur.chroma > 0.12
-				boundary = boundary || ((next.chroma > 0.12) == color && (prev.chroma > 0.12) != color && (p[i-2].chroma > 0.12) != color && (p[i-3].chroma > 0.12) != color)
+				boundary = boundary || ((p[i+2].chroma > 0.12) == color && (next.chroma > 0.12) == color && (prev.chroma > 0.12) != color && (p[i-2].chroma > 0.12) != color && (p[i-3].chroma > 0.12) != color)
 			}
 		}
 		if !boundary {

@@ -1,10 +1,17 @@
 package httpapi
 
 import (
+	"bytes"
+	"fmt"
 	"image"
 	"image/color"
+	"image/png"
+	"io"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
@@ -30,6 +37,9 @@ func TestPageSignals(t *testing.T) {
 			t.Fatalf("got %d..%d", a, b)
 		}
 	}
+	if a, b := estimate([]signal{body, body, body, cover, cover, body, body, body}, 5); a != 5 || b != 5 {
+		t.Fatal("short plate sequence")
+	}
 	if a, b := estimate([]signal{cover, body, body, body, body}, 2); a != 2 || b != 2 {
 		t.Fatal("cover alone or uniform art must not imply a chapter")
 	}
@@ -53,7 +63,7 @@ func TestChapterGrant(t *testing.T) {
 	}](t, h.do("POST", grant, nil))
 	h.auth = g.Token
 	agent := base + "/chapter-agent"
-	if h.do("GET", agent+"/pages/0", nil).Code != 200 {
+	if res := h.do("GET", agent+"/pages/0", nil); res.Code != 200 || res.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("page")
 	}
 	in := library.SegmentInput{Title: "Fixture", StartPage: 0, EndPage: 1}
@@ -83,5 +93,45 @@ func TestChapterGrant(t *testing.T) {
 	h.srv.Now = func() time.Time { return now.Add(time.Hour) }
 	if h.do("GET", agent+"/pages/0", nil).Code != 403 {
 		t.Fatal("expired")
+	}
+}
+
+func TestRenderedChapterSuggestion(t *testing.T) {
+	h := newHarnessWithLog(t, nil, io.Discard, func(root string) {
+		var entries []testcbz.Entry
+		for i := range 9 {
+			im := image.NewRGBA(image.Rect(0, 0, 80, 120))
+			for y := range 120 {
+				for x := range 80 {
+					c := color.RGBA{255, 255, 255, 255}
+					if i == 0 {
+						c = color.RGBA{190, 40, 20, 255}
+					} else if i != 3 && i != 7 && x%12 < 5 && y%20 < 17 {
+						c = color.RGBA{22, 22, 22, 255}
+					}
+					im.SetRGBA(x, y, c)
+				}
+			}
+			var buf bytes.Buffer
+			if err := png.Encode(&buf, im); err != nil {
+				t.Fatal(err)
+			}
+			entries = append(entries, testcbz.Entry{Name: fmt.Sprintf("%d.png", i), Data: buf.Bytes()})
+		}
+		testcbz.WriteEntries(t, filepath.Join(root, "fixture", "test.cbz"), entries)
+	})
+	var id string
+	if err := h.srv.Store.DB.QueryRow("SELECT id FROM visible_books WHERE rel_path LIKE '%test.cbz'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/books/" + id
+	got := decodeJSON[library.SegmentInput](t, h.do("GET", path+"/chapter-suggestion/5", nil))
+	if got.StartPage != 4 || got.EndPage != 7 || got.Title == "" {
+		t.Fatalf("rendered proposal: %+v", got)
+	}
+	h.do("POST", path+"/segments", got)
+	book := decodeJSON[library.BookDetail](t, h.do("GET", path, nil))
+	if len(book.Segments) != 1 || book.Segments[0].Title != got.Title || book.Segments[0].StartPage != 4 || book.Segments[0].EndPage != 7 {
+		t.Fatalf("saved: %+v", book.Segments)
 	}
 }

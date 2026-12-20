@@ -296,7 +296,9 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request, index, maxEdge in
 	}
 	etag := `"` + key[:32] + `"`
 	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+	}
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return

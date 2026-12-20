@@ -246,7 +246,8 @@ it("keeps manual corrections when suggestions arrive late and saves only on conf
   const root = document.createElement("div");
   document.body.append(root);
   const onChange = vi.fn();
-  Object.assign(client, { suggestChapter: () => promise });
+  const suggestChapter = vi.fn(() => promise);
+  Object.assign(client, { suggestChapter });
   render(
     <SegmentEditor
       book={book}
@@ -258,7 +259,7 @@ it("keeps manual corrections when suggestions arrive late and saves only on conf
     />,
     root,
   );
-  await vi.waitFor(() => expect(root.querySelector("form")).toBeTruthy());
+  await vi.waitFor(() => expect(suggestChapter).toHaveBeenCalledOnce());
   const input = (label: string) =>
     root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`) as HTMLInputElement;
   type(input("チャプターの名前"), "手入力");
@@ -276,6 +277,43 @@ it("keeps manual corrections when suggestions arrive late and saves only on conf
     startPage: 2,
     endPage: 4,
   });
+  render(null, root);
+  root.remove();
+});
+
+it("prefills the free side of a spread and confirms the proposal without typing", async () => {
+  const client = new MockClient();
+  await client.deleteSegment("b4", "g2");
+  const book = await client.getBook("b4");
+  const root = document.createElement("div");
+  document.body.append(root);
+  const proposal = { title: "目次の話名", startPage: 4, endPage: 6 };
+  const suggestChapter = vi.fn(async () => proposal);
+  Object.assign(client, { suggestChapter });
+  const changed = vi.fn();
+  render(
+    <SegmentEditor
+      client={client}
+      book={book}
+      serverId="mock"
+      segments={book.segments}
+      current={[3, 4]}
+      onChange={changed}
+    />,
+    root,
+  );
+  await vi.waitFor(() =>
+    expect(root.querySelector<HTMLInputElement>('[aria-label="チャプターの名前"]')?.value).toBe(
+      proposal.title,
+    ),
+  );
+  expect(suggestChapter).toHaveBeenCalledWith("b4", 4, expect.any(AbortSignal));
+  expect(changed).not.toHaveBeenCalled();
+  root.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+  await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  const saved = (await client.getBook("b4")).segments;
+  expect(saved[0]).toEqual(book.segments[0]);
+  expect(saved[1]).toMatchObject(proposal);
   render(null, root);
   root.remove();
 });
