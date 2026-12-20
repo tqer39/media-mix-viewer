@@ -3,9 +3,9 @@
 // functions, so the list cannot drift from the behaviour. Screens register handlers
 // while they are active. Only standard DOM events are used, so this also works in
 // desktop and mobile web views.
-import { createContext } from "preact";
-import { useContext, useLayoutEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { readDevice } from "./deviceStorage";
+import { useActiveScreen } from "./screen";
 
 /**
  * Device preference (same storage as the other "mmv." preferences). Single-character
@@ -248,9 +248,6 @@ function install() {
   window.addEventListener("keydown", handleShortcut);
 }
 
-/** False for a screen kept alive but hidden (the reader under settings): its keys are off. */
-export const ShortcutScope = createContext(true);
-
 /**
  * Registers a handler while the calling screen is active. Return false to pass the
  * key on to the next handler, or to the browser when none takes it. With several
@@ -264,7 +261,8 @@ export function useShortcut(
 ): void {
   const ref = useRef(handler);
   ref.current = handler;
-  const shown = useContext(ShortcutScope);
+  // A hidden screen (the reader under settings) takes no keys.
+  const shown = useActiveScreen();
   const { priority = 0, exclusive = false } = options;
   const enabled = (options.enabled ?? true) && shown;
   // Layout effect: the keys work as soon as the screen is shown.

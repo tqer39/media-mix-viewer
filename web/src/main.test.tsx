@@ -3,12 +3,16 @@ import { expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
 import type { ApiClient } from "./api/types";
 import { pageCache } from "./images";
-import { clientFor, contentKey, DEFAULT_SERVER, saveServers } from "./servers";
+import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 
 vi.mock("./views/Dock", () => ({ Dock: () => null }));
 vi.mock("./images", () => ({
   pageCache: {
     acquire: () => ({ url: Promise.resolve("blob:test"), release: () => {} }),
+    prefetch: () => {},
+  },
+  thumbCache: {
+    acquire: () => ({ url: Promise.resolve("blob:thumb"), release: () => {} }),
     prefetch: () => {},
   },
 }));
@@ -36,6 +40,10 @@ it("preserves the current reader page across unrelated and necessary updates", a
   vi.spyOn(Object.getPrototypeOf(client), "putProgress").mockImplementation((id, input) =>
     mock.putProgress(String(id), input as { page: number; completed: boolean }),
   );
+  for (const name of ["listSeries", "listContinue"] as const)
+    vi.spyOn(Object.getPrototypeOf(client), name).mockImplementation((...args: unknown[]) =>
+      (mock[name] as (...a: unknown[]) => unknown)(...args),
+    );
   const update = (token: string) => {
     localStorage.setItem(
       "mmv.servers",
@@ -148,29 +156,6 @@ it("preserves the current reader page across unrelated and necessary updates", a
     press({ key: "Escape" });
     await vi.waitFor(() => expect(img()).toBe("ページ 5"));
     expect(location.hash).toBe("#/s/self/read/b2?page=3");
-    // Changing the endpoint in settings reopens the book there at its own position, and
-    // the other endpoint never receives this page.
-    // (The fake server is shared by both endpoints here, so the moved endpoint's own
-    // position is given on this device, newer than anything else.)
-    await settings();
-    const moved = { ...DEFAULT_SERVER, baseUrl: "/moved" };
-    localStorage.setItem(
-      `mmv.progress.v2.${contentKey(moved, "b2")}`,
-      JSON.stringify({ page: 1, completed: false, updatedAt: "2999-01-01T00:00:00Z" }),
-    );
-    const protoPut = vi.mocked(
-      Object.getPrototypeOf(client).putProgress as ApiClient["putProgress"],
-    );
-    protoPut.mockClear();
-    saveServers([moved, other]);
-    await wait(50);
-    press({ key: "Escape" });
-    await vi.waitFor(() => expect(img()).toBe("ページ 2"));
-    await wait(400);
-    const sentToMoved = protoPut.mock.calls.filter(
-      (_, i) => protoPut.mock.contexts[i] === clientFor(moved),
-    );
-    expect(sentToMoved.map((c) => c[1].page)).toEqual([1]);
     // From settings to another book through a link: its own URL page is used.
     await settings();
     location.hash = "#/s/self/read/b1?page=7";
@@ -178,6 +163,46 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await wait(400);
     expect(put.mock.calls.at(-1)?.[0]).toBe("b1");
     expect(put.mock.calls.at(-1)?.[1].page).toBe(7);
+    // A page turned right before settings opens is saved once, then nothing more.
+    put.mockClear();
+    press({ key: "ArrowLeft" });
+    await vi.waitFor(() => expect(img()).toBe("ページ 9"));
+    await settings();
+    await wait(400);
+    expect(pages()).toEqual([[8, false]]);
+    press({ key: "Escape" });
+    await vi.waitFor(() => expect(img()).toBe("ページ 9"));
+    await wait(400);
+    expect(pages()).toEqual([[8, false]]);
+    // Hidden under settings the reader is inert: leaving the page (pagehide) sends
+    // nothing, so a position another tab saved meanwhile is not overwritten.
+    await settings();
+    get.mockClear();
+    put.mockClear();
+    dispatchEvent(new Event("pagehide"));
+    await wait(400);
+    expect(put).not.toHaveBeenCalled();
+    // Changing endpoints in settings drops the hidden reader without fetching or saving
+    // anything, and Esc goes home instead of to the old book on the new endpoint.
+    const protoPut = vi.mocked(
+      Object.getPrototypeOf(client).putProgress as ApiClient["putProgress"],
+    );
+    protoPut.mockClear();
+    saveServers([{ ...DEFAULT_SERVER, baseUrl: "/moved" }, other]);
+    await wait(400);
+    expect(get).not.toHaveBeenCalled();
+    expect(protoPut).not.toHaveBeenCalled();
+    expect(root.querySelector(".reader")).toBeNull();
+    press({ key: "Escape" });
+    await vi.waitFor(() => expect(location.hash.startsWith("#/?")).toBe(true));
+    expect(get).not.toHaveBeenCalled();
+    expect(protoPut).not.toHaveBeenCalled();
+    // A list is not kept under settings, so its late answers cannot change the URL.
+    location.hash = "#/?page.self=99";
+    press({ key: ",", ctrlKey: true });
+    await vi.waitFor(() => expect(title()).toBe("接続先"));
+    await wait(500);
+    expect(location.hash).toBe("#/settings");
   } finally {
     render(null, root);
     // Let Preact finish its pending after-paint callback while jsdom still owns rAF.

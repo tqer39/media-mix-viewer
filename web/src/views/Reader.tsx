@@ -5,6 +5,7 @@ import { type Action, swipeAction, tapAction } from "../input";
 import { listHref } from "../listing";
 import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
 import { href } from "../router";
+import { useActiveScreen } from "../screen";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
 import { clientFor, type Endpoint, findServer } from "../servers";
 import { openShortcutHelp, useShortcut } from "../shortcuts";
@@ -89,33 +90,48 @@ function ReaderBody(props: {
   const nextSeg = nextSegment(book.segments, current[current.length - 1] ?? 0);
   const prevSeg = previousSegment(book.segments, current[0] ?? 0);
 
+  // Hidden under settings the reader is inert: nothing is preloaded or saved.
+  const active = useActiveScreen();
+
   // Preload the neighbouring spreads.
   useEffect(() => {
+    if (!active) return;
     for (const i of neighbourPages(spreads, at)) {
       pageCache.prefetch(client, serverId, book.id, "page", i);
     }
-  }, [client, serverId, book.id, spreads, at]);
+  }, [active, client, serverId, book.id, spreads, at]);
 
-  // Save the position on every page turn (debounced), and once more when leaving.
+  // Save the position on every page turn (debounced), and once more when leaving. Only a
+  // position that changed since the last save is sent, so showing the reader again,
+  // re-rendering it or leaving it never re-sends an older position over a newer one
+  // saved elsewhere.
   const latest = useRef({ page, last });
   latest.current = { page: current[0] ?? 0, last };
+  const saved = useRef<{ page: number; last: boolean } | null>(null);
+  const persist = useRef((_opts?: { keepalive?: boolean }) => {});
+  persist.current = (opts) => {
+    const { page: p, last: l } = latest.current;
+    if (saved.current?.page === p && saved.current.last === l) return;
+    saved.current = { page: p, last: l };
+    void saveProgress(client, server, book.id, p, l, opts);
+  };
   useEffect(() => {
-    const t = setTimeout(() => {
-      void saveProgress(client, server, book.id, current[0] ?? 0, last);
-    }, 300);
+    if (!active) {
+      // A page turned just before settings opened is still saved, once.
+      persist.current();
+      return;
+    }
+    const t = setTimeout(() => persist.current(), 300);
     return () => clearTimeout(t);
-  }, [client, server, book.id, current[0], last]);
+  }, [active, current[0], last]);
   useEffect(() => {
-    const flush = () => {
-      const { page: p, last: l } = latest.current;
-      void saveProgress(client, server, book.id, p, l, { keepalive: true });
-    };
+    const flush = () => persist.current({ keepalive: true });
     addEventListener("pagehide", flush);
     return () => {
       removeEventListener("pagehide", flush);
       flush();
     };
-  }, [client, server, book.id]);
+  }, []);
 
   const act = useCallback(
     (a: Action) => {
