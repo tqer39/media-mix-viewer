@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ApiError, type Mount, type UploadApi } from "../api/types";
 import { discardDevice, readDevice, writeDevice } from "../deviceStorage";
 import { guardLeaving, href } from "../router";
@@ -73,7 +73,7 @@ export function Upload({
   // While a file is actually being read or sent, ask before the app leaves 管理
   // through a link or the menu, and before the page is closed. The browser's back
   // and forward are not stopped; the mark above covers them.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!busy) return;
     const unload = (e: Event) => e.preventDefault();
     addEventListener("beforeunload", unload);
