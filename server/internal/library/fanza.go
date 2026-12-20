@@ -10,8 +10,34 @@ import (
 )
 
 type fanzaStats struct {
-	Works, Numbers, Detached, Held int
+	Works    int // distinct works with matching automatic whole-work memberships
+	Numbers  int // distinct work/number pairs newly persisted as migrated
+	Detached int // automatic memberships removed after verification
+	Missing  int // memberships awaiting a book or playback metadata row
+	Accepted int // memberships retained as explicit suggestion decisions
 }
+
+// Match metadata.FanzaNumber exactly. Only the migration may remove these
+// automatic links. A layout reset or refresh can precede metadata recovery.
+const fanzaGroup = `g.kind='tag' AND g.tag_kind IN ('content','original')
+ AND g.name GLOB 'd[_ ][0-9][0-9][0-9][0-9][0-9][0-9]'`
+
+const excludeFanza = ` AND NOT (segment_id='' AND EXISTS (
+ SELECT 1 FROM library_groups g WHERE g.id=group_members.group_id AND ` + fanzaGroup + `))`
+
+// Never sweep unrelated empty groups. A removed membership identifies the
+// only candidate, and even an invisible member or a saved preference vetoes deletion.
+const pruneFanza = `DELETE FROM library_groups AS g WHERE g.id=? AND ` + fanzaGroup + `
+ AND NOT EXISTS (SELECT 1 FROM group_members WHERE group_id=g.id)
+ AND NOT EXISTS (SELECT 1 FROM tag_aliases WHERE group_id=g.id)
+ AND NOT EXISTS (SELECT 1 FROM tag_links WHERE character_id=g.id OR original_id=g.id)
+ AND NOT EXISTS (SELECT 1 FROM character_confirmed WHERE character_id=g.id)
+ AND NOT EXISTS (SELECT 1 FROM tag_suppressions WHERE group_id=g.id)
+ AND NOT EXISTS (SELECT 1 FROM auto_tag_suppressions WHERE name=g.name)
+ AND NOT EXISTS (SELECT 1 FROM deleted_tags WHERE tag_kind=g.tag_kind AND name=g.name)
+ AND NOT EXISTS (SELECT 1 FROM suggestions WHERE kind='add_tag' AND (
+  value_key=g.tag_kind||'/'||g.name OR json_extract(value,'$.groupId')=g.id
+  OR (json_extract(value,'$.tagKind')=g.tag_kind AND json_extract(value,'$.name')=g.name COLLATE NOCASE)))`
 
 // Numbers can outlive their original source. Never replace migrated values
 // when an archive is temporarily unavailable or the metadata is refreshed.
@@ -35,8 +61,7 @@ func saveFanza(ctx context.Context, tx *sql.Tx, work, number string) (int, error
 	return int(n), nil
 }
 
-// Only whole-work automatic tags are eligible. Leave group definitions,
-// aliases and explicit decisions intact. No media or archive access.
+// Only whole-work automatic tags are eligible. No media or archive access.
 func migrateFanza(db *sql.DB) (fanzaStats, error) {
 	ctx := context.Background()
 	var stats fanzaStats
@@ -45,7 +70,7 @@ func migrateFanza(db *sql.DB) (fanzaStats, error) {
 		rows, err := tx.QueryContext(ctx, `SELECT g.id,m.book_id,g.name,w.work_id IS NULL
 FROM library_groups g JOIN group_members m ON m.group_id=g.id
 LEFT JOIN work_meta w ON w.work_id=m.book_id AND w.kind IN ('book','playback')
-WHERE g.kind='tag' AND g.tag_kind IN ('content','original') AND g.name GLOB '[dD][_ ][0-9]*'
+WHERE `+fanzaGroup+`
 AND m.origin='auto' AND m.segment_id=''`)
 		if err != nil {
 			return err
@@ -67,7 +92,7 @@ AND m.origin='auto' AND m.segment_id=''`)
 			}
 			works[l.work] = true
 			if missing {
-				stats.Held++
+				stats.Missing++
 				continue
 			}
 			links = append(links, l)
@@ -83,8 +108,15 @@ AND m.origin='auto' AND m.segment_id=''`)
 				return err
 			}
 			stats.Numbers += n
-			if _, err := tx.ExecContext(ctx, "UPDATE group_members SET origin='suggestion'"+match+acceptedMembership, l.group, l.work); err != nil {
+			accepted, err := tx.ExecContext(ctx, "UPDATE group_members SET origin='suggestion'"+match+acceptedMembership, l.group, l.work)
+			if err != nil {
 				return err
+			}
+			if count, err := accepted.RowsAffected(); err != nil {
+				return err
+			} else if count == 1 {
+				stats.Accepted++
+				continue
 			}
 			res, err := tx.ExecContext(ctx, "DELETE FROM group_members"+match, l.group, l.work)
 			if err != nil {
@@ -94,10 +126,12 @@ AND m.origin='auto' AND m.segment_id=''`)
 			if err != nil {
 				return err
 			}
-			if removed == 1 {
-				stats.Detached++
-			} else {
-				stats.Held++
+			if removed != 1 {
+				return errors.New("FANZA membership was not detached")
+			}
+			stats.Detached++
+			if _, err := tx.ExecContext(ctx, pruneFanza, l.group); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -106,7 +140,8 @@ AND m.origin='auto' AND m.segment_id=''`)
 		return fanzaStats{}, err
 	}
 	if stats.Works > 0 {
-		log.Printf("FANZA migration: works=%d numbers=%d detached=%d held=%d", stats.Works, stats.Numbers, stats.Detached, stats.Held)
+		log.Printf("FANZA migration: works=%d numbers=%d detached=%d held=%d missing_meta=%d accepted=%d",
+			stats.Works, stats.Numbers, stats.Detached, stats.Missing+stats.Accepted, stats.Missing, stats.Accepted)
 	}
 	return stats, nil
 }

@@ -1337,7 +1337,7 @@ components:
         fanzaNumbers:
           type: array
           uniqueItems: true
-          items: { type: string, pattern: '^d_[0-9]{6,48}$' }
+          items: { type: string, pattern: '^d_[0-9]{6}$' }
         authors: { type: array, items: { $ref: "#/components/schemas/MetaValue" } }
         circles: { type: array, items: { $ref: "#/components/schemas/MetaValue" } }
         overrides:

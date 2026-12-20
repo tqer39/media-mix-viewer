@@ -286,7 +286,7 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 		return err
 	}
 	const obsolete = ` WHERE book_id=? AND segment_id='' AND origin='auto'
- AND group_id NOT IN (SELECT value FROM json_each(?))`
+ AND group_id NOT IN (SELECT value FROM json_each(?))` + excludeFanza
 	if _, err := tx.ExecContext(ctx, `UPDATE group_members SET origin='suggestion'`+obsolete+acceptedMembership, id, string(kept)); err != nil {
 		return err
 	}
@@ -322,8 +322,8 @@ func (s *Store) prepareLayouts(ctx context.Context) error {
 			`DELETE FROM work_people WHERE manual=0`,
 			`DELETE FROM work_fanza WHERE migrated=0`,
 			`UPDATE work_meta SET auto_title='', auto_title_source='', version=''`,
-			`UPDATE group_members SET origin='suggestion' WHERE origin='auto'` + acceptedMembership,
-			`DELETE FROM group_members WHERE origin='auto'`,
+			`UPDATE group_members SET origin='suggestion' WHERE origin='auto'` + excludeFanza + acceptedMembership,
+			`DELETE FROM group_members WHERE origin='auto'` + excludeFanza,
 		} {
 			if _, err := tx.ExecContext(ctx, q); err != nil {
 				return err

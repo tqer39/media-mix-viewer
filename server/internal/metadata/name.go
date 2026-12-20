@@ -257,7 +257,7 @@ func FanzaNumber(s string) string {
 	return ""
 }
 
-var fanzaLabel = regexp.MustCompile(`^[dD][_ ][0-9]{6,48}$`)
+var fanzaLabel = regexp.MustCompile(`^d[_ ][0-9]{6}$`)
 
 func isLabel(s string) bool {
 	return FanzaNumber(s) != "" || labels[strings.ToLower(Clean(s))]
