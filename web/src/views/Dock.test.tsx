@@ -1,0 +1,438 @@
+import { render } from "preact";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
+import { Dock } from "./Dock";
+import { readPreference, writePreference } from "./playback";
+
+const root = document.createElement("div");
+const work = {
+  id: "mix",
+  title: "Mix",
+  tracks: [
+    { id: "one", name: "1.mp4", mime: "video/mp4" },
+    { id: "two", name: "2.wav", mime: "audio/wav" },
+  ],
+};
+const reply = (value: unknown) => Response.json(value);
+const requests: RequestInit[] = [];
+let delay = "";
+let release: () => void;
+const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+  requests.push(init);
+  if (delay && url.endsWith(delay))
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  if (url.endsWith("ticket")) return reply({ url: "/stream" });
+  if (url.endsWith("position"))
+    return reply(
+      init.body ? JSON.parse(String(init.body)) : { trackId: "one", seconds: 0, revision: "" },
+    );
+  return reply([work]);
+});
+const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+function button(name: string) {
+  const b = Array.from(root.querySelectorAll("button")).find(
+    (b) => (b.getAttribute("aria-label") || b.textContent?.trim()) === name,
+  );
+  if (!b) throw Error(name);
+  return b;
+}
+function video() {
+  return root.querySelector("video") as HTMLVideoElement;
+}
+async function begin() {
+  button("再生物を選ぶ").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("Mix"));
+  button("再生").click();
+  await tick();
+}
+beforeEach(() => {
+  requests.length = 0;
+  delay = "";
+  fetchMock.mockClear();
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  history.replaceState(null, "", "#/s/self/read/demo");
+  localStorage.clear();
+  saveServers([DEFAULT_SERVER]);
+  render(<Dock />, root);
+});
+afterEach(() => {
+  render(null, root);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  writePreference("continue", true);
+  saveServers([DEFAULT_SERVER]);
+  localStorage.clear();
+});
+it.each(
+  [
+    [{ ...DEFAULT_SERVER, id: "other" }],
+    [{ ...DEFAULT_SERVER, baseUrl: "/other" }],
+    [{ ...DEFAULT_SERVER, token: crypto.randomUUID() }],
+  ].map((list) => ({ list })),
+)("releases media on removal or credential change $list", async ({ list }) => {
+  await begin();
+  expect(video().getAttribute("src")).toBe("/stream");
+  Object.defineProperty(video(), "readyState", { value: 2 });
+  delay = "position";
+  video().dispatchEvent(new Event("seeked"));
+  await tick();
+  const put = requests.at(-1);
+  saveServers(list);
+  await tick();
+  expect(put?.signal?.aborted).toBe(true);
+  expect(video().hasAttribute("src")).toBe(false);
+  expect(root.textContent).not.toContain("1.mp4");
+  const count = requests.length;
+  video().dispatchEvent(new Event("ended"));
+  video().dispatchEvent(new Event("seeked"));
+  release();
+  await tick();
+  expect(requests).toHaveLength(count);
+});
+it.each(["position", "ticket"])("cancels delayed %s on reader exit", async (path) => {
+  localStorage.setItem("mmv.continue", "false");
+  delay = path;
+  await begin();
+  location.hash = "#/";
+  await tick();
+  release();
+  await tick();
+  expect(video().hasAttribute("src")).toBe(false);
+  expect(video().play).not.toHaveBeenCalled();
+});
+it("ignores a ticket that arrives after the server was removed", async () => {
+  delay = "ticket";
+  await begin();
+  const ticket = requests.at(-1);
+  saveServers([{ ...DEFAULT_SERVER, id: "other" }]);
+  expect(ticket?.signal?.aborted).toBe(true);
+  release();
+  await tick();
+  expect(video().hasAttribute("src")).toBe(false);
+});
+it("renews an expired ticket before seeking past ten minutes", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "duration", { value: 720 });
+  el.dispatchEvent(new Event("loadedmetadata"));
+  await tick();
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 601000);
+  const slider = root.querySelector(".seek") as HTMLInputElement;
+  slider.value = "650";
+  slider.dispatchEvent(new Event("input"));
+  await tick();
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(2);
+  el.dispatchEvent(new Event("loadedmetadata"));
+  expect(el.currentTime).toBe(650);
+});
+it("plays the pending seek target when Play is pressed during renewal", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "duration", { value: 720 });
+  el.dispatchEvent(new Event("loadedmetadata"));
+  await tick();
+  el.currentTime = 37;
+  vi.mocked(el.play).mockClear();
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 601000);
+  delay = "ticket";
+  const slider = root.querySelector(".seek") as HTMLInputElement;
+  slider.value = "650";
+  slider.dispatchEvent(new Event("input"));
+  await tick();
+  button("再生").click();
+  await tick();
+  release();
+  await tick();
+  el.dispatchEvent(new Event("loadedmetadata"));
+  expect(el.currentTime).toBe(650);
+  expect(el.play).toHaveBeenCalledOnce();
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(2);
+});
+it("keeps a pause made while the seek ticket is pending", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "duration", { value: 720 });
+  let paused = false;
+  Object.defineProperty(el, "paused", { get: () => paused });
+  vi.mocked(el.pause).mockImplementation(() => {
+    paused = true;
+    el.dispatchEvent(new Event("pause"));
+  });
+  el.dispatchEvent(new Event("loadedmetadata"));
+  el.dispatchEvent(new Event("play"));
+  await tick();
+  vi.mocked(el.play).mockClear();
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 571000);
+  delay = "ticket";
+  const slider = root.querySelector(".seek") as HTMLInputElement;
+  slider.value = "650";
+  slider.dispatchEvent(new Event("input"));
+  await tick();
+  button("一時停止").click();
+  expect(paused).toBe(true);
+  release();
+  await tick();
+  el.dispatchEvent(new Event("loadedmetadata"));
+  expect(el.currentTime).toBe(650);
+  expect(el.play).not.toHaveBeenCalled();
+});
+it("syncs native volume and exposes floating controls to keyboard users", async () => {
+  await begin();
+  video().volume = 0.45;
+  video().dispatchEvent(new Event("volumechange"));
+  await tick();
+  expect(localStorage.getItem("mmv.volume")).toBe("0.45");
+  button("小窓").click();
+  await tick();
+  expect(video().tabIndex).toBe(0);
+  vi.spyOn(video(), "matches").mockReturnValue(true);
+  video().dispatchEvent(new FocusEvent("focus", { bubbles: true }));
+  await tick();
+  expect(root.querySelector(".dock.visible")).not.toBeNull();
+});
+it("tolerates blocked preference storage", () => {
+  const blocked = () => {
+    throw new Error("disabled");
+  };
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+  expect(readPreference("continue", true)).toBe(true);
+  expect(() => writePreference("continue", false)).not.toThrow();
+});
+it.each([true, false])(
+  "shares server and continuation settings when writes fail (blocked reads: %s)",
+  async (blockReads) => {
+    const blocked = () => {
+      throw new DOMException("disabled", "QuotaExceededError");
+    };
+    localStorage.setItem("mmv.continue", "true");
+    if (blockReads) {
+      await begin();
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+      writePreference("continue", false);
+      expect(readPreference("continue", true)).toBe(false);
+      vi.mocked(video().pause).mockClear();
+      location.hash = "#/";
+      await vi.waitFor(() => expect(video().pause).toHaveBeenCalled());
+      expect(saveServers([DEFAULT_SERVER]).status).toBe("unreadable");
+      expect(loadServers()).toEqual([]);
+      await tick();
+      expect(video().hasAttribute("src")).toBe(false);
+      return;
+    }
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+    expect(loadServers()).toEqual([DEFAULT_SERVER]);
+    const changed = { ...DEFAULT_SERVER, name: "Session", token: crypto.randomUUID() };
+    saveServers([changed]);
+    expect(loadServers()).toEqual([changed]);
+    writePreference("continue", false);
+    expect(readPreference("continue", true)).toBe(false);
+    await tick();
+    await begin();
+    expect(new Headers(requests.at(-1)?.headers).get("Authorization")).toBe(
+      `Bearer ${changed.token}`,
+    );
+    vi.mocked(video().pause).mockClear();
+    location.hash = "#/";
+    await vi.waitFor(() => expect(video().pause).toHaveBeenCalled());
+  },
+);
+it("revokes a temporary server and its stream on external deletion", async () => {
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("quota");
+  });
+  saveServers([{ ...DEFAULT_SERVER, token: crypto.randomUUID() }]);
+  await tick();
+  await begin();
+  expect(video().hasAttribute("src")).toBe(true);
+  const ticket = requests.at(-1);
+  blocked.mockRestore();
+  localStorage.removeItem("mmv.servers");
+  dispatchEvent(new StorageEvent("storage", { key: "mmv.servers", newValue: null }));
+  await tick();
+  expect(ticket?.signal?.aborted).toBe(true);
+  expect(video().hasAttribute("src")).toBe(false);
+  expect(loadServers()).toEqual([DEFAULT_SERVER]);
+});
+it("uses session values for read-only failures and clears them after recovery", () => {
+  const reads = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  writePreference("continue", false);
+  expect(readPreference("continue", true)).toBe(false);
+  reads.mockRestore();
+  writePreference("continue", true);
+  localStorage.setItem("mmv.continue", "false");
+  expect(readPreference("continue", true)).toBe(false);
+});
+it("cancels a delayed track change on pause", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "paused", { value: false });
+  el.dispatchEvent(new Event("play"));
+  await tick();
+  delay = "ticket";
+  button("次へ").click();
+  await tick();
+  button("一時停止").click();
+  release();
+  await tick();
+  expect(root.querySelector(".trackName")?.textContent).toBe("1.mp4");
+});
+it("reopens a conflicted work on the authoritative track before saving again", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "readyState", { value: 2 });
+  Object.defineProperty(el, "duration", { value: 120 });
+  const remote = { trackId: "two", seconds: 99, revision: `${"a".repeat(32)}:000000000001` };
+  fetchMock.mockResolvedValueOnce(reply(remote));
+  el.currentTime = 17;
+  el.dispatchEvent(new Event("seeked"));
+  await tick();
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("続きから再生");
+  button("再生リスト").click();
+  await tick();
+  fetchMock.mockResolvedValueOnce(reply(remote));
+  requests.length = 0;
+  button("続きから再生").click();
+  await tick();
+  el.dispatchEvent(new Event("loadedmetadata"));
+  expect(el.currentTime).toBe(99);
+  expect(requests.some((r) => r.method === "PUT")).toBe(false);
+  el.currentTime = 101;
+  el.dispatchEvent(new Event("seeked"));
+  await tick();
+  expect(JSON.parse(String(requests.at(-1)?.body))).toMatchObject({
+    trackId: "two",
+    seconds: 101,
+    base: remote.revision,
+  });
+});
+it("continues the live track without fetching an older position", async () => {
+  await begin();
+  video().currentTime = 37;
+  const n = requests.length;
+  button("再生リスト").click();
+  await tick();
+  button("続きから再生").click();
+  await tick();
+  expect(requests).toHaveLength(n);
+  expect(video().currentTime).toBe(37);
+});
+it("handles unknown duration, native mute, keyboard corners and missing fullscreen", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "duration", { value: Infinity });
+  el.dispatchEvent(new Event("loadedmetadata"));
+  await tick();
+  expect(root.querySelector<HTMLInputElement>(".seek")?.disabled).toBe(true);
+  el.muted = true;
+  const slider = root.querySelector<HTMLInputElement>(".volume");
+  if (!slider) throw Error("volume");
+  slider.value = "0.6";
+  slider.dispatchEvent(new Event("input"));
+  expect(el.muted).toBe(false);
+  button("小窓").click();
+  await tick();
+  el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+  await tick();
+  expect(root.querySelector(".left-bottom")).toBeTruthy();
+  button("全画面").click();
+  await tick();
+  expect(el.controls).toBe(false);
+  expect(root.textContent).toContain("全画面にできません");
+  const enter = vi.fn();
+  Object.assign(el, { webkitEnterFullscreen: enter });
+  button("全画面").click();
+  await tick();
+  expect(enter).toHaveBeenCalled();
+  el.dispatchEvent(new Event("webkitendfullscreen"));
+  expect(el.controls).toBe(false);
+});
+it("keeps the latest pagehide position across a reload while a PUT is pending", async () => {
+  await begin();
+  Object.defineProperty(video(), "readyState", { value: 2 });
+  delay = "position";
+  video().currentTime = 4;
+  video().dispatchEvent(new Event("seeked"));
+  await tick();
+  const oldRelease = release;
+  video().currentTime = 17;
+  dispatchEvent(new Event("pagehide"));
+  const prefix = `mmv.playback-recovery.v3.${contentKey(DEFAULT_SERVER, "mix")}.`;
+  const key = Object.keys(localStorage).find((k) => k.startsWith(prefix));
+  if (!key) throw Error("missing checkpoint");
+  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+    trackId: "one",
+    seconds: 17,
+  });
+  render(null, root);
+  delay = "";
+  oldRelease();
+  fetchMock
+    .mockResolvedValueOnce(reply([work]))
+    .mockImplementationOnce(async (_url, init) => {
+      requests.push(init);
+      return reply(JSON.parse(String(init.body)));
+    })
+    .mockResolvedValueOnce(reply(JSON.parse(localStorage.getItem(key) ?? "null")));
+  render(<Dock />, root);
+  await begin();
+  Object.defineProperty(video(), "duration", { value: 100 });
+  video().dispatchEvent(new Event("loadedmetadata"));
+  expect(video().currentTime).toBe(17);
+  expect(
+    requests.filter((r) => r.method === "PUT").map((r) => JSON.parse(String(r.body)).seconds),
+  ).toEqual([4, 17]);
+  expect(localStorage.getItem(key)).toBeNull();
+});
+it("serializes saves and keeps the last seek", async () => {
+  await begin();
+  delay = "position";
+  Object.defineProperty(video(), "readyState", { value: 2 });
+  for (const n of [2, 9, 4]) {
+    video().currentTime = n;
+    video().dispatchEvent(new Event("seeked"));
+  }
+  await tick();
+  const saved = () =>
+    requests.filter((r) => r.method === "PUT").map((r) => JSON.parse(String(r.body)).seconds);
+  expect(saved()).toEqual([2]);
+  delay = "";
+  release();
+  await tick();
+  expect(saved()).toEqual([2, 4]);
+});
+it("measures a reversed vertical pane from the bottom", async () => {
+  vi.stubGlobal("innerWidth", 400);
+  vi.stubGlobal("innerHeight", 800);
+  await begin();
+  button("並べる").click();
+  await tick();
+  button("入れ替え").click();
+  await tick();
+  const divider = root.querySelector(".divider") as HTMLButtonElement;
+  divider.hasPointerCapture = () => true;
+  divider.dispatchEvent(new MouseEvent("pointermove", { clientY: 240 }));
+  await tick();
+  expect(localStorage.getItem("mmv.ratio")).toBe("70");
+  divider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+  await tick();
+  expect(localStorage.getItem("mmv.ratio")).toBe("65");
+  divider.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  await tick();
+  expect(localStorage.getItem("mmv.ratio")).toBe("50");
+});

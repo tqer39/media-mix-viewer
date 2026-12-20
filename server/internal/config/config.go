@@ -33,9 +33,15 @@ func (f ImageFormat) MediaType() string {
 // Mount is read-only unless explicitly configured for imports.
 type Mount struct {
 	Writable bool   `json:"writable"`
+	Kind     string `json:"kind,omitempty"`
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Path     string `json:"path"`
+}
+
+// CanImport restricts browser imports to explicitly writable manga roots.
+func (m Mount) CanImport() bool {
+	return m.Writable && (m.Kind == "" || m.Kind == "manga")
 }
 
 // Settings holds every runtime setting.
@@ -127,10 +133,13 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 		}
 		paths := []string{first}
 		for _, m := range s.Mounts {
+			if m.Writable && !m.CanImport() {
+				return Settings{}, errors.New("only manga mounts can be writable")
+			}
 			if m.Writable && strings.TrimSpace(s.APIToken) == "" {
 				return Settings{}, errors.New("writable mounts require MMV_API_TOKEN")
 			}
-			if !valid.MatchString(m.ID) || ids[m.ID] || strings.TrimSpace(m.Name) == "" || strings.ContainsAny(m.Name, "/\\") || !filepath.IsAbs(m.Path) || filepath.Clean(m.Path) != filepath.FromSlash(m.Path) {
+			if (m.Kind != "" && m.Kind != "manga" && m.Kind != "audio" && m.Kind != "video") || !valid.MatchString(m.ID) || ids[m.ID] || strings.TrimSpace(m.Name) == "" || strings.ContainsAny(m.Name, "/\\") || !filepath.IsAbs(m.Path) || filepath.Clean(m.Path) != filepath.FromSlash(m.Path) {
 				return Settings{}, errors.New("invalid or duplicate MMV_MOUNTS entry")
 			}
 			for _, other := range paths {

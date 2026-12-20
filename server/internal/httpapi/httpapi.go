@@ -98,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/books/{bookId}/progress", s.putProgress)
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.putSettings)
 	s.groupRoutes(api)
+	s.playbackRoutes(api, mux)
 	api.HandleFunc("GET /api/v1/books/{bookId}/segments", s.listSegments)
 	api.HandleFunc("POST /api/v1/books/{bookId}/segments", s.createSegment)
 	api.HandleFunc("PUT /api/v1/books/{bookId}/segments/{segmentId}", s.updateSegment)

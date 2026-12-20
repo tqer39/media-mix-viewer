@@ -47,7 +47,7 @@ func (s *Store) RecoverPublication(ctx context.Context, m config.Mount) error {
 	if err != nil {
 		return err
 	}
-	if !m.Writable || !strings.HasPrefix(part, ".mmv-") || !strings.HasSuffix(part, ".part") ||
+	if !m.CanImport() || !strings.HasPrefix(part, ".mmv-") || !strings.HasSuffix(part, ".part") ||
 		!strings.HasSuffix(target, ".cbz") || strings.ContainsAny(part+target, "/\\:") ||
 		!filepath.IsLocal(part) || !filepath.IsLocal(target) {
 		return ErrUnavailable

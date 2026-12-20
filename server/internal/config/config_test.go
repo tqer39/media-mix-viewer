@@ -78,8 +78,8 @@ func TestMountConfig(t *testing.T) {
 	}{
 		{[]Mount{{Writable: true, ID: "books", Name: "Books", Path: other}}, false},
 		{[]Mount{valid}, true}, {[]Mount{valid, valid}, false},
-		{[]Mount{{false, "library", "Main", other}}, false}, {[]Mount{{false, "../escape", "Other", other}}, false},
-		{[]Mount{{false, "other", "Other", "../relative"}}, false}, {[]Mount{{false, "other", "Other", filepath.Join(root, "sub")}}, false},
+		{[]Mount{{false, "", "library", "Main", other}}, false}, {[]Mount{{false, "", "../escape", "Other", other}}, false},
+		{[]Mount{{false, "", "other", "Other", "../relative"}}, false}, {[]Mount{{false, "", "other", "Other", filepath.Join(root, "sub")}}, false},
 	} {
 		raw, _ := json.Marshal(tc.mounts)
 		_, err := Load(lookup(map[string]string{"MMV_LIBRARY_DIR": root, "MMV_MOUNTS": string(raw), "MMV_ADMIN_TOKEN": "admin-test-0123456789"}))
@@ -111,5 +111,19 @@ func TestDanglingMountAlias(t *testing.T) {
 	}
 	if _, err := resolveMount(filepath.Join(alias, "child")); err == nil {
 		t.Fatal("accepted dangling alias")
+	}
+}
+
+func TestWritableMangaOnly(t *testing.T) {
+	root, other := t.TempDir(), t.TempDir()
+	for _, kind := range []string{"", "manga", "audio", "video"} {
+		raw, err := json.Marshal([]Mount{{Kind: kind, Writable: true, ID: "other", Name: "Other", Path: other}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = Load(lookup(map[string]string{"MMV_LIBRARY_DIR": root, "MMV_MOUNTS": string(raw), "MMV_API_TOKEN": "viewer-test-0123456789", "MMV_ADMIN_TOKEN": "admin-test-0123456789"}))
+		if (err == nil) != (kind == "" || kind == "manga") {
+			t.Fatal(kind, err)
+		}
 	}
 }

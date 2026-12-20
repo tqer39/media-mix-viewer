@@ -78,3 +78,18 @@ it("allows HTTPS and loopback without following redirects", async () => {
     expect(fetch.mock.calls[0]?.[1]?.redirect).toBe("error");
   }
 });
+
+it("aborts uploads and playback together when a connection is replaced", async () => {
+  const client = new HttpClient("https://old.example.test", "test");
+  const fetch = stubFetch(Response.json([]));
+  await client.uploads.begin("extra", { name: "a.zip", size: 1, hashes: ["x"] });
+  fetch.mockResolvedValueOnce(Response.json([]));
+  await client.listPlayback();
+  client.dispose();
+  for (const [, init] of fetch.mock.calls) expect(init?.signal?.aborted).toBe(true);
+  await expect(client.uploads.append("extra", "id", 0, new Blob(["x"]))).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  await expect(client.listPlayback()).rejects.toMatchObject({ name: "AbortError" });
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

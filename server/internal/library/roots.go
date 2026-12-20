@@ -51,6 +51,9 @@ func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, pr
 		}
 		base := total
 		result, err := fsid.Bounded(ctx, "scan:"+m.Path, 2*time.Minute, progress, func(scanCtx context.Context, pulse func(ScanResult)) (ScanResult, error) {
+			if m.Kind == "audio" || m.Kind == "video" {
+				return s.scanPlayback(scanCtx, m, pulse, base, rebaseline && only == m.ID)
+			}
 			if err := s.RecoverPublication(scanCtx, m); err != nil {
 				return base, err
 			}
@@ -101,7 +104,7 @@ func (s *Store) Register(ctx context.Context, id string, enabled bool) error {
 		if err := config.ValidateMounts(ctx, s.Mounts())[id]; err != nil {
 			return fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
-		if m, _ := s.Mount(id); m.Writable {
+		if m, _ := s.Mount(id); m.CanImport() {
 			dir, err := os.OpenRoot(m.Path)
 			if err != nil {
 				return ErrUnavailable

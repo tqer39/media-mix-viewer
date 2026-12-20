@@ -293,7 +293,7 @@ func (a *mountUploads) schedule(u *transfer, delay time.Duration) {
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("mountId")
 	m, ok := s.Store.Mount(id)
-	if !s.admin(r) || !ok || !m.Writable {
+	if !s.admin(r) || !ok || !m.CanImport() {
 		writeError(w, 403, "forbidden")
 		return
 	}

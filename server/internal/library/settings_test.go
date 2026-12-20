@@ -10,6 +10,33 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+func TestPlaybackPositionMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE playback_position(work TEXT PRIMARY KEY,track TEXT NOT NULL,seconds REAL NOT NULL);
+ INSERT INTO playback_position VALUES ('mix','one',12.5);`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		db, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var revision, track string
+		var seconds float64
+		err = db.QueryRow("SELECT track,seconds,revision FROM playback_position WHERE work='mix'").Scan(&track, &seconds, &revision)
+		db.Close()
+		if err != nil || revision != "" || track != "one" || seconds != 12.5 {
+			t.Fatal(err, track, seconds, revision)
+		}
+	}
+}
+
 func TestSinglePages(t *testing.T) {
 	s, _ := setup(t)
 	ctx := context.Background()

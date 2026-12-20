@@ -1,0 +1,658 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useRoute } from "../router";
+import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
+import {
+  clock,
+  displayMode,
+  type Item,
+  type Mode,
+  PositionWriter,
+  readPreference,
+  snap,
+  splitPercent,
+  type Work,
+  writePreference,
+} from "./playback";
+import "./dock.css";
+
+function usePreference<T>(key: string, initial: T) {
+  const [value, set] = useState<T>(() => readPreference(key, initial));
+  return [
+    value,
+    (next: T) => {
+      set(next);
+      writePreference(key, next);
+    },
+  ] as const;
+}
+
+export function Dock() {
+  const route = useRoute();
+  const reading = route.name === "reader";
+  useEffect(() => {
+    const reset = () => {
+      if (!document.fullscreenElement && player.current) player.current.controls = false;
+    };
+    document.addEventListener("fullscreenchange", reset);
+    return () => document.removeEventListener("fullscreenchange", reset);
+  }, []);
+  const wasReading = useRef(reading);
+  const player = useRef<HTMLVideoElement>(null);
+  const box = useRef<HTMLElement>(null);
+  const [mode, setMode] = usePreference<Mode>("display", "bar");
+  const [ratio, setRatio] = usePreference("ratio", 50);
+  const [reverse, setReverse] = usePreference("reverse", false);
+  const [corner, setCorner] = usePreference("corner", "right-bottom");
+  const [size, setSize] = usePreference("size", 1);
+  const [volume, setVolume] = usePreference("volume", 0.8);
+  const [visible, show] = useState(false);
+  const [panel, open] = useState<"library" | "tracks" | null>(null);
+  const [works, list] = useState<Work[]>([]);
+  const [selected, select] = useState<{ server: ServerConfig; work: Work }>();
+  const [item, current] = useState<Item>();
+  const [playing, playState] = useState(false);
+  const [seconds, time] = useState(0);
+  const [duration, length] = useState(0);
+  const [error, fail] = useState("");
+  const sequence = useRef(0);
+  const renewingSeek = useRef<{ request: number; play: boolean } | null>(null);
+  const issued = useRef(0);
+  const lastSave = useRef(0);
+  const resume = useRef(0);
+  const autoplay = useRef(true);
+  const video = !!item?.track.mime.startsWith("video/");
+  const display = displayMode(mode, video, reading);
+  useEffect(() => {
+    document.documentElement.style.setProperty("--video-width", `${ratio}%`);
+  }, [ratio]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() =>
+      document.documentElement.style.setProperty(
+        "--dock-height",
+        display === "bar" ? `${el.offsetHeight}px` : "48px",
+      ),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [display]);
+  const floating = display === "float";
+  const split = display === "split";
+  const drag = useRef<{ x: number; y: number } | undefined>(undefined);
+  const lastTap = useRef(0);
+  const [servers, setServers] = useState(loadServers);
+  const [serverId, choose] = useState("");
+  const server =
+    servers.find((s) => s.id === serverId) ??
+    servers.find((s) => "serverId" in route && s.id === route.serverId) ??
+    servers[0];
+  const connections = useRef(
+    new Map<
+      string,
+      { server: ServerConfig; controller: AbortController; writer: PositionWriter }
+    >(),
+  );
+  function same(a: ServerConfig, b: ServerConfig) {
+    return a.id === b.id && a.token === b.token && a.baseUrl === b.baseUrl;
+  }
+  function connection(s: ServerConfig) {
+    if (!loadServers().some((v) => same(s, v))) return;
+    let entry = connections.current.get(s.id);
+    if (!entry) {
+      const controller = new AbortController();
+      entry = { server: s, controller, writer: new PositionWriter(s, controller.signal) };
+      connections.current.set(s.id, entry);
+    }
+    return same(s, entry.server) ? entry : undefined;
+  }
+  useLayoutEffect(() => {
+    const refresh = () => {
+      const next = loadServers();
+      const removed = (s: ServerConfig) => !next.some((v) => same(s, v));
+      for (const [id, entry] of connections.current) {
+        if (removed(entry.server)) {
+          entry.controller.abort();
+          connections.current.delete(id);
+        }
+      }
+      if (item && removed(item.server)) {
+        autoplay.current = false;
+        const el = player.current;
+        el?.pause();
+        el?.removeAttribute("src");
+        el?.load();
+        current(undefined);
+        playState(false);
+        time(0);
+        length(0);
+        fail("");
+      }
+      if (selected && removed(selected.server)) {
+        select(undefined);
+        open(null);
+      }
+      if (server && removed(server)) list([]);
+      setServers(next);
+    };
+    addEventListener(serversChanged, refresh);
+
+    return () => {
+      removeEventListener(serversChanged, refresh);
+    };
+  }, [item, selected, server]);
+  useEffect(
+    () => () => {
+      for (const c of connections.current.values()) c.controller.abort();
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (wasReading.current && !reading && !readPreference("continue", true)) {
+      sequence.current++;
+      autoplay.current = false;
+      player.current?.pause();
+    }
+    wasReading.current = reading;
+  }, [reading]);
+  useEffect(() => {
+    if (player.current) player.current.volume = volume;
+  }, [volume]);
+  useEffect(() => {
+    if (panel !== "library" || !server) return;
+    let live = true;
+    list([]);
+    fail("");
+    const signal = connection(server)?.controller.signal;
+    if (!signal) return;
+    clientFor(server)
+      .listPlayback(signal)
+      .then((data) => {
+        if (live && !signal.aborted) list(data);
+      })
+      .catch(() => {
+        if (live && !signal.aborted) fail("再生物を取得できません。接続先を確認してください。");
+      });
+    return () => {
+      live = false;
+    };
+  }, [panel, server?.id, server?.baseUrl, server?.token]);
+  function save() {
+    const el = player.current;
+    if (!item || !el?.readyState || !el.hasAttribute("src") || el.error) return;
+    lastSave.current = Date.now();
+    const writer = connection(item.server)?.writer;
+    writer
+      ?.save(item.work.id, {
+        trackId: item.track.id,
+        seconds: el.currentTime,
+      })
+      .catch(() =>
+        fail(
+          writer.hasConflict(item.work.id)
+            ? "別の端末で再生位置が更新されました。再生リストで「続きから再生」を選んでください。"
+            : "再生位置を保存できません",
+        ),
+      );
+  }
+  useEffect(() => {
+    const flush = () => {
+      save();
+      for (const entry of connections.current.values()) entry.writer.checkpoint();
+    };
+    addEventListener("pagehide", flush);
+    return () => removeEventListener("pagehide", flush);
+  }, [item]);
+  async function start(next: Item, at = 0, auto: boolean | "preserve" = true) {
+    const request = ++sequence.current;
+    fail("");
+    const el = player.current;
+    const signal = connection(next.server)?.controller.signal;
+    if (!el || !signal) return;
+    const seek = auto === "preserve" ? { request, play: false } : null;
+    renewingSeek.current = seek;
+    try {
+      const url = await clientFor(next.server).playbackUrl(next.work.id, next.track.id, signal);
+      if (signal.aborted || sequence.current !== request) return;
+      // A seek can outlive a pause or play command. Sample before replacing the source.
+      const shouldPlay = auto === "preserve" ? seek?.play === true || !el.paused : auto;
+      save();
+      el.pause();
+      issued.current = Date.now();
+      resume.current = at;
+      autoplay.current = shouldPlay;
+      current(next);
+      time(at);
+      length(0);
+      open(null);
+      show(false);
+      el.src = url;
+      el.load();
+    } catch {
+      if (!signal.aborted && sequence.current === request) fail("再生を開始できません");
+    } finally {
+      if (renewingSeek.current === seek) renewingSeek.current = null;
+    }
+  }
+  async function continueWork(s: ServerConfig, w: Work, selectedTrack?: Work["tracks"][number]) {
+    const entry = connection(s);
+    if (!entry) return;
+    const signal = entry.controller.signal;
+    if (item && same(s, item.server) && item.work.id === w.id && player.current) {
+      if (!entry.writer.hasConflict(w.id)) {
+        if (selectedTrack) return start({ server: s, work: w, track: selectedTrack });
+        sequence.current++;
+        open(null);
+        if (player.current.paused) toggle();
+        return;
+      }
+      // Detach the stale media before a fresh base can authorize any saves.
+      player.current.removeAttribute("src");
+      player.current.load();
+      current(undefined);
+      playState(false);
+    }
+    const request = ++sequence.current;
+    try {
+      const pos = await entry.writer.resume(w.id, () => sequence.current === request);
+      if (signal.aborted || sequence.current !== request) return;
+      if (selectedTrack) return start({ server: s, work: w, track: selectedTrack });
+      const track =
+        w.tracks.find((t) => t.id === pos.trackId && t.mime) || w.tracks.find((t) => t.mime);
+      if (track)
+        void start({ server: s, work: w, track }, track.id === pos.trackId ? pos.seconds : 0);
+    } catch {
+      if (!signal.aborted && sequence.current === request) fail("再生位置を取得できません");
+    }
+  }
+  function move(delta: number) {
+    if (!item) return;
+    const tracks = item.work.tracks.filter((t) => t.mime);
+    const next = tracks[tracks.indexOf(item.track) + delta];
+    if (next) void start({ ...item, track: next });
+  }
+  function toggle() {
+    const el = player.current;
+    if (!el || !item) return;
+    if (!el.paused) {
+      // Keep a pending seek target, but cancel an automatic track change.
+      if (renewingSeek.current?.request === sequence.current) renewingSeek.current.play = false;
+      else sequence.current++;
+      autoplay.current = false;
+      el.pause();
+      return;
+    }
+    if (renewingSeek.current?.request === sequence.current) {
+      renewingSeek.current.play = true;
+      return;
+    }
+    if (el.error || Date.now() - issued.current > 570000) {
+      void start(item, el.ended ? 0 : el.currentTime);
+      return;
+    }
+    void el.play().catch(() => fail("再生できません"));
+  }
+  function tracks() {
+    if (item) {
+      select(item);
+      open("tracks");
+    } else open("library");
+  }
+  return (
+    <aside
+      ref={box}
+      class={`dock ${display} ${reverse ? "reverse" : ""} ${corner} size${size} ${visible || panel ? "visible" : ""}`}
+      style={{ "--ratio": `${ratio}%` }}
+      aria-label="再生ドック"
+    >
+      {split && (
+        <button
+          type="button"
+          aria-label={`動画の表示割合 ${Math.round(ratio)}%`}
+          onKeyDown={(e) => {
+            const vertical = innerHeight >= innerWidth;
+            const positive = vertical ? "ArrowDown" : "ArrowRight";
+            const negative = vertical ? "ArrowUp" : "ArrowLeft";
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setRatio(50);
+              return;
+            }
+            if (e.key !== positive && e.key !== negative) return;
+            e.preventDefault();
+            const direction = vertical !== reverse ? 1 : -1;
+            setRatio(splitPercent(ratio + direction * (e.key === positive ? 5 : -5)));
+          }}
+          class="divider"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const now = Date.now();
+            if (now - lastTap.current < 340) setRatio(50);
+            lastTap.current = now;
+          }}
+          onPointerMove={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const pct =
+              innerHeight >= innerWidth
+                ? reverse
+                  ? 1 - e.clientY / innerHeight
+                  : e.clientY / innerHeight
+                : reverse
+                  ? e.clientX / innerWidth
+                  : 1 - e.clientX / innerWidth;
+            setRatio(splitPercent(pct * 100));
+          }}
+          onDblClick={() => setRatio(50)}
+        />
+      )}
+      {/* biome-ignore lint/a11y/useMediaCaption: Local library files have no separate caption source. */}
+      <video
+        ref={player}
+        playsInline
+        tabIndex={floating ? 0 : undefined}
+        onKeyDown={(e) => {
+          if (!floating || document.fullscreenElement) return;
+          const [x, y] = corner.split("-");
+          switch (e.key) {
+            case "ArrowLeft":
+              setCorner(`left-${y}`);
+              break;
+            case "ArrowRight":
+              setCorner(`right-${y}`);
+              break;
+            case "ArrowUp":
+              setCorner(`${x}-top`);
+              break;
+            case "ArrowDown":
+              setCorner(`${x}-bottom`);
+              break;
+            default:
+              return;
+          }
+          e.preventDefault();
+        }}
+        onFocus={(e) => {
+          // Keep controls mounted across the blur between video and first button.
+          if (floating && e.currentTarget.matches(":focus-visible")) show(true);
+        }}
+        onVolumeChange={(e) => setVolume(e.currentTarget.volume)}
+        class={video ? "movie" : "sound"}
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          length(Number.isFinite(el.duration) ? el.duration : 0);
+          el.currentTime = resume.current < el.duration ? resume.current : 0;
+          if (autoplay.current) void el.play().catch(() => fail("再生ボタンを押してください"));
+        }}
+        onDurationChange={(e) =>
+          length(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)
+        }
+        onPlay={() => {
+          autoplay.current = true;
+          playState(true);
+          fail("");
+        }}
+        onPause={() => {
+          playState(false);
+          save();
+        }}
+        onTimeUpdate={(e) => {
+          time(e.currentTarget.currentTime);
+          if (!e.currentTarget.paused && Date.now() - lastSave.current > 5000) save();
+        }}
+        onSeeked={save}
+        onEnded={() => {
+          if (autoplay.current) move(1);
+        }}
+        onError={(e) => {
+          if (item && Date.now() - issued.current > 540000)
+            void start(item, e.currentTarget.currentTime, autoplay.current && playing);
+          else fail("未対応の形式、または読み込みエラー");
+        }}
+        onPointerDown={(e) => {
+          if (!floating || !box.current) return;
+
+          drag.current = { x: e.clientX, y: e.clientY };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current,
+            b = box.current;
+          if (!d || !b) return;
+          b.style.transform = `translate(${e.clientX - d.x}px,${e.clientY - d.y}px)`;
+        }}
+        onPointerCancel={() => {
+          drag.current = undefined;
+          if (box.current) box.current.style.transform = "";
+        }}
+        onPointerUp={(e) => {
+          const d = drag.current,
+            b = box.current;
+          if (!d || !b) return;
+          const rect = b.getBoundingClientRect();
+          b.style.transform = "";
+          drag.current = undefined;
+          if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) show(!visible);
+          else
+            setCorner(
+              snap(rect.left + rect.width / 2, rect.top + rect.height / 2, innerWidth, innerHeight),
+            );
+        }}
+      />
+      <div class="controls">
+        <button
+          type="button"
+          onClick={() => open(panel ? null : "library")}
+          aria-label="再生物を選ぶ"
+        >
+          ＋
+        </button>
+        {!item && (
+          <button type="button" onClick={() => open("library")}>
+            音声・動画
+          </button>
+        )}
+        {item && (
+          <>
+            <button type="button" aria-label="前へ" onClick={() => move(-1)}>
+              ⏮
+            </button>
+            <button type="button" aria-label={playing ? "一時停止" : "再生"} onClick={toggle}>
+              {playing ? "Ⅱ" : "▶"}
+            </button>
+            <button type="button" aria-label="次へ" onClick={() => move(1)}>
+              ⏭
+            </button>
+            <button type="button" class="trackName" onClick={tracks}>
+              {item.track.name}
+            </button>
+            <input
+              class="seek"
+              type="range"
+              aria-label="再生位置"
+              min="0"
+              disabled={!duration}
+              max={duration || 1}
+              step="0.1"
+              value={seconds}
+              onInput={(e) => {
+                const el = player.current;
+                if (!el) return;
+                const target = Number(e.currentTarget.value);
+                if (Date.now() - issued.current > 570000) {
+                  void start(item, target, "preserve");
+                } else el.currentTime = target;
+              }}
+            />
+            <small>
+              {clock(seconds)} / {clock(duration)}
+            </small>
+            <input
+              class="volume"
+              aria-label="音量"
+              type="range"
+              min="0"
+              max="1"
+              step=".01"
+              value={volume}
+              onInput={(e) => {
+                if (player.current) player.current.muted = false;
+                setVolume(Number(e.currentTarget.value));
+              }}
+            />
+            {video && (
+              <>
+                {reading && !split && (
+                  <button type="button" onClick={() => setMode("split")}>
+                    並べる
+                  </button>
+                )}
+                {split && (
+                  <button type="button" onClick={() => setReverse(!reverse)}>
+                    入れ替え
+                  </button>
+                )}
+                {!floating && (
+                  <button type="button" onClick={() => setMode("float")}>
+                    小窓
+                  </button>
+                )}
+                {floating && (
+                  <button
+                    type="button"
+                    aria-label="小窓の大きさ"
+                    onClick={() => setSize((size + 1) % 3)}
+                  >
+                    {["小", "中", "大"][size]}
+                  </button>
+                )}
+                {display !== "bar" && (
+                  <button type="button" onClick={() => setMode("bar")}>
+                    たたむ
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const el = player.current as
+                      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+                      | null;
+                    if (!el) return;
+                    el.controls = true;
+                    try {
+                      if (el.requestFullscreen) await el.requestFullscreen();
+                      else if (el.webkitEnterFullscreen) {
+                        el.addEventListener(
+                          "webkitendfullscreen",
+                          () => {
+                            el.controls = false;
+                          },
+                          { once: true },
+                        );
+                        el.webkitEnterFullscreen();
+                      } else throw new Error("unsupported");
+                    } catch {
+                      el.controls = false;
+                      fail("全画面にできません");
+                    }
+                  }}
+                  aria-label="全画面"
+                >
+                  ⛶
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => (panel ? open(null) : tracks())}
+              aria-label="再生リスト"
+            >
+              ☷
+            </button>
+          </>
+        )}
+      </div>
+      {error && (
+        <div class="dockError" role="alert">
+          {error}
+        </div>
+      )}
+      {panel && (
+        <section class="catalog">
+          <header>
+            <button type="button" onClick={() => open(null)}>
+              閉じる
+            </button>
+            {panel === "tracks" ? (
+              <button type="button" onClick={() => open("library")}>
+                ← 音声・動画
+              </button>
+            ) : (
+              <select
+                aria-label="接続先"
+                value={server?.id}
+                onChange={(e) => choose(e.currentTarget.value)}
+              >
+                {servers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </header>
+          {panel === "library" && server ? (
+            <>
+              <h2>音声・動画</h2>
+              {!works.length && <p>表示できる作品がありません</p>}
+              {works.map((w) => (
+                <div class="entry" key={w.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      select({ server, work: w });
+                      open("tracks");
+                    }}
+                  >
+                    {w.title} · {w.tracks.length} 件
+                  </button>
+                  {w.tracks.some((t) => t.mime) ? (
+                    <button type="button" onClick={() => continueWork(server, w)}>
+                      再生
+                    </button>
+                  ) : (
+                    <span>未対応</span>
+                  )}
+                </div>
+              ))}
+            </>
+          ) : (
+            selected && (
+              <>
+                <h2>{selected.work.title}</h2>
+                <button
+                  type="button"
+                  disabled={!selected.work.tracks.some((t) => t.mime)}
+                  onClick={() => continueWork(selected.server, selected.work)}
+                >
+                  続きから再生
+                </button>
+                {selected.work.tracks.map((t) => (
+                  <button
+                    class="entry"
+                    type="button"
+                    key={t.id}
+                    disabled={!t.mime}
+                    onClick={() => continueWork(selected.server, selected.work, t)}
+                  >
+                    {t.name} · {!t.mime ? "未対応" : t.mime.startsWith("video/") ? "動画" : "音声"}
+                  </button>
+                ))}
+              </>
+            )
+          )}
+        </section>
+      )}
+    </aside>
+  );
+}
