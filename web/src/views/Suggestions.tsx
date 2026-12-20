@@ -102,13 +102,19 @@ export function Suggestions({
       </ul>
     );
   }
-  const fresh = data.open.filter((c) => c.new);
+  const open = data.open.filter((c) => c.reasons.some((r) => r.text.trim()));
+  const fresh = open.filter((c) => c.new);
   return (
     <section>
       <h3>おすすめのタグ</h3>
-      {!data.open.length && <p>候補はありません。</p>}
+      {open.length > 0 && (
+        <p class="muted">
+          理由を確認して採用できます。「今後出さない」は選択中の対象にだけ適用されます。
+        </p>
+      )}
+      {!open.length && <p>候補はありません。</p>}
       {list(
-        data.open.filter((c) => !c.new),
+        open.filter((c) => !c.new),
         "accept",
       )}
       {fresh.length > 0 && (
@@ -117,14 +123,14 @@ export function Suggestions({
           {list(fresh, "accept")}
         </>
       )}
-      {data.open.length > 1 && (
+      {open.length > 1 && (
         <button
           type="button"
           disabled={!selected.length}
           onClick={() =>
             decide(
               "accept",
-              data.open.filter((c) => selected.includes(c.key)),
+              open.filter((c) => selected.includes(c.key)),
             )
           }
         >
@@ -132,7 +138,7 @@ export function Suggestions({
         </button>
       )}
       {data.accepted.length > 0 && (
-        <details>
+        <details open>
           <summary>採用済み（{data.accepted.length}）</summary>
           {list(data.accepted, "undo")}
         </details>

@@ -120,6 +120,7 @@ export function Book(props: { serverId: string; bookId: string }) {
               key={JSON.stringify([props.serverId, book.id])}
               client={client}
               workId={book.id}
+              serverId={props.serverId}
               segments={segments}
             />
           )}

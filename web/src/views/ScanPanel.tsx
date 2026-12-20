@@ -66,6 +66,13 @@ export function ScanPanel(props: {
     setTick((n) => n + 1);
   };
 
+  const scanHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (props.focus === "scan" && status?.admin) {
+      scanHeading.current?.scrollIntoView?.({ block: "start" });
+      scanHeading.current?.focus();
+    }
+  }, [props.focus, status?.admin]);
   if (error instanceof ApiError && error.status === 401)
     return (
       <p class="muted">
@@ -75,6 +82,7 @@ export function ScanPanel(props: {
     );
   if (error !== undefined) return <ErrorNote error={error} />;
   if (!status) return <p class="muted">走査の状態を読み込み中…</p>;
+  const section = status.admin ? (props.focus ?? "mounts") : "scan";
   return (
     <div class="scan">
       <p>
@@ -82,7 +90,20 @@ export function ScanPanel(props: {
         {status.error && <span class="error">（失敗: {status.error}）</span>}
       </p>
       {status.admin ? (
-        <p class="muted">管理者用トークンで接続しています。</p>
+        <>
+          <p class="muted">管理者用トークンで接続しています。</p>
+          <nav class="section-links" aria-label="ライブラリ管理">
+            {(["mounts", "scan", "upload"] as const).map((part) => (
+              <a
+                key={part}
+                href={href({ name: "admin", server: props.serverId, focus: part })}
+                aria-current={section === part ? "page" : undefined}
+              >
+                {{ mounts: "置き場", scan: "走査・進捗", upload: "取り込み" }[part]}
+              </a>
+            ))}
+          </nav>
+        </>
       ) : (
         <ViewerNote
           baseUrl={baseUrl}
@@ -90,45 +111,51 @@ export function ScanPanel(props: {
         />
       )}
       {scanError !== undefined && <ErrorNote error={scanError} />}
-      <dl class="scan-stats">
-        <dt>見た冊数</dt>
-        <dd>{status.seen}</dd>
-        <dt>追加</dt>
-        <dd>{status.added}</dd>
-        <dt>更新</dt>
-        <dd>{status.updated}</dd>
-        <dt>削除</dt>
-        <dd>{status.removed}</dd>
-        <dt>失敗</dt>
-        <dd>{status.failed}</dd>
-        <dt>開始</dt>
-        <dd>{formatTime(status.startedAt)}</dd>
-        <dt>終了</dt>
-        <dd>{formatTime(status.finishedAt)}</dd>
-        <dt>{status.running ? "経過" : "かかった時間"}</dt>
-        <dd>{formatDuration(status.durationMs)}</dd>
-      </dl>
-      {status.canScan !== false && (
-        <button type="button" onClick={() => rescan()} disabled={status.running}>
-          {status.startedAt ? "ライブラリを走査し直す" : "走査を開始"}
-        </button>
-      )}
-      {status.canScan && !status.admin && status.error && (
-        <button
-          type="button"
-          disabled={status.running}
-          onClick={() => {
-            if (
-              window.confirm(
-                "接続先を確認しましたか？ 以前と同じ場所に作品がなくても、見つからない作品を一覧から削除します。",
+      <section hidden={section !== "scan" || (!status.admin && status.canScan === false)}>
+        <h3 ref={scanHeading} tabIndex={-1}>
+          走査・進捗
+        </h3>
+        <dl class="scan-stats">
+          <dt>見た冊数</dt>
+          <dd>{status.seen}</dd>
+          <dt>追加</dt>
+          <dd>{status.added}</dd>
+          <dt>更新</dt>
+          <dd>{status.updated}</dd>
+          <dt>削除</dt>
+          <dd>{status.removed}</dd>
+          <dt>失敗</dt>
+          <dd>{status.failed}</dd>
+          <dt>開始</dt>
+          <dd>{formatTime(status.startedAt)}</dd>
+          <dt>終了</dt>
+          <dd>{formatTime(status.finishedAt)}</dd>
+          <dt>{status.running ? "経過" : "かかった時間"}</dt>
+          <dd>{formatDuration(status.durationMs)}</dd>
+        </dl>
+        {status.canScan !== false && (
+          <button type="button" onClick={() => rescan()} disabled={status.running}>
+            {status.startedAt ? "ライブラリを走査し直す" : "走査を開始"}
+          </button>
+        )}
+        {status.canScan && !status.admin && status.error && (
+          <button
+            type="button"
+            disabled={status.running}
+            onClick={() => {
+              if (
+                window.confirm(
+                  "接続先を確認しましたか？ 以前と同じ場所に作品がなくても、見つからない作品を一覧から削除します。",
+                )
               )
-            )
-              rescan(undefined, true);
-          }}
-        >
-          一覧を作り直す
-        </button>
-      )}
+                rescan(undefined, true);
+            }}
+          >
+            一覧を作り直す
+          </button>
+        )}
+        {status.admin && client instanceof HttpClient && <ComicInfoPanel client={client} />}
+      </section>
       {status.admin && (
         <Mounts
           secure={secureConnection(baseUrl)}
@@ -139,7 +166,6 @@ export function ScanPanel(props: {
           focus={props.focus}
         />
       )}
-      {status.admin && client instanceof HttpClient && <ComicInfoPanel client={client} />}
     </div>
   );
 }
@@ -170,6 +196,10 @@ function Mounts({
   const focused = useRef<AdminFocus | undefined>(undefined);
   useEffect(() => {
     if (!focus) focused.current = undefined;
+    if (focus === "scan") {
+      focused.current = undefined;
+      return;
+    }
     if (!focus || focused.current === focus || state.loading) return;
     focused.current = focus;
     const target = focus === "upload" ? uploadArea.current : heading.current;
@@ -190,17 +220,25 @@ function Mounts({
   };
   return (
     <section>
-      <h3 ref={heading} tabIndex={-1}>
-        置き場の管理
-      </h3>
-      <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
+      <div hidden={focus === "upload" || focus === "scan"}>
+        <h3 ref={heading} tabIndex={-1}>
+          置き場の管理
+        </h3>
+        <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
+      </div>
       {state.error instanceof ApiError && state.error.status === 426 ? (
         <p>置き場の管理と取り込みには、接続先の HTTPS が必要です。</p>
       ) : (
         state.error !== undefined && <ErrorNote error={state.error} />
       )}
       {error !== undefined && <ErrorNote error={error} />}
-      <section ref={uploadArea} tabIndex={-1} aria-label="漫画の取り込み">
+      <section
+        hidden={focus !== "upload"}
+        ref={uploadArea}
+        tabIndex={-1}
+        aria-label="漫画の取り込み"
+      >
+        {blocked && <h3>漫画の取り込み</h3>}
         {problem && <p class="notice">{problem}</p>}
         {client.uploads && !blocked && (
           <Upload
@@ -210,63 +248,71 @@ function Mounts({
           />
         )}
       </section>
-      {state.data?.map((m) => (
-        <div class="server-form" key={m.id}>
-          <strong>
-            {m.name}（{m.id}）
-          </strong>
-          <span>
-            {m.freeBytes === null
-              ? "空き容量を取得できません"
-              : `空き ${(m.freeBytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 2 })} GiB`}
-          </span>
-          <div class="actions">
-            {m.enabled && (
-              <button
-                type="button"
-                aria-label={`この置き場を走査 ${m.name}（${m.id}）`}
-                disabled={running || busy}
-                onClick={() => scan(m.id)}
-              >
-                この置き場を走査
-              </button>
-            )}
-            {m.enabled && (
-              <details>
-                <summary>全作品を移動した場合</summary>
+      <div hidden={focus === "scan" || focus === "upload"}>
+        {state.data?.length === 0 && (
+          <p class="muted">置き場の候補がありません。サーバーの設定を確認してください。</p>
+        )}
+        {state.data?.map((m) => (
+          <div class="server-form" key={m.id}>
+            <strong>
+              {m.name}（{m.id}）
+            </strong>
+            <span>
+              {m.enabled ? "登録済み" : "未登録"} ・ {m.writable ? "書き込み可" : "読み取り専用"}
+            </span>
+            <span>
+              {m.freeBytes === null
+                ? "空き容量を取得できません"
+                : `空き ${(m.freeBytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 2 })} GiB`}
+            </span>
+            <div class="actions">
+              {m.enabled && (
+                <button
+                  type="button"
+                  aria-label={`この置き場を走査 ${m.name}（${m.id}）`}
+                  disabled={running || busy}
+                  onClick={() => scan(m.id)}
+                >
+                  この置き場を走査
+                </button>
+              )}
+              {m.enabled && (
+                <details>
+                  <summary>全作品を移動した場合</summary>
+                  <button
+                    type="button"
+                    disabled={running || busy}
+                    aria-label={`一覧を作り直す ${m.name}（${m.id}）`}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `${m.name}（${m.id}）の接続先を確認しましたか？ 以前と同じ場所に作品がなくても、見つからない作品を一覧から削除します。`,
+                        )
+                      )
+                        scan(m.id, true);
+                    }}
+                  >
+                    一覧を作り直す
+                  </button>
+                </details>
+              )}
+              {m.id !== "library" && (
                 <button
                   type="button"
                   disabled={running || busy}
-                  aria-label={`一覧を作り直す ${m.name}（${m.id}）`}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `${m.name}（${m.id}）の接続先を確認しましたか？ 以前と同じ場所に作品がなくても、見つからない作品を一覧から削除します。`,
-                      )
-                    )
-                      scan(m.id, true);
-                  }}
+                  aria-label={`${m.enabled ? "登録を解除" : "登録"} ${m.name}（${m.id}）`}
+                  onClick={() => register(m.id, !m.enabled)}
                 >
-                  一覧を作り直す
+                  {m.enabled ? "登録を解除" : "登録"}
                 </button>
-              </details>
-            )}
-            {m.id !== "library" && (
-              <button
-                type="button"
-                disabled={running || busy}
-                aria-label={`${m.enabled ? "登録を解除" : "登録"} ${m.name}（${m.id}）`}
-                onClick={() => register(m.id, !m.enabled)}
-              >
-                {m.enabled ? "登録を解除" : "登録"}
-              </button>
-            )}
+              )}
+            </div>
           </div>
-        </div>
-      ))}
-      <button type="button" disabled={state.loading} onClick={() => refresh((n) => n + 1)}>
-        空き容量を更新
-      </button>
+        ))}
+        <button type="button" disabled={state.loading} onClick={() => refresh((n) => n + 1)}>
+          空き容量を更新
+        </button>
+      </div>
     </section>
   );
 }

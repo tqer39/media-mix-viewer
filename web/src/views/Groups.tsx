@@ -21,7 +21,7 @@ export function Groups({
   tools,
   filter,
   list,
-  prompt,
+  browse,
   onUnauthorized,
 }: {
   client: HttpClient;
@@ -42,10 +42,9 @@ export function Groups({
     /** `replace` corrects the URL without adding a history entry. */
     onPage: (page: number, replace?: boolean) => void;
     /** Called with the group size when the page the props ask for is on screen. */
-    onLoaded: (total: number) => void;
+    onLoaded?: (total: number) => void;
   };
-  /** No list sits below, so the empty choice asks for one instead of meaning "all". */
-  prompt?: boolean;
+  browse?: "tag" | "collection";
   /** The token was refused while loading: the owner shows the token form instead. */
   onUnauthorized?: () => void;
 }) {
@@ -101,14 +100,14 @@ export function Groups({
   const total = books.data?.total ?? 0;
   const loaded = !books.loading && books.data !== undefined;
   useEffect(() => {
-    if (loaded || books.error !== undefined) list?.onLoaded(total);
+    if (loaded || books.error !== undefined) list?.onLoaded?.(total);
   }, [loaded, books.error, id, page, size, filterKey]);
   useEffect(() => {
     // A page past the end (books were removed): show the last page instead.
     if (list && id && !bookId && books.data && page > pageCount(total, size))
       list.onPage(pageCount(total, size), true);
   }, [books.data]);
-  const group = data.data?.groups.find((g) => g.id === id);
+  const group = data.data?.groups.find((g) => g.id === id && (!browse || g.kind === browse));
   // Audio and video works with the chosen tag, listed after the books.
   const playback = useLinkData(
     () => (id && !bookId && group?.kind === "tag" ? client.groupPlayback(id) : Promise.resolve([])),
@@ -117,15 +116,22 @@ export function Groups({
   );
   // On a book page this panel handles collections; tags have their own
   // section (WorkTags), so the two never show different states of a tag.
+  const [editing, setEditing] = useState(false);
+  const [category, setCategory] = useState("");
+  const [limit, setLimit] = useState(24);
   const [find, setFind] = useState("");
   const needle = find.trim().toLowerCase();
-  const shownGroups = (data.data?.groups ?? []).filter(
-    (g) =>
-      g.id === id ||
-      (bookId
-        ? g.kind === "collection"
-        : !needle || [g.name, ...(g.aliases ?? [])].some((n) => n.toLowerCase().includes(needle))),
-  );
+  const allGroups = data.data?.groups ?? [];
+  const named = (g: (typeof allGroups)[number]) =>
+    !needle || [g.name, ...(g.aliases ?? [])].some((n) => n.toLowerCase().includes(needle));
+  const shownGroups = browse
+    ? []
+    : allGroups.filter((g) => g.id === id || (bookId ? g.kind === "collection" : named(g)));
+  const matches = !browse
+    ? []
+    : allGroups.filter(
+        (g) => g.kind === browse && (!category || g.tagKind === category) && named(g),
+      );
   const kindLabel = (k?: string) => data.data?.kinds.find((x) => x.id === k)?.label ?? "タグ";
   useEffect(() => {
     // A filter from history or a link may name a group that was deleted: drop it
@@ -152,6 +158,9 @@ export function Groups({
     }
   }, [books.error, id]);
   const admin = data.data?.admin;
+  const edit = admin && editing;
+  const noun =
+    bookId || browse === "collection" ? "コレクション" : browse ? "タグ" : "タグ・コレクション";
   const chosen = useRef("");
   function choose(value: string) {
     chosen.current = value;
@@ -173,7 +182,7 @@ export function Groups({
       setBusy(false);
     }
   }
-  const failure = error ?? data.error ?? books.error;
+  const failure = error ?? data.error ?? books.error ?? playback.error;
   const denied =
     (data.error instanceof ApiError && data.error.status === 401) ||
     (books.error instanceof ApiError && books.error.status === 401);
@@ -190,37 +199,109 @@ export function Groups({
             // Tags are shown by kind in the tag section of the page.
             if (!g || g.kind === "tag" || (m.segmentId && !segment)) return null;
             return (
-              <button type="button" key={JSON.stringify(m)} onClick={() => choose(g.id)}>
+              <a
+                key={JSON.stringify(m)}
+                href={href({
+                  name: "tags",
+                  params: { server: serverId, kind: "collection", group: g.id },
+                })}
+              >
                 {segment?.title ?? "コレクション"} · {g.name}
-              </button>
+              </a>
             );
           })}
         </p>
       )}
       <fieldset disabled={busy}>
-        <legend>タグ・コレクション</legend>
+        <legend>{noun}</legend>
         {!bookId && (
           <input
             type="search"
-            aria-label="タグを検索"
-            placeholder="タグを検索"
+            aria-label={`${noun}を検索`}
+            placeholder={browse === "collection" ? "名前で検索" : "名前・別名で検索"}
             value={find}
-            onInput={(e) => setFind(e.currentTarget.value)}
+            onInput={(e) => {
+              setFind(e.currentTarget.value);
+              setLimit(24);
+            }}
           />
         )}
-        <select
-          aria-label="タグ・コレクション"
-          value={id}
-          onChange={(e) => choose(e.currentTarget.value)}
-        >
-          <option value="">{bookId || prompt ? "選択してください" : "すべての作品"}</option>
-          {shownGroups.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.kind === "tag" ? kindLabel(g.tagKind) : "コレクション"} · {g.name}（{g.count}）
-            </option>
-          ))}
-        </select>
+        {browse ? (
+          <>
+            {browse === "tag" && (
+              <select
+                aria-label="種類で絞り込み"
+                value={category}
+                onChange={(e) => {
+                  setCategory(e.currentTarget.value);
+                  setLimit(24);
+                }}
+              >
+                <option value="">すべての種類</option>
+                {data.data?.kinds.map((k) => (
+                  <option value={k.id} key={k.id}>
+                    {k.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div class="group-options">
+              {matches.slice(0, limit).map((g) => (
+                <button
+                  type="button"
+                  key={g.id}
+                  aria-pressed={id === g.id}
+                  onClick={() => choose(id === g.id ? "" : g.id)}
+                >
+                  {g.kind === "tag" && <small>{kindLabel(g.tagKind)} </small>}
+                  {g.name} <strong>{g.count}</strong>
+                </button>
+              ))}
+              {matches.length > limit && (
+                <button type="button" onClick={() => setLimit(limit + 24)}>
+                  さらに表示（残り{matches.length - limit}件）
+                </button>
+              )}
+              {data.data && !matches.length && (
+                <p>
+                  {needle || category
+                    ? "条件に合う項目はありません。"
+                    : `${noun}はまだありません。`}
+                </p>
+              )}
+            </div>
+            {group && (
+              <button type="button" onClick={() => choose("")}>
+                {group.name} の選択を解除
+              </button>
+            )}
+          </>
+        ) : (
+          <select aria-label={noun} value={id} onChange={(e) => choose(e.currentTarget.value)}>
+            <option value="">{bookId ? "選択してください" : "すべての作品"}</option>
+            {shownGroups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.kind === "tag" ? kindLabel(g.tagKind) : "コレクション"} · {g.name}（{g.count}）
+              </option>
+            ))}
+          </select>
+        )}
         {admin && (
+          <button
+            type="button"
+            class="edit-groups"
+            aria-expanded={editing}
+            onClick={() => {
+              setEditing(!editing);
+              setConfirm("");
+              setName("");
+              setError(undefined);
+            }}
+          >
+            {editing ? "編集を終える" : `${noun}を編集`}
+          </button>
+        )}
+        {edit && (
           <>
             <input
               aria-label="名前"
@@ -228,7 +309,7 @@ export function Groups({
               placeholder="名前"
               onInput={(e) => setName(e.currentTarget.value)}
             />
-            {!bookId && (
+            {!bookId && browse !== "collection" && (
               <select
                 aria-label="タグの種類"
                 value={tagKind}
@@ -241,7 +322,12 @@ export function Groups({
                 ))}
               </select>
             )}
-            {(bookId ? (["collection"] as const) : (["tag", "collection"] as const)).map((kind) => (
+            {(bookId
+              ? (["collection"] as const)
+              : browse
+                ? [browse]
+                : (["tag", "collection"] as const)
+            ).map((kind) => (
               <button
                 type="button"
                 key={kind}
@@ -285,6 +371,11 @@ export function Groups({
                   {confirm ? "全作品から削除する" : "削除"}
                 </button>
                 {confirm && (
+                  <p role="alert">
+                    「{group.name}」を全作品から削除します。作品と読書記録は残ります。
+                  </p>
+                )}
+                {confirm && (
                   <button type="button" onClick={() => setConfirm("")}>
                     キャンセル
                   </button>
@@ -321,7 +412,7 @@ export function Groups({
           </>
         )}
       </fieldset>
-      {admin && !bookId && group?.kind === "tag" && data.data && (
+      {edit && !bookId && group?.kind === "tag" && data.data && (
         <TagAdmin
           key={group.id}
           client={client}
@@ -336,12 +427,17 @@ export function Groups({
       )}
       {!bookId && tools}
       {failure !== undefined && <ErrorNote error={failure} />}
-      {id && !bookId && (
+      {id && !bookId && (!browse || group) && (
         <>
+          {browse && group && (
+            <h2>
+              {group.name} <small>（{group.count}件）</small>
+            </h2>
+          )}
           {group?.kind === "collection" && (filter?.sort || filter?.order) && (
             <p class="muted">コレクションは登録順で表示します（並び替えは使いません）。</p>
           )}
-          {admin && group?.kind === "collection" && narrowed && (
+          {edit && group?.kind === "collection" && narrowed && (
             <p class="muted">
               検索や作者・サークル・タグで絞り込んでいる間は順番を入れ替えられません。絞り込みを解除してから並べ替えてください。
             </p>
@@ -349,7 +445,7 @@ export function Groups({
           {books.data && total === 0 && playback.data?.length === 0 && (
             <p>作品はありません。作品詳細から追加できます。</p>
           )}
-          {list && total > 0 && (
+          {list && total > (browse ? size : 0) && (
             <Pager
               label="ページ（上）"
               page={page}
@@ -378,7 +474,7 @@ export function Groups({
                   >
                     読む
                   </a>
-                  {admin &&
+                  {edit &&
                     group?.kind === "collection" &&
                     (["up", "down", "remove"] as const).map((action, j) => (
                       <button

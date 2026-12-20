@@ -248,6 +248,9 @@ it("drops a pending deletion when the filter changes through the URL", async () 
   render(<RoutedHome />, root);
   const remove = () =>
     Array.from(root.querySelectorAll<HTMLButtonElement>(".groups button.danger"))[0];
+  await vi.waitFor(() => expect(root.querySelector(".edit-groups")).toBeTruthy());
+  expect(remove()).toBeUndefined();
+  root.querySelector<HTMLButtonElement>(".edit-groups")?.click();
   await vi.waitFor(() => expect(remove()?.textContent).toBe("削除"));
   location.hash = "#/?size=48&group.self=b";
   await vi.waitFor(() =>
@@ -421,6 +424,9 @@ it.each(["author=A", "tag=t"])("does not reorder a collection narrowed by %s", a
   await vi.waitFor(() => expect(root.querySelectorAll(".groups ol li")).toHaveLength(2));
   const buttons = (label: string) =>
     [...root.querySelectorAll(".groups ol button")].filter((b) => b.textContent === label);
+  expect(buttons("外す")).toHaveLength(0);
+  root.querySelector<HTMLButtonElement>(".edit-groups")?.click();
+  await vi.waitFor(() => expect(buttons("外す")).toHaveLength(2));
   expect(buttons("上へ").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
   expect(buttons("下へ").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
   expect(buttons("外す").some((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
