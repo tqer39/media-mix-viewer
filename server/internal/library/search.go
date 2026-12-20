@@ -22,7 +22,8 @@ type Filter struct {
 	// tag kind such as "character"; empty or "all" searches all of them.
 	Target string
 	// Author and Circle match one name exactly.
-	Author, Circle string
+	Author, Circle   string
+	Genre, Character string
 	// Group keeps the works in a tag or collection (a series through any of
 	// its books). A collection lists its books in the administrator's order;
 	// Sort and Desc do not apply to it.
@@ -51,7 +52,7 @@ func (f Filter) validate() error {
 	if !targetPattern.MatchString(f.Target) {
 		return ErrFilter
 	}
-	if len([]rune(f.Q)) > 200 || len([]rune(f.Author)) > 200 || len([]rune(f.Circle)) > 200 {
+	if len([]rune(f.Q)) > 200 || len([]rune(f.Author)) > 200 || len([]rune(f.Circle)) > 200 || len([]rune(f.Genre)) > 200 || len([]rune(f.Character)) > 200 {
 		return ErrFilter
 	}
 	return nil
@@ -99,6 +100,18 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 	series := func(bookCond string) string {
 		return self + ` IN (SELECT x.series_id FROM visible_books x WHERE x.id IN (` + bookCond + `))`
 	}
+	facet := func(sub string) string {
+		if books {
+			return series(sub)
+		}
+		return self + " IN (" + sub + ")"
+	}
+	for _, field := range []struct{ role, name string }{{"genre", f.Genre}, {"character", f.Character}} {
+		if field.name != "" {
+			conds = append(conds, facet("SELECT work_id FROM visible_facets WHERE role=? AND name=?"))
+			args = append(args, field.role, field.name)
+		}
+	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		p := likePattern(q)
 		var parts []string
@@ -130,6 +143,10 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
  AND (g.name LIKE ? ESCAPE '\' OR g.id IN (SELECT group_id FROM tag_aliases WHERE alias LIKE ? ESCAPE '\'))`
 		parts = append(parts, self+` IN (`+people+`)`, self+` IN (`+tags+`)`)
 		args = append(args, p, role, kind, p, p)
+		if f.Target == "" || f.Target == "all" || f.Target == "genre" || f.Target == "character" {
+			parts = append(parts, facet(`SELECT work_id FROM visible_facets WHERE name LIKE ? ESCAPE '\' AND ? IN ('','all',role)`))
+			args = append(args, p, f.Target)
+		}
 		if bookSeries {
 			parts = append(parts, `b.series_id IN (`+people+` AND source='manual')`)
 			args = append(args, p, role)

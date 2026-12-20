@@ -22,7 +22,7 @@ import { Groups } from "./Groups";
 import { ListTools } from "./ListTools";
 import { Pager } from "./Pager";
 import { useLinkData, useLinkRevision } from "./pairs";
-import { Byline, FilterBar, filterFromParams, narrows } from "./Search";
+import { Byline, FacetBrowser, FilterBar, filterFromParams, narrows } from "./Search";
 
 interface ContinueEntry {
   server: ServerConfig;
@@ -360,6 +360,7 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
           params={params}
         />
       )}
+      <FacetBrowser servers={servers.filter((s) => !refused.has(s.id))} params={params} />
       {servers.map((s) => (
         <ServerSeries
           key={s.id}

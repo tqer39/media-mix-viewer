@@ -190,7 +190,6 @@ func Resolve(candidates ...Candidate) Resolved {
 		}
 		add(&r.Tags, e.Tags, KindContent)
 		add(&r.Tags, e.Originals, KindOriginal)
-		add(&r.Tags, e.Characters, KindCharacter)
 		add(&r.Suggested, e.MaybeOriginals, KindOriginal)
 	}
 	return r

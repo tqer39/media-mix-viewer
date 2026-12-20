@@ -11,6 +11,15 @@ import (
 )
 
 func (s *Server) metadataRoutes(api *http.ServeMux) {
+	api.HandleFunc("GET /api/v1/facets", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		values, err := s.Store.Facets(r.Context(), q.Get("field"), q.Get("q"))
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		writeJSON(w, values)
+	})
 	api.HandleFunc("GET /api/v1/books", func(w http.ResponseWriter, r *http.Request) {
 		win, ok := window(w, r)
 		if !ok {
@@ -61,6 +70,7 @@ func (s *Server) filterOf(w http.ResponseWriter, r *http.Request) (library.Filte
 	q := r.URL.Query()
 	// tag names a tag (or collection) like the group lists do; one builder serves both.
 	f := library.Filter{Admin: s.admin(r), Q: q.Get("q"), Target: q.Get("target"), Group: q.Get("tag"), Author: q.Get("author"), Circle: q.Get("circle"), Sort: q.Get("sort")}
+	f.Genre, f.Character = q.Get("genre"), q.Get("character")
 	switch q.Get("order") {
 	case "", "asc":
 	case "desc":

@@ -3,8 +3,8 @@
 初回起動の前にサーバーを停止し、旧版の state 全体を別の場所に退避してください。DB の付随ファイルも含めます。
 失敗した場合はサーバーを停止し、退避した一式と旧バージョンに戻してください。
 
-起動時に FANZA 商品番号の処理に続いて、作品全体に自動で付いた「内容」タグを DB 内で調べます。
-この移行で書庫やフォルダーの走査は行いません。手動で付けたタグや各話のタグ、キャラクター・原作タグには触れません。
+起動時に FANZA 商品番号の処理に続いて、作品全体に自動で付いた「内容」「キャラクター」タグを DB 内で調べます。
+この移行で書庫やフォルダーの走査は行いません。手動で付けたタグや各話のタグ、原作タグには触れません。
 
 - 作品ごとの作者・サークル欄と保存済み ComicInfo の明示的な情報、既存のシリーズへの所属を使います。
   他の作品で同じ名前が使われていることや、「出版」などの文字だけからは判断しません。
@@ -16,15 +16,19 @@
 - ComicInfo を正常に読み直した後は訂正・削除を反映し、移行履歴から旧値を戻しません。
   読み込み失敗や不正な XML の場合は前回の取得内容を維持します。手直しは引き続き優先します。
 
+旧版では Genre・Tags・LanguageISO が一つの配列に混在します。これだけではジャンルに振り分けず、正常な再収集で Genre を確認できた時に判定します。
+Characters は同じ作品のキャラクタータグと照合します。別種のタグとの同名や明示的な内容タグとの重複は保留します。
+
 ## 件数を確認する
 
 停止中に取得した整合性のある移行後 DB のコピーを、管理者だけが使える端末で読み取り専用で開きます。
 
 ```sql
+SELECT role, count(DISTINCT work_id) AS works, count(*) AS current_values FROM work_facets GROUP BY role;
 SELECT role, added, matched, detached, held FROM private_tag_counts ORDER BY role;
 ```
 
-`author` は作者、`circle` はサークル、`series` はシリーズ、`publisher` は出版社・レーベル、`unknown` は役割未確定です。
+`author` は作者、`circle` はサークル、`series` はシリーズ、`publisher` は出版社・レーベル、`genre` はジャンル、`character` はキャラクター、`unknown` は役割未確定です。
 `added` は移行による新規保存、`matched` は既存一致、`detached` は両者の合計です。
 この3列は作品・役割・名前の組を重複なく数えた累積値です。`held` は現在保留中の関連数です。
 起動ログの件数はその回の処理分だけです。
@@ -41,6 +45,8 @@ SELECT name, role, reason, links FROM private_tag_review ORDER BY role, reason, 
 | --- | --- |
 | missing_meta / invalid_cache | 作品情報がない、または保存済みの情報を読めない |
 | no_evidence / multiple_roles | 同じ作品内に根拠がない、または複数の役割に一致 |
+| tags_or_genre | 内容タグとジャンルを区別できない |
+| character_homonym | 内容タグとキャラクターが同名 |
 | content_conflict | 内容、キャラクター、原作にも同名の明示情報がある |
 | legacy_team_or_publisher | 旧版のサークルと出版社を区別できない |
 | series_conflict / manual_override | 既存シリーズや手直しと競合 |

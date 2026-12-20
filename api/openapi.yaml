@@ -460,6 +460,8 @@ paths:
         - $ref: "#/components/parameters/Target"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Genre"
+        - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
       responses:
@@ -541,6 +543,8 @@ paths:
         - $ref: "#/components/parameters/Tag"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Genre"
+        - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
       responses:
@@ -555,6 +559,29 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/BookSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/facets:
+    get:
+      operationId: listFacets
+      summary: Genres or characters with counts of visible books
+      parameters:
+        - name: field
+          in: query
+          required: true
+          schema: { type: string, enum: [genre, character] }
+        - $ref: "#/components/parameters/Q"
+      responses:
+        "200":
+          description: Most books first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Person"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -717,6 +744,8 @@ paths:
         - $ref: "#/components/parameters/Tag"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Genre"
+        - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
       responses:
@@ -1329,7 +1358,7 @@ components:
       name: target
       in: query
       description: |
-        Limits q to the display and original titles, to author or circle names, to tag
+        Limits q to the display and original titles, to author, circle, genre or character names, to tag
         names and aliases of any kind (tag) or of one tag kind (for example character).
       schema: { type: string, pattern: '^[a-z]{0,32}$', default: all }
     Tag:
@@ -1346,6 +1375,16 @@ components:
       name: circle
       in: query
       description: Exact circle name
+      schema: { type: string, maxLength: 200 }
+    Genre:
+      name: genre
+      in: query
+      description: Exact genre
+      schema: { type: string, maxLength: 200 }
+    Character:
+      name: character
+      in: query
+      description: Exact character name from metadata
       schema: { type: string, maxLength: 200 }
     Sort:
       name: sort
@@ -1433,6 +1472,8 @@ components:
           type: string
           description: Display title. Never contains a mount name or a path outside the library.
         titleSource: { $ref: "#/components/schemas/MetaSource" }
+        genres: { type: array, uniqueItems: true, items: { type: string } }
+        characters: { type: array, uniqueItems: true, items: { type: string } }
         publicationSeries:
           type: string
           description: ComicInfo series when the work has no named library series.

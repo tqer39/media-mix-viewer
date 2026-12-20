@@ -45,6 +45,8 @@ export interface ListFilter {
   tag?: string;
   author?: string;
   circle?: string;
+  genre?: string;
+  character?: string;
   sort?: "title" | "author" | "circle" | "path";
   order?: "asc" | "desc";
 }

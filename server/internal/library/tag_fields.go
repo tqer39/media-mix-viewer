@@ -15,6 +15,14 @@ import (
 // A review row belongs to one membership, never to every use of a name.
 // Only the local database exposes the aggregate view. No names enter logs.
 const tagFieldSchema = `
+CREATE TABLE IF NOT EXISTS work_facets (
+ work_id TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('genre','character')),
+ name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(work_id,role,name)
+);
+CREATE INDEX IF NOT EXISTS work_facets_by_name ON work_facets(role,name,work_id);
+CREATE VIEW IF NOT EXISTS visible_facets AS
+ SELECT f.* FROM work_facets f JOIN visible_books b ON b.id=f.work_id
+ WHERE b.root NOT IN (SELECT root FROM unavailable_roots);
 CREATE TABLE IF NOT EXISTS work_tag_moves (
  work_id TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL, added INTEGER NOT NULL,
  PRIMARY KEY(work_id,role,name)
@@ -47,8 +55,9 @@ CREATE VIEW private_tag_review AS
  WHERE NOT EXISTS (SELECT 1 FROM group_members m WHERE m.group_id=w.group_id
  AND m.book_id=w.book_id AND m.segment_id=''))
  GROUP BY name,role,reason;
-CREATE VIEW IF NOT EXISTS private_tag_counts AS
- WITH roles(role) AS (VALUES ('author'),('circle'),('publisher'),('series'),('unknown')),
+DROP VIEW IF EXISTS private_tag_counts;
+CREATE VIEW private_tag_counts AS
+ WITH roles(role) AS (VALUES ('author'),('circle'),('publisher'),('series'),('genre'),('character'),('unknown')),
  moved AS (SELECT role,SUM(added) AS added,COUNT(*) AS detached FROM work_tag_moves GROUP BY role),
  held AS (SELECT role,SUM(links) AS held FROM private_tag_review GROUP BY role)
  SELECT role,COALESCE(added,0) AS added,COALESCE(detached-added,0) AS matched,
@@ -247,6 +256,9 @@ func (e *tagEvidence) confirmed(name string) bool {
 	if slices.Contains(e.layoutTags, name) {
 		return false
 	}
+	if slices.Contains(e.comic.Genres, name) {
+		return true
+	}
 	role, _, reason := e.classify(name)
 	if reason == "no_evidence" {
 		return e.moved[name] != "" && !slices.Contains(e.comic.Tags, name)
@@ -259,8 +271,8 @@ func (e *tagEvidence) confirmed(name string) bool {
 }
 
 type fieldLink struct {
-	work, group, name string
-	alias, accepted   bool
+	work, group, name, kind string
+	alias, accepted         bool
 }
 
 func migrateTagFields(db *sql.DB) (map[string]fieldCounts, error) {
@@ -271,69 +283,10 @@ func migrateTagFields(db *sql.DB) (map[string]fieldCounts, error) {
 		if _, err := tx.ExecContext(ctx, tagFieldSchema); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT book_id,group_id,g.name,
- EXISTS(SELECT 1 FROM tag_aliases WHERE group_id=g.id), (1`+acceptedMembership+`)
- FROM group_members JOIN library_groups g ON g.id=group_id
- WHERE g.kind='tag' AND g.tag_kind='content' AND origin='auto' AND segment_id=''
- AND NOT (`+fanzaGroup+`) ORDER BY book_id,group_id`)
-		if err != nil {
+		if err := syncFacets(ctx, tx, ""); err != nil {
 			return err
 		}
-		defer rows.Close()
-		var links []fieldLink
-		for rows.Next() {
-			var l fieldLink
-			if err := rows.Scan(&l.work, &l.group, &l.name, &l.alias, &l.accepted); err != nil {
-				return err
-			}
-			links = append(links, l)
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		var work string
-		var e *tagEvidence
-		for _, l := range links {
-			if work != l.work || e == nil {
-				work = l.work
-				e, err = loadTagEvidence(ctx, tx, work)
-				if err != nil {
-					return err
-				}
-			}
-			if slices.Contains(e.layoutTags, l.name) {
-				continue
-			}
-			role, source, reason := e.classify(l.name)
-			if l.alias {
-				reason = "alias"
-			}
-			if l.accepted {
-				reason = "accepted"
-			}
-			c := stats[role]
-			if reason != "" {
-				_, err := tx.ExecContext(ctx, `INSERT INTO tag_field_review(group_id,book_id,role,reason) VALUES (?,?,?,?)
- ON CONFLICT DO UPDATE SET role=excluded.role,reason=excluded.reason WHERE role<>excluded.role OR reason<>excluded.reason`, l.group, work, role, reason)
-				if err != nil {
-					return err
-				}
-				c.Held++
-			} else {
-				added, err := moveTagField(ctx, tx, l, role, source)
-				if err != nil {
-					return err
-				}
-				if added {
-					c.Added++
-				} else {
-					c.Matched++
-				}
-				c.Detached++
-			}
-			stats[role] = c
-		}
-		return nil
+		return migrateTagLinks(ctx, tx, "", stats)
 	})
 	if err != nil {
 		return nil, err
@@ -342,6 +295,81 @@ func migrateTagFields(db *sql.DB) (map[string]fieldCounts, error) {
 		log.Printf("tag metadata: role=%s added=%d matched=%d detached=%d held=%d", role, c.Added, c.Matched, c.Detached, c.Held)
 	}
 	return stats, nil
+}
+
+func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[string]fieldCounts) error {
+	query := `SELECT book_id,group_id,g.name,g.tag_kind,
+ EXISTS(SELECT 1 FROM tag_aliases WHERE group_id=g.id), (1` + acceptedMembership + `)
+ FROM group_members JOIN library_groups g ON g.id=group_id
+ WHERE g.kind='tag' AND g.tag_kind IN ('content','character') AND origin='auto' AND segment_id=''
+ AND NOT (` + fanzaGroup + `)`
+	var args []any
+	if only != "" {
+		query += " AND book_id=?"
+		args = append(args, only)
+	}
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY book_id,group_id", args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var links []fieldLink
+	for rows.Next() {
+		var l fieldLink
+		if err := rows.Scan(&l.work, &l.group, &l.name, &l.kind, &l.alias, &l.accepted); err != nil {
+			return err
+		}
+		links = append(links, l)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var work string
+	var e *tagEvidence
+	for _, l := range links {
+		if work != l.work || e == nil {
+			work = l.work
+			e, err = loadTagEvidence(ctx, tx, work)
+			if err != nil {
+				return err
+			}
+		}
+		if l.kind == "content" && slices.Contains(e.layoutTags, l.name) {
+			continue
+		}
+		role, source, reason := e.classifyLink(l)
+		if only != "" && role != "genre" && role != "character" {
+			continue
+		}
+		if l.alias {
+			reason = "alias"
+		}
+		if l.accepted {
+			reason = "accepted"
+		}
+		c := stats[role]
+		if reason != "" {
+			_, err := tx.ExecContext(ctx, `INSERT INTO tag_field_review(group_id,book_id,role,reason) VALUES (?,?,?,?)
+ ON CONFLICT DO UPDATE SET role=excluded.role,reason=excluded.reason WHERE role<>excluded.role OR reason<>excluded.reason`, l.group, work, role, reason)
+			if err != nil {
+				return err
+			}
+			c.Held++
+		} else {
+			added, err := moveTagField(ctx, tx, l, role, source)
+			if err != nil {
+				return err
+			}
+			if added {
+				c.Added++
+			} else {
+				c.Matched++
+			}
+			c.Detached++
+		}
+		stats[role] = c
+	}
+	return nil
 }
 
 func moveTagField(ctx context.Context, tx *sql.Tx, l fieldLink, role, source string) (bool, error) {
@@ -363,7 +391,17 @@ func moveTagField(ctx context.Context, tx *sql.Tx, l fieldLink, role, source str
 			return false, err
 		}
 	}
-	newField := role == "publisher" || (role == "series" && source == "comicinfo")
+	facet := role == "genre" || role == "character"
+	if facet {
+		var saved bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM work_facets WHERE work_id=? AND role=? AND name=?)`, l.work, role, l.name).Scan(&saved); err != nil {
+			return false, err
+		}
+		if !saved {
+			return false, errors.New("facet was not saved")
+		}
+	}
+	newField := facet || role == "publisher" || (role == "series" && source == "comicinfo")
 	res, err := tx.ExecContext(ctx, `INSERT INTO work_tag_moves(work_id,role,name,source,added) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING`, l.work, role, l.name, source, added || newField)
 	if err != nil {
 		return false, err

@@ -80,6 +80,8 @@ func (s *Store) metaVersion() string {
 
 // WorkMeta follows the WorkMeta schema in api/openapi.yaml.
 type WorkMeta struct {
+	Genres            []string         `json:"genres,omitempty"`
+	Characters        []string         `json:"characters,omitempty"`
 	PublicationSeries string           `json:"publicationSeries,omitempty"`
 	Publishers        []string         `json:"publishers,omitempty"`
 	FanzaNumbers      []string         `json:"fanzaNumbers,omitempty"`
@@ -122,6 +124,16 @@ func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, si
  ON CONFLICT(work_id) DO UPDATE SET comicinfo=CASE WHEN ? THEN work_meta.comicinfo ELSE excluded.comicinfo END, comic_stamp=excluded.comic_stamp, version=''`,
 		bookID, raw, stamp, failed); err != nil {
 		return err
+	}
+	if !failed {
+		if err := syncFacets(ctx, tx, bookID); err != nil {
+			return err
+		}
+		if e != nil && (len(e.Genres) > 0 || len(e.Characters) > 0) {
+			if err := migrateTagLinks(ctx, tx, bookID, map[string]fieldCounts{}); err != nil {
+				return err
+			}
+		}
 	}
 	return markStale(ctx, tx, seriesID, "series")
 }
@@ -653,7 +665,10 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	query = `SELECT work_id, role, name, source FROM effective_people WHERE work_id IN (` + in + `) ORDER BY position`
+	query = `WITH requested AS (SELECT work_id FROM work_meta WHERE work_id IN (` + in + `))
+ SELECT work_id, role, name, source, position FROM effective_people JOIN requested USING(work_id)
+ UNION ALL SELECT work_id, role, name, 'comicinfo', position FROM visible_facets JOIN requested USING(work_id)
+ ORDER BY position`
 	rows, err = s.DB.QueryContext(ctx, query, ids...)
 	if err != nil {
 		return err
@@ -661,13 +676,19 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 	defer rows.Close()
 	for rows.Next() {
 		var id, role, name, source string
-		if err := rows.Scan(&id, &role, &name, &source); err != nil {
+		var position int64
+		if err := rows.Scan(&id, &role, &name, &source, &position); err != nil {
 			return err
 		}
 		v := metadata.Value{Name: name, Source: metadata.Source(source)}
-		if role == "author" {
+		switch role {
+		case "genre":
+			out[id].Genres = append(out[id].Genres, name)
+		case "character":
+			out[id].Characters = append(out[id].Characters, name)
+		case "author":
 			out[id].Authors = append(out[id].Authors, v)
-		} else {
+		case "circle":
 			out[id].Circles = append(out[id].Circles, v)
 		}
 	}
