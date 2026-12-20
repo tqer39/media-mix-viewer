@@ -47,6 +47,9 @@ func TestFrequencyIsolation(t *testing.T) {
 	if groups()[0].Frequency != nil {
 		t.Fatal("flush restored value")
 	}
+	if r := h.do("PUT", "/api/v1/books/"+id+"/progress", map[string]any{"page": 1, "completed": false}); r.Code != 204 || groups()[0].Frequency == nil {
+		t.Fatal("new position missing")
+	}
 	h.auth = admin
 	change("remove")
 	h.auth = token

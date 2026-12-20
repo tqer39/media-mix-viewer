@@ -494,7 +494,7 @@ it("pages server candidates and restores multiple pressed filters on back", asyn
   history.replaceState(null, "", "#/manga?browse=genre&browseQ=Demo&size=48");
   render(<RoutedHome />, root);
   const choices = () =>
-    root.querySelectorAll<HTMLButtonElement>(".facet-list button[aria-pressed]");
+    root.querySelectorAll<HTMLButtonElement>(".facet-list li button[aria-pressed]");
   const pressed = () => [...choices()].filter((c) => c.getAttribute("aria-pressed") === "true");
   await vi.waitFor(() => expect(choices()).toHaveLength(24));
   expect(queries[0]?.get("q")).toBe("Demo");
