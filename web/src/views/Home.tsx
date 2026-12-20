@@ -124,7 +124,7 @@ function ServerSeries(props: {
           client={client}
           serverId={server.id}
           selected={group}
-          onSelect={(id) => go((p) => withList(p, server.id, { group: id }))}
+          onSelect={(id, replace) => go((p) => withList(p, server.id, { group: id }), replace)}
           tools={tools}
           list={{
             page,
@@ -173,12 +173,16 @@ function useListScroll(hash: string, ready: boolean) {
   // Take the target when the URL is entered: scroll events while the list is
   // still short (the browser clamping the position) must not replace it.
   const target = useMemo(() => listPosition(hash), [hash]);
-  useEffect(() => {
+  // A layout effect, so the listeners go away as soon as the list is left; and
+  // only scrolling on this very URL is recorded (the next screen's clamping is not).
+  useLayoutEffect(() => {
     touched.current = false;
     const stop = () => {
       touched.current = true;
     };
-    const save = () => saveListPosition(hash, scrollY);
+    const save = () => {
+      if (location.hash === hash) saveListPosition(hash, scrollY);
+    };
     const events = ["wheel", "touchstart", "keydown"] as const;
     for (const e of events) addEventListener(e, stop, { passive: true });
     addEventListener("scroll", save, { passive: true });

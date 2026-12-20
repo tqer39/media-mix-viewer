@@ -254,8 +254,10 @@ export interface paths {
     };
     /**
      * List series (one per folder that directly contains books)
-     * @description Sorted by title, then by ID, so pages taken with offset and limit never
-     *     overlap. Search terms and sort keys will be added as further query
+     * @description Sorted by title, then by ID, so pages taken with offset and limit neither
+     *     overlap nor skip items while the library does not change. A scan or an
+     *     upload between two requests can shift items across page boundaries
+     *     (one item shown twice or skipped). Search terms and sort keys will be added as further query
      *     parameters that combine with the window.
      */
     get: operations["listSeries"];

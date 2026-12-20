@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
@@ -12,7 +13,13 @@ import (
 // answers 400 and returns false.
 func window(w http.ResponseWriter, r *http.Request) (library.Window, bool) {
 	var win library.Window
-	q := r.URL.Query()
+	// URL.Query drops pairs it cannot decode, which would turn "limit=%ZZ" into
+	// "no limit" (the whole list); a malformed query is rejected instead.
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "malformed query")
+		return win, false
+	}
 	parse := func(name string, minimum, maximum int) (int, bool) {
 		if !q.Has(name) {
 			return 0, true

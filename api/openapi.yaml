@@ -348,8 +348,10 @@ paths:
       operationId: listSeries
       summary: List series (one per folder that directly contains books)
       description: |
-        Sorted by title, then by ID, so pages taken with offset and limit never
-        overlap. Search terms and sort keys will be added as further query
+        Sorted by title, then by ID, so pages taken with offset and limit neither
+        overlap nor skip items while the library does not change. A scan or an
+        upload between two requests can shift items across page boundaries
+        (one item shown twice or skipped). Search terms and sort keys will be added as further query
         parameters that combine with the window.
       parameters:
         - $ref: "#/components/parameters/Offset"
@@ -809,6 +811,7 @@ components:
       schema:
         type: integer
         minimum: 0
+        maximum: 2147483647
     Limit:
       name: limit
       in: query

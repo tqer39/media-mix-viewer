@@ -82,7 +82,8 @@ const seriesWithBooks = ` FROM visible_series s
 	WHERE EXISTS(SELECT 1 FROM visible_books b WHERE b.series_id = s.id)`
 
 // ListSeries returns one window of the series that have visible books, ordered by
-// title and then ID so that pages never overlap, and the number of such series.
+// title and then ID so that pages of an unchanged library never overlap, and the
+// number of such series.
 func (s *Store) ListSeries(ctx context.Context, w Window) ([]SeriesSummary, int, error) {
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {

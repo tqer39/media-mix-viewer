@@ -1,5 +1,5 @@
 import type { JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
 import type { Segment } from "../api/types";
 import { pageCount } from "../listing";
@@ -24,7 +24,8 @@ export function Groups({
   segments?: Segment[];
   /** On the home screen the chosen filter lives in the URL. */
   selected?: string;
-  onSelect?: (id: string) => void;
+  /** `replace` corrects the URL (a filter that no longer exists) without a history entry. */
+  onSelect?: (id: string, replace?: boolean) => void;
   /** Display options of the home list, shown below the filter. */
   tools?: JSX.Element;
   list?: {
@@ -44,7 +45,15 @@ export function Groups({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [confirm, setConfirm] = useState(false);
+  // The pending deletion names its group: the selection can also change through
+  // the URL (browser back), and a confirmation must never carry over to another group.
+  const [confirmFor, setConfirm] = useState("");
+  const confirm = confirmFor !== "" && confirmFor === id;
+  useEffect(() => {
+    setConfirm("");
+    setError(undefined);
+    setName("");
+  }, [id]);
   const data = useAsync(async () => {
     const [groups, status, members] = await Promise.all([
       client.listGroups(),
@@ -74,11 +83,20 @@ export function Groups({
       list.onPage(pageCount(total, size), true);
   }, [books.data]);
   const group = data.data?.groups.find((g) => g.id === id);
+  useEffect(() => {
+    // A filter from history or a link may name a group that was deleted: drop it
+    // from the URL instead of leaving an error the selector cannot clear.
+    // A group chosen here (just created) may be missing only from the list
+    // loaded before it existed.
+    if (onSelect && id && data.data && !group && id !== chosen.current) onSelect("", true);
+  }, [data.data, id]);
   const admin = data.data?.admin;
+  const chosen = useRef("");
   function choose(value: string) {
+    chosen.current = value;
     if (onSelect) onSelect(value);
     else setId(value);
-    setConfirm(false);
+    setConfirm("");
     setError(undefined);
     setName("");
   }
@@ -163,13 +181,13 @@ export function Groups({
                           await client.deleteGroup(id);
                           choose("");
                         })
-                      : setConfirm(true)
+                      : setConfirm(id)
                   }
                 >
                   {confirm ? "全作品から削除する" : "削除"}
                 </button>
                 {confirm && (
-                  <button type="button" onClick={() => setConfirm(false)}>
+                  <button type="button" onClick={() => setConfirm("")}>
                     キャンセル
                   </button>
                 )}

@@ -1,6 +1,7 @@
 import { render } from "preact";
+import { useRef } from "preact/hooks";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { listHref, saveListPosition } from "../listing";
+import { listHref, listPosition, saveListPosition } from "../listing";
 import { useRoute } from "../router";
 import { DEFAULT_SERVER, saveServers } from "../servers";
 import { Home } from "./Home";
@@ -218,4 +219,83 @@ it("shows the same layout in the options of every connection", async () => {
     width: "full",
     card: "small",
   });
+});
+
+function adminGroups(groups: { id: string; name: string }[], requests: string[]) {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    requests.push(`${init?.method ?? "GET"} ${url}`);
+    if (url === "/api/v1/groups") return Response.json(groups.map((g) => ({ ...g, kind: "tag" })));
+    if (url.startsWith("/api/v1/groups/") && url.includes("/books?"))
+      return Response.json([], { headers: { "X-Total-Count": "0" } });
+    if (url.endsWith("/scan")) return Response.json({ admin: true });
+    if (url.startsWith("/api/v1/series?"))
+      return Response.json([], { headers: { "X-Total-Count": "0" } });
+    return Response.json([]);
+  });
+}
+
+it("drops a pending deletion when the filter changes through the URL", async () => {
+  const requests: string[] = [];
+  adminGroups(
+    [
+      { id: "a", name: "A" },
+      { id: "b", name: "B" },
+    ],
+    requests,
+  );
+  location.hash = "#/?size=48&group.self=a";
+  render(<RoutedHome />, root);
+  const remove = () =>
+    Array.from(root.querySelectorAll<HTMLButtonElement>(".groups button.danger"))[0];
+  await vi.waitFor(() => expect(remove()?.textContent).toBe("削除"));
+  location.hash = "#/?size=48&group.self=b";
+  await vi.waitFor(() =>
+    expect(root.querySelector<HTMLSelectElement>(".groups select")?.value).toBe("b"),
+  );
+  remove()?.click();
+  await vi.waitFor(() => expect(remove()?.textContent).toBe("全作品から削除する"));
+  // Browser back to A: the confirmation was for B and must not apply to A.
+  location.hash = "#/?size=48&group.self=a";
+  await vi.waitFor(() =>
+    expect(root.querySelector<HTMLSelectElement>(".groups select")?.value).toBe("a"),
+  );
+  expect(remove()?.textContent).toBe("削除");
+  remove()?.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(requests.filter((r) => r.startsWith("DELETE"))).toEqual([]);
+});
+
+it("drops a filter that names a deleted group without a history entry", async () => {
+  adminGroups([{ id: "a", name: "A" }], []);
+  location.hash = "#/?size=48&group.self=missing&page.self=2";
+  const entries = history.length;
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(location.hash).toBe("#/?size=48"));
+  expect(history.length).toBe(entries);
+  await vi.waitFor(() => expect(root.querySelector(".error")).toBeNull());
+});
+
+it("does not record scrolling after the list URL was left", async () => {
+  // The list stays mounted for a moment after the URL changes, as during navigation.
+  function Lagging() {
+    const route = useRoute();
+    const last = useRef<Record<string, string> | undefined>(undefined);
+    if (route.name === "home") last.current = route.params;
+    return <Home params={last.current} />;
+  }
+  const y = (value: number) =>
+    Object.defineProperty(window, "scrollY", { value, configurable: true });
+  location.hash = "#/?size=48";
+  render(<Lagging />, root);
+  await vi.waitFor(() => expect(cards()).toHaveLength(48));
+  y(600);
+  dispatchEvent(new Event("scroll"));
+  expect(listPosition("#/?size=48")).toBe(600);
+  location.hash = "#/s/self/series/s3";
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  // The next screen is short; the browser clamps the position and reports it.
+  y(0);
+  dispatchEvent(new Event("scroll"));
+  expect(listPosition("#/?size=48")).toBe(600);
+  y(0);
 });
