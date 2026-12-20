@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
 import { dockRequests, OpenPair, preferred, remember } from "./pairs";
@@ -71,6 +71,10 @@ beforeEach(() => {
   localStorage.clear();
   saveServers([DEFAULT_SERVER]);
   render(<Dock />, root);
+});
+// Let Preact finish its pending after-paint callback while jsdom still owns rAF.
+afterAll(async () => {
+  await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 });
 afterEach(() => {
   render(null, root);
