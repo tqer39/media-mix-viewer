@@ -2,14 +2,16 @@
 // without server-side rewrites.
 import { useEffect, useState } from "preact/hooks";
 
+export type AdminFocus = "mounts" | "upload";
+
 export type Route =
   /** `params` holds the list state (page, page size, filter) so that going back restores it. */
   | { name: "home"; params?: Record<string, string> }
   /** The manga list without the continue shelf; same list state as home. */
   | { name: "manga"; params?: Record<string, string> }
   | { name: "tags" }
-  /** Scan, storage and import, apart from reading. */
-  | { name: "admin" }
+  /** Scan, storage and import, apart from reading. `server` and `focus` pick a section. */
+  | { name: "admin"; server?: string; focus?: AdminFocus }
   /** Administration, settings and help on narrow screens. */
   | { name: "more" }
   | { name: "settings" }
@@ -28,8 +30,16 @@ export function parseRoute(hash: string): Route {
   if (parts.length === 1) {
     const name = parts[0];
     if (name === "manga") return { name, ...listed };
-    if (name === "settings" || name === "tags" || name === "admin" || name === "more")
-      return { name };
+    if (name === "admin") {
+      const server = params.server;
+      const focus = params.focus;
+      return {
+        name,
+        ...(server ? { server } : {}),
+        ...(server && (focus === "mounts" || focus === "upload") ? { focus } : {}),
+      };
+    }
+    if (name === "settings" || name === "tags" || name === "more") return { name };
   }
   if (parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
@@ -55,8 +65,14 @@ export function href(route: Route): string {
       const path = route.name === "home" ? "#/" : "#/manga";
       return query ? `${path}?${query}` : path;
     }
+    case "admin": {
+      const q = new URLSearchParams();
+      if (route.server) q.set("server", route.server);
+      if (route.server && route.focus) q.set("focus", route.focus);
+      const query = q.toString();
+      return query ? `#/admin?${query}` : "#/admin";
+    }
     case "tags":
-    case "admin":
     case "more":
     case "settings":
       return `#/${route.name}`;

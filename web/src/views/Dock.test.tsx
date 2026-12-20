@@ -646,3 +646,24 @@ it("tells an empty catalog apart from loading and failure", async () => {
   await vi.waitFor(() => expect(root.textContent).toContain("再生物を取得できません"));
   expect(root.textContent).not.toContain("音声・動画がありません");
 });
+
+it("shows loading, not an empty result, while a reopened list reloads", async () => {
+  fetchMock.mockImplementationOnce(async () => reply([]));
+  render(<Dock />, root);
+  button("再生物を選ぶ").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
+  button("閉じる").click();
+  await tick();
+  fetchMock.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return reply([]);
+  });
+  button("再生物を選ぶ").click();
+  await tick();
+  expect(root.textContent).toContain("読み込み中");
+  expect(root.textContent).not.toContain("音声・動画がありません");
+  release();
+  await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
+});

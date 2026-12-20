@@ -210,6 +210,8 @@ export function Dock() {
     let live = true;
     const signal = connection(server)?.controller.signal;
     if (!signal) return;
+    // Each opening reloads the list; until it answers, an empty list is not "none".
+    setCatalogError(undefined);
     clientFor(server)
       .listPlayback(signal)
       .then((data) => {

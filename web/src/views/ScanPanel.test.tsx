@@ -141,3 +141,23 @@ it("explains rights per connection when one token may scan", async () => {
   expect(el.querySelector("button")?.textContent).toBe("ライブラリを走査し直す");
   render(null, el);
 });
+
+it("moves focus to the import form it was opened for", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const client = {
+    getScanStatus: async () => ({ ...base, running: false, admin: true, canScan: true }),
+    listMounts: async () => [],
+    uploads: {},
+  } as unknown as ApiClient;
+  try {
+    render(<ScanPanel serverId="self" client={client} focus="upload" />, el);
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("漫画の取り込み"),
+    );
+    expect(document.activeElement?.textContent).toContain("取り込み先がありません");
+  } finally {
+    render(null, el);
+    el.remove();
+  }
+});

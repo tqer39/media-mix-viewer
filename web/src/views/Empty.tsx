@@ -20,12 +20,19 @@ export function ViewerNote(props: { baseUrl: string; task: string }) {
  * Shown instead of an empty grid: says why there is no manga yet and offers the
  * one step that helps, depending on the scan state and on the user's rights.
  */
-export function EmptyLibrary(props: { client: ApiClient; baseUrl: string; onScanned: () => void }) {
+export function EmptyLibrary(props: {
+  client: ApiClient;
+  serverId: string;
+  baseUrl: string;
+  onScanned: () => void;
+}) {
   const { client } = props;
   const [status, setStatus] = useState<ScanStatus>();
   const [error, setError] = useState<unknown>();
   const [tick, setTick] = useState(0);
-  const running = useRef(false);
+  // Set once a scan is accepted, so its end reloads the list even when the
+  // scan was already over by the time of the next status check.
+  const waiting = useRef(false);
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -33,10 +40,14 @@ export function EmptyLibrary(props: { client: ApiClient; baseUrl: string; onScan
       (next) => {
         if (!live) return;
         setStatus(next);
-        // A scan started here finished: load the list again.
-        if (running.current && !next.running) props.onScanned();
-        running.current = next.running;
-        if (next.running) timer = setTimeout(() => setTick((n) => n + 1), 2000);
+        setError(undefined);
+        if (next.running) {
+          waiting.current = true;
+          timer = setTimeout(() => setTick((n) => n + 1), 2000);
+        } else if (waiting.current) {
+          waiting.current = false;
+          props.onScanned();
+        }
       },
       (err: unknown) => live && setError(err),
     );
@@ -49,36 +60,53 @@ export function EmptyLibrary(props: { client: ApiClient; baseUrl: string; onScan
     setError(undefined);
     try {
       await client.startScan();
+      waiting.current = true;
     } catch (err) {
       setError(err);
     }
     setTick((n) => n + 1);
   };
-  const admin = href({ name: "admin" });
+  const admin = (focus: "mounts" | "upload") =>
+    href({ name: "admin", server: props.serverId, focus });
+  const idle = status && !status.running;
+  const canScan = status?.canScan !== false;
   return (
     <div class="empty" role="status">
       <h3>まだ漫画がありません</h3>
-      {error !== undefined && <ErrorNote error={error} />}
-      {status?.running && <p>走査しています。終わると作品が並びます。</p>}
-      {status && !status.running && !status.startedAt && status.canScan !== false && (
+      {error !== undefined && (
         <>
-          <p>まだ走査していません。走査すると置き場の漫画が並びます。</p>
-          <button type="button" class="primary" onClick={start}>
-            走査を開始
+          <ErrorNote error={error} />
+          <button type="button" onClick={() => setTick((n) => n + 1)}>
+            状態を再読み込み
           </button>
         </>
       )}
-      {status && !status.running && status.startedAt && (
+      {status?.running && <p>走査しています。終わると作品が並びます。</p>}
+      {idle && status.error && (
+        <p class="error">
+          前回の走査は失敗しました。{status.admin ? "管理画面で" : "管理者に"}
+          置き場の状態を確認してから、もう一度走査してください。
+        </p>
+      )}
+      {idle && !status.error && !status.startedAt && canScan && (
+        <p>まだ走査していません。走査すると置き場の漫画が並びます。</p>
+      )}
+      {idle && !status.error && status.startedAt && (
         <p>走査しましたが、漫画が見つかりませんでした。</p>
+      )}
+      {idle && canScan && (!status.startedAt || status.error) && (
+        <button type="button" class="primary" onClick={start}>
+          {status.startedAt ? "もう一度走査" : "走査を開始"}
+        </button>
       )}
       {status?.admin ? (
         <>
           <p>漫画の置き場を登録して走査するか、端末の ZIP・CBZ を取り込んでください。</p>
           <div class="actions">
-            <a class="button" href={admin}>
+            <a class="button" href={admin("mounts")}>
               置き場を確認
             </a>
-            <a class="button" href={admin}>
+            <a class="button" href={admin("upload")}>
               漫画を取り込む
             </a>
           </div>

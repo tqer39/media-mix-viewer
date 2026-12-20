@@ -1,7 +1,7 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { type ApiClient, ApiError, type Mount, type ScanStatus } from "../api/types";
 import { secureConnection } from "../connection";
-import { href } from "../router";
+import { type AdminFocus, href } from "../router";
 import { ErrorNote, useAsync } from "./common";
 import { ViewerNote } from "./Empty";
 import { Upload } from "./Upload";
@@ -25,6 +25,8 @@ export function ScanPanel(props: {
   client: ApiClient;
   pollMs?: number;
   baseUrl?: string;
+  /** Moves focus to this part once it is shown (administrators only). */
+  focus?: AdminFocus;
 }) {
   const baseUrl = props.baseUrl ?? "";
   const { client, pollMs = 2000 } = props;
@@ -132,6 +134,7 @@ export function ScanPanel(props: {
           client={client}
           running={status.running}
           scan={rescan}
+          focus={props.focus}
         />
       )}
     </div>
@@ -139,12 +142,14 @@ export function ScanPanel(props: {
 }
 
 function Mounts({
+  focus,
   secure,
   serverId,
   client,
   running,
   scan,
 }: {
+  focus?: AdminFocus;
   secure: boolean;
   serverId: string;
   client: ApiClient;
@@ -155,6 +160,16 @@ function Mounts({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const state = useAsync(() => client.listMounts(), [client, revision], true);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const uploadArea = useRef<HTMLElement>(null);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focus || focused.current || state.loading) return;
+    focused.current = true;
+    const target = focus === "upload" ? uploadArea.current : heading.current;
+    target?.scrollIntoView?.({ block: "start" });
+    target?.focus();
+  }, [focus, state.loading]);
   const register = async (id: string, enabled: boolean) => {
     setBusy(true);
     setError(undefined);
@@ -169,7 +184,9 @@ function Mounts({
   };
   return (
     <section>
-      <h3>置き場の管理</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        置き場の管理
+      </h3>
       <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
       {state.error instanceof ApiError && state.error.status === 426 ? (
         <p>置き場の管理と取り込みには、接続先の HTTPS が必要です。</p>
@@ -177,14 +194,16 @@ function Mounts({
         state.error !== undefined && <ErrorNote error={state.error} />
       )}
       {error !== undefined && <ErrorNote error={error} />}
-      {state.data && <UploadProblem client={client} secure={secure} mounts={state.data} />}
-      {client.uploads && (
-        <Upload
-          serverId={serverId}
-          api={client.uploads}
-          mounts={(state.data ?? []).filter((m) => m.enabled && m.writable)}
-        />
-      )}
+      <section ref={uploadArea} tabIndex={-1} aria-label="漫画の取り込み">
+        {state.data && <UploadProblem client={client} secure={secure} mounts={state.data} />}
+        {client.uploads && (
+          <Upload
+            serverId={serverId}
+            api={client.uploads}
+            mounts={(state.data ?? []).filter((m) => m.enabled && m.writable)}
+          />
+        )}
+      </section>
       {state.data?.map((m) => (
         <div class="server-form" key={m.id}>
           <strong>
