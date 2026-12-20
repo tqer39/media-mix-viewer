@@ -104,8 +104,10 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 	latest := detail()
 	in.Action = "empty"
 	in.Version = latest.PageEdit.Version
-	if h.do("POST", path, in).Code != 204 || h.do("POST", path, in).Code != 204 {
-		t.Fatal("empty or identical retry")
+	for attempt := range 2 {
+		if code := h.do("POST", path, in).Code; code != 204 {
+			t.Fatalf("empty attempt %d: %d", attempt+1, code)
+		}
 	}
 	emptied := detail()
 	if emptied.PageRevision != latest.PageRevision || emptied.PageEdit.Depth != 0 {
