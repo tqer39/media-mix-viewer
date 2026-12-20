@@ -35,7 +35,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
     case "manga":
       return <Home key="manga" shelf={false} params={route.params} />;
     case "tags":
-      return <Tags />;
+      return <Tags params={route.params} />;
     case "admin":
       return <Admin server={route.server} focus={route.focus} />;
     case "more":

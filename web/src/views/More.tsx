@@ -9,7 +9,7 @@ export function More() {
         <li>
           <a href={href({ name: "admin" })}>
             <strong>管理</strong>
-            <span>置き場の登録・走査・漫画の取り込み</span>
+            <span>置き場・走査と進捗・取り込み</span>
           </a>
         </li>
         <li>

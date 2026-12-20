@@ -90,6 +90,7 @@ export function Nav({ route }: { route: Route }) {
       {link("manga", "漫画")}
       <a
         class="nav-item"
+        aria-label="タグ・コレクション"
         href={href({ name: "tags" })}
         onClick={closeMediaList}
         aria-current={!media && section === "tags" ? "page" : undefined}
