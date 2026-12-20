@@ -128,10 +128,10 @@ function Mounts({
     setError(undefined);
     try {
       await client.registerMount(id, enabled);
-      refresh((n) => n + 1);
     } catch (err) {
       setError(err);
     } finally {
+      refresh((n) => n + 1);
       setBusy(false);
     }
   };

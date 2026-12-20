@@ -52,6 +52,17 @@ export function Upload({
     },
     [],
   );
+  const unavailable = mount !== "" && !mounts.some((m) => m.id === mount);
+  useEffect(() => {
+    if (!unavailable) return;
+    stop.current = true;
+    if (busy) return;
+    setMount("");
+    setId("");
+    setBook("");
+    setPercent(0);
+    setMessage("選択した置き場は利用できません。保存先を選び直してください。");
+  }, [unavailable, busy]);
   if (!mounts.length && !busy && !id) return null;
   async function run(f: File) {
     if (!crypto.subtle) {
@@ -104,7 +115,7 @@ export function Upload({
       setMessage("取り込みました。");
     } catch (e) {
       setMessage(uploadProblem(e));
-      if (e instanceof ApiError && [404, 422].includes(e.status)) setId("");
+      if (e instanceof ApiError && [403, 404, 422].includes(e.status)) setId("");
     } finally {
       setBusy(false);
     }
@@ -128,7 +139,7 @@ export function Upload({
           ? "取り消しを確認できません。時間をおいてもう一度キャンセルしてください。"
           : uploadProblem(e),
       );
-      if (e instanceof ApiError && e.status === 404) setId("");
+      if (e instanceof ApiError && [403, 404].includes(e.status)) setId("");
     } finally {
       setBusy(false);
     }
@@ -191,7 +202,7 @@ export function Upload({
         ) : (
           <button
             type="button"
-            disabled={!file || !mounts.some((m) => m.id === mount) || !!book}
+            disabled={!file || !mount || unavailable || !!book}
             onClick={() => file && run(file)}
           >
             {id ? "再開" : "取り込み・再開"}
