@@ -303,7 +303,15 @@ func (s *Store) MergeTags(ctx context.Context, src, dst string) error {
 		}{
 			{`INSERT INTO group_members(group_id,book_id,segment_id,position,origin)
  SELECT ?2,book_id,segment_id,position,origin FROM group_members WHERE group_id=?1 AND true
- ON CONFLICT(group_id,book_id,segment_id) DO UPDATE SET origin=CASE WHEN excluded.origin='manual' OR group_members.origin='auto' THEN excluded.origin ELSE group_members.origin END`, []any{src, dst}},
+ ON CONFLICT(group_id,book_id,segment_id) DO UPDATE SET origin=CASE
+ WHEN 'manual' IN (excluded.origin,group_members.origin) THEN 'manual'
+ WHEN 'auto' IN (excluded.origin,group_members.origin) THEN 'auto'
+ ELSE 'suggestion' END`, []any{src, dst}},
+			// Keep each original key for undo (both tags may be accepted).
+			// Only the membership target changes, not the stored source term.
+			{`UPDATE suggestions SET value=json_set(value,'$.groupId',?2)
+ WHERE source='decision' AND kind='add_tag' AND state='accepted'
+ AND json_extract(value,'$.groupId')=?1`, []any{src, dst}},
 			// Aliases keep their kind, so names collected as the merged tag's
 			// kind (even another kind) resolve to the target. The key
 			// (kind, alias) does not change, so no alias is lost.

@@ -645,7 +645,9 @@ func (s *Store) UndoSuggestion(ctx context.Context, work string, a SuggestionAct
 
 func (s *Store) reopen(ctx context.Context, tx *sql.Tx, work, segment, key string, d decision, detach bool) error {
 	if detach && d.GroupID != "" {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM group_members WHERE group_id=? AND book_id=? AND segment_id=? AND origin='suggestion'`, d.GroupID, work, segment); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM group_members WHERE group_id=? AND book_id=? AND segment_id=? AND origin='suggestion'
+ AND NOT EXISTS (SELECT 1 FROM suggestions WHERE target=?2 AND segment_id=?3 AND kind='add_tag'
+ AND source='decision' AND state='accepted' AND value_key<>?4 AND json_extract(value,'$.groupId')=?1)`, d.GroupID, work, segment, key); err != nil {
 			return err
 		}
 	}

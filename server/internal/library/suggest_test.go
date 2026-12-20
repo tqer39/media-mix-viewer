@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -279,5 +280,80 @@ func TestSuggestionMembershipTransitions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSuggestionMergeOrigins(t *testing.T) {
+	for _, other := range []string{"absent", "manual", "auto", "suggestion", "auto-refresh"} {
+		for _, reverse := range []bool{false, true} {
+			name := other + "-into-accepted"
+			if reverse {
+				name = "accepted-into-" + other
+			}
+			t.Run(name, func(t *testing.T) {
+				s, ids := suggestSetup(t)
+				ctx := context.Background()
+				work, a, b := ids["a3"], ids["夏"], ids["海辺"]
+				must := func(err error) {
+					t.Helper()
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				accept := func(tag string) { must(s.AcceptSuggestions(ctx, work, []SuggestionAction{{Key: "g:" + tag}})) }
+				accept(a)
+				switch other {
+				case "manual", "auto", "auto-refresh":
+					_, err := s.DB.Exec("INSERT INTO group_members(group_id,book_id,segment_id,position,origin) VALUES (?,?,'',1,?)", b, work, strings.TrimSuffix(other, "-refresh"))
+					must(err)
+				case "suggestion":
+					accept(b)
+				}
+				src, dst := b, a
+				if reverse {
+					src, dst = a, b
+				}
+				must(s.MergeTags(ctx, src, dst))
+				if other == "auto-refresh" {
+					must(s.inTx(ctx, func(tx *sql.Tx) error { return applyAutoTags(ctx, tx, work, nil) }))
+				}
+				got, err := s.SuggestTags(ctx, work, "")
+				must(err)
+				want := 1
+				if other == "suggestion" {
+					want = 2
+				}
+				if len(got.Accepted) != want {
+					t.Fatalf("accepted after merge: %+v", got.Accepted)
+				}
+				for _, item := range got.Accepted {
+					if item.GroupID != dst {
+						t.Fatal("old group")
+					}
+				}
+				undo := func(tag string) { must(s.UndoSuggestion(ctx, work, SuggestionAction{Key: "g:" + tag})) }
+				undo(a)
+				check := func(want string) {
+					var origin string
+					err := s.DB.QueryRow("SELECT origin FROM group_members WHERE book_id=? AND group_id=?", work, dst).Scan(&origin)
+					if want == "absent" && errors.Is(err, sql.ErrNoRows) {
+						return
+					}
+					must(err)
+					if origin != want {
+						t.Fatalf("got %s, want %s", origin, want)
+					}
+				}
+				if other == "auto-refresh" {
+					check("absent")
+				} else {
+					check(other)
+				}
+				if other == "suggestion" {
+					undo(b)
+					check("absent")
+				}
+			})
+		}
 	}
 }

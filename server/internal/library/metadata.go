@@ -192,7 +192,7 @@ func writePeople(ctx context.Context, tx *sql.Tx, id string, manual bool, author
 // never changed. Characters found together with an original work are linked
 // to it.
 func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.TagValue) error {
-	keep := []any{id}
+	keep := []string{}
 	var characters, originals []string
 	for _, t := range tags {
 		// A name removed, renamed or deleted on this work before tag kinds.
@@ -260,12 +260,24 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 			}
 		}
 	}
-	//nolint:gosec // G202: only placeholders are added to the statement
-	query := `DELETE FROM group_members WHERE book_id=? AND segment_id='' AND origin='auto'
- AND group_id NOT IN (''` + strings.Repeat(",?", len(keep)-1) + `)`
-	_, err := tx.ExecContext(ctx, query, keep...)
+	// A merged automatic tag can also have independent acceptances.
+	// Retain those if the automatic source disappears.
+	kept, err := json.Marshal(keep)
+	if err != nil {
+		return err
+	}
+	const obsolete = ` WHERE book_id=? AND segment_id='' AND origin='auto'
+ AND group_id NOT IN (SELECT value FROM json_each(?))`
+	if _, err := tx.ExecContext(ctx, `UPDATE group_members SET origin='suggestion'`+obsolete+acceptedMembership, id, string(kept)); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM group_members"+obsolete, id, string(kept))
 	return err
 }
+
+const acceptedMembership = ` AND EXISTS (SELECT 1 FROM suggestions WHERE target=group_members.book_id
+ AND segment_id=group_members.segment_id AND kind='add_tag' AND source='decision' AND state='accepted'
+ AND json_extract(value,'$.groupId')=group_members.group_id)`
 
 // PrepareMetadata must run before serving. If the folder layout changed,
 // automatic values taken with the old one are dropped at once, so folder
@@ -290,6 +302,7 @@ func (s *Store) prepareLayouts(ctx context.Context) error {
 		for _, q := range []string{
 			`DELETE FROM work_people WHERE manual=0`,
 			`UPDATE work_meta SET auto_title='', auto_title_source='', version=''`,
+			`UPDATE group_members SET origin='suggestion' WHERE origin='auto'` + acceptedMembership,
 			`DELETE FROM group_members WHERE origin='auto'`,
 		} {
 			if _, err := tx.ExecContext(ctx, q); err != nil {
