@@ -28,9 +28,12 @@ export function TagAdmin(props: {
   const [aliases, setAliases] = useState((group.aliases ?? []).join("、"));
   const [originals, setOriginals] = useState<string[]>(group.originals ?? []);
   const [into, setInto] = useState("");
+  // Merging deletes this tag: confirm with both sides spelled out first.
+  const [confirmMerge, setConfirmMerge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const tags = groups.filter((g) => g.kind === "tag" && g.id !== group.id);
+  const target = tags.find((g) => g.id === into);
   async function run(fn: () => Promise<void>, select?: string) {
     setBusy(true);
     setError(undefined);
@@ -115,7 +118,13 @@ export function TagAdmin(props: {
       <label>
         別のタグにまとめる（このタグの名前は別名として残ります）
         <span class="chips">
-          <select value={into} onChange={(e) => setInto(e.currentTarget.value)}>
+          <select
+            value={into}
+            onChange={(e) => {
+              setInto(e.currentTarget.value);
+              setConfirmMerge(false);
+            }}
+          >
             <option value="">まとめ先を選ぶ</option>
             {tags.map((g) => (
               <option key={g.id} value={g.id}>
@@ -125,13 +134,29 @@ export function TagAdmin(props: {
           </select>
           <button
             type="button"
-            disabled={!into}
-            onClick={() => run(() => client.mergeTags(group.id, into), into)}
+            disabled={!into || confirmMerge}
+            onClick={() => setConfirmMerge(true)}
           >
             まとめる
           </button>
         </span>
       </label>
+      {confirmMerge && target && (
+        <p role="alert">
+          {label(group)}（{group.count} 件）を {label(target)}（{target.count}{" "}
+          件）にまとめます。まとめた側のタグは消え、元に戻せません。
+          <button
+            type="button"
+            class="danger"
+            onClick={() => run(() => client.mergeTags(group.id, into), into)}
+          >
+            まとめて消す
+          </button>
+          <button type="button" onClick={() => setConfirmMerge(false)}>
+            キャンセル
+          </button>
+        </p>
+      )}
       {error !== undefined && <ErrorNote error={error} />}
     </fieldset>
   );

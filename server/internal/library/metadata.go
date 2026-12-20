@@ -195,6 +195,14 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 	keep := []any{id}
 	var characters, originals []string
 	for _, t := range tags {
+		// A name removed, renamed or deleted on this work before tag kinds.
+		var legacy bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM auto_tag_suppressions WHERE work_id=? AND name=?)`, id, t.Name).Scan(&legacy); err != nil {
+			return err
+		}
+		if legacy {
+			continue
+		}
 		group, err := findTag(ctx, tx, t.Kind, t.Name)
 		if err != nil {
 			return err
@@ -225,7 +233,13 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 			return err
 		}
 		keep = append(keep, group)
-		switch t.Kind {
+		// The tag's own kind: a name may resolve to a tag of another kind
+		// after a kind change or a merge.
+		var kind string
+		if err := tx.QueryRowContext(ctx, `SELECT tag_kind FROM library_groups WHERE id=?`, group).Scan(&kind); err != nil {
+			return err
+		}
+		switch kind {
 		case metadata.KindCharacter:
 			characters = append(characters, group)
 		case metadata.KindOriginal:
@@ -233,6 +247,13 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 		}
 	}
 	for _, c := range characters {
+		var confirmed bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM character_confirmed WHERE character_id=?)`, c).Scan(&confirmed); err != nil {
+			return err
+		}
+		if confirmed {
+			continue
+		}
 		for _, o := range originals {
 			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO tag_links(character_id,original_id,origin) VALUES (?,?,'auto')`, c, o); err != nil {
 				return err

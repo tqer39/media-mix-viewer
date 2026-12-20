@@ -279,7 +279,7 @@ INSERT INTO auto_tag_suppressions VALUES ('w','既存');`)
 		var kind, origin string
 		var members, suppressed int
 		if err := db.QueryRow(`SELECT tag_kind, (SELECT origin FROM group_members WHERE group_id='t'), (SELECT COUNT(*) FROM group_members),
- (SELECT COUNT(*) FROM tag_suppressions WHERE group_id='t') FROM library_groups WHERE id='t'`).Scan(&kind, &origin, &members, &suppressed); err != nil {
+ (SELECT COUNT(*) FROM auto_tag_suppressions WHERE name='既存') FROM library_groups WHERE id='t'`).Scan(&kind, &origin, &members, &suppressed); err != nil {
 			db.Close()
 			t.Fatal(err)
 		}
@@ -292,5 +292,105 @@ INSERT INTO auto_tag_suppressions VALUES ('w','既存');`)
 			t.Fatal("foreign keys left off", err)
 		}
 		db.Close()
+	}
+}
+
+// Review of the tag kinds change. All names are invented.
+
+func recompute(t *testing.T, s *Store) {
+	t.Helper()
+	if _, err := s.DB.Exec(`UPDATE work_meta SET version=''`); err != nil {
+		t.Fatal(err)
+	}
+	refresh(t, s)
+}
+
+// Merging into a tag of another kind keeps its works there after
+// recalculation, keeps every alias and drops links that no longer fit.
+func TestCrossKindMergeStays(t *testing.T) {
+	s := tagSetup(t)
+	ctx := context.Background()
+	orig := tagByName(t, s, "original", "架空原作")
+	hero := tagByName(t, s, "character", "架空の主人公")
+	if err := s.SetAliases(ctx, orig.ID, []string{"共通の別名"}); err != nil {
+		t.Fatal(err)
+	}
+	content, _ := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "content", Name: "まとめ先"})
+	if err := s.SetAliases(ctx, content.ID, []string{"まとめ先の別名"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MergeTags(ctx, orig.ID, content.ID); err != nil {
+		t.Fatal(err)
+	}
+	recompute(t, s)
+	if g := tagByName(t, s, "original", "架空原作"); g.ID != "" {
+		t.Fatalf("merged tag recreated: %+v", g)
+	}
+	if g := tagByName(t, s, "content", "まとめ先"); g.Count != 2 || !slices.Contains(g.Aliases, "まとめ先の別名") {
+		t.Fatalf("merge target: %+v", g)
+	}
+	if g := tagByName(t, s, "character", "架空の主人公"); len(g.Originals) != 0 {
+		t.Fatalf("link to a content tag kept: %+v %v", g, hero)
+	}
+	// The merged tag's alias still finds the target.
+	if id, _ := findTag(ctx, s.DB, "original", "共通の別名"); id != content.ID {
+		t.Fatalf("alias lost: %q", id)
+	}
+}
+
+// Originals set by hand, even none, are not linked again by collection.
+func TestCharacterOriginalsSetByHandStay(t *testing.T) {
+	s := tagSetup(t)
+	ctx := context.Background()
+	hero := tagByName(t, s, "character", "架空の主人公")
+	other, _ := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "original", Name: "別の原作"})
+	if err := s.SetOriginals(ctx, hero.ID, []string{other.ID}); err != nil {
+		t.Fatal(err)
+	}
+	recompute(t, s)
+	if g := tagByName(t, s, "character", "架空の主人公"); !slices.Equal(g.Originals, []string{other.ID}) {
+		t.Fatalf("manual originals changed: %v", g.Originals)
+	}
+	if err := s.SetOriginals(ctx, hero.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	recompute(t, s)
+	if g := tagByName(t, s, "character", "架空の主人公"); len(g.Originals) != 0 {
+		t.Fatalf("emptied originals came back: %v", g.Originals)
+	}
+}
+
+// Viewers only see links to originals they can see, in every list.
+func TestViewersSeeOnlyVisibleOriginals(t *testing.T) {
+	s := tagSetup(t)
+	ctx := context.Background()
+	hero := tagByName(t, s, "character", "架空の主人公")
+	orig := tagByName(t, s, "original", "架空原作")
+	hidden, _ := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "original", Name: "非公開の原作"})
+	if err := s.SetOriginals(ctx, hero.ID, []string{orig.ID, hidden.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"", "character"} {
+		groups, err := s.Groups(ctx, kind, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range groups {
+			if g.ID == hidden.ID || slices.Contains(g.Originals, hidden.ID) {
+				t.Fatalf("%q: hidden original shown: %+v", kind, g)
+			}
+			if g.ID == hero.ID && !slices.Equal(g.Originals, []string{orig.ID}) {
+				t.Fatalf("%q: visible original missing: %+v", kind, g)
+			}
+		}
+	}
+	// Hidden and unknown groups answer the same.
+	for _, id := range []string{hidden.ID, "unknown"} {
+		if _, err := s.GroupPlayback(ctx, id, false); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+	if _, err := s.GroupPlayback(ctx, hidden.ID, true); err != nil {
+		t.Fatal(err)
 	}
 }

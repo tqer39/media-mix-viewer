@@ -27,6 +27,10 @@ func TestParseName(t *testing.T) {
 		{"[山田花子] 星の庭 (オリジナル)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"オリジナル"}}},
 		{"[山田花子] 星の庭 (架空翻訳者 訳)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"架空翻訳者 訳"}}},
 		{"星の庭 (架空原作)", Extract{Title: "星の庭", MaybeOriginals: []string{"架空原作"}}},
+		// Editions and languages by their words; "物語" is a name, not a language.
+		{"[山田花子] 星の庭 (新装)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"新装"}}},
+		{"[山田花子] 星の庭 (中国語)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"中国語"}}},
+		{"[山田花子] 星の庭 (架空物語)", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Originals: []string{"架空物語"}}},
 		{"[山田花子] 星の庭 (2)", Extract{Title: "星の庭 (2)", Authors: []string{"山田花子"}}},
 		{"[山田花子] 星の庭 (上) [英訳]", Extract{Title: "星の庭 (上)", Authors: []string{"山田花子"}, Tags: []string{"英訳"}}},
 		{"[DL版] 星の庭", Extract{Title: "星の庭", Tags: []string{"DL版"}}},

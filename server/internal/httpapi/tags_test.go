@@ -93,3 +93,30 @@ func TestTagKindsAPI(t *testing.T) {
 		t.Fatal("self merge")
 	}
 }
+
+// A tag of a kind combines with search, sort, paging and the count through
+// the same query, on /books?tag= and on the tag's own list. All names are
+// invented.
+func TestKindTagWithSearchSortAndPaging(t *testing.T) {
+	h := newHarnessWithLog(t, nil, io.Discard, func(root string) {
+		for _, name := range []string{"[作者A] 本1 (架空原作)", "[作者B] 本2 (架空原作)", "[作者A] 本3 (架空原作)", "[作者A] 本4"} {
+			testcbz.Write(t, filepath.Join(root, "棚", name+".cbz"), testcbz.Mixed()[:1])
+		}
+	})
+	orig := decodeJSON[[]library.Group](t, h.do("GET", "/api/v1/groups?tagKind=original", nil))
+	if len(orig) != 1 {
+		t.Fatal(orig)
+	}
+	for _, base := range []string{"/api/v1/books?tag=" + orig[0].ID + "&", "/api/v1/groups/" + orig[0].ID + "/books?"} {
+		rec := h.do("GET", base+"author="+url.QueryEscape("作者A")+"&sort=title&order=desc&limit=1&offset=1", nil)
+		page := decodeJSON[[]library.BookSummary](t, rec)
+		if rec.Header().Get("X-Total-Count") != "2" || len(page) != 1 || page[0].Meta.Title != "本1" {
+			t.Fatalf("%s: %s %+v", base, rec.Header().Get("X-Total-Count"), page)
+		}
+		// Searching tag names by kind inside the tag.
+		rec = h.do("GET", base+"target=original&q="+url.QueryEscape("架空"), nil)
+		if rec.Header().Get("X-Total-Count") != "3" {
+			t.Fatalf("%s kind search: %s", base, rec.Header().Get("X-Total-Count"))
+		}
+	}
+}

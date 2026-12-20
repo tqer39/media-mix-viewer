@@ -254,7 +254,9 @@ func isLabel(s string) bool {
 
 // Trailing round brackets that describe the copy rather than its original
 // work: languages, translations, versions, ratings and similar.
-var copyNote = regexp.MustCompile(`(?i)(版|訳|翻訳|語|修正|カラー|コミック|総集編|再録|english|chinese|korean|japanese|digital|uncensored|decensored|colou?r(ized)?|raw|translated|eng)$|翻訳|訳:|^(オリジナル|original|一般|成年|r-?18)$`)
+// Languages are matched by name ("物語" is not a language), versions and
+// editions by their usual words.
+var copyNote = regexp.MustCompile(`(?i)((日本|英|中国|韓国|台湾|繁体字?|簡体字?|フランス|ドイツ|スペイン|イタリア|ロシア|タイ|ベトナム)語|版|訳|翻訳|修正|カラー|コミック|総集編|再録|新装|愛蔵|復刻|改訂|増補|english|chinese|korean|japanese|digital|uncensored|decensored|colou?r(ized)?|raw|translated|eng)$|翻訳|訳:|^(オリジナル|original|一般|成年|r-?18)$`)
 
 // notOriginal reports whether a trailing round bracket is a note about the
 // copy (a content tag) rather than the name of an original work.

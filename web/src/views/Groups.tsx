@@ -97,6 +97,17 @@ export function Groups({
     [client, id, bookId, group?.kind],
     version,
   );
+  // On a book page this panel handles collections; tags have their own
+  // section (WorkTags), so the two never show different states of a tag.
+  const [find, setFind] = useState("");
+  const needle = find.trim().toLowerCase();
+  const shownGroups = (data.data?.groups ?? []).filter(
+    (g) =>
+      g.id === id ||
+      (bookId
+        ? g.kind === "collection"
+        : !needle || [g.name, ...(g.aliases ?? [])].some((n) => n.toLowerCase().includes(needle))),
+  );
   const kindLabel = (k?: string) => data.data?.kinds.find((x) => x.id === k)?.label ?? "タグ";
   useEffect(() => {
     // A filter from history or a link may name a group that was deleted: drop it
@@ -147,13 +158,22 @@ export function Groups({
       )}
       <fieldset disabled={busy}>
         <legend>タグ・コレクション</legend>
+        {!bookId && (
+          <input
+            type="search"
+            aria-label="タグを検索"
+            placeholder="タグを検索"
+            value={find}
+            onInput={(e) => setFind(e.currentTarget.value)}
+          />
+        )}
         <select
           aria-label="タグ・コレクション"
           value={id}
           onChange={(e) => choose(e.currentTarget.value)}
         >
           <option value="">{bookId ? "選択してください" : "すべての作品"}</option>
-          {data.data?.groups.map((g) => (
+          {shownGroups.map((g) => (
             <option key={g.id} value={g.id}>
               {g.kind === "tag" ? kindLabel(g.tagKind) : "コレクション"} · {g.name}（{g.count}）
             </option>
@@ -167,18 +187,20 @@ export function Groups({
               placeholder="名前"
               onInput={(e) => setName(e.currentTarget.value)}
             />
-            <select
-              aria-label="タグの種類"
-              value={tagKind}
-              onChange={(e) => setTagKind(e.currentTarget.value)}
-            >
-              {data.data?.kinds.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.label}
-                </option>
-              ))}
-            </select>
-            {(["tag", "collection"] as const).map((kind) => (
+            {!bookId && (
+              <select
+                aria-label="タグの種類"
+                value={tagKind}
+                onChange={(e) => setTagKind(e.currentTarget.value)}
+              >
+                {data.data?.kinds.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            {(bookId ? (["collection"] as const) : (["tag", "collection"] as const)).map((kind) => (
               <button
                 type="button"
                 key={kind}

@@ -45,6 +45,15 @@ CREATE INDEX IF NOT EXISTS tag_links_original ON tag_links(original_id);
 CREATE TABLE IF NOT EXISTS deleted_tags (
  tag_kind TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY (tag_kind, name)
 );
+-- Removals recorded by name before tag kinds (see migrateTags).
+CREATE TABLE IF NOT EXISTS auto_tag_suppressions (
+ work_id TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY(work_id, name)
+);
+-- Characters whose originals an administrator set; collection no longer
+-- links them automatically.
+CREATE TABLE IF NOT EXISTS character_confirmed (
+ character_id TEXT PRIMARY KEY REFERENCES library_groups(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS tag_suppressions (
  work_id TEXT NOT NULL,
  group_id TEXT NOT NULL REFERENCES library_groups(id) ON DELETE CASCADE,
@@ -128,15 +137,11 @@ func migrateTags(db *sql.DB) error {
 			return err
 		}
 	}
-	// Suppressions from the first metadata build were keyed by tag name.
-	var old bool
-	if err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='auto_tag_suppressions')`).Scan(&old); err != nil || !old {
-		return err
-	}
-	_, err = conn.ExecContext(ctx, `INSERT OR IGNORE INTO tag_suppressions(work_id,group_id)
- SELECT s.work_id, g.id FROM auto_tag_suppressions s JOIN library_groups g ON g.kind='tag' AND g.name=s.name COLLATE NOCASE;
-DROP TABLE auto_tag_suppressions;`)
-	return err
+	// Suppressions from the first metadata build are keyed by name: removals,
+	// and names renamed or deleted on the works that had them. They stay as
+	// they are and apply to that name in every kind (applyAutoTags), so a
+	// deleted name or a name now read as another kind is not attached again.
+	return nil
 }
 
 type querier interface {
@@ -216,7 +221,8 @@ func (s *Store) SetAliases(ctx context.Context, id string, aliases []string) err
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM tag_aliases WHERE group_id=?`, id); err != nil {
+		// Names kept for an earlier kind (after a kind change or merge) stay.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM tag_aliases WHERE group_id=? AND tag_kind=?`, id, kind); err != nil {
 			return err
 		}
 		if len(aliases) > 50 {
@@ -254,6 +260,10 @@ func (s *Store) SetOriginals(ctx context.Context, id string, originals []string)
 		if _, err := tx.ExecContext(ctx, `DELETE FROM tag_links WHERE character_id=?`, id); err != nil {
 			return err
 		}
+		// The administrator's set, even an empty one, is final for collection.
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO character_confirmed(character_id) VALUES (?)`, id); err != nil {
+			return err
+		}
 		for _, o := range originals {
 			res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO tag_links(character_id,original_id,origin)
  SELECT ?,id,'manual' FROM library_groups WHERE id=? AND kind='tag' AND tag_kind='original'`, id, o)
@@ -276,10 +286,11 @@ func (s *Store) MergeTags(ctx context.Context, src, dst string) error {
 		return ErrGroup
 	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		var srcName, dstKind sql.NullString
+		var srcName, srcKind, dstName, dstKind sql.NullString
 		var n int
-		err := tx.QueryRowContext(ctx, `SELECT COUNT(*), MAX(CASE WHEN id=?1 THEN name END), MAX(CASE WHEN id=?2 THEN tag_kind END)
- FROM library_groups WHERE id IN (?1,?2) AND kind='tag'`, src, dst).Scan(&n, &srcName, &dstKind)
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(*), MAX(CASE WHEN id=?1 THEN name END), MAX(CASE WHEN id=?1 THEN tag_kind END),
+ MAX(CASE WHEN id=?2 THEN name END), MAX(CASE WHEN id=?2 THEN tag_kind END)
+ FROM library_groups WHERE id IN (?1,?2) AND kind='tag'`, src, dst).Scan(&n, &srcName, &srcKind, &dstName, &dstKind)
 		if err != nil {
 			return err
 		}
@@ -293,13 +304,20 @@ func (s *Store) MergeTags(ctx context.Context, src, dst string) error {
 			{`INSERT INTO group_members(group_id,book_id,segment_id,position,origin)
  SELECT ?2,book_id,segment_id,position,origin FROM group_members WHERE group_id=?1 AND true
  ON CONFLICT(group_id,book_id,segment_id) DO UPDATE SET origin=CASE WHEN excluded.origin='manual' THEN 'manual' ELSE group_members.origin END`, []any{src, dst}},
-			{`UPDATE OR IGNORE tag_aliases SET group_id=?2, tag_kind=?3 WHERE group_id=?1`, []any{src, dst, dstKind.String}},
-			{`INSERT OR IGNORE INTO tag_aliases(group_id,tag_kind,alias) SELECT ?1,?2,?3
- WHERE NOT EXISTS(SELECT 1 FROM library_groups WHERE id=?1 AND name=?3 COLLATE NOCASE)`, []any{dst, dstKind.String, srcName.String}},
+			// Aliases keep their kind, so names collected as the merged tag's
+			// kind (even another kind) resolve to the target. The key
+			// (kind, alias) does not change, so no alias is lost.
+			{`UPDATE tag_aliases SET group_id=?2 WHERE group_id=?1`, []any{src, dst}},
+			{`INSERT OR IGNORE INTO tag_aliases(group_id,tag_kind,alias) VALUES (?,?,?)`, []any{dst, srcKind.String, srcName.String}},
+			{`DELETE FROM tag_aliases WHERE group_id=? AND tag_kind=? AND alias=?`, []any{dst, dstKind.String, dstName.String}},
+			{`INSERT OR IGNORE INTO character_confirmed(character_id) SELECT ?2 FROM character_confirmed WHERE character_id=?1`, []any{src, dst}},
 			{`INSERT OR IGNORE INTO tag_links(character_id,original_id,origin)
  SELECT CASE WHEN character_id=?1 THEN ?2 ELSE character_id END, CASE WHEN original_id=?1 THEN ?2 ELSE original_id END, origin
  FROM tag_links WHERE ?1 IN (character_id, original_id)`, []any{src, dst}},
-			{`DELETE FROM tag_links WHERE character_id=original_id`, nil},
+			// Links whose ends are no longer a character and an original go.
+			{`DELETE FROM tag_links WHERE character_id=original_id
+ OR character_id NOT IN (SELECT id FROM library_groups WHERE tag_kind='character')
+ OR original_id NOT IN (SELECT id FROM library_groups WHERE tag_kind='original')`, nil},
 			{`INSERT OR IGNORE INTO tag_suppressions(work_id,group_id) SELECT work_id,?2 FROM tag_suppressions WHERE group_id=?1`, []any{src, dst}},
 			{`DELETE FROM library_groups WHERE id=?`, []any{src}},
 		} {
@@ -343,13 +361,10 @@ func writeTagSuggestions(ctx context.Context, tx *sql.Tx, work string, tags []me
 }
 
 // GroupPlayback lists the visible audio and video works with a tag.
-func (s *Store) GroupPlayback(ctx context.Context, id string) ([]Work, error) {
-	var kind string
-	err := s.DB.QueryRowContext(ctx, "SELECT kind FROM library_groups WHERE id=?", id).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
+// Viewers get ErrNotFound for a group no visible work carries, as for the
+// book list of a group.
+func (s *Store) GroupPlayback(ctx context.Context, id string, admin bool) ([]Work, error) {
+	if err := s.resolveGroup(ctx, &Filter{Group: id, Admin: admin}); err != nil {
 		return nil, err
 	}
 	rows, err := s.DB.QueryContext(ctx, "SELECT DISTINCT book_id FROM group_members WHERE group_id=?", id)

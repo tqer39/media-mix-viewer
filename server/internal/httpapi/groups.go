@@ -49,7 +49,7 @@ func (s *Server) groupRoutes(api *http.ServeMux) {
 		writeJSON(w, v)
 	})
 	api.HandleFunc("GET /api/v1/groups/{groupId}/playback", func(w http.ResponseWriter, r *http.Request) {
-		v, err := s.Store.GroupPlayback(r.Context(), r.PathValue("groupId"))
+		v, err := s.Store.GroupPlayback(r.Context(), r.PathValue("groupId"), s.admin(r))
 		if err != nil {
 			s.fail(w, err)
 			return

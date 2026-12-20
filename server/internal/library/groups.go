@@ -80,8 +80,13 @@ func (s *Store) Groups(ctx context.Context, tagKind string, admin bool) ([]Group
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = s.DB.QueryContext(ctx, `SELECT group_id, alias, 'alias' FROM tag_aliases
- UNION ALL SELECT character_id, original_id, 'original' FROM tag_links ORDER BY 2`)
+	// Viewers only see links to originals they can see themselves, by the same
+	// rule as the list (whatever kind this request lists).
+	rows, err = s.DB.QueryContext(ctx, `SELECT a.group_id, a.alias, 'alias' FROM tag_aliases a
+ JOIN library_groups g ON g.id=a.group_id AND g.tag_kind=a.tag_kind
+ UNION ALL SELECT character_id, original_id, 'original' FROM tag_links
+ WHERE ?1 OR original_id IN (SELECT m.group_id FROM group_members m JOIN visible_works w ON w.id=m.book_id)
+ ORDER BY 2`, admin)
 	if err != nil {
 		return nil, err
 	}
@@ -200,14 +205,24 @@ func (s *Store) SaveGroup(ctx context.Context, g Group) (Group, error) {
 			return err
 		}
 		if g.TagKind != oldKind {
-			if _, err := tx.ExecContext(ctx, `UPDATE tag_aliases SET tag_kind=? WHERE group_id=?`, g.TagKind, g.ID); err != nil {
-				return errors.Join(err, ErrGroup)
+			// The old kind's names keep pointing here, so automatic collection
+			// that still finds this name as the old kind lands on this tag
+			// instead of recreating it. The aliases also apply in the new kind.
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO tag_aliases(group_id,tag_kind,alias)
+ SELECT group_id,?,alias FROM tag_aliases WHERE group_id=? AND tag_kind=?`, g.TagKind, g.ID, oldKind); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO tag_aliases(group_id,tag_kind,alias) VALUES (?,?,?)`, g.ID, oldKind, oldName); err != nil {
+				return err
 			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM tag_links WHERE ?1 IN (character_id, original_id)`, g.ID); err != nil {
 				return err
 			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM character_confirmed WHERE character_id=?`, g.ID); err != nil {
+				return err
+			}
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM tag_aliases WHERE group_id=? AND alias=?`, g.ID, g.Name); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM tag_aliases WHERE group_id=? AND tag_kind=? AND alias=?`, g.ID, g.TagKind, g.Name); err != nil {
 			return err
 		}
 		if taken, err := nameTaken(ctx, tx, g.TagKind, g.Name, g.ID); err != nil || taken {
