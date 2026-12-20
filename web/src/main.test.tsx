@@ -93,8 +93,9 @@ it("preserves the current reader page across unrelated and necessary updates", a
     expect(press({ key: "Escape" }).defaultPrevented).toBe(false);
     press({ key: "ArrowLeft" });
     await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 8"));
-    // Settings is shown over the reader, which stays mounted but hidden. Coming back
-    // shows the same reader: no reload of the book, no restored page, no save.
+    // Settings is shown over the reader, which stays mounted but hidden. Opening settings
+    // counts as leaving the reader (one save, as on main); coming back shows the same
+    // reader: no reload of the book, no restored page, no save.
     const title = () => root.querySelector("h1")?.textContent;
     // Only the reader on screen counts, not the one hidden under settings.
     const img = () => (title() ? undefined : root.querySelector("img")?.alt);
@@ -116,7 +117,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     expect(img()).toBe("ページ 8");
     await wait(400);
     expect(get).not.toHaveBeenCalled();
-    expect(JSON.stringify(put.mock.calls)).toBe("[]");
+    expect(pages()).toEqual([[7, false]]);
     press({ key: "ArrowLeft" });
     await vi.waitFor(() => expect(img()).toBe("ページ 9"));
     await wait(400);
@@ -146,7 +147,8 @@ it("preserves the current reader page across unrelated and necessary updates", a
     press({ key: "Escape" });
     await vi.waitFor(() => expect(img()).toBe("ページ 21"));
     await wait(400);
-    expect(put).not.toHaveBeenCalled();
+    // The one save on leaving keeps it finished; coming back adds none.
+    expect(pages()).toEqual([[20, true]]);
     // A page given in the URL (a segment link) is kept as it was, with the live page.
     location.hash = "#/s/self/read/b2?page=3";
     await vi.waitFor(() => expect(img()).toBe("ページ 4"));

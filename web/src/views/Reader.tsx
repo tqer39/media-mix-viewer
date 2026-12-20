@@ -101,47 +101,41 @@ function ReaderBody(props: {
     }
   }, [active, client, serverId, book.id, spreads, at]);
 
-  // Save the position on every page turn (debounced), and once more when leaving. Only a
-  // position that changed since the last save is sent, so showing the reader again,
-  // re-rendering it or leaving it never re-sends an older position over a newer one
-  // saved elsewhere.
+  // Save the position on every page turn (debounced), and once more when leaving, as on
+  // main. Hidden under settings no save starts: opening settings counts as leaving (one
+  // save, as when the reader closes), and showing the reader again saves nothing.
   const latest = useRef({ page, last });
   latest.current = { page: current[0] ?? 0, last };
-  // "confirmed" is what the server accepted. A failed save stays unconfirmed, so the next
-  // chance (settings opening, pagehide, leaving) sends it again even without a new page.
-  type Position = { page: number; last: boolean };
-  const same = (a: Position | null, b: Position) => a?.page === b.page && a.last === b.last;
-  const confirmed = useRef<Position | null>(null);
-  const sending = useRef<Position | null>(null);
-  const persist = useRef((_opts?: { keepalive?: boolean }) => {});
-  persist.current = (opts) => {
-    const pos = { ...latest.current };
-    if (same(confirmed.current, pos)) return;
-    // A keepalive send (page closing) goes out even if a normal one is still running.
-    if (!opts?.keepalive && same(sending.current, pos)) return;
-    sending.current = pos;
-    void saveProgress(client, server, book.id, pos.page, pos.last, opts).then((ok) => {
-      if (ok) confirmed.current = pos;
-      if (sending.current === pos) sending.current = null;
-    });
+  const shown = useRef(active);
+  shown.current = active;
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    if (!shown.current) return;
+    pending.current = setTimeout(() => {
+      void saveProgress(client, server, book.id, current[0] ?? 0, last);
+    }, 300);
+    return () => clearTimeout(pending.current);
+  }, [client, server, book.id, current[0], last]);
+  const flush = useRef(() => {});
+  flush.current = () => {
+    const { page: p, last: l } = latest.current;
+    void saveProgress(client, server, book.id, p, l, { keepalive: true });
   };
   useEffect(() => {
-    if (!active) {
-      // A page turned just before settings opened is still saved, once.
-      persist.current();
-      return;
-    }
-    const t = setTimeout(() => persist.current(), 300);
-    return () => clearTimeout(t);
-  }, [active, current[0], last]);
+    if (active) return;
+    clearTimeout(pending.current);
+    flush.current();
+  }, [active]);
   useEffect(() => {
-    const flush = () => persist.current({ keepalive: true });
-    addEventListener("pagehide", flush);
-    return () => {
-      removeEventListener("pagehide", flush);
-      flush();
+    const leave = () => {
+      if (shown.current) flush.current();
     };
-  }, []);
+    addEventListener("pagehide", leave);
+    return () => {
+      removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, [client, server, book.id]);
 
   const act = useCallback(
     (a: Action) => {

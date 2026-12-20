@@ -38,16 +38,11 @@ export function saveProgress(
   page: number,
   completed: boolean,
   opts: { keepalive?: boolean } = {},
-): Promise<boolean> {
+): Promise<void> {
   const p: Progress = { page, completed, updatedAt: new Date().toISOString() };
   const key = contentKey(server, bookId);
   if (key) writeDevice(`${PREFIX}v2.${key}`, JSON.stringify(p));
-  // Resolves true once the server has it; false when only this device does.
-  return client.putProgress(bookId, { page, completed }, opts).then(
-    () => true,
-    (err: unknown) => {
-      console.warn("progress not saved to server; kept on this device", err);
-      return false;
-    },
-  );
+  return client.putProgress(bookId, { page, completed }, opts).catch((err: unknown) => {
+    console.warn("progress not saved to server; kept on this device", err);
+  });
 }
