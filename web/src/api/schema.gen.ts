@@ -1107,6 +1107,8 @@ export interface components {
       version: string;
     };
     MetadataProposal: components["schemas"]["MetadataEvidence"] & {
+      /** @description Current server verdict for the stored URL. Only true permits linking or adoption. Rejection remains available. */
+      evidenceValid: boolean;
       id: string;
       /** @enum {string} */
       source: "agent";

@@ -5,31 +5,11 @@ import { ApiError } from "../api/types";
 import { ErrorNote, useAsync } from "./common";
 
 type Field = components["schemas"]["MetadataField"];
-// Old rows can contain authorities that Go accepted but a browser cannot parse.
+// Only parse URLs approved by the server. Browser parse errors must not block rejection.
 function evidenceLink(raw: string): URL | undefined {
-  const host = /^https?:\/\/([a-z0-9.-]+)(?:\/|$)/i.exec(raw)?.[1]?.toLowerCase();
-  if (
-    !host ||
-    host.length > 253 ||
-    !/\.[a-z]{2,63}$/.test(host) ||
-    /\.(local|localhost|internal|lan|home\.arpa)$/.test(host) ||
-    /[\\?#\s]/.test(raw) ||
-    new TextEncoder().encode(raw).length > 1024 ||
-    host
-      .split(".")
-      .some(
-        (label) =>
-          !label ||
-          label.length > 63 ||
-          label.startsWith("-") ||
-          label.endsWith("-") ||
-          label.startsWith("xn--"),
-      )
-  )
-    return;
   try {
     const url = new URL(raw);
-    return url.hostname === host ? url : undefined;
+    return url.protocol === "https:" || url.protocol === "http:" ? url : undefined;
   } catch {
     return;
   }
@@ -110,6 +90,9 @@ export function MetadataProposals({
           </button>
           <small class="muted">公式連携は無効です</small>
         </div>
+        <p class="muted">
+          出典 URL は ASCII ホストのみです。国際化ドメイン名は Unicode・Punycode ともに使えません。
+        </p>
         {review.error !== undefined && <ErrorNote error={review.error} />}
         {error !== undefined &&
           (error instanceof ApiError && error.status === 409 ? (
@@ -118,7 +101,7 @@ export function MetadataProposals({
             <ErrorNote error={error} />
           ))}
         {items.map((p) => {
-          const evidence = evidenceLink(p.url);
+          const evidence = p.evidenceValid === true ? evidenceLink(p.url) : undefined;
           const link = held.find(
             (h) => h.name === p.value && p.field !== "content" && p.field !== "fanza",
           );

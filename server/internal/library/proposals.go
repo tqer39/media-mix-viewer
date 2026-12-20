@@ -53,13 +53,14 @@ type ProposalInput struct {
 	Version    string    `json:"version"`
 }
 type Proposal struct {
-	ID         string `json:"id"`
-	Field      string `json:"field"`
-	Value      string `json:"value"`
-	URL        string `json:"url"`
-	Reason     string `json:"reason"`
-	ObservedAt string `json:"observedAt"`
-	Source     string `json:"source"`
+	EvidenceValid bool   `json:"evidenceValid"`
+	ID            string `json:"id"`
+	Field         string `json:"field"`
+	Value         string `json:"value"`
+	URL           string `json:"url"`
+	Reason        string `json:"reason"`
+	ObservedAt    string `json:"observedAt"`
+	Source        string `json:"source"`
 }
 type HeldLink struct {
 	ID   string `json:"id"`
@@ -174,6 +175,7 @@ func (s *Store) ReviewProposals(ctx context.Context, id string) (ProposalReview,
 				return err
 			}
 			if slices.Contains(r.Missing, p.Field) {
+				p.EvidenceValid = validEvidence(p.URL)
 				r.Items = append(r.Items, p)
 				r.Missing = slices.DeleteFunc(r.Missing, func(f string) bool { return f == p.Field })
 			}

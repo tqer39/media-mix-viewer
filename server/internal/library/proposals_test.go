@@ -109,12 +109,13 @@ func TestProposalPersistence(t *testing.T) {
 }
 
 func TestProposalEvidence(t *testing.T) {
-	for _, raw := range []string{"http://example.org", "https://www.example.org/作品"} {
+	for _, raw := range []string{"http://example.org", "https://www.example.org/作品", "https://example.org/", "https://example.org/%25"} {
 		if !validEvidence(raw) {
 			t.Errorf("rejected %q", raw)
 		}
 	}
 	for _, raw := range []string{
+		"https://example.org/%", "https://example.org/%zz", "https://example.org/%2",
 		"https://example：bad.org/item", "https://-a.example.org", "https://a..org", "https://a_.org",
 		"https://xn--a.org", "https://example.org:", "https://example.org:443", "https://example.org/a b",
 		"javascript:alert(1)", "ftp://example.org", "https://example.org/\\evil", "https://example.org/?",

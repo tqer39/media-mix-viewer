@@ -47,8 +47,15 @@ func TestProposalWorkflow(t *testing.T) {
 	h.auth = admin
 	// Simulate a row saved before strict hostname validation. It must still
 	// survive GET and allow rejection, without authorizing adoption.
-	if _, err := db.Exec("UPDATE metadata_proposals SET url=? WHERE field='genre'", "https://example：bad.org/item"); err != nil {
-		t.Fatal(err)
+	for _, raw := range []string{"https://example：bad.org/item", "https://example.org/%", "https://example.org/%zz"} {
+		if _, err := db.Exec("UPDATE metadata_proposals SET url=? WHERE field='genre'", raw); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range list().Items {
+			if item.EvidenceValid != (item.Field == "author") {
+				t.Fatalf("wrong evidence verdict for %q", item.URL)
+			}
+		}
 	}
 	current := list()
 	if len(current.Held) != 1 || len(current.Items) != 2 {

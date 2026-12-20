@@ -1742,8 +1742,11 @@ components:
       allOf:
         - $ref: '#/components/schemas/MetadataEvidence'
         - type: object
-          required: [id, source]
+          required: [id, source, evidenceValid]
           properties:
+            evidenceValid:
+              type: boolean
+              description: Current server verdict for the stored URL. Only true permits linking or adoption. Rejection remains available.
             id: { type: string }
             source: { type: string, enum: [agent] }
     MetadataReview:
