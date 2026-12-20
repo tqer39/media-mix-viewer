@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
+import { pageCache } from "./images";
 import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 
 vi.mock("./views/Dock", () => ({ Dock: () => null }));
@@ -59,6 +60,12 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 3"));
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(put.mock.calls.at(-1)?.[1].page).toBe(2);
+    await mock.putProgress("b2", { page: 6, completed: false });
+    const acquired = vi.spyOn(pageCache, "acquire");
+    location.hash = "#/s/self/read/b2";
+    await vi.waitFor(() => expect(get).toHaveBeenCalledWith("b2"));
+    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 7"));
+    expect(acquired.mock.calls.map((args) => args[2])).not.toContain("b1");
   } finally {
     render(null, root);
     root.remove();

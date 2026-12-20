@@ -25,6 +25,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
     case "reader":
       return (
         <Reader
+          key={JSON.stringify([route.serverId, route.bookId])}
           serverId={route.serverId}
           bookId={route.bookId}
           startAt={page.current}

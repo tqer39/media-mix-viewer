@@ -32,6 +32,25 @@ afterEach(() => {
   localStorage.clear();
   dispatchEvent(new StorageEvent("storage", { key: null }));
 });
+it("ignores aborted checks after a retry or a saved configuration change", async () => {
+  vi.stubGlobal(
+    "fetch",
+    (_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("obsolete")));
+      }),
+  );
+  render(<Settings />, root);
+  click("接続を確認");
+  await tick();
+  click("接続を確認");
+  await tick();
+  expect(root.textContent).toContain("確認中…");
+  saveServers([{ ...DEFAULT_SERVER, baseUrl: "/new" }, other]);
+  await tick();
+  expect(root.textContent).not.toContain("確認中…");
+  expect(root.textContent).not.toContain("obsolete");
+});
 it("blocks edits until reading the original list succeeds", async () => {
   const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
   const write = vi.spyOn(Storage.prototype, "setItem");

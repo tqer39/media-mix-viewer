@@ -22,7 +22,10 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
   useLayoutEffect(() => {
     setS(props.initial);
     setStatus("");
-    return () => testing.current?.dispose();
+    return () => {
+      testing.current?.dispose();
+      testing.current = undefined;
+    };
   }, [props.initial.name, props.initial.baseUrl, props.initial.token]);
   const test = async () => {
     testing.current?.dispose();
@@ -31,8 +34,9 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
     setStatus("確認中…");
     try {
       await client.listSeries();
-      setStatus("接続できました");
+      if (testing.current === client) setStatus("接続できました");
     } catch (err) {
+      if (testing.current !== client) return;
       setStatus(`接続できません: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
