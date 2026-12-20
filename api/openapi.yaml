@@ -322,6 +322,7 @@ paths:
         listSeries so that paging can be added to both without changing them.
       parameters:
         - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Target"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
         - $ref: "#/components/parameters/Sort"
@@ -486,6 +487,7 @@ paths:
         A series matches an author or circle when it or any of its books has it.
       parameters:
         - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Target"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
         - $ref: "#/components/parameters/Sort"
@@ -940,6 +942,11 @@ components:
       in: query
       description: Part of the display title, original name, an author or a circle
       schema: { type: string, maxLength: 200 }
+    Target:
+      name: target
+      in: query
+      description: Limits q to the display and original titles, or to author or circle names
+      schema: { type: string, enum: [all, title, author, circle], default: all }
     Author:
       name: author
       in: query
@@ -1061,9 +1068,10 @@ components:
     ComicInfoJob:
       type: object
       additionalProperties: false
-      required: [running, pending, done, failed, startedAt, finishedAt, error]
+      required: [running, total, pending, done, failed, startedAt, finishedAt, error]
       properties:
         running: { type: boolean }
+        total: { type: integer, description: Visible books }
         pending: { type: integer, description: Visible books whose ComicInfo.xml has not been read for the current file }
         done: { type: integer, description: Books read in the current or last run }
         failed: { type: integer, description: Books skipped in the current or last run; a later run retries them }
@@ -1363,6 +1371,8 @@ components:
           type: string
         title:
           type: string
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
         books:
           type: array
           items:

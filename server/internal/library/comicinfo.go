@@ -23,11 +23,14 @@ const pendingComic = ` FROM visible_books b LEFT JOIN work_meta m ON m.work_id=b
  WHERE COALESCE(m.comic_stamp,'') <> json_array(b.size, b.mtime_ns)
  AND b.root NOT IN (SELECT root FROM unavailable_roots)`
 
-// PendingComicInfo counts books still waiting for ComicInfo.xml.
-func (s *Store) PendingComicInfo(ctx context.Context) (int, error) {
-	var n int
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*)`+pendingComic).Scan(&n)
-	return n, err
+// PendingComicInfo counts books still waiting for ComicInfo.xml and all
+// visible books.
+func (s *Store) PendingComicInfo(ctx context.Context) (pending, total int, err error) {
+	if err = s.DB.QueryRowContext(ctx, `SELECT COUNT(*)`+pendingComic).Scan(&pending); err != nil {
+		return 0, 0, err
+	}
+	err = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM visible_books WHERE root NOT IN (SELECT root FROM unavailable_roots)`).Scan(&total)
+	return pending, total, err
 }
 
 type pendingBook struct {

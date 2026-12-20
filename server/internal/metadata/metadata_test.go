@@ -18,9 +18,9 @@ func TestParseName(t *testing.T) {
 		{"[架空サークル (山田花子, 鈴木一郎)] 合同本", Extract{Title: "合同本", Circles: []string{"架空サークル"}, Authors: []string{"山田花子", "鈴木一郎"}}},
 		{"(架空イベント5) [架空サークル (山田花子)] 星の庭 (架空原作) [DL版] {架空グループ}", Extract{
 			Title: "星の庭", Circles: []string{"架空サークル"}, Authors: []string{"山田花子"},
-			Tags: []string{"架空イベント5", "DL版", "架空原作"},
+			Tags: []string{"架空イベント5", "DL版", "架空原作"}, Originals: []string{"架空原作"},
 		}},
-		{"［山田花子］　星の庭　（架空原作）", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"架空原作"}}},
+		{"［山田花子］　星の庭　（架空原作）", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"架空原作"}, Originals: []string{"架空原作"}}},
 		{"[山田花子] 星の庭 (2)", Extract{Title: "星の庭 (2)", Authors: []string{"山田花子"}}},
 		{"[山田花子] 星の庭 (上) [英訳]", Extract{Title: "星の庭 (上)", Authors: []string{"山田花子"}, Tags: []string{"英訳"}}},
 		{"[DL版] 星の庭", Extract{Title: "星の庭", Tags: []string{"DL版"}}},
@@ -45,7 +45,7 @@ func TestParseName(t *testing.T) {
 func TestParseComicInfo(t *testing.T) {
 	x := `<?xml version="1.0"?><ComicInfo><Title>星の庭</Title><Series>庭シリーズ</Series><Number>2</Number>
 <Writer>山田花子, 鈴木一郎</Writer><Penciller>山田花子</Penciller><Publisher>架空出版</Publisher><Teams>架空サークル</Teams>
-<Tags>ファンタジー, 日常</Tags><Genre>日常、学園</Genre><LanguageISO>ja</LanguageISO></ComicInfo>`
+<Tags>ファンタジー, 日常</Tags><Genre>日常、学園</Genre><LanguageISO>ja</LanguageISO><Characters>架空の主人公, 架空の相棒</Characters></ComicInfo>`
 	got, err := ParseComicInfo([]byte(x))
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,8 @@ func TestParseComicInfo(t *testing.T) {
 	want := Extract{
 		Title: "星の庭", Series: "庭シリーズ",
 		Authors: []string{"山田花子", "鈴木一郎"}, Circles: []string{"架空サークル", "架空出版"},
-		Tags: []string{"ファンタジー", "日常", "学園", "日本語"},
+		Tags:       []string{"ファンタジー", "日常", "学園", "日本語"},
+		Characters: []string{"架空の主人公", "架空の相棒"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v", got)

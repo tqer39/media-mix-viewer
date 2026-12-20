@@ -4,6 +4,7 @@ import { href, parseRoute, type Route } from "./router";
 describe("routes", () => {
   const routes: Route[] = [
     { name: "home" },
+    { name: "home", filter: { q: "星 の", author: "a&b", sort: "author", order: "desc" } },
     { name: "settings" },
     { name: "series", serverId: "srv-1", seriesId: "abc" },
     { name: "book", serverId: "self", bookId: "b1" },

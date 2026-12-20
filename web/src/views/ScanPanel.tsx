@@ -1,5 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
+import { HttpClient } from "../api/http";
 import { type ApiClient, ApiError, type ScanStatus } from "../api/types";
+import { ComicInfoPanel } from "./ComicInfoPanel";
 import { ErrorNote, useAsync } from "./common";
 import { Upload } from "./Upload";
 
@@ -106,6 +108,7 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
       {status.admin && (
         <Mounts serverId={props.serverId} client={client} running={status.running} scan={rescan} />
       )}
+      {status.admin && client instanceof HttpClient && <ComicInfoPanel client={client} />}
     </div>
   );
 }

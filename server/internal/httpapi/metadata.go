@@ -55,7 +55,7 @@ func (s *Server) metadataRoutes(api *http.ServeMux) {
 // filterOf reads the search and sort parameters shared by the list endpoints.
 func filterOf(w http.ResponseWriter, r *http.Request) (library.Filter, bool) {
 	q := r.URL.Query()
-	f := library.Filter{Q: q.Get("q"), Author: q.Get("author"), Circle: q.Get("circle"), Sort: q.Get("sort")}
+	f := library.Filter{Q: q.Get("q"), Target: q.Get("target"), Author: q.Get("author"), Circle: q.Get("circle"), Sort: q.Get("sort")}
 	switch q.Get("order") {
 	case "", "asc":
 	case "desc":
@@ -117,6 +117,7 @@ func (s *Server) editMetadata(w http.ResponseWriter, r *http.Request) {
 // ComicInfoJob is the JSON shape of GET /api/v1/admin/metadata/comicinfo.
 type ComicInfoJob struct {
 	Running    bool    `json:"running"`
+	Total      int     `json:"total"`
 	Pending    int     `json:"pending"`
 	Done       int     `json:"done"`
 	Failed     int     `json:"failed"`
@@ -147,13 +148,13 @@ func (s *Server) comicInfoJob(w http.ResponseWriter, r *http.Request) {
 	st := &s.comicInfo
 	switch r.Method {
 	case http.MethodGet:
-		pending, err := s.Store.PendingComicInfo(r.Context())
+		pending, total, err := s.Store.PendingComicInfo(r.Context())
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
 		st.mu.Lock()
-		out := ComicInfoJob{Running: st.running, Pending: pending, Done: st.done, Failed: st.failed}
+		out := ComicInfoJob{Running: st.running, Total: total, Pending: pending, Done: st.done, Failed: st.failed}
 		ts := func(t time.Time) *string {
 			if t.IsZero() {
 				return nil

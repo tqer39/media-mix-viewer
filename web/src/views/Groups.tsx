@@ -71,7 +71,9 @@ export function Groups({
             if (!g || (m.segmentId && !segment)) return null;
             return (
               <button type="button" key={JSON.stringify(m)} onClick={() => choose(g.id)}>
-                {segment?.title ?? (g.kind === "tag" ? "作品" : "コレクション")} · {g.name}
+                {segment?.title ?? (g.kind === "tag" ? "作品" : "コレクション")} ·{" "}
+                {m.auto && "自動 ・ "}
+                {g.name}
               </button>
             );
           })}

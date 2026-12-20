@@ -26,6 +26,29 @@ export type Mount = S["Mount"];
 export type ScanStatus = S["ScanStatus"];
 export type Segment = S["Segment"];
 export type SegmentInput = S["SegmentInput"];
+export type WorkMeta = S["WorkMeta"];
+export type MetaValue = S["MetaValue"];
+export type WorkMetaEdit = S["WorkMetaEdit"];
+export type Person = S["Person"];
+export type ComicInfoJob = S["ComicInfoJob"];
+
+/** Search and sort shared by the series and book lists. Empty fields are left out. */
+export interface ListFilter {
+  q?: string;
+  target?: "all" | "title" | "author" | "circle";
+  author?: string;
+  circle?: string;
+  sort?: "title" | "author" | "circle" | "path";
+  order?: "asc" | "desc";
+}
+
+/** Query string for a ListFilter, with a leading "?" or empty. */
+export function filterQuery(filter: ListFilter = {}): string {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(filter)) if (v) params.set(k, v);
+  const q = params.toString();
+  return q ? `?${q}` : "";
+}
 
 /** Everything the UI needs from one server. HTTP and mock implementations exist. */
 export interface ApiClient {
@@ -38,7 +61,7 @@ export interface ApiClient {
     position: PlaybackUpdate,
     signal?: AbortSignal,
   ): Promise<PlaybackPosition>;
-  listSeries(): Promise<SeriesSummary[]>;
+  listSeries(filter?: ListFilter): Promise<SeriesSummary[]>;
   getSeries(id: string): Promise<SeriesDetail>;
   getBook(id: string): Promise<BookDetail>;
   listContinue(): Promise<ContinueItem[]>;

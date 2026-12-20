@@ -83,7 +83,7 @@ func TestMetadataScale(t *testing.T) {
 	}
 	t.Logf("refresh with nothing stale: %v", time.Since(start))
 
-	for _, f := range []Filter{{}, {Q: "作品01"}, {Author: "作者007"}, {Sort: "author", Desc: true}} {
+	for _, f := range []Filter{{}, {Q: "作品01"}, {Q: "作者00", Target: "author"}, {Author: "作者007"}, {Sort: "author", Desc: true}} {
 		start = time.Now()
 		series, err := s.SearchSeries(ctx, f)
 		if err != nil {

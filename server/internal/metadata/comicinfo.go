@@ -29,6 +29,7 @@ type comicInfoXML struct {
 	Tags        string `xml:"Tags"`
 	Genre       string `xml:"Genre"`
 	Language    string `xml:"LanguageISO"`
+	Characters  string `xml:"Characters"`
 }
 
 // Language codes shown as Japanese tag names. Other codes are kept as written.
@@ -70,6 +71,9 @@ func ParseComicInfo(data []byte) (Extract, error) {
 		for _, tag := range strings.FieldsFunc(field, func(r rune) bool { return strings.ContainsRune(",，、;；", r) }) {
 			e.Tags = appendTag(e.Tags, tag)
 		}
+	}
+	for _, name := range SplitNames(x.Characters) {
+		e.Characters = appendUnique(e.Characters, name, MaxName)
 	}
 	if code := strings.ToLower(Clean(x.Language)); code != "" {
 		base, _, _ := strings.Cut(code, "-")

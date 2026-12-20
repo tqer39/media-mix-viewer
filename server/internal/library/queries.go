@@ -49,6 +49,7 @@ type SeriesDetail struct {
 	ID    string        `json:"id"`
 	Title string        `json:"title"`
 	Books []BookSummary `json:"books"`
+	Meta  *WorkMeta     `json:"meta,omitempty"`
 }
 
 type Page struct {
@@ -133,6 +134,11 @@ func (s *Store) GetSeries(ctx context.Context, id string) (SeriesDetail, error) 
 		return d, err
 	}
 	sortBooks(d.Books)
+	meta, err := s.loadMeta(ctx, map[string]string{d.ID: d.Title})
+	if err != nil {
+		return d, err
+	}
+	d.Meta = meta[d.ID]
 	return d, s.withMeta(ctx, d.Books)
 }
 

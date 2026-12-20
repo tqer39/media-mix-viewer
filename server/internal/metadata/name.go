@@ -36,6 +36,13 @@ type Extract struct {
 	Tags    []string `json:"tags,omitempty"`
 	// Series is only filled from ComicInfo.xml and used for series titles.
 	Series string `json:"series,omitempty"`
+	// Originals are trailing round brackets of a name, usually the original
+	// work of a derivative work. They are also tags today; tag kinds will
+	// classify them. Names are re-parsed on every refresh, so this is free.
+	Originals []string `json:"originals,omitempty"`
+	// Characters come from ComicInfo.xml. They are stored with the extract so
+	// that tag kinds can use them without reading archives again.
+	Characters []string `json:"characters,omitempty"`
 }
 
 // Limits keep odd names from producing unusable values.
@@ -187,6 +194,9 @@ func ParseName(name string) Extract {
 		}
 		if open != '{' {
 			e.Tags = appendTag(e.Tags, inner)
+		}
+		if open == '(' {
+			e.Originals = appendTag(e.Originals, inner)
 		}
 		s = strings.TrimSpace(rest)
 	}

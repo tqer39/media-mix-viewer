@@ -5,6 +5,7 @@ import type {
   BookDetail,
   BookSettings,
   ContinueItem,
+  ListFilter,
   Page,
   PlaybackPosition,
   PlaybackUpdate,
@@ -157,12 +158,20 @@ export class MockClient implements ApiClient {
     };
   }
 
-  async listSeries(): Promise<SeriesSummary[]> {
+  async listSeries(filter: ListFilter = {}): Promise<SeriesSummary[]> {
     await this.wait();
-    return this.lib.series.map((s) => {
-      const books = this.lib.books.filter((b) => b.seriesId === s.id);
-      return { id: s.id, title: s.title, bookCount: books.length, coverBookId: books[0]?.id ?? "" };
-    });
+    const q = filter.q?.toLowerCase() ?? "";
+    return this.lib.series
+      .filter((s) => s.title.toLowerCase().includes(q))
+      .map((s) => {
+        const books = this.lib.books.filter((b) => b.seriesId === s.id);
+        return {
+          id: s.id,
+          title: s.title,
+          bookCount: books.length,
+          coverBookId: books[0]?.id ?? "",
+        };
+      });
   }
 
   async getSeries(id: string): Promise<SeriesDetail> {

@@ -15,6 +15,8 @@ import (
 type Filter struct {
 	// Q matches the display title, the original name, authors and circles.
 	Q string
+	// Target limits Q to "title", "author" or "circle"; empty or "all" searches all.
+	Target string
 	// Author and Circle match one name exactly.
 	Author, Circle string
 	// Sort is "title" (default), "author", "circle" or "path".
@@ -31,6 +33,11 @@ const MaxSearchResults = 500
 func (f Filter) validate() error {
 	switch f.Sort {
 	case "", "title", "author", "circle", "path":
+	default:
+		return ErrFilter
+	}
+	switch f.Target {
+	case "", "all", "title", "author", "circle":
 	default:
 		return ErrFilter
 	}
@@ -71,16 +78,33 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		p := likePattern(q)
-		cond := `(` + displayTitle(original) + ` LIKE ? ESCAPE '\' OR ` + original + ` LIKE ? ESCAPE '\'
- OR ` + self + ` IN (SELECT work_id FROM effective_people WHERE name LIKE ? ESCAPE '\')`
-		args = append(args, p, p, p)
-		if books {
-			cond += ` OR ` + self + ` IN (SELECT x.series_id FROM visible_books x LEFT JOIN work_meta xm ON xm.work_id=x.id
- WHERE COALESCE(xm.manual_title, NULLIF(xm.auto_title,''), x.title) LIKE ? ESCAPE '\' OR x.title LIKE ? ESCAPE '\'
- OR x.id IN (SELECT work_id FROM effective_people WHERE name LIKE ? ESCAPE '\'))`
-			args = append(args, p, p, p)
+		var parts []string
+		// role is "" for any role; "-" never matches, which leaves people out.
+		titles, role := true, ""
+		switch f.Target {
+		case "title":
+			role = "-"
+		case "author", "circle":
+			titles, role = false, f.Target
 		}
-		conds = append(conds, cond+`)`)
+		if titles {
+			parts = append(parts, displayTitle(original)+` LIKE ? ESCAPE '\'`, original+` LIKE ? ESCAPE '\'`)
+			args = append(args, p, p)
+		}
+		parts = append(parts, self+` IN (SELECT work_id FROM effective_people WHERE name LIKE ? ESCAPE '\' AND ? IN ('', role))`)
+		args = append(args, p, role)
+		if books {
+			// A series also matches through its books' titles and people.
+			if titles {
+				parts = append(parts, self+` IN (SELECT x.series_id FROM visible_books x LEFT JOIN work_meta xm ON xm.work_id=x.id
+ WHERE COALESCE(xm.manual_title, NULLIF(xm.auto_title,''), x.title) LIKE ? ESCAPE '\' OR x.title LIKE ? ESCAPE '\')`)
+				args = append(args, p, p)
+			}
+			parts = append(parts, self+` IN (SELECT x.series_id FROM visible_books x JOIN effective_people e ON e.work_id=x.id
+ WHERE e.name LIKE ? ESCAPE '\' AND ? IN ('', e.role))`)
+			args = append(args, p, role)
+		}
+		conds = append(conds, `(`+strings.Join(parts, " OR ")+`)`)
 	}
 	if f.Author != "" {
 		people("author", f.Author)

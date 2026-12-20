@@ -33,7 +33,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
         />
       );
     default:
-      return <Home />;
+      return <Home filter={route.name === "home" ? route.filter : undefined} />;
   }
 }
 

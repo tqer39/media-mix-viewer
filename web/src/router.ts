@@ -1,9 +1,11 @@
 // Hash-based routes. They work from any static host, inside a desktop wrapper and
 // without server-side rewrites.
 import { useEffect, useState } from "preact/hooks";
+import { filterQuery, type ListFilter } from "./api/types";
 
 export type Route =
-  | { name: "home" }
+  /** `filter` narrows or sorts the library list; it is shared through the URL. */
+  | { name: "home"; filter?: ListFilter }
   | { name: "settings" }
   | { name: "series"; serverId: string; seriesId: string }
   | { name: "book"; serverId: string; bookId: string }
@@ -15,6 +17,21 @@ export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "settings") return { name: "settings" };
+  if (parts.length === 0 && query) {
+    const params = new URLSearchParams(query);
+    const filter: ListFilter = {};
+    for (const key of ["q", "author", "circle"] as const) {
+      const v = params.get(key);
+      if (v) filter[key] = v;
+    }
+    const sort = params.get("sort");
+    if (sort === "title" || sort === "author" || sort === "circle" || sort === "path")
+      filter.sort = sort;
+    if (params.get("order") === "desc") filter.order = "desc";
+    const target = params.get("target");
+    if (target === "title" || target === "author" || target === "circle") filter.target = target;
+    return Object.keys(filter).length ? { name: "home", filter } : { name: "home" };
+  }
   if (parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
     if (parts[2] === "book") return { name: "book", serverId: parts[1], bookId: parts[3] };
@@ -34,7 +51,7 @@ export function href(route: Route): string {
   const e = encodeURIComponent;
   switch (route.name) {
     case "home":
-      return "#/";
+      return `#/${filterQuery(route.filter)}`;
     case "settings":
       return "#/settings";
     case "series":

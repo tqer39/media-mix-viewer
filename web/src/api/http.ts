@@ -4,7 +4,10 @@ import {
   ApiError,
   type BookDetail,
   type BookSettings,
+  type ComicInfoJob,
   type ContinueItem,
+  filterQuery,
+  type ListFilter,
   type Mount,
   type PlaybackPosition,
   type PlaybackUpdate,
@@ -16,6 +19,8 @@ import {
   type SeriesDetail,
   type SeriesSummary,
   type UploadApi,
+  type WorkMeta,
+  type WorkMetaEdit,
 } from "./types";
 
 type Path = keyof paths;
@@ -164,8 +169,45 @@ export class HttpClient implements ApiClient {
     );
     return response.json();
   }
-  listSeries() {
-    return this.json<SeriesSummary[]>("/api/v1/series");
+  async listSeries(filter?: ListFilter): Promise<SeriesSummary[]> {
+    return (await this.request("/api/v1/series", {}, {}, filterQuery(filter))).json();
+  }
+  async searchBooks(filter: ListFilter): Promise<components["schemas"]["BookSummary"][]> {
+    return (await this.request("/api/v1/books", {}, {}, filterQuery(filter))).json();
+  }
+  async listPeople(role: "author" | "circle"): Promise<components["schemas"]["Person"][]> {
+    return (
+      await this.request("/api/v1/people", {}, {}, `?${new URLSearchParams({ role })}`)
+    ).json();
+  }
+  workMemberships(workId: string) {
+    return this.json<components["schemas"]["Membership"][]>("/api/v1/works/{workId}/groups", {
+      workId,
+    });
+  }
+  async editWorkMetadata(workId: string, edit: WorkMetaEdit): Promise<WorkMeta> {
+    const res = await this.request(
+      "/api/v1/admin/works/{workId}/metadata",
+      { workId },
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(edit),
+      },
+    );
+    return res.json();
+  }
+  comicInfoJob() {
+    return this.json<ComicInfoJob>("/api/v1/admin/metadata/comicinfo");
+  }
+  async controlComicInfoJob(start: boolean) {
+    await this.request(
+      "/api/v1/admin/metadata/comicinfo",
+      {},
+      { method: start ? "POST" : "DELETE" },
+      "",
+      start ? 409 : undefined,
+    );
   }
   getSeries(id: string) {
     return this.json<SeriesDetail>("/api/v1/series/{seriesId}", { seriesId: id });

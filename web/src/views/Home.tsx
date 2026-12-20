@@ -1,12 +1,13 @@
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { ContinueItem, SeriesSummary } from "../api/types";
+import type { BookSummary, ContinueItem, ListFilter, SeriesSummary } from "../api/types";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
 import { useLinkData, useLinkRevision } from "./pairs";
+import { Byline, FilterBar, narrows } from "./Search";
 
 interface ContinueEntry {
   server: ServerConfig;
@@ -29,11 +30,56 @@ async function loadContinue(servers: ServerConfig[]): Promise<ContinueEntry[]> {
     .sort((a, b) => b.item.progress.updatedAt.localeCompare(a.item.progress.updatedAt));
 }
 
-function ServerSeries(props: { server: ServerConfig; showName: boolean }) {
+/** Books matching a search or an author or circle, across series. */
+function BookResults(props: { server: ServerConfig; client: HttpClient; filter: ListFilter }) {
+  const { server, client, filter } = props;
+  const state = useAsync<BookSummary[]>(
+    () => client.searchBooks(filter),
+    [server.id, JSON.stringify(filter)],
+  );
+  return (
+    <>
+      {state.loading && <p class="muted">読み込み中…</p>}
+      {state.error !== undefined && <ErrorNote error={state.error} />}
+      {state.data && <p class="muted">{state.data.length} 件</p>}
+      {state.data?.length === 0 && <p class="muted">見つかりませんでした。</p>}
+      {state.data?.length === 500 && <p class="muted">先頭の 500 件を表示しています。</p>}
+      <ul class="grid">
+        {state.data?.map((b) => (
+          <li key={b.id}>
+            <a href={href({ name: "book", serverId: server.id, bookId: b.id })} class="card">
+              <Thumb client={client} serverId={server.id} bookId={b.id} alt="" />
+              <span class="card-title">
+                {b.meta?.title ?? b.title}
+                {b.linked && <LinkMark />}
+              </span>
+              <span class="card-sub">
+                <Byline meta={b.meta} limit={2} link={false} />
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function ServerSeries(props: { server: ServerConfig; showName: boolean; filter?: ListFilter }) {
   const [filter, setFilter] = useState(false);
   const { server } = props;
   const client = clientFor(server);
-  const state = useAsync<SeriesSummary[]>(() => client.listSeries(), [server.id]);
+  const byBook = narrows(props.filter) && client instanceof HttpClient;
+  const state = useAsync<SeriesSummary[]>(
+    () => (byBook ? Promise.resolve([]) : client.listSeries(props.filter)),
+    [server.id, JSON.stringify(props.filter ?? {})],
+  );
+  if (byBook && props.filter)
+    return (
+      <section>
+        <h2>{props.showName ? server.name : "ライブラリ"}</h2>
+        <BookResults server={server} client={client} filter={props.filter} />
+      </section>
+    );
   return (
     <section>
       <h2>{props.showName ? server.name : "ライブラリ"}</h2>
@@ -53,8 +99,10 @@ function ServerSeries(props: { server: ServerConfig; showName: boolean }) {
                   class="card"
                 >
                   <Thumb client={client} serverId={server.id} bookId={s.coverBookId} alt="" />
-                  <span class="card-title">{s.title}</span>
+                  <span class="card-title">{s.meta?.title ?? s.title}</span>
                   <span class="card-sub">
+                    <Byline meta={s.meta} limit={2} link={false} />
+                    {s.meta && s.meta.authors.length + s.meta.circles.length > 0 && " · "}
                     {s.mountName && `${s.mountName} · `}
                     {s.bookCount} 冊
                   </span>
@@ -68,7 +116,7 @@ function ServerSeries(props: { server: ServerConfig; showName: boolean }) {
   );
 }
 
-export function Home() {
+export function Home(props: { filter?: ListFilter }) {
   const servers = loadServers();
   const clients = servers.map(clientFor);
   const linkRevision = useLinkRevision(...clients);
@@ -100,7 +148,7 @@ export function Home() {
                   />
                   <span class="card-title">{item.book.seriesTitle}</span>
                   <span class="card-sub">
-                    {item.book.title}
+                    {item.book.meta?.title ?? item.book.title}
                     {item.book.linked && <LinkMark />} · {item.progress.page + 1}/
                     {item.book.pageCount}
                   </span>
@@ -110,8 +158,15 @@ export function Home() {
           </ul>
         </section>
       )}
+      {servers.length > 0 && (
+        <FilterBar
+          key={JSON.stringify(props.filter ?? {})}
+          servers={servers}
+          filter={props.filter}
+        />
+      )}
       {servers.map((s) => (
-        <ServerSeries key={s.id} server={s} showName={servers.length > 1} />
+        <ServerSeries key={s.id} server={s} showName={servers.length > 1} filter={props.filter} />
       ))}
     </main>
   );

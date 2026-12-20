@@ -138,6 +138,18 @@ func TestAutomaticMetadata(t *testing.T) {
 	if err != nil || len(books) != 1 {
 		t.Fatalf("q matches circles: %+v %v", books, err)
 	}
+	if books, err = s.SearchBooks(ctx, Filter{Q: "佐藤", Target: "title"}); err != nil || len(books) != 0 {
+		t.Fatalf("title target: %+v %v", books, err)
+	}
+	if books, err = s.SearchBooks(ctx, Filter{Q: "佐藤", Target: "author"}); err != nil || len(books) != 1 {
+		t.Fatalf("author target: %+v %v", books, err)
+	}
+	if books, err = s.SearchBooks(ctx, Filter{Q: "庭", Target: "author"}); err != nil || len(books) != 0 {
+		t.Fatalf("author target ignores titles: %+v %v", books, err)
+	}
+	if series, err := s.SearchSeries(ctx, Filter{Q: "佐藤", Target: "circle"}); err != nil || len(series) != 0 {
+		t.Fatalf("circle target: %+v %v", series, err)
+	}
 	books, err = s.SearchBooks(ctx, Filter{Q: "%"})
 	if err != nil || len(books) != 0 {
 		t.Fatalf("q is literal: %+v %v", books, err)
@@ -244,8 +256,8 @@ func TestComicInfoBackfill(t *testing.T) {
 	if m := bookByPath(t, s, "同人/info.cbz").Meta; m.TitleSource != metadata.FileName {
 		t.Fatalf("names come first: %+v", m)
 	}
-	pending, err := s.PendingComicInfo(ctx)
-	if err != nil || pending != 4 {
+	pending, total, err := s.PendingComicInfo(ctx)
+	if err != nil || pending != 4 || total != 4 {
 		t.Fatal(pending, err)
 	}
 	r := s.NewComicInfoReader()
@@ -254,7 +266,7 @@ func TestComicInfoBackfill(t *testing.T) {
 	if err != nil || done != 3 || failed != 0 || !more {
 		t.Fatal(done, failed, more, err)
 	}
-	if pending, _ = s.PendingComicInfo(ctx); pending != 1 {
+	if pending, _, _ = s.PendingComicInfo(ctx); pending != 1 {
 		t.Fatal("resumable progress", pending)
 	}
 	// A fresh reader (a restarted job) continues with what is left.
@@ -265,7 +277,7 @@ func TestComicInfoBackfill(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if pending, _ = s.PendingComicInfo(ctx); pending != 0 {
+	if pending, _, _ = s.PendingComicInfo(ctx); pending != 0 {
 		t.Fatal(pending)
 	}
 	if m := bookByPath(t, s, "同人/info.cbz").Meta; m.Title != "架空の本" || m.TitleSource != metadata.ComicInfo {
