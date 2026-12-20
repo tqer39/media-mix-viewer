@@ -148,10 +148,11 @@ type TagValue struct {
 
 // Resolved is the automatic metadata of a work.
 type Resolved struct {
-	Title       string
-	TitleSource Source
-	Authors     []Value
-	Circles     []Value
+	FanzaNumbers []string
+	Title        string
+	TitleSource  Source
+	Authors      []Value
+	Circles      []Value
 	// Tags are attached automatically.
 	Tags []TagValue
 	// Suggested tags are too uncertain to attach; they are only proposed.
@@ -177,6 +178,10 @@ func Resolve(candidates ...Candidate) Resolved {
 		}
 		add := func(list *[]TagValue, names []string, kind string) {
 			for _, t := range names {
+				if code := FanzaNumber(t); code != "" && kind != KindCharacter {
+					r.FanzaNumbers = appendUnique(r.FanzaNumbers, code, MaxTag)
+					continue
+				}
 				if key := kind + "/" + strings.ToLower(t); !seen[key] {
 					seen[key] = true
 					*list = append(*list, TagValue{t, kind, c.Source})

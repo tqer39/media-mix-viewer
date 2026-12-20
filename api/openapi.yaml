@@ -1433,6 +1433,10 @@ components:
           type: string
           description: Display title. Never contains a mount name or a path outside the library.
         titleSource: { $ref: "#/components/schemas/MetaSource" }
+        fanzaNumbers:
+          type: array
+          uniqueItems: true
+          items: { type: string, pattern: '^d_[0-9]{6}$' }
         authors: { type: array, items: { $ref: "#/components/schemas/MetaValue" } }
         circles: { type: array, items: { $ref: "#/components/schemas/MetaValue" } }
         overrides:
