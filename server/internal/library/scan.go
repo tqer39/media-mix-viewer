@@ -18,6 +18,7 @@ import (
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
+	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
 )
 
 var (
@@ -178,7 +179,7 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 	// archive has been read. Never hold a SQLite transaction over filesystem I/O.
 	type stagedBook struct {
 		candidate
-		pages []pageRow
+		book bookRead
 	}
 	var staged []stagedBook
 	start := time.Now()
@@ -194,13 +195,13 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 			lastReport = now
 			log.Info("scan progress", "seen", res.Seen(), "added", res.Added, "updated", res.Updated, "failed", res.Failed, "elapsed", now.Sub(start).Round(time.Second))
 		}
-		pages, err := readBook(dir, c.rel)
+		book, err := readBook(dir, c.rel)
 		if err == nil && rebaseline {
-			staged = append(staged, stagedBook{c, pages})
+			staged = append(staged, stagedBook{c, book})
 			continue
 		}
 		if err == nil {
-			err = indexBook(ctx, db, id, c.rel, c.size, c.mtime, pages, true)
+			err = indexBook(ctx, db, id, c.rel, c.size, c.mtime, book.pages, true, book.comic)
 		}
 		if err != nil {
 			log.Warn("scan: cannot index archive", "path", c.rel, "err", err)
@@ -238,7 +239,7 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 	defer func() { _ = tx.Rollback() }()
 	final := res
 	for _, b := range staged {
-		if err := saveBook(ctx, tx, id, b.rel, b.size, b.mtime, b.pages, true); err != nil {
+		if err := saveBook(ctx, tx, id, b.rel, b.size, b.mtime, b.book.pages, true, b.book.comic); err != nil {
 			return res, err
 		}
 		if _, ok := known[b.rel]; ok {
@@ -252,6 +253,10 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM books WHERE id = ?`, e.id); err != nil {
+			return res, err
+		}
+		// The series lists its books' people.
+		if err := markStale(ctx, tx, ID("series", id, seriesPath(rel)), "series"); err != nil {
 			return res, err
 		}
 		final.Removed++
@@ -276,11 +281,18 @@ type pageRow struct {
 	width, height int
 }
 
-func readBook(dir *os.Root, rel string) ([]pageRow, error) {
+// bookRead is what one archive read yields. comic is nil when the archive has
+// no usable ComicInfo.xml.
+type bookRead struct {
+	pages []pageRow
+	comic *metadata.Extract
+}
+
+func readBook(dir *os.Root, rel string) (bookRead, error) {
 	var pages []pageRow
 	file, err := dir.Open(filepath.FromSlash(rel))
 	if err != nil {
-		return nil, err
+		return bookRead{}, err
 	}
 	defer file.Close()
 	err = archive.WalkFile(file, func(p archive.PageEntry, r io.Reader) error {
@@ -292,19 +304,32 @@ func readBook(dir *os.Root, rel string) ([]pageRow, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return bookRead{}, err
 	}
-
-	return pages, nil
+	return bookRead{pages, readComicInfo(file)}, nil
 }
 
-func indexBook(ctx context.Context, db *sql.DB, id, rel string, size, mtimeNs int64, pages []pageRow, allowUpdate bool) error {
+// readComicInfo reads only ComicInfo.xml through the archive's directory.
+// A missing or broken file is not an error: the book simply has no extract.
+func readComicInfo(file *os.File) *metadata.Extract {
+	data, err := archive.ReadComicInfo(file, metadata.MaxComicInfo)
+	if err != nil || data == nil {
+		return nil
+	}
+	e, err := metadata.ParseComicInfo(data)
+	if err != nil {
+		return nil
+	}
+	return &e
+}
+
+func indexBook(ctx context.Context, db *sql.DB, id, rel string, size, mtimeNs int64, pages []pageRow, allowUpdate bool, comic *metadata.Extract) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := saveBook(ctx, tx, id, rel, size, mtimeNs, pages, allowUpdate); err != nil {
+	if err := saveBook(ctx, tx, id, rel, size, mtimeNs, pages, allowUpdate, comic); err != nil {
 		return err
 	}
 	if !allowUpdate {
@@ -315,11 +340,15 @@ func indexBook(ctx context.Context, db *sql.DB, id, rel string, size, mtimeNs in
 	return tx.Commit()
 }
 
-func saveBook(ctx context.Context, tx *sql.Tx, id, rel string, size, mtimeNs int64, pages []pageRow, allowUpdate bool) error {
-	seriesRel := path.Dir(rel)
-	if seriesRel == "." {
-		seriesRel = ""
+func seriesPath(rel string) string {
+	if dir := path.Dir(rel); dir != "." {
+		return dir
 	}
+	return ""
+}
+
+func saveBook(ctx context.Context, tx *sql.Tx, id, rel string, size, mtimeNs int64, pages []pageRow, allowUpdate bool, comic *metadata.Extract) error {
+	seriesRel := seriesPath(rel)
 	seriesTitle := seriesRel
 	if seriesTitle == "" {
 		seriesTitle = "/"
@@ -358,7 +387,7 @@ func saveBook(ctx context.Context, tx *sql.Tx, id, rel string, size, mtimeNs int
 			return err
 		}
 	}
-	return nil
+	return storeComicInfo(ctx, tx, bookID, seriesID, size, mtimeNs, comic)
 }
 
 // ErrNotFound is returned when a series, book or page does not exist.

@@ -237,7 +237,7 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	if err = syncPublication(dir, part); err != nil {
 		return errors.Join(err, ErrRollbackPending)
 	}
-	if err = indexBook(ctx, s.DB, id, target, size, st.ModTime().UnixNano(), pages, false); err != nil {
+	if err = indexBook(ctx, s.DB, id, target, size, st.ModTime().UnixNano(), pages, false, nil); err != nil {
 		return errors.Join(err, ErrRollbackPending)
 	}
 	return nil

@@ -358,7 +358,7 @@ func TestInterruptedPublicationBeforeScan(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err = indexBook(t.Context(), s.DB, "extra", target, st.Size(), st.ModTime().UnixNano(), []pageRow{{"1.png", 2, 3}}, true); err != nil {
+				if err = indexBook(t.Context(), s.DB, "extra", target, st.Size(), st.ModTime().UnixNano(), []pageRow{{"1.png", 2, 3}}, true, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
