@@ -43,11 +43,12 @@ type MemberEdit struct {
 
 var ErrGroup = errors.New("invalid group, duplicate name or invalid membership")
 
-// Groups lists tags and collections. Viewers do not see a tag that automatic
-// collection created unless a visible work carries it, so names taken from a
-// disabled mount stay private.
+// Groups lists tags and collections. Viewers see a group only while a work
+// they can see carries it: this one rule covers names taken from folders,
+// ComicInfo.xml or disabled mounts, however the group was created or edited.
+// Administrators see every group.
 func (s *Store) Groups(ctx context.Context, admin bool) ([]Group, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,kind,name FROM library_groups g WHERE ? OR g.origin='manual'
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,kind,name FROM library_groups g WHERE ?
  OR EXISTS(SELECT 1 FROM group_members m JOIN visible_works w ON w.id=m.book_id WHERE m.group_id=g.id)
  ORDER BY kind,name`, admin)
 	if err != nil {
@@ -100,9 +101,16 @@ func (s *Store) GroupBooks(ctx context.Context, id string) ([]BookSummary, error
 	if err != nil {
 		return nil, err
 	}
+	// Collections keep the administrator's order. Tags are ordered by public
+	// names only: positions of automatic tags follow the scan, which walks
+	// private parent folders.
+	order := "public_name(s.title),b.title,b.id"
+	if kind == "collection" {
+		order = "m.pos," + order
+	}
 	rows, err := s.DB.QueryContext(ctx, bookSummarySelect+`
  JOIN (SELECT book_id,MIN(position) AS pos FROM group_members WHERE group_id=? GROUP BY book_id) m ON m.book_id=b.id
- ORDER BY m.pos,s.title,b.rel_path,b.id`, id)
+ ORDER BY `+order, id)
 	if err != nil {
 		return nil, err
 	}
@@ -159,8 +167,7 @@ func (s *Store) SaveGroup(ctx context.Context, g Group) (Group, error) {
 					return err
 				}
 			}
-			// A renamed tag is the administrator's from now on.
-			res, err = tx.ExecContext(ctx, "UPDATE OR IGNORE library_groups SET name=?, origin='manual' WHERE id=?", g.Name, g.ID)
+			res, err = tx.ExecContext(ctx, "UPDATE OR IGNORE library_groups SET name=? WHERE id=?", g.Name, g.ID)
 		}
 		if err != nil {
 			return err

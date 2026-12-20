@@ -76,6 +76,11 @@ func TestMetadataScale(t *testing.T) {
 		read += done
 	}
 	t.Logf("ComicInfo.xml of %d books in batches of 50: %v", read, time.Since(start))
+	start = time.Now()
+	if works, err = s.RefreshMetadata(ctx); err != nil {
+		t.Fatal(works, err)
+	}
+	t.Logf("applying them to %d works (the job refreshes after each batch): %v", works, time.Since(start))
 
 	start = time.Now()
 	if works, err = s.RefreshMetadata(ctx); err != nil || works != 0 {

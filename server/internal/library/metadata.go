@@ -59,22 +59,16 @@ CREATE VIEW effective_people AS
 // work is recomputed by the next refresh.
 const extractorVersion = "1"
 
-// migrateMeta marks tag memberships as automatic or manual.
-// Groups created by automatic collection are marked too: viewers only see
-// them while a visible work carries them.
+// migrateMeta marks tag memberships as automatic or manual. (Databases
+// from an earlier build of this change may also have an unused origin column
+// on library_groups; visibility never depends on it.)
 func migrateMeta(db *sql.DB) error {
-	for _, table := range []string{"group_members", "library_groups"} {
-		has, err := hasColumn(db, table, "origin")
-		if err != nil {
-			return err
-		}
-		if !has {
-			if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'`); err != nil {
-				return err
-			}
-		}
+	has, err := hasColumn(db, "group_members", "origin")
+	if err != nil || has {
+		return err
 	}
-	return nil
+	_, err = db.Exec(`ALTER TABLE group_members ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'`)
+	return err
 }
 
 func (s *Store) metaVersion() string {
@@ -209,7 +203,7 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.V
 		err := tx.QueryRowContext(ctx, `SELECT id FROM library_groups WHERE kind='tag' AND name=? COLLATE NOCASE ORDER BY name=? DESC LIMIT 1`, t.Name, t.Name).Scan(&group)
 		if errors.Is(err, sql.ErrNoRows) {
 			group = newSegmentID()
-			_, err = tx.ExecContext(ctx, `INSERT INTO library_groups(id,kind,name,origin) VALUES (?,'tag',?,'auto')`, group, t.Name)
+			_, err = tx.ExecContext(ctx, `INSERT INTO library_groups(id,kind,name) VALUES (?,'tag',?)`, group, t.Name)
 		}
 		if err != nil {
 			return err
@@ -697,26 +691,4 @@ func (s *Store) EditMetadata(ctx context.Context, id string, e MetaEdit) (WorkMe
 		}
 	}
 	return s.WorkMetadata(ctx, id)
-}
-
-// carryManualMeta gives a renamed book the corrections of its old ID:
-// manual title, authors and circles, and automatic tags removed by hand.
-// Values already corrected on the new ID win.
-func carryManualMeta(ctx context.Context, tx *sql.Tx, from, to string) error {
-	for _, q := range []string{
-		`INSERT INTO work_meta(work_id,kind,manual_title,manual_authors,manual_circles)
- SELECT ?2,'book',manual_title,manual_authors,manual_circles FROM work_meta WHERE work_id=?1
- ON CONFLICT(work_id) DO UPDATE SET manual_title=excluded.manual_title,
- manual_authors=excluded.manual_authors, manual_circles=excluded.manual_circles
- WHERE work_meta.manual_title IS NULL AND NOT work_meta.manual_authors AND NOT work_meta.manual_circles`,
-		`INSERT OR IGNORE INTO work_people(work_id,role,manual,name,source,position)
- SELECT ?2,role,manual,name,source,position FROM work_people WHERE work_id=?1 AND manual=1
- AND NOT EXISTS(SELECT 1 FROM work_people WHERE work_id=?2 AND manual=1)`,
-		`INSERT OR IGNORE INTO auto_tag_suppressions(work_id,name) SELECT ?2,name FROM auto_tag_suppressions WHERE work_id=?1`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, from, to); err != nil {
-			return err
-		}
-	}
-	return nil
 }

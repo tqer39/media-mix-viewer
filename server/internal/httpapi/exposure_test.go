@@ -67,15 +67,31 @@ func TestViewersSeeOnlyPublicNames(t *testing.T) {
 		t.Fatal("administrators see mount names")
 	}
 
-	// Disabling the mount hides its automatic tags from viewers.
-	if !strings.Contains(get("/api/v1/groups"), "TagExample") {
+	// Disabling the mount hides its tags from viewers, also after the tag was
+	// saved under the same name and for a tag created by hand.
+	groups := decodeJSON[[]library.Group](t, h.do("GET", "/api/v1/groups", nil))
+	var tag string
+	for _, g := range groups {
+		if g.Name == "TagExample" {
+			tag = g.ID
+		}
+	}
+	if tag == "" {
 		t.Fatal("automatic tag missing")
+	}
+	if h.do("PUT", "/api/v1/groups/"+tag, map[string]string{"name": "TagExample"}).Code != 204 {
+		t.Fatal("same-name save")
+	}
+	manual := decodeJSON[map[string]string](t, h.do("POST", "/api/v1/groups", map[string]string{"name": "ManualOnHidden", "kind": "tag"}))["id"]
+	book := decodeJSON[[]library.BookSummary](t, h.do("GET", "/api/v1/books?q=Title", nil))[0].ID
+	if h.do("PUT", "/api/v1/groups/"+manual+"/books", map[string]string{"action": "add", "bookId": book}).Code != 204 {
+		t.Fatal("manual tag")
 	}
 	if err := h.srv.Store.Register(ctx, "extra", false); err != nil {
 		t.Fatal(err)
 	}
 	h.auth = token
-	if body := get("/api/v1/groups"); strings.Contains(body, "TagExample") {
+	if body := get("/api/v1/groups"); strings.Contains(body, "TagExample") || strings.Contains(body, "ManualOnHidden") {
 		t.Fatalf("hidden mount's tag shown: %s", body)
 	}
 	h.auth = admin

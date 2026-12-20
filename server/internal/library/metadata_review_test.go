@@ -98,8 +98,10 @@ func TestRenamedAndDeletedTagsStay(t *testing.T) {
 	}
 }
 
-// Renaming a file keeps the administrator's corrections.
-func TestRenamedFileKeepsCorrections(t *testing.T) {
+// Corrections belong to a path, like reading progress: a renamed file, or a
+// different file with the same size and time, does not take them over, and a
+// file renamed back finds its own again.
+func TestRenamedFileDoesNotTakeOverCorrections(t *testing.T) {
 	s, root := metaSetup(t)
 	ctx := context.Background()
 	old := ID("book", RootLibrary, doujin)
@@ -111,7 +113,8 @@ func TestRenamedFileKeepsCorrections(t *testing.T) {
 		t.Fatal(err)
 	}
 	renamed := "同人/(架空イベント5) [架空サークル (山田花子、鈴木一郎)] 夜の庭 改 [DL版].cbz"
-	if err := os.Rename(filepath.Join(root, filepath.FromSlash(doujin)), filepath.Join(root, filepath.FromSlash(renamed))); err != nil {
+	from, to := filepath.Join(root, filepath.FromSlash(doujin)), filepath.Join(root, filepath.FromSlash(renamed))
+	if err := os.Rename(from, to); err != nil {
 		t.Fatal(err)
 	}
 	if res := scan(t, s); res.Added != 1 || res.Removed != 1 {
@@ -119,11 +122,20 @@ func TestRenamedFileKeepsCorrections(t *testing.T) {
 	}
 	refresh(t, s)
 	m := bookByPath(t, s, renamed).Meta
-	if m.Title != title || m.TitleSource != metadata.Manual {
-		t.Fatalf("correction lost: %+v", m)
+	if m.TitleSource == metadata.Manual {
+		t.Fatalf("correction moved to another path: %+v", m)
 	}
-	if tags := tagsOf(t, s, ID("book", RootLibrary, renamed)); slices.Contains(keys(tags), "DL版") {
-		t.Fatalf("removed tag came back: %v", tags)
+	if tags := tagsOf(t, s, ID("book", RootLibrary, renamed)); !slices.Contains(keys(tags), "DL版") {
+		t.Fatalf("removal moved to another path: %v", tags)
+	}
+	// Renamed back: the path's own corrections return.
+	if err := os.Rename(to, from); err != nil {
+		t.Fatal(err)
+	}
+	scan(t, s)
+	refresh(t, s)
+	if m := bookByPath(t, s, doujin).Meta; m.Title != title {
+		t.Fatalf("own correction lost: %+v", m)
 	}
 }
 
@@ -192,7 +204,7 @@ func TestInterruptedMetaMigration(t *testing.T) {
 	}
 	_, err = old.Exec(`CREATE TABLE library_groups (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, UNIQUE(kind,name));
 CREATE TABLE group_members (group_id TEXT NOT NULL, book_id TEXT NOT NULL, segment_id TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0,
- origin TEXT NOT NULL DEFAULT 'manual', PRIMARY KEY(group_id,book_id,segment_id));`)
+ PRIMARY KEY(group_id,book_id,segment_id));`)
 	old.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +214,7 @@ CREATE TABLE group_members (group_id TEXT NOT NULL, book_id TEXT NOT NULL, segme
 		if err != nil {
 			t.Fatal(err)
 		}
-		if has, err := hasColumn(db, "library_groups", "origin"); err != nil || !has {
+		if has, err := hasColumn(db, "group_members", "origin"); err != nil || !has {
 			t.Fatal(has, err)
 		}
 		db.Close()
@@ -310,5 +322,21 @@ func TestBooksMatchSeriesTitle(t *testing.T) {
 	books, err := s.SearchBooks(context.Background(), Filter{Q: "星の庭"})
 	if err != nil || len(books) != 2 {
 		t.Fatalf("%d %v", len(books), err)
+	}
+}
+
+// Tags list their books by public names; the scan order (private parent
+// folders) does not show. All names are invented.
+func TestTagOrderIgnoresParentFolders(t *testing.T) {
+	for _, parents := range [][2]string{{"AAA", "ZZZ"}, {"ZZZ", "AAA"}} {
+		s, root := metaSetup(t)
+		testcbz.Write(t, filepath.Join(root, parents[0], "Zulu", "Zulu [Common].cbz"), testcbz.Mixed()[:1])
+		testcbz.Write(t, filepath.Join(root, parents[1], "Alpha", "Alpha [Common].cbz"), testcbz.Mixed()[:1])
+		scan(t, s)
+		refresh(t, s)
+		books, err := s.GroupBooks(context.Background(), groupID(t, s, "Common"))
+		if err != nil || len(books) != 2 || books[0].Title != "Alpha [Common]" {
+			t.Fatalf("%v: %+v %v", parents, books, err)
+		}
 	}
 }
