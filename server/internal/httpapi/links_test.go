@@ -13,6 +13,51 @@ import (
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
 )
 
+func TestSources(t *testing.T) {
+	h := newHarness(t, func(s *config.Settings) { s.AdminToken = "admin-fixture" })
+	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
+	books := decodeJSON[library.SeriesDetail](t, h.do("GET", "/api/v1/series/"+series[0].ID, nil)).Books
+	base := "/api/v1/admin/works/" + books[0].ID + "/sources"
+	list := func() []library.Source {
+		return decodeJSON[struct{ Sources []library.Source }](t, h.do("GET", "/api/v1/works/"+books[0].ID+"/links", nil)).Sources
+	}
+	check := func(method, path, value string, status int) {
+		t.Helper()
+		if got := h.do(method, path, map[string]string{"url": value}); got.Code != status {
+			t.Fatalf("%s %s: %d %s", method, path, got.Code, got.Body)
+		}
+	}
+	const valid = "https://example.org/"
+	h.auth = "admin-fixture"
+	for _, bad := range []string{"", "//example.org", "javascript:alert(1)", "data:text/plain,x", "file:///tmp", "https://user:pw@example.org", "https://@example.org", "https://:80", "https://example.org:65536", "https://example.org\\@evil.example", "https://bad host", "https://256.1.1.1/", "https://example.org</", "https://example.123/", "https://192.168.0.999/", "https://example.org:80:90/"} {
+		check("POST", base, bad, 400)
+	}
+	check("POST", base, valid, 204)
+	check("POST", base, "HTTPS://EXAMPLE.ORG:443", 400)
+	check("POST", base, "http://example.org/b", 204)
+	h.auth = token
+	got := list()
+	if len(got) != 2 || got[0].URL != valid {
+		t.Fatal(got)
+	}
+	item := base + "/" + got[0].ID
+	check("POST", base, valid, 403)
+	check("PUT", item, valid, 403)
+	check("DELETE", item, "", 403)
+	h.auth = "admin-fixture"
+	check("DELETE", "/api/v1/admin/works/"+books[1].ID+"/sources/"+got[0].ID, "", 404)
+	check("PUT", item, got[1].URL, 400)
+	check("PUT", item, valid+"changed", 204)
+	if list()[0].URL != valid+"changed" {
+		t.Fatal(list())
+	}
+	check("DELETE", item, "", 204)
+	check("PUT", item, valid, 404)
+	if len(list()) != 1 {
+		t.Fatal(list())
+	}
+}
+
 func TestWorkLinks(t *testing.T) {
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = "admin-fixture" })
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))

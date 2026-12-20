@@ -216,3 +216,31 @@ it("reports a rejected library only once and skips filters", async () => {
   expect(root.querySelectorAll(".error")).toHaveLength(0);
   expect(fetch.mock.calls.flat().join()).not.toContain("/groups");
 });
+
+it.each([true, false])("shows safe sources and scopes editing to admins (%s)", async (admin) => {
+  const fetch = vi.fn(async () =>
+    Response.json({
+      admin,
+      works: [],
+      sources: [
+        { id: "1", url: "https://example.org/a" },
+        { id: "2", url: "javascript:alert(1)" },
+        { id: "3", url: "https://user@example.org/" },
+      ],
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  render(<Links id="media" media server={server} />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll("a")).toHaveLength(1));
+  const link = root.querySelector("a");
+  expect(link?.rel).toBe("noopener noreferrer");
+  expect(link?.target).toBe("_blank");
+  expect(root.querySelectorAll('button[aria-label$="を削除"]')).toHaveLength(admin ? 3 : 0);
+  expect(Boolean(root.querySelector('input[type="url"]'))).toBe(admin);
+  for (const action of ["編集", "削除"]) {
+    expect(
+      Boolean(root.querySelector(`button[aria-label="https://example.org/a を${action}"]`)),
+    ).toBe(admin);
+  }
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

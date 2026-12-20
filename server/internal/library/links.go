@@ -11,6 +11,10 @@ import (
 )
 
 const linkSchema = `
+CREATE TABLE IF NOT EXISTS work_sources (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, work_id TEXT NOT NULL, url TEXT NOT NULL,
+ UNIQUE(work_id,url)
+);
 CREATE TABLE IF NOT EXISTS work_links (
  a TEXT NOT NULL,b TEXT NOT NULL,CHECK(a<b),PRIMARY KEY(a,b)
 );

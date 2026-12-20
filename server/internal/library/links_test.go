@@ -70,11 +70,21 @@ func TestLinkVisibility(t *testing.T) {
 		t.Fatal(candidates, err)
 	}
 	media := candidates[0].ID
+	if err := s.EditSource(ctx, media, "", "https://example.org/", false); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.EditLink(ctx, book, media, true); err != nil {
 		t.Fatal(err)
 	}
 	check := func(want int) {
 		t.Helper()
+		sources, err := s.Sources(ctx, media)
+		if err != nil || len(sources) != want {
+			t.Fatal(sources, err)
+		}
+		if want == 0 && !errors.Is(s.EditSource(ctx, media, "", "https://example.org/b", false), ErrNotFound) {
+			t.Fatal("hidden source edit")
+		}
 		works, err := s.Links(ctx, book, false, "", "")
 		if err != nil || len(works) != want {
 			t.Fatal(works, err)
@@ -422,6 +432,40 @@ func TestRetireLinkTriggers(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err = db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSourceMigration(t *testing.T) {
+	s, root := setup(t)
+	scan(t, s)
+	ctx := t.Context()
+	a, b := ID("book", RootLibrary, "loose.cbz"), ID("book", RootLibrary, "series-a/vol 2.cbz")
+	if err := s.EditLink(ctx, a, b, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("DROP TABLE work_sources"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		db, err := Open(filepath.Join(filepath.Dir(root), "state", "test.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.DB = db
+		if links, err := s.Links(ctx, a, false, "", ""); err != nil || len(links) != 1 {
+			t.Fatal(links, err)
+		}
+		if sources, err := s.Sources(ctx, a); err != nil || len(sources) != i {
+			t.Fatal(sources, err)
+		}
+		if i == 0 {
+			if err := s.EditSource(ctx, a, "", "https://example.org/", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}

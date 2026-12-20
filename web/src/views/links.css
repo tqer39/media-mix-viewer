@@ -11,6 +11,7 @@
   min-width: 6rem;
 }
 .linkRow select,
+.linkRow input[type="url"],
 .linkRow input[type="search"] {
   min-width: 0;
   max-width: 100%;
