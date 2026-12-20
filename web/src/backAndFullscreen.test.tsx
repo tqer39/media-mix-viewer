@@ -99,7 +99,7 @@ it("Backspace goes up like the screen's back link, never while typing; F toggles
     expect(request).not.toHaveBeenCalled();
     // Settings: Backspace in the token field, even when empty, edits the field.
     location.hash = "#/settings";
-    await vi.waitFor(() => expect(title()).toBe("接続先"));
+    await vi.waitFor(() => expect(title()).toBe("設定"));
     for (const field of root.querySelectorAll("main input:not([type=checkbox]), main textarea")) {
       (field as HTMLInputElement).value = "";
       expect(press({ key: "Backspace" }, field).defaultPrevented).toBe(false);
