@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { Segment, WorkMeta } from "../api/types";
 import { listHref } from "../listing";
@@ -10,12 +10,16 @@ import { ErrorNote, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
 import { Links } from "./Links";
 import { MetaEditor, PublicationDetails } from "./MetaPanel";
+import { PageList } from "./PageList";
 import { Byline } from "./Search";
 import { SegmentEditor } from "./SegmentEditor";
 import { WorkTags } from "./WorkTags";
 
 /** Book detail: cover, how far it has been read, and its segments. */
 export function Book(props: { serverId: string; bookId: string }) {
+  return <BookDetail key={JSON.stringify([props.serverId, props.bookId])} {...props} />;
+}
+function BookDetail(props: { serverId: string; bookId: string }) {
   const server = findServer(props.serverId);
   const client = server ? clientFor(server) : null;
   const state = useAsync(
@@ -23,15 +27,12 @@ export function Book(props: { serverId: string; bookId: string }) {
       client ? client.getBook(props.bookId) : Promise.reject(new Error("接続先が見つかりません")),
     [props.serverId, props.bookId],
   );
-  const [segments, setSegments] = useState<Segment[]>([]);
+  const [changed, setSegments] = useState<Segment[]>();
+  const segments = changed ?? state.data?.segments ?? [];
   // A correction belongs to one book on one server; the view is reused across both.
   const workKey = JSON.stringify([props.serverId, props.bookId]);
   const [edited, setEdited] = useState<{ key: string; meta: WorkMeta }>();
   const meta = edited?.key === workKey ? edited.meta : undefined;
-  useEffect(() => {
-    if (state.data) setSegments(state.data.segments);
-  }, [state.data]);
-
   const book = state.data;
   useShortcut("up", () => {
     location.hash = book
@@ -155,6 +156,13 @@ export function Book(props: { serverId: string; bookId: string }) {
               }
             />
           </section>
+          <PageList
+            client={client}
+            serverId={props.serverId}
+            bookId={book.id}
+            count={book.pageCount}
+            segments={segments}
+          />
         </>
       )}
     </main>

@@ -37,10 +37,11 @@ export function Thumb(props: {
   alt: string;
   /** Show this page (zero-based) instead of the cover. */
   page?: number;
+  margin?: string;
 }) {
   const { client, serverId, bookId, alt, page } = props;
   const box = useRef<HTMLDivElement>(null);
-  const visible = useVisible(box);
+  const visible = useVisible(box, props.margin);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
