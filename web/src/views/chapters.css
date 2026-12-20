@@ -1,0 +1,216 @@
+.chapter-dialog {
+  width: min(58rem, 96vw);
+  max-height: 95dvh;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid #555;
+  border-radius: 14px;
+  padding: 1rem;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+.chapter-dialog::backdrop {
+  background: #000b;
+}
+.chapter-dialog header,
+.chapter-actions,
+.chapter-current,
+.chapter-bounds,
+.chapter-bound {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.chapter-dialog header {
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.chapter-dialog h2 {
+  margin: 0;
+  color: var(--fg);
+}
+.chapter-add {
+  margin-top: 0.85rem;
+  color: var(--accent);
+}
+.segment-row > :first-child {
+  overflow-wrap: anywhere;
+}
+.chapter-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid #41464b;
+  border-radius: 12px;
+  background: var(--card);
+}
+.chapter-form legend {
+  font-weight: 700;
+  padding: 0 0.5rem;
+}
+.chapter-form input {
+  margin-top: 0.3rem;
+  min-width: 0;
+  min-height: 44px;
+}
+.chapter-form button,
+.chapter-add,
+.chapter-dialog button {
+  min-height: 44px;
+}
+.chapter-bounds {
+  margin: 1rem 0;
+  gap: 1rem;
+}
+.chapter-bound {
+  display: grid;
+  grid-template-columns: auto 44px minmax(4rem, 6rem) 44px;
+  gap: 0.35rem;
+}
+.chapter-bound input {
+  margin: 0;
+  text-align: center;
+}
+.chapter-bound button {
+  padding: 0.4rem;
+}
+.chapter-bound [aria-pressed="true"] {
+  background: #213f60;
+  border-color: var(--accent);
+  color: #dceeff;
+}
+.chapter-summary {
+  margin: 0.9rem 0 0.25rem;
+}
+.chapter-summary strong {
+  color: #b9dcff;
+}
+.chapter-help {
+  font-size: 0.88rem;
+  margin: 0.25rem 0 0.8rem;
+  color: #c3c9d1;
+}
+.chapter-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.85rem;
+  align-items: end;
+  max-height: 48dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.4rem;
+  background: #101112;
+  border-radius: 8px;
+}
+.chapter-pair {
+  width: 100%;
+  max-width: 22rem;
+  justify-self: center;
+  display: flex;
+  gap: 2px;
+  flex-direction: row-reverse;
+  justify-content: center;
+  align-items: end;
+}
+.chapter-page {
+  width: calc(50% - 1px);
+  padding: 0.2rem;
+  border: 2px solid #53606b;
+  background: #23262b;
+  font-size: 0.78rem;
+  min-width: 0;
+}
+.chapter-page .thumb-box,
+.chapter-page .thumb {
+  aspect-ratio: 5 / 7;
+  object-fit: contain;
+  background: #141619;
+}
+.chapter-page:only-child {
+  width: 100%;
+}
+.chapter-page:only-child .thumb-box,
+.chapter-page:only-child .thumb {
+  aspect-ratio: 10 / 7;
+}
+.chapter-page span {
+  display: block;
+  padding: 0.35rem 0;
+  overflow-wrap: anywhere;
+}
+.chapter-page.in-range {
+  border-color: var(--accent);
+  background: #163a60;
+  color: #e3f1ff;
+}
+.chapter-page.outside .thumb-box {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+.chapter-page:hover,
+.chapter-page:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+.chapter-actions {
+  margin-top: 1rem;
+}
+.chapter-actions .primary {
+  background: var(--accent);
+  color: #101820;
+  font-weight: 600;
+}
+.chapter-form .error {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .chapter-dialog,
+  .chapter-form fieldset {
+    padding: 0.75rem;
+  }
+  .chapter-bound {
+    width: 100%;
+    grid-template-columns: 4rem 44px minmax(3rem, 1fr) 44px;
+  }
+  .chapter-bounds {
+    gap: 0.5rem;
+  }
+  .chapter-preview {
+    max-height: 36dvh;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+    gap: 0.5rem;
+  }
+  .chapter-page {
+    font-size: 0.72rem;
+    padding: 0.1rem;
+  }
+  .chapter-page strong {
+    display: block;
+  }
+  .chapter-page span {
+    padding: 0.15rem 0;
+  }
+  .chapter-current {
+    gap: 0.25rem;
+    font-size: 0.9rem;
+  }
+  .chapter-current button {
+    padding: 0.25rem 0.4rem;
+  }
+  .chapter-actions {
+    margin-top: 0.55rem;
+  }
+}
+
+.chapter-form button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.chapter-summary strong {
+  margin-right: 0.6rem;
+}
+.chapter-dialog:has(fieldset:disabled) header button {
+  visibility: hidden;
+}
