@@ -9,6 +9,8 @@ describe("routes", () => {
     { name: "manga" },
     { name: "manga", params: { size: "24", "page.self": "2" } },
     { name: "tags" },
+    { name: "tags", params: { server: "a/b", group: "g", kind: "collection", page: "2" } },
+    { name: "admin", server: "a/b", focus: "scan" },
     { name: "admin" },
     { name: "admin", server: "a/b", focus: "upload" },
     { name: "admin", server: "self" },

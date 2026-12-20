@@ -2,14 +2,14 @@
 // without server-side rewrites.
 import { useEffect, useState } from "preact/hooks";
 
-export type AdminFocus = "mounts" | "upload";
+export type AdminFocus = "mounts" | "upload" | "scan";
 
 export type Route =
   /** `params` holds the list state (page, page size, filter) so that going back restores it. */
   | { name: "home"; params?: Record<string, string> }
   /** The manga list without the continue shelf; same list state as home. */
   | { name: "manga"; params?: Record<string, string> }
-  | { name: "tags" }
+  | { name: "tags"; params?: Record<string, string> }
   /** Scan, storage and import, apart from reading. `server` and `focus` pick a section. */
   | { name: "admin"; server?: string; focus?: AdminFocus }
   /** Administration, settings and help on narrow screens. */
@@ -40,17 +40,19 @@ export function parseRoute(hash: string): Route {
   if (parts.length === 0) return { name: "home", ...listed };
   if (parts.length === 1) {
     const name = parts[0];
-    if (name === "manga") return { name, ...listed };
+    if (name === "manga" || name === "tags") return { name, ...listed };
     if (name === "admin") {
       const server = params.server;
       const focus = params.focus;
       return {
         name,
         ...(server ? { server } : {}),
-        ...(server && (focus === "mounts" || focus === "upload") ? { focus } : {}),
+        ...(server && (focus === "mounts" || focus === "upload" || focus === "scan")
+          ? { focus }
+          : {}),
       };
     }
-    if (name === "settings" || name === "tags" || name === "more") return { name };
+    if (name === "settings" || name === "more") return { name };
   }
   if (parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
@@ -78,9 +80,10 @@ export function href(route: Route): string {
   const e = encodeURIComponent;
   switch (route.name) {
     case "home":
+    case "tags":
     case "manga": {
       const query = new URLSearchParams(route.params).toString();
-      const path = route.name === "home" ? "#/" : "#/manga";
+      const path = route.name === "home" ? "#/" : `#/${route.name}`;
       return query ? `${path}?${query}` : path;
     }
     case "admin": {
@@ -90,7 +93,6 @@ export function href(route: Route): string {
       const query = q.toString();
       return query ? `#/admin?${query}` : "#/admin";
     }
-    case "tags":
     case "more":
     case "settings":
       return `#/${route.name}`;

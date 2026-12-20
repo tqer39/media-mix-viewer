@@ -62,9 +62,7 @@ function serve() {
   });
 }
 const options = () =>
-  [...root.querySelectorAll('select[aria-label="タグ・コレクション"] option')].map(
-    (o) => o.textContent,
-  );
+  [...root.querySelectorAll(".groups select:first-of-type option")].map((o) => o.textContent);
 
 it("keeps the book page panel to collections", async () => {
   serve();
@@ -78,9 +76,35 @@ it("finds tags by name and alias in a long list", async () => {
   serve();
   render(<Groups client={new HttpClient("http://localhost", "t")} serverId="s" />, root);
   await vi.waitFor(() => expect(options()).toHaveLength(4));
-  const box = root.querySelector('[aria-label="タグを検索"]') as HTMLInputElement;
+  const box = root.querySelector('[aria-label="タグ・コレクションを検索"]') as HTMLInputElement;
   box.value = "別名x";
   box.dispatchEvent(new Event("input"));
   await vi.waitFor(() => expect(options()).toHaveLength(2));
   expect(options()[1]).toContain("まとめ先");
+});
+
+it("keeps browsing separate from edits and filters by kind and alias", async () => {
+  serve();
+  const client = new HttpClient("http://localhost", "t");
+  render(<Groups client={client} serverId="s" browse="tag" />, root);
+  const badges = () =>
+    [...root.querySelectorAll(".group-options button")].map((b) => b.textContent);
+  await vi.waitFor(() => expect(badges()).toHaveLength(2));
+  expect(root.querySelector(".danger")).toBeNull();
+  expect(root.querySelector('[aria-label="名前"]')).toBeNull();
+  const kind = root.querySelector<HTMLSelectElement>('[aria-label="種類で絞り込み"]');
+  if (!kind) throw Error("missing filter");
+  kind.value = "original";
+  kind.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(badges()).toEqual(["原作 架空原作 2"]));
+  kind.value = "";
+  kind.dispatchEvent(new Event("change"));
+  const input = root.querySelector<HTMLInputElement>('input[type="search"]');
+  if (!input) throw Error("missing search");
+  input.value = "別名x";
+  input.dispatchEvent(new Event("input"));
+  await vi.waitFor(() => expect(badges()).toEqual(["内容 まとめ先 5"]));
+  root.querySelector<HTMLButtonElement>(".edit-groups")?.click();
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="名前"]')).toBeTruthy());
+  expect(root.textContent).not.toContain("コレクションを作成");
 });

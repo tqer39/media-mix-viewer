@@ -49,7 +49,7 @@ function serve(admin: boolean, calls: { url: string; body?: unknown }[]) {
             tagKind: "content",
             new: true,
             strength: 0.5,
-            reasons: [],
+            reasons: [{ text: "同じシリーズの作品" }],
           },
         ],
         accepted: [{ key: "g:t", name: "日常", tagKind: "content", new: false }],
@@ -73,10 +73,21 @@ const input = (el: Element | null, value: string) => {
   i.dispatchEvent(new Event("input"));
 };
 
+async function startEditing() {
+  await vi.waitFor(() => expect(root.querySelector(".edit-tags")).toBeTruthy());
+  root.querySelector<HTMLButtonElement>(".edit-tags")?.click();
+}
 it("groups tags by kind and offers a character's original", async () => {
   const calls: { url: string; body?: unknown }[] = [];
   serve(true, calls);
-  render(<WorkTags client={new HttpClient("http://localhost", "t")} workId="w" />, root);
+  render(
+    <WorkTags serverId="demo" client={new HttpClient("http://localhost", "t")} workId="w" />,
+    root,
+  );
+  await vi.waitFor(() => expect(root.querySelectorAll("a.chip")).toHaveLength(2));
+  expect(root.querySelector("input")).toBeNull();
+  expect(calls.some((c) => c.url.includes("/suggestions"))).toBe(false);
+  await startEditing();
   await vi.waitFor(() => expect(root.querySelectorAll(".tag-kind")).toHaveLength(3));
   const text = (kind: string) => root.querySelector(`.tag-kind-${kind}`)?.textContent ?? "";
   expect(text("content")).toContain("自動 ・ 日常");
@@ -96,7 +107,11 @@ it("groups tags by kind and offers a character's original", async () => {
 it("adds through an alias instead of creating a variant", async () => {
   const calls: { url: string; body?: unknown }[] = [];
   serve(true, calls);
-  render(<WorkTags client={new HttpClient("http://localhost", "t")} workId="w" />, root);
+  render(
+    <WorkTags serverId="demo" client={new HttpClient("http://localhost", "t")} workId="w" />,
+    root,
+  );
+  await startEditing();
   await vi.waitFor(() => expect(root.querySelector('[aria-label="原作を追加"]')).toBeTruthy());
   input(root.querySelector('[aria-label="原作を追加"]'), "かくうげんさく");
   await Promise.resolve();
@@ -111,11 +126,15 @@ it("adds through an alias instead of creating a variant", async () => {
 it("shows viewers links, not editing controls", async () => {
   const calls: { url: string }[] = [];
   serve(false, calls);
-  render(<WorkTags client={new HttpClient("http://localhost", "t")} workId="w" />, root);
+  render(
+    <WorkTags serverId="demo" client={new HttpClient("http://localhost", "t")} workId="w" />,
+    root,
+  );
   await vi.waitFor(() => expect(root.querySelectorAll("a.chip")).toHaveLength(2));
   expect(calls.some((c) => c.url.includes("/suggestions"))).toBe(false);
   expect(root.querySelector("input")).toBeNull();
   expect(root.querySelector("button")).toBeNull();
+  expect(root.querySelector("a.chip")?.getAttribute("href")).toContain("#/tags?server=demo&group=");
 });
 
 it.each([
@@ -125,7 +144,11 @@ it.each([
 ])("sends %s for its candidate", async (label, action, key) => {
   const calls: { url: string; body?: unknown }[] = [];
   serve(true, calls);
-  render(<WorkTags client={new HttpClient("http://localhost", "t")} workId="w" />, root);
+  render(
+    <WorkTags serverId="demo" client={new HttpClient("http://localhost", "t")} workId="w" />,
+    root,
+  );
+  await startEditing();
   await vi.waitFor(() => expect(root.textContent).toContain(label));
   [...root.querySelectorAll("button")].find((b) => b.textContent === label)?.click();
   await vi.waitFor(() =>
@@ -136,7 +159,11 @@ it.each([
 it("accepts selected tags and maps a new term to an existing tag", async () => {
   const calls: { url: string; body?: unknown }[] = [];
   serve(true, calls);
-  render(<WorkTags client={new HttpClient("http://localhost", "t")} workId="w" />, root);
+  render(
+    <WorkTags serverId="demo" client={new HttpClient("http://localhost", "t")} workId="w" />,
+    root,
+  );
+  await startEditing();
   await vi.waitFor(() => expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(2));
   document.body.append(root);
   const select = root.querySelector<HTMLSelectElement>('[aria-label="候補の登録先"]');
@@ -160,4 +187,24 @@ it("accepts selected tags and maps a new term to an existing tag", async () => {
       ],
     }),
   );
+});
+
+it("keeps the dock for a new tab and closes it for in-place navigation", async () => {
+  serve(false, []);
+  const onBrowse = vi.fn();
+  render(
+    <WorkTags
+      client={new HttpClient("http://localhost", "t")}
+      workId="w"
+      serverId="demo"
+      onBrowse={onBrowse}
+    />,
+    root,
+  );
+  await vi.waitFor(() => expect(root.querySelector("a.chip")).toBeTruthy());
+  const link = root.querySelector("a.chip");
+  link?.dispatchEvent(new MouseEvent("click", { ctrlKey: true }));
+  expect(onBrowse).not.toHaveBeenCalled();
+  link?.dispatchEvent(new MouseEvent("click"));
+  expect(onBrowse).toHaveBeenCalledOnce();
 });

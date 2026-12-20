@@ -35,9 +35,9 @@ export function Admin(props: { server?: string; focus?: AdminFocus }) {
   }, []);
   return (
     <main class="page">
-      <h1>管理</h1>
+      <h1>ライブラリ管理</h1>
       <p class="muted">
-        置き場の登録、走査、漫画の取り込みを行います。使える操作は、接続先ごとのトークンの権限で変わります。
+        置き場の登録、走査と進捗の確認、漫画の取り込みを行います。使える操作は、接続先ごとのトークンの権限で変わります。
       </p>
       {servers.length === 0 && (
         <p role="alert">

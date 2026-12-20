@@ -70,6 +70,7 @@ it("shows free space and registration only to administrators", async () => {
   await vi.waitFor(() => expect(el.textContent).toContain("走査済み"));
   expect(el.textContent).toContain("走査・置き場の登録・漫画の取り込みは管理者に依頼してください");
   expect(listMounts).not.toHaveBeenCalled();
+  expect(el.querySelector(".scan-stats")?.closest("[hidden]")).toBeTruthy();
   expect(el.querySelector("button")).toBeNull();
   render(<ScanPanel serverId="self" client={client(true)} />, el);
   await vi.waitFor(() => expect(el.textContent).toContain("空き 2 GiB"));
@@ -210,4 +211,24 @@ it("moves focus again when the URL asks for another part of the same panel", asy
     render(null, el);
     el.remove();
   }
+});
+
+it("separates management sections without discarding the transfer panel", async () => {
+  const el = document.createElement("div");
+  const client = {
+    getScanStatus: async () => ({ ...base, running: false, admin: true, canScan: true }),
+    listMounts: async () => [],
+  } as unknown as ApiClient;
+  render(<ScanPanel serverId="a/b" client={client} focus="upload" />, el);
+  await vi.waitFor(() => expect(el.querySelector('[aria-label="漫画の取り込み"]')).toBeTruthy());
+  const upload = el.querySelector<HTMLElement>('[aria-label="漫画の取り込み"]');
+  expect(el.querySelector('a[aria-current="page"]')?.getAttribute("href")).toBe(
+    "#/admin?server=a%2Fb&focus=upload",
+  );
+  expect(upload?.hidden).toBe(false);
+  render(<ScanPanel serverId="a/b" client={client} focus="scan" />, el);
+  expect(el.querySelector('[aria-label="漫画の取り込み"]')).toBe(upload);
+  expect(upload?.hidden).toBe(true);
+  expect(el.querySelector(".scan-stats")?.closest("[hidden]")).toBeNull();
+  render(null, el);
 });

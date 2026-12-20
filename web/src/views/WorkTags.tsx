@@ -1,9 +1,10 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { Group, Segment } from "../api/types";
+import { href } from "../router";
 import { clientFor, type ServerConfig } from "../servers";
 import { ErrorNote, useAsync } from "./common";
-import { homeHref } from "./Search";
+import { dockRequests } from "./pairs";
 import { Suggestions } from "./Suggestions";
 import "./tags.css";
 
@@ -19,14 +20,25 @@ const sameName = (g: Group, name: string) =>
 export function WorkTags(props: {
   client: HttpClient;
   workId: string;
+  serverId: string;
   segments?: Segment[];
   /** False where a surrounding control already says "タグ". */
   heading?: boolean;
+  onBrowse?: () => void;
 }) {
   const { client, workId, segments = [] } = props;
   const [version, refresh] = useState(0);
-  const [target, setTarget] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [selected, setTarget] = useState("");
+  const target = segments.some((s) => s.id === selected) ? selected : "";
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (selected && !target) {
+      setTarget("");
+      setDrafts({});
+      setEditing(false);
+    }
+  }, [selected, target]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const data = useAsync(async () => {
@@ -73,27 +85,61 @@ export function WorkTags(props: {
     await edit(id, "add");
     setDrafts((x) => ({ ...x, [kind]: "" }));
   }
-  if (!d.admin && attached.length === 0) return null;
+  const editMode = d.admin && editing;
+  if (!d.admin && !d.members.some((m) => byId.get(m.groupId)?.kind === "tag")) return null;
   return (
     <section class="work-tags">
       {props.heading !== false && <h2>タグ</h2>}
-      {d.admin && segments.length > 0 && (
-        <label>
-          対象{" "}
-          <select value={target} onChange={(e) => setTarget(e.currentTarget.value)}>
-            <option value="">作品全体</option>
-            {segments.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.title}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div class="tag-tools">
+        {segments.length > 0 && (
+          <label>
+            対象{" "}
+            <select
+              disabled={busy}
+              value={target}
+              onChange={(e) => {
+                setTarget(e.currentTarget.value);
+                setDrafts({});
+                setError(undefined);
+              }}
+            >
+              <option value="">作品全体</option>
+              {segments.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {d.admin && (
+          <button
+            type="button"
+            class="edit-tags"
+            disabled={busy}
+            aria-expanded={editMode}
+            onClick={() => {
+              setEditing(!editing);
+              setDrafts({});
+              setError(undefined);
+            }}
+          >
+            {editMode ? "編集を終える" : "タグを編集"}
+          </button>
+        )}
+      </div>
+      {editMode ? (
+        <p class="muted">
+          管理者用 ・ {segments.find((s) => s.id === target)?.title ?? "作品全体"}{" "}
+          のタグを編集します。変更はその都度保存されます。
+        </p>
+      ) : (
+        !attached.length && <p class="muted">この対象にはタグがありません。</p>
       )}
       <fieldset disabled={busy}>
         {d.kinds.map((k) => {
           const mine = attached.filter((x) => x.group.tagKind === k.id);
-          if (!d.admin && mine.length === 0) return null;
+          if (!editMode && mine.length === 0) return null;
           const options = d.groups.filter(
             (g) => g.kind === "tag" && g.tagKind === k.id && !attachedIds.has(g.id),
           );
@@ -102,7 +148,7 @@ export function WorkTags(props: {
               <h3>{k.label}</h3>
               <p class="chips">
                 {mine.map(({ member, group }) =>
-                  d.admin ? (
+                  editMode ? (
                     <button
                       type="button"
                       class="chip"
@@ -110,18 +156,36 @@ export function WorkTags(props: {
                       aria-label={`${group.name} を外す`}
                       onClick={() => run(() => edit(group.id, "remove"))}
                     >
-                      {member.auto && "自動 ・ "}
+                      {member.auto ? "自動 ・ " : member.suggested ? "採用 ・ " : "手動 ・ "}
                       {group.name} ×
                     </button>
                   ) : (
-                    <a class="chip" key={group.id} href={homeHref({ tag: group.id })}>
+                    <a
+                      class="chip"
+                      key={group.id}
+                      onClick={(e) => {
+                        if (
+                          !e.defaultPrevented &&
+                          e.button === 0 &&
+                          !e.ctrlKey &&
+                          !e.metaKey &&
+                          !e.shiftKey &&
+                          !e.altKey
+                        )
+                          props.onBrowse?.();
+                      }}
+                      href={href({
+                        name: "tags",
+                        params: { server: props.serverId, group: group.id },
+                      })}
+                    >
                       {member.auto && "自動 ・ "}
                       {group.name}
                     </a>
                   ),
                 )}
               </p>
-              {d.admin && (
+              {editMode && (
                 <p class="chips">
                   <input
                     aria-label={`${k.label}を追加`}
@@ -158,7 +222,7 @@ export function WorkTags(props: {
             </div>
           );
         })}
-        {d.admin && (
+        {editMode && (
           <Suggestions
             key={JSON.stringify([workId, target])}
             client={client}
@@ -191,7 +255,9 @@ export function DockTags(props: { server: ServerConfig; workId: string }) {
           key={JSON.stringify([props.server.id, props.server.baseUrl, props.workId])}
           client={client}
           workId={props.workId}
+          serverId={props.server.id}
           heading={false}
+          onBrowse={() => dockRequests.dispatchEvent(new Event("closeCatalog"))}
         />
       )}
     </details>
