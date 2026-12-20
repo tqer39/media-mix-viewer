@@ -12,8 +12,30 @@ import (
 	"os"
 	"path/filepath"
 
-	_ "modernc.org/sqlite" // cgo-free SQLite driver
+	"database/sql/driver"
+	"path"
+	"strings"
+
+	"modernc.org/sqlite" // cgo-free SQLite driver
 )
+
+// public_name(title) is the last component of a series folder, the only part
+// of a path that viewers may see (like linked works). The root stays "/".
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("public_name", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		s, _ := args[0].(string)
+		return PublicName(s), nil
+	})
+}
+
+// PublicName returns the last component of a slash-separated path.
+func PublicName(p string) string {
+	p = strings.Trim(strings.ReplaceAll(p, "\\", "/"), "/")
+	if p == "" {
+		return "/"
+	}
+	return path.Base(p)
+}
 
 // RootLibrary is the read-only library folder.
 const RootLibrary = "library"

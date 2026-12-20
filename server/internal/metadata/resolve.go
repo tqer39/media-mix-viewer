@@ -25,8 +25,10 @@ type Layout []Role
 // Layouts holds at most one layout per depth.
 type Layouts map[int]Layout
 
-// DefaultLayouts is used when MMV_FOLDER_LAYOUT is not set.
-const DefaultLayouts = "-/author/title"
+// DefaultLayouts is used when MMV_FOLDER_LAYOUT is not set. Parent folders
+// are private (viewers only ever see a folder's own name), so none are read
+// unless the operator publishes them with a layout.
+const DefaultLayouts = ""
 
 var ErrLayout = errors.New("MMV_FOLDER_LAYOUT must be comma-separated levels of author, circle, tag, - and a final title, at most one per depth")
 

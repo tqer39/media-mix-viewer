@@ -30,7 +30,16 @@ func TestParseName(t *testing.T) {
 		{"Vol 10", Extract{Title: "Vol 10"}},
 		{"[山田花子]", Extract{Title: "[山田花子]"}},
 		{"(2020)", Extract{Title: "(2020)"}},
-		{"星の庭 [2020]", Extract{Title: "星の庭"}},
+		{"星の庭 [2020]", Extract{Title: "星の庭 [2020]"}},
+		// Dates and volumes in square brackets are neither people nor tags.
+		{"[20261220] 星の庭", Extract{Title: "星の庭"}},
+		{"[2026.12.20] 星の庭", Extract{Title: "星の庭"}},
+		{"星の庭 [第2巻]", Extract{Title: "星の庭 [第2巻]"}},
+		// Width and compatibility forms are normalized (NFKC).
+		{"［ＹＡＭＡＤＡ］　星の庭　（１）", Extract{Title: "星の庭 (1)", Authors: []string{"YAMADA"}}},
+		{"[ﾔﾏﾀﾞ] 星の庭", Extract{Title: "星の庭", Authors: []string{"ヤマダ"}}},
+		// A separator inside a circle name does not split it; author lists do split.
+		{"[A&Bサークル (山田花子)] 星の庭", Extract{Title: "星の庭", Circles: []string{"A&Bサークル"}, Authors: []string{"山田花子"}}},
 		{"[未閉じ 星の庭", Extract{Title: "[未閉じ 星の庭"}},
 		{"", Extract{}},
 	}

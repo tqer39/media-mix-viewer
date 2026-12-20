@@ -104,6 +104,9 @@ func run(log *slog.Logger) error {
 	if err := srv.Store.ConfigureMounts(); err != nil {
 		return fmt.Errorf("configure mounts: %w", err)
 	}
+	if err := srv.Store.PrepareMetadata(context.Background()); err != nil {
+		return fmt.Errorf("prepare metadata: %w", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if settings.ScanOnStartup {

@@ -46,7 +46,7 @@ func TestMetadataScale(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	layouts, _ := metadata.ParseLayouts(metadata.DefaultLayouts)
+	layouts, _ := metadata.ParseLayouts("-/author/title")
 	s := &Store{DB: db, Root: root, Layouts: layouts}
 	ctx := context.Background()
 	start := time.Now()

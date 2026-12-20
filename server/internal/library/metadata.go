@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS work_people (
  PRIMARY KEY(work_id, role, manual, name)
 );
 CREATE INDEX IF NOT EXISTS work_people_name ON work_people(role, name);
+CREATE TABLE IF NOT EXISTS meta_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS auto_tag_suppressions (
  work_id TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY(work_id, name)
 );
@@ -59,13 +60,21 @@ CREATE VIEW effective_people AS
 const extractorVersion = "1"
 
 // migrateMeta marks tag memberships as automatic or manual.
+// Groups created by automatic collection are marked too: viewers only see
+// them while a visible work carries them.
 func migrateMeta(db *sql.DB) error {
-	has, err := hasColumn(db, "group_members", "origin")
-	if err != nil || has {
-		return err
+	for _, table := range []string{"group_members", "library_groups"} {
+		has, err := hasColumn(db, table, "origin")
+		if err != nil {
+			return err
+		}
+		if !has {
+			if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'`); err != nil {
+				return err
+			}
+		}
 	}
-	_, err = db.Exec(`ALTER TABLE group_members ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'`)
-	return err
+	return nil
 }
 
 func (s *Store) metaVersion() string {
@@ -197,7 +206,7 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.V
 		err := tx.QueryRowContext(ctx, `SELECT id FROM library_groups WHERE kind='tag' AND name=? COLLATE NOCASE ORDER BY name=? DESC LIMIT 1`, t.Name, t.Name).Scan(&group)
 		if errors.Is(err, sql.ErrNoRows) {
 			group = newSegmentID()
-			_, err = tx.ExecContext(ctx, `INSERT INTO library_groups(id,kind,name) VALUES (?,'tag',?)`, group, t.Name)
+			_, err = tx.ExecContext(ctx, `INSERT INTO library_groups(id,kind,name,origin) VALUES (?,'tag',?,'auto')`, group, t.Name)
 		}
 		if err != nil {
 			return err
@@ -216,6 +225,40 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.V
 	return err
 }
 
+// PrepareMetadata must run before serving. If the folder layout changed,
+// automatic values taken with the old one are dropped at once, so folder
+// levels the operator no longer publishes never show while the refresh
+// recomputes them. Manual values stay.
+func (s *Store) PrepareMetadata(ctx context.Context) error {
+	s.metaMu.Lock()
+	defer s.metaMu.Unlock()
+	return s.prepareLayouts(ctx)
+}
+
+func (s *Store) prepareLayouts(ctx context.Context) error {
+	var stored string
+	err := s.DB.QueryRowContext(ctx, `SELECT value FROM meta_state WHERE key='layouts'`).Scan(&stored)
+	if err == nil && stored == s.Layouts.String() {
+		return nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		for _, q := range []string{
+			`DELETE FROM work_people WHERE manual=0`,
+			`UPDATE work_meta SET auto_title='', auto_title_source='', version=''`,
+			`DELETE FROM group_members WHERE origin='auto'`,
+		} {
+			if _, err := tx.ExecContext(ctx, q); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO meta_state VALUES ('layouts',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, s.Layouts.String())
+		return err
+	})
+}
+
 // refreshBatch is how many works one transaction updates, so that readers
 // are never blocked for long.
 const refreshBatch = 200
@@ -225,6 +268,9 @@ const refreshBatch = 200
 func (s *Store) RefreshMetadata(ctx context.Context) (int, error) {
 	s.metaMu.Lock()
 	defer s.metaMu.Unlock()
+	if err := s.prepareLayouts(ctx); err != nil {
+		return 0, err
+	}
 	total := 0
 	for _, step := range []func(context.Context) (int, error){s.refreshBooks, s.refreshSeries, s.refreshPlayback} {
 		for {
@@ -532,7 +578,7 @@ var ErrInvalidMeta = errors.New("invalid metadata")
 // workKind finds a visible work and returns its kind and fallback title.
 func (s *Store) workKind(ctx context.Context, id string) (kind, title string, err error) {
 	err = s.DB.QueryRowContext(ctx, `SELECT 'book', title FROM visible_books WHERE id=?1
- UNION ALL SELECT 'series', title FROM visible_series WHERE id=?1
+ UNION ALL SELECT 'series', public_name(title) FROM visible_series WHERE id=?1
  UNION ALL SELECT 'playback', name_source FROM visible_works WHERE id=?1 AND kind<>'manga' LIMIT 1`, id).Scan(&kind, &title)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNotFound
@@ -661,4 +707,26 @@ func (s *Store) EditMetadata(ctx context.Context, id string, e MetaEdit) (WorkMe
 		}
 	}
 	return s.WorkMetadata(ctx, id)
+}
+
+// carryManualMeta gives a renamed book the corrections of its old ID:
+// manual title, authors and circles, and automatic tags removed by hand.
+// Values already corrected on the new ID win.
+func carryManualMeta(ctx context.Context, tx *sql.Tx, from, to string) error {
+	for _, q := range []string{
+		`INSERT INTO work_meta(work_id,kind,manual_title,manual_authors,manual_circles)
+ SELECT ?2,'book',manual_title,manual_authors,manual_circles FROM work_meta WHERE work_id=?1
+ ON CONFLICT(work_id) DO UPDATE SET manual_title=excluded.manual_title,
+ manual_authors=excluded.manual_authors, manual_circles=excluded.manual_circles
+ WHERE work_meta.manual_title IS NULL AND NOT work_meta.manual_authors AND NOT work_meta.manual_circles`,
+		`INSERT OR IGNORE INTO work_people(work_id,role,manual,name,source,position)
+ SELECT ?2,role,manual,name,source,position FROM work_people WHERE work_id=?1 AND manual=1
+ AND NOT EXISTS(SELECT 1 FROM work_people WHERE work_id=?2 AND manual=1)`,
+		`INSERT OR IGNORE INTO auto_tag_suppressions(work_id,name) SELECT ?2,name FROM auto_tag_suppressions WHERE work_id=?1`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, from, to); err != nil {
+			return err
+		}
+	}
+	return nil
 }

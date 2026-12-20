@@ -66,9 +66,15 @@ func displayTitle(original string) string {
 func (f Filter) where(self, original string, books bool) (string, []any) {
 	var conds []string
 	var args []any
+	// A book also has the people set on its series by hand.
+	bookSeries := self == "b.id"
 	people := func(role, name string) {
 		cond := self + ` IN (SELECT work_id FROM effective_people WHERE role=? AND name=?)`
 		args = append(args, role, name)
+		if bookSeries {
+			cond = `(` + cond + ` OR b.series_id IN (SELECT work_id FROM effective_people WHERE source='manual' AND role=? AND name=?))`
+			args = append(args, role, name)
+		}
 		if books {
 			cond = `(` + cond + ` OR ` + self + ` IN (SELECT x.series_id FROM visible_books x
  JOIN effective_people e ON e.work_id=x.id WHERE e.role=? AND e.name=?))`
@@ -93,6 +99,10 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 		}
 		parts = append(parts, self+` IN (SELECT work_id FROM effective_people WHERE name LIKE ? ESCAPE '\' AND ? IN ('', role))`)
 		args = append(args, p, role)
+		if bookSeries {
+			parts = append(parts, `b.series_id IN (SELECT work_id FROM effective_people WHERE source='manual' AND name LIKE ? ESCAPE '\' AND ? IN ('', role))`)
+			args = append(args, p, role)
+		}
 		if books {
 			// A series also matches through its books' titles and people.
 			if titles {
@@ -118,16 +128,25 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 	return strings.Join(conds, " AND "), args
 }
 
-func (f Filter) orderBy(self, original, path string) string {
+// orderBy applies the direction to every key and ends with the work ID, so
+// the order is total and pages never overlap.
+// orderBy applies the direction to every key and ends with the work ID, so
+// the order is total and pages never overlap.
+func (f Filter) orderBy(self, original string, path ...string) string {
 	dir := " ASC"
 	if f.Desc {
 		dir = " DESC"
 	}
+	keys := make([]string, len(path))
+	for i, p := range path {
+		keys[i] = p + ` COLLATE NOCASE` + dir
+	}
+	paths := strings.Join(keys, ", ")
 	title := displayTitle(original) + ` COLLATE NOCASE` + dir
 	first := func(role string) string {
 		col := `(SELECT e.name FROM effective_people e WHERE e.work_id=` + self + ` AND e.role='` + role + `' ORDER BY e.position LIMIT 1)`
 		// Works without the field go last in either direction.
-		return col + ` IS NULL, ` + col + ` COLLATE NOCASE` + dir + `, ` + title
+		return col + ` IS NULL, ` + col + ` COLLATE NOCASE` + dir + `, ` + title + `, ` + paths
 	}
 	switch f.Sort {
 	case "author":
@@ -135,9 +154,9 @@ func (f Filter) orderBy(self, original, path string) string {
 	case "circle":
 		return first("circle")
 	case "path":
-		return path + dir
+		return paths
 	default:
-		return title + `, ` + path
+		return title + `, ` + paths
 	}
 }
 
@@ -146,15 +165,15 @@ func (s *Store) SearchSeries(ctx context.Context, f Filter) ([]SeriesSummary, er
 	if err := f.validate(); err != nil {
 		return nil, err
 	}
-	cond, args := f.where("s.id", "s.title", true)
+	cond, args := f.where("s.id", "public_name(s.title)", true)
 	//nolint:gosec // G202: cond and the order are fixed fragments; values are bound
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT s.root, s.id, s.title, COUNT(b.id),
+		SELECT s.root, s.id, public_name(s.title), COUNT(b.id),
 		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = s.id ORDER BY b2.rel_path LIMIT 1)
 		FROM visible_series s JOIN visible_books b ON b.series_id = s.id
 		LEFT JOIN work_meta m ON m.work_id = s.id
 		WHERE s.id IN (SELECT s.id FROM visible_series s LEFT JOIN work_meta m ON m.work_id = s.id WHERE `+cond+`)
-		GROUP BY s.id ORDER BY `+f.orderBy("s.id", "s.title", "s.title"), args...)
+		GROUP BY s.id ORDER BY `+f.orderBy("s.id", "public_name(s.title)", "public_name(s.title)", "s.id"), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -170,6 +189,7 @@ func (s *Store) SearchSeries(ctx context.Context, f Filter) ([]SeriesSummary, er
 		if !ok {
 			continue
 		}
+		// The handler clears it for viewers.
 		if len(s.Extra) > 0 {
 			x.MountName = m.Name
 		}
@@ -200,7 +220,7 @@ func (s *Store) SearchBooks(ctx context.Context, f Filter) ([]BookSummary, error
 	cond, args := f.where("b.id", "b.title", false)
 	rows, err := s.DB.QueryContext(ctx, bookSummarySelect+`
 		LEFT JOIN work_meta m ON m.work_id = b.id
-		WHERE `+cond+` ORDER BY `+f.orderBy("b.id", "b.title", "s.title, b.rel_path")+` LIMIT ?`,
+		WHERE `+cond+` ORDER BY `+f.orderBy("b.id", "b.title", "public_name(s.title)", "b.title", "b.id")+` LIMIT ?`,
 		append(args, MaxSearchResults)...)
 	if err != nil {
 		return nil, err
@@ -232,10 +252,16 @@ func (s *Store) People(ctx context.Context, role, q string) ([]Person, error) {
 	if (role != "author" && role != "circle") || len([]rune(q)) > 200 {
 		return nil, ErrFilter
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT e.name, SUM(w.kind='manga'), SUM(w.kind<>'manga')
- FROM effective_people e JOIN visible_works w ON w.id=e.work_id
+	// A book counts once whether the person is on the book or set by hand on
+	// its series (automatic series people come from the books themselves).
+	p := likePattern(q)
+	rows, err := s.DB.QueryContext(ctx, `SELECT name, SUM(kind='manga'), SUM(kind<>'manga') FROM (
+ SELECT e.name, w.id, w.kind FROM effective_people e JOIN visible_works w ON w.id=e.work_id
  WHERE e.role=? AND e.name LIKE ? ESCAPE '\'
- GROUP BY e.name ORDER BY COUNT(*) DESC, e.name COLLATE NOCASE`, role, likePattern(q))
+ UNION SELECT e.name, b.id, 'manga' FROM effective_people e JOIN visible_series s ON s.id=e.work_id
+ JOIN visible_books b ON b.series_id=s.id
+ WHERE e.source='manual' AND e.role=? AND e.name LIKE ? ESCAPE '\' AND b.root NOT IN (SELECT root FROM unavailable_roots))
+ GROUP BY name ORDER BY COUNT(*) DESC, name COLLATE NOCASE`, role, p, role, p)
 	if err != nil {
 		return nil, err
 	}

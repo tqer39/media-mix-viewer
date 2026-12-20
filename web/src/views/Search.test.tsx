@@ -42,7 +42,7 @@ it("searches the chosen target and removes filters with chips", async () => {
   target.value = "author";
   target.dispatchEvent(new Event("change"));
   await vi.waitFor(() =>
-    expect(root.querySelector("datalist option")?.textContent).toBe("山田花子（4 件）"),
+    expect(root.querySelector("datalist option")?.textContent).toBe("山田花子（3 件）"),
   );
   input(root.querySelector("input[type=search]"), " 花子 ");
   await new Promise((r) => setTimeout(r));

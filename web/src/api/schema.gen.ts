@@ -856,9 +856,10 @@ export interface components {
       freeBytes: number | null;
     };
     SeriesSummary: {
+      /** @description Display name of the mount, for administrators only */
       mountName?: string;
       id: string;
-      /** @description Folder name relative to the library root */
+      /** @description The folder's own name; parent folders and mounts are never shown */
       title: string;
       bookCount: number;
       /** @description Book whose thumbnail represents the series */
@@ -870,6 +871,7 @@ export interface components {
       id: string;
       title: string;
       seriesId: string;
+      /** @description The series folder's own name */
       seriesTitle: string;
       pageCount: number;
       progress: components["schemas"]["Progress"] | null;
@@ -918,6 +920,7 @@ export interface components {
       id: string;
       title: string;
       seriesId: string;
+      /** @description The series folder's own name */
       seriesTitle: string;
       pageCount: number;
       pages: components["schemas"]["Page"][];
@@ -976,7 +979,10 @@ export interface components {
     Author: string;
     /** @description Exact circle name */
     Circle: string;
-    /** @description Works without an author or circle come last when sorting by it. */
+    /**
+     * @description Works without an author or circle come last when sorting by it. path sorts by the
+     *     folder's own name and file name. Every key follows order; ties end with the ID.
+     */
     Sort: "title" | "author" | "circle" | "path";
     Order: "asc" | "desc";
     SeriesId: string;
@@ -1529,7 +1535,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle name */
         circle?: components["parameters"]["Circle"];
-        /** @description Works without an author or circle come last when sorting by it. */
+        /**
+         * @description Works without an author or circle come last when sorting by it. path sorts by the
+         *     folder's own name and file name. Every key follows order; ties end with the ID.
+         */
         sort?: components["parameters"]["Sort"];
         order?: components["parameters"]["Order"];
       };
@@ -1780,7 +1789,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle name */
         circle?: components["parameters"]["Circle"];
-        /** @description Works without an author or circle come last when sorting by it. */
+        /**
+         * @description Works without an author or circle come last when sorting by it. path sorts by the
+         *     folder's own name and file name. Every key follows order; ties end with the ID.
+         */
         sort?: components["parameters"]["Sort"];
         order?: components["parameters"]["Order"];
       };

@@ -228,6 +228,12 @@ func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	// Mount names are for administrators, as on linked works.
+	if !s.admin(r) {
+		for i := range v {
+			v[i].MountName = ""
+		}
+	}
 	writeJSON(w, v)
 }
 

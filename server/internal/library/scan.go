@@ -182,6 +182,7 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		book bookRead
 	}
 	var staged []stagedBook
+	var added []candidate
 	start := time.Now()
 	lastReport := start
 	for _, c := range pending {
@@ -212,6 +213,7 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 			res.Updated++
 		} else {
 			res.Added++
+			added = append(added, c)
 		}
 	}
 	if !sameRoot() {
@@ -246,6 +248,31 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 			final.Updated++
 		} else {
 			final.Added++
+			added = append(added, b.candidate)
+		}
+	}
+	// A file renamed or moved within the mount keeps its size and time.
+	// When exactly one vanished and one new book match, the new one takes
+	// over the administrator's corrections. Reading progress is not moved,
+	// as before.
+	type fileKey struct{ size, mtime int64 }
+	newByKey := map[fileKey][]string{}
+	for _, c := range added {
+		k := fileKey{c.size, c.mtime}
+		newByKey[k] = append(newByKey[k], ID("book", id, c.rel))
+	}
+	goneByKey := map[fileKey][]string{}
+	for rel, e := range known {
+		if !seen[rel] {
+			k := fileKey{e.size, e.mtimeNs}
+			goneByKey[k] = append(goneByKey[k], e.id)
+		}
+	}
+	for k, gone := range goneByKey {
+		if fresh := newByKey[k]; len(gone) == 1 && len(fresh) == 1 {
+			if err := carryManualMeta(ctx, tx, gone[0], fresh[0]); err != nil {
+				return res, err
+			}
 		}
 	}
 	for rel, e := range known {

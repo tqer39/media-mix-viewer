@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Source says where a value came from. Higher priority sources win.
@@ -58,8 +60,11 @@ var bracketPairs = strings.NewReplacer(
 
 var spaces = regexp.MustCompile(`\s+`)
 
-// Clean trims and collapses white space and rejects control characters.
+// Clean normalizes width and compatibility forms (NFKC: full-width letters
+// and digits, half-width kana, composed characters), trims and collapses
+// white space and replaces control characters.
 func Clean(s string) string {
+	s = norm.NFKC.String(s)
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
@@ -71,6 +76,9 @@ func Clean(s string) string {
 
 // Kept in the title instead of becoming a tag: volume numbers and similar.
 var volumeLike = regexp.MustCompile(`(?i)^(第?\s*[0-9０-９]+\s*(巻|話|部|集|号)?|vol\.?\s*[0-9]+|上|中|下|前編|中編|後編|完|完結|前|後)$`)
+
+// Dates and plain numbers in brackets.
+var numberLike = regexp.MustCompile(`^[0-9][0-9 ./\-年月日]*$`)
 
 // Separators between several names in one bracket. The middle dot is part of
 // many names, so it is not a separator.
@@ -177,9 +185,12 @@ func ParseName(name string) Extract {
 		s = strings.TrimSpace(rest)
 	}
 	if open, inner, rest, ok := leadingGroup(s); ok && open == '[' && Clean(rest) != "" {
-		if isLabel(inner) {
+		switch {
+		case numberLike.MatchString(Clean(inner)):
+			// A date or number, such as "[20261220]": neither people nor a tag.
+		case isLabel(inner):
 			e.Tags = appendTag(e.Tags, inner)
-		} else {
+		default:
 			e.Circles, e.Authors = People(inner)
 		}
 		s = strings.TrimSpace(rest)
@@ -189,7 +200,7 @@ func ParseName(name string) Extract {
 		if !ok || Clean(rest) == "" {
 			break
 		}
-		if open == '(' && volumeLike.MatchString(Clean(inner)) {
+		if (open == '(' || open == '[') && volumeLike.MatchString(Clean(inner)) {
 			break
 		}
 		if open != '{' {

@@ -135,7 +135,7 @@ func TestFolderLayout(t *testing.T) {
 			t.Fatalf("%q: %v %v", raw, s.FolderLayouts, err)
 		}
 	}
-	if s, _ := Load(lookup(nil)); s.FolderLayouts.String() != "-/author/title" {
+	if s, _ := Load(lookup(nil)); s.FolderLayouts.String() != "" { // parent folders are private unless published
 		t.Fatal(s.FolderLayouts)
 	}
 	if _, err := Load(lookup(map[string]string{"MMV_FOLDER_LAYOUT": "title/author"})); err == nil {

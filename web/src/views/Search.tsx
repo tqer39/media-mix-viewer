@@ -30,7 +30,7 @@ async function loadPeople(servers: ServerConfig[], role: "author" | "circle"): P
   const merged = new Map<string, number>();
   for (const r of lists) {
     if (r.status !== "fulfilled") continue;
-    for (const p of r.value) merged.set(p.name, (merged.get(p.name) ?? 0) + p.books + p.playback);
+    for (const p of r.value) merged.set(p.name, (merged.get(p.name) ?? 0) + p.books); // the list shows manga only
   }
   return [...merged]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))

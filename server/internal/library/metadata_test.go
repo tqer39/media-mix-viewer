@@ -42,7 +42,7 @@ func metaSetup(t *testing.T) (*Store, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	layouts, err := metadata.ParseLayouts(metadata.DefaultLayouts)
+	layouts, err := metadata.ParseLayouts("-/author/title")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func tagsOf(t *testing.T, s *Store, id string) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := s.Groups(ctx)
+	groups, err := s.Groups(ctx, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestManualMetadataSurvivesRescan(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Remove one automatic tag by hand.
-	groups, _ := s.Groups(ctx)
+	groups, _ := s.Groups(ctx, true)
 	var dl string
 	for _, g := range groups {
 		if g.Name == "DL版" {

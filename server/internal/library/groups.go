@@ -43,8 +43,13 @@ type MemberEdit struct {
 
 var ErrGroup = errors.New("invalid group, duplicate name or invalid membership")
 
-func (s *Store) Groups(ctx context.Context) ([]Group, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT id,kind,name FROM library_groups ORDER BY kind,name")
+// Groups lists tags and collections. Viewers do not see a tag that automatic
+// collection created unless a visible work carries it, so names taken from a
+// disabled mount stay private.
+func (s *Store) Groups(ctx context.Context, admin bool) ([]Group, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,kind,name FROM library_groups g WHERE ? OR g.origin='manual'
+ OR EXISTS(SELECT 1 FROM group_members m JOIN visible_works w ON w.id=m.book_id WHERE m.group_id=g.id)
+ ORDER BY kind,name`, admin)
 	if err != nil {
 		return nil, err
 	}
@@ -115,42 +120,74 @@ func (s *Store) GroupBooks(ctx context.Context, id string) ([]BookSummary, error
 	return out, s.withMeta(ctx, out)
 }
 
+// keepTagEdits runs before a tag is renamed or deleted. Automatic
+// collection finds tags by name, so the old name is suppressed on every
+// work that carries the tag, and the remaining memberships become manual.
+// Otherwise the next recalculation would move them back to the old name.
+func keepTagEdits(ctx context.Context, tx *sql.Tx, id string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO auto_tag_suppressions(work_id,name)
+ SELECT m.book_id, g.name FROM group_members m JOIN library_groups g ON g.id=m.group_id
+ WHERE m.group_id=? AND g.kind='tag' AND m.segment_id=''`, id); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE group_members SET origin='manual' WHERE group_id=?`, id)
+	return err
+}
+
 func (s *Store) SaveGroup(ctx context.Context, g Group) (Group, error) {
 	g.Name = strings.TrimSpace(g.Name)
 	if g.Name == "" || utf8.RuneCountInString(g.Name) > 200 {
 		return g, ErrGroup
 	}
-	var res sql.Result
-	var err error
-	if g.ID == "" {
-		if g.Kind != "tag" && g.Kind != "collection" {
-			return g, ErrGroup
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		var res sql.Result
+		var err error
+		if g.ID == "" {
+			if g.Kind != "tag" && g.Kind != "collection" {
+				return ErrGroup
+			}
+			g.ID = newSegmentID()
+			res, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO library_groups(id,kind,name) VALUES (?,?,?)", g.ID, g.Kind, g.Name)
+		} else {
+			var old string
+			if err := tx.QueryRowContext(ctx, "SELECT name FROM library_groups WHERE id=?", g.ID).Scan(&old); err != nil {
+				return errors.Join(err, ErrGroup)
+			}
+			if old != g.Name {
+				if err := keepTagEdits(ctx, tx, g.ID); err != nil {
+					return err
+				}
+			}
+			// A renamed tag is the administrator's from now on.
+			res, err = tx.ExecContext(ctx, "UPDATE OR IGNORE library_groups SET name=?, origin='manual' WHERE id=?", g.Name, g.ID)
 		}
-		g.ID = newSegmentID()
-		res, err = s.DB.ExecContext(ctx, "INSERT OR IGNORE INTO library_groups(id,kind,name) VALUES (?,?,?)", g.ID, g.Kind, g.Name)
-	} else {
-		res, err = s.DB.ExecContext(ctx, "UPDATE OR IGNORE library_groups SET name=? WHERE id=?", g.Name, g.ID)
-	}
-	if err != nil {
-		return g, err
-	}
-	n, err := res.RowsAffected()
-	if n == 0 {
-		return g, ErrGroup
-	}
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return errors.Join(err, ErrGroup)
+		}
+		return nil
+	})
 	return g, err
 }
 
+// DeleteGroup deletes a group and its memberships. A deleted tag is not
+// attached again to the works that had it.
 func (s *Store) DeleteGroup(ctx context.Context, id string) error {
-	res, err := s.DB.ExecContext(ctx, "DELETE FROM library_groups WHERE id=?", id)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
-	}
-	return err
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := keepTagEdits(ctx, tx, id); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, "DELETE FROM library_groups WHERE id=?", id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 func (s *Store) EditMember(ctx context.Context, id string, m MemberEdit) error {

@@ -92,7 +92,7 @@ func (s *Store) ListSeries(ctx context.Context) ([]SeriesSummary, error) {
 }
 
 const bookSummarySelect = `
-	SELECT b.id, b.title, s.id, s.title, b.page_count, p.page, p.completed, p.updated_at, EXISTS(SELECT 1 FROM visible_links WHERE source=b.id)
+	SELECT b.id, b.title, s.id, public_name(s.title), b.page_count, p.page, p.completed, p.updated_at, EXISTS(SELECT 1 FROM visible_links WHERE source=b.id)
 	FROM visible_books b JOIN visible_series s ON s.id = b.series_id
 	LEFT JOIN progress p ON p.book_id = b.id`
 
@@ -112,7 +112,7 @@ func scanBookSummary(sc interface{ Scan(...any) error }) (BookSummary, error) {
 
 func (s *Store) GetSeries(ctx context.Context, id string) (SeriesDetail, error) {
 	d := SeriesDetail{Books: []BookSummary{}}
-	err := s.DB.QueryRowContext(ctx, `SELECT id, title FROM visible_series WHERE id = ?`, id).Scan(&d.ID, &d.Title)
+	err := s.DB.QueryRowContext(ctx, `SELECT id, public_name(title) FROM visible_series WHERE id = ?`, id).Scan(&d.ID, &d.Title)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	} else if err != nil {

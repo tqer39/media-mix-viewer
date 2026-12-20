@@ -1,0 +1,240 @@
+package library
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
+	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
+)
+
+// Regression tests for the independent review of the metadata change. All
+// names are invented.
+
+func touch(t *testing.T, path string, d time.Duration) {
+	t.Helper()
+	at := time.Now().Add(d)
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func refresh(t *testing.T, s *Store) {
+	t.Helper()
+	if _, err := s.RefreshMetadata(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Dropping a published folder level hides its values before the refresh.
+func TestLayoutChangeHidesOldValuesAtOnce(t *testing.T) {
+	s, _ := metaSetup(t)
+	ctx := context.Background()
+	if p, _ := s.People(ctx, "author", "山田花子"); len(p) != 1 || p[0].Books != 3 {
+		t.Fatalf("published level: %+v", p)
+	}
+	s.Layouts, _ = metadata.ParseLayouts("")
+	if err := s.PrepareMetadata(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Before any refresh every automatic value is withheld; manual ones would stay.
+	if p, _ := s.People(ctx, "author", "山田花子"); len(p) != 0 {
+		t.Fatalf("old layout still visible: %+v", p)
+	}
+	if m := bookByPath(t, s, "商業/山田花子/星の庭/第1巻.cbz").Meta; len(m.Authors) != 0 || m.Title != "第1巻" {
+		t.Fatalf("book: %+v", m)
+	}
+	refresh(t, s)
+	if p, _ := s.People(ctx, "author", "山田花子"); len(p) != 1 || p[0].Books != 1 {
+		t.Fatalf("after refresh: %+v", p)
+	}
+}
+
+func groupID(t *testing.T, s *Store, name string) string {
+	t.Helper()
+	groups, err := s.Groups(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range groups {
+		if g.Name == name {
+			return g.ID
+		}
+	}
+	return ""
+}
+
+// Renaming or deleting an automatic tag survives a rescan of a changed file.
+func TestRenamedAndDeletedTagsStay(t *testing.T) {
+	s, root := metaSetup(t)
+	ctx := context.Background()
+	id := ID("book", RootLibrary, doujin)
+	if _, err := s.SaveGroup(ctx, Group{ID: groupID(t, s, "DL版"), Name: "ダウンロード版"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteGroup(ctx, groupID(t, s, "架空イベント5")); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, filepath.Join(root, filepath.FromSlash(doujin)), time.Hour)
+	if res := scan(t, s); res.Updated != 1 {
+		t.Fatal(res)
+	}
+	refresh(t, s)
+	tags := tagsOf(t, s, id)
+	if _, ok := tags["ダウンロード版"]; !ok || tags["ダウンロード版"] {
+		t.Fatalf("renamed tag lost or still automatic: %v", tags)
+	}
+	if _, ok := tags["DL版"]; ok {
+		t.Fatalf("old name came back: %v", tags)
+	}
+	if _, ok := tags["架空イベント5"]; ok || groupID(t, s, "架空イベント5") != "" {
+		t.Fatalf("deleted tag came back: %v", tags)
+	}
+}
+
+// Renaming a file keeps the administrator's corrections.
+func TestRenamedFileKeepsCorrections(t *testing.T) {
+	s, root := metaSetup(t)
+	ctx := context.Background()
+	old := ID("book", RootLibrary, doujin)
+	title := "直した題"
+	if _, err := s.EditMetadata(ctx, old, MetaEdit{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EditMember(ctx, groupID(t, s, "DL版"), MemberEdit{Action: "remove", BookID: old}); err != nil {
+		t.Fatal(err)
+	}
+	renamed := "同人/(架空イベント5) [架空サークル (山田花子、鈴木一郎)] 夜の庭 改 [DL版].cbz"
+	if err := os.Rename(filepath.Join(root, filepath.FromSlash(doujin)), filepath.Join(root, filepath.FromSlash(renamed))); err != nil {
+		t.Fatal(err)
+	}
+	if res := scan(t, s); res.Added != 1 || res.Removed != 1 {
+		t.Fatal(res)
+	}
+	refresh(t, s)
+	m := bookByPath(t, s, renamed).Meta
+	if m.Title != title || m.TitleSource != metadata.Manual {
+		t.Fatalf("correction lost: %+v", m)
+	}
+	if tags := tagsOf(t, s, ID("book", RootLibrary, renamed)); slices.Contains(keys(tags), "DL版") {
+		t.Fatalf("removed tag came back: %v", tags)
+	}
+}
+
+func keys(m map[string]bool) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+// Authors set by hand on a series lead to its books.
+func TestSeriesCorrectionsReachBooks(t *testing.T) {
+	s, _ := metaSetup(t)
+	ctx := context.Background()
+	series := ID("series", RootLibrary, "商業/山田花子/星の庭")
+	authors := []string{"手直しだけの作者"}
+	if _, err := s.EditMetadata(ctx, series, MetaEdit{Authors: &authors}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []Filter{{Author: authors[0]}, {Q: "手直しだけ"}, {Q: "手直しだけ", Target: "author"}} {
+		if books, err := s.SearchBooks(ctx, f); err != nil || len(books) != 2 {
+			t.Fatalf("%+v: %d %v", f, len(books), err)
+		}
+	}
+	if p, _ := s.People(ctx, "author", authors[0]); len(p) != 1 || p[0].Books != 2 {
+		t.Fatalf("people: %+v", p)
+	}
+	// Automatic series people come from the books and do not spread to siblings.
+	if books, _ := s.SearchBooks(ctx, Filter{Author: "佐藤次郎"}); len(books) != 1 {
+		t.Fatalf("sibling matched: %d", len(books))
+	}
+}
+
+// Every key follows the direction and ties end with the ID.
+func TestSortDirectionAndTies(t *testing.T) {
+	s, root := metaSetup(t)
+	ctx := context.Background()
+	testcbz.Write(t, filepath.Join(root, "a", "同名.cbz"), testcbz.Mixed()[:1])
+	testcbz.Write(t, filepath.Join(root, "b", "同名.cbz"), testcbz.Mixed()[:1])
+	scan(t, s)
+	refresh(t, s)
+	asc, _ := s.SearchBooks(ctx, Filter{Sort: "path"})
+	desc, _ := s.SearchBooks(ctx, Filter{Sort: "path", Desc: true})
+	if len(asc) != len(desc) {
+		t.Fatal(len(asc), len(desc))
+	}
+	for i := range asc {
+		if asc[i].ID != desc[len(desc)-1-i].ID {
+			t.Fatalf("descending is not the reverse at %d", i)
+		}
+	}
+	same, _ := s.SearchBooks(ctx, Filter{Q: "同名"})
+	again, _ := s.SearchBooks(ctx, Filter{Q: "同名"})
+	if len(same) != 2 || same[0].ID != again[0].ID || same[0].SeriesTitle != "a" {
+		t.Fatalf("ties: %+v", same)
+	}
+}
+
+// Opening a database whose earlier migration stopped half way completes it.
+func TestInterruptedMetaMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE library_groups (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, UNIQUE(kind,name));
+CREATE TABLE group_members (group_id TEXT NOT NULL, book_id TEXT NOT NULL, segment_id TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0,
+ origin TEXT NOT NULL DEFAULT 'manual', PRIMARY KEY(group_id,book_id,segment_id));`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		db, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if has, err := hasColumn(db, "library_groups", "origin"); err != nil || !has {
+			t.Fatal(has, err)
+		}
+		db.Close()
+	}
+}
+
+// Edits during a refresh and a scan are neither lost nor block each other.
+func TestConcurrentEditsAndRefresh(t *testing.T) {
+	s, _ := metaSetup(t)
+	ctx := context.Background()
+	id := ID("book", RootLibrary, doujin)
+	s.Layouts, _ = metadata.ParseLayouts("")
+	var wg sync.WaitGroup
+	errs := make(chan error, 3)
+	wg.Add(3)
+	go func() { defer wg.Done(); _, err := s.RefreshMetadata(ctx); errs <- err }()
+	go func() { defer wg.Done(); _, err := Scan(ctx, s.DB, s.Root, quiet); errs <- err }()
+	go func() {
+		defer wg.Done()
+		title := "同時に直した題"
+		_, err := s.EditMetadata(ctx, id, MetaEdit{Title: &title})
+		errs <- err
+	}()
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	refresh(t, s)
+	if m := bookByPath(t, s, doujin).Meta; m.Title != "同時に直した題" {
+		t.Fatalf("edit lost: %+v", m)
+	}
+}

@@ -960,7 +960,9 @@ components:
     Sort:
       name: sort
       in: query
-      description: Works without an author or circle come last when sorting by it.
+      description: |
+        Works without an author or circle come last when sorting by it. path sorts by the
+        folder's own name and file name. Every key follows order; ties end with the ID.
       schema: { type: string, enum: [title, author, circle, path], default: title }
     Order:
       name: order
@@ -1328,11 +1330,12 @@ components:
       properties:
         mountName:
           type: string
+          description: Display name of the mount, for administrators only
         id:
           type: string
         title:
           type: string
-          description: Folder name relative to the library root
+          description: The folder's own name; parent folders and mounts are never shown
         bookCount:
           type: integer
         coverBookId:
@@ -1354,6 +1357,7 @@ components:
           type: string
         seriesTitle:
           type: string
+          description: The series folder's own name
         pageCount:
           type: integer
         progress:
@@ -1447,6 +1451,7 @@ components:
           type: string
         seriesTitle:
           type: string
+          description: The series folder's own name
         pageCount:
           type: integer
         pages:
