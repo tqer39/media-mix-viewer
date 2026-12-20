@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
 	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 )
 
@@ -355,5 +356,62 @@ func TestSuggestionMergeOrigins(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestSuggestionAutoReturnsAfterMerge(t *testing.T) {
+	for _, origin := range []string{"auto", "manual"} {
+		t.Run(origin, func(t *testing.T) {
+			s, ids := suggestSetup(t)
+			ctx := context.Background()
+			work, a, b := ids["a3"], ids["夏"], ids["海辺"]
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			recalc := func(tags ...metadata.TagValue) {
+				t.Helper()
+				must(s.inTx(ctx, func(tx *sql.Tx) error { return applyAutoTags(ctx, tx, work, tags) }))
+			}
+			check := func(want string) {
+				t.Helper()
+				var got string
+				must(s.DB.QueryRow("SELECT origin FROM group_members WHERE book_id=? AND group_id=?", work, b).Scan(&got))
+				if got != want {
+					t.Fatalf("got %s, want %s", got, want)
+				}
+			}
+			tag := metadata.TagValue{Name: "海辺", Kind: "content"}
+			if origin == "manual" {
+				must(s.EditMember(ctx, b, MemberEdit{Action: "add", BookID: work}))
+			}
+			recalc(tag)
+			action := SuggestionAction{Key: "g:" + a}
+			must(s.AcceptSuggestions(ctx, work, []SuggestionAction{action}))
+			must(s.MergeTags(ctx, a, b))
+			check(origin)
+			for range 2 {
+				recalc()
+				if origin == "auto" {
+					check("suggestion")
+				} else {
+					check("manual")
+				}
+				recalc(tag)
+				recalc(tag)
+				check(origin)
+			}
+			must(s.UndoSuggestion(ctx, work, action))
+			check(origin)
+			recalc(tag)
+			check(origin)
+			got, err := s.SuggestTags(ctx, work, "")
+			must(err)
+			if len(got.Accepted) != 0 {
+				t.Fatal("undo left an acceptance")
+			}
+		})
 	}
 }

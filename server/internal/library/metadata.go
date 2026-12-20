@@ -229,7 +229,7 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO group_members(group_id,book_id,segment_id,position,origin)
  SELECT ?1,?2,'',COALESCE(MAX(position),0)+1,'auto' FROM group_members WHERE group_id=?1
- ON CONFLICT(group_id,book_id,segment_id) DO NOTHING`, group, id); err != nil {
+ ON CONFLICT(group_id,book_id,segment_id) DO UPDATE SET origin='auto' WHERE group_members.origin='suggestion'`, group, id); err != nil {
 			return err
 		}
 		keep = append(keep, group)
