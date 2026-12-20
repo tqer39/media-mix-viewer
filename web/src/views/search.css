@@ -1,6 +1,14 @@
 /* Search bar, filter chips, bylines and the work information editor. */
 .filter-bar {
-  margin: 0.5rem 0 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 0.3rem 0;
+}
+.filter-bar > .chips {
+  flex-basis: 100%;
+  margin: 0;
 }
 .filter-bar .line,
 .meta-form .chips {
@@ -8,11 +16,25 @@
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
-  margin: 0.4rem 0;
+  margin: 0;
 }
 .filter-bar .line input[type="search"] {
-  flex: 1 1 12rem;
+  flex: 1 1 5rem;
+  min-width: 0;
   width: auto;
+}
+.filter-bar .line:first-child {
+  flex: 1 1 23rem;
+  min-width: 0;
+}
+@media (max-width: 480px) {
+  .filter-bar .line {
+    gap: 0.3rem;
+  }
+  .filter-bar .line .button {
+    font-size: 0.83rem;
+    padding-inline: 0.4rem;
+  }
 }
 .filter-bar select,
 .meta-form select {

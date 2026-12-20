@@ -80,10 +80,19 @@ it("puts both reading buttons at the top of a book in progress", async () => {
 
 it("shows what to continue as a card with its page and a button", async () => {
   serve((url) =>
-    url.includes("/continue") ? [{ book: book("2", reading), progress: reading }] : [],
+    url.includes("/continue")
+      ? [{ book: book("2", reading), progress: reading }]
+      : url.includes("/series?")
+        ? [{ id: "s", title: "Series", bookCount: 2, coverBookId: "1" }]
+        : [],
   );
   render(<Home />, root);
   await vi.waitFor(() => expect(root.querySelector(".resume")).toBeTruthy());
+  await vi.waitFor(() =>
+    expect(root.querySelector(".grid progress")?.getAttribute("value")).toBe("4"),
+  );
+  expect(root.querySelector(".grid .cover-details")?.textContent).toContain("Vol 2");
+  expect(root.querySelector(".resume-cover progress")?.getAttribute("value")).toBe("4");
   expect(root.querySelector(".resume")?.textContent).toContain("4 / 10 ページ");
   expect(root.querySelector(".resume .button")?.getAttribute("href")).toBe("#/s/self/read/2");
 });
@@ -101,7 +110,8 @@ it("shows a saved page past the end as the last page, as the reader opens it", a
   render(<Series serverId="self" seriesId="s" />, root);
   await vi.waitFor(() => expect(root.querySelector(".read-actions a")).toBeTruthy());
   expect(root.querySelector(".read-actions a")?.textContent).toContain("（5 ページ）");
-  expect(root.querySelector(".card-sub")?.textContent).toContain("5/5");
+  expect(root.querySelector(".card progress")?.getAttribute("value")).toBe("5");
+  expect(root.querySelector(".cover-details")?.textContent).toContain("5/5");
   render(null, root);
   render(<Book serverId="self" bookId="1" />, root);
   await vi.waitFor(() => expect(root.querySelector(".read-actions a")).toBeTruthy());

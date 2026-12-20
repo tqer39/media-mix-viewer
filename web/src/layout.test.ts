@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 it("stores the width and card size on the device and applies them", () => {
-  expect(readLayout()).toEqual({ width: "standard", card: "medium" });
+  expect(readLayout()).toEqual({ width: "full", card: "medium" });
   saveLayout({ width: "full", card: "small" });
   expect(readLayout()).toEqual({ width: "full", card: "small" });
   expect(document.documentElement.dataset.listWidth).toBe("full");
@@ -17,7 +17,7 @@ it("stores the width and card size on the device and applies them", () => {
 
 it("falls back for unknown values and keeps working when storage fails", () => {
   localStorage.setItem("mmv.listLayout", JSON.stringify({ width: "huge", card: "large" }));
-  expect(readLayout()).toEqual({ width: "standard", card: "large" });
+  expect(readLayout()).toEqual({ width: "full", card: "large" });
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
     throw new DOMException("full", "QuotaExceededError");
   });

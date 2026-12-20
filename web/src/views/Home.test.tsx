@@ -515,3 +515,18 @@ it("pages server candidates and restores multiple pressed filters on back", asyn
   await vi.waitFor(() => expect(pressed()).toHaveLength(1));
   expect(location.hash).not.toContain("genre.1");
 });
+
+it("toggles cover details independently of the navigation link", async () => {
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(cards()).toHaveLength(48));
+  const tile = cards()[0];
+  if (!tile) throw new Error("missing tile");
+  const info = tile.querySelector("button");
+  if (!info) throw new Error("missing details button");
+  expect(info.getAttribute("aria-label")).toContain("Series 0");
+  expect(tile.querySelector("a")?.contains(info)).toBe(false);
+  info.click();
+  await vi.waitFor(() => expect(info.getAttribute("aria-expanded")).toBe("true"));
+  info.click();
+  await vi.waitFor(() => expect(info.getAttribute("aria-expanded")).toBe("false"));
+});

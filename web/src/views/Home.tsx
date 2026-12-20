@@ -16,6 +16,7 @@ import { localProgress, newestProgress, startPage } from "../progress";
 import { href, parseRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { Connect } from "./Connect";
+import { CoverCard, PageProgress } from "./CoverCard";
 import { LinkMark, LoadFailure, Thumb, useAsync } from "./common";
 import { EmptyLibrary } from "./Empty";
 import { Groups } from "./Groups";
@@ -62,7 +63,13 @@ function go(change: (params: ListParams) => ListParams, replace = false) {
   else location.hash = url;
 }
 
+function readingPages(book: BookSummary, progress = book.progress, volume?: string) {
+  if (!progress || progress.completed) return undefined;
+  return { at: startPage(progress, book.pageCount) + 1, total: book.pageCount, volume };
+}
+
 function ServerSeries(props: {
+  continuing?: ContinueEntry[];
   server: ServerConfig;
   servers: ServerConfig[];
   /** Also reloads what else failed with this list, such as the continue shelf. */
@@ -74,6 +81,13 @@ function ServerSeries(props: {
   onSettled: (id: string, listKey: string) => void;
 }) {
   const { server, servers, params } = props;
+  // The shelf is newest first. Only index its already loaded entries.
+  const latest = new Map<string, ContinueItem>();
+  for (const entry of props.continuing ?? []) {
+    const { item } = entry;
+    if (entry.server.id === server.id && !latest.has(item.book.seriesId))
+      latest.set(item.book.seriesId, item);
+  }
   const [attempt, retry] = useState(0);
   const client = clientFor(server);
   const { size, page, group } = listState(params, server.id);
@@ -186,12 +200,19 @@ function ServerSeries(props: {
                 onScanned={() => retry((n) => n + 1)}
               />
             ))}
-          {data && total > 0 && pager("ページ（上）", false)}
+          {data && total > size && pager("ページ（上）", false)}
           <ul class="grid" aria-busy={state.loading}>
             {books?.items.map((b) => (
               <li key={b.id}>
-                <a href={href({ name: "book", serverId: server.id, bookId: b.id })} class="card">
-                  <Thumb client={client} serverId={server.id} bookId={b.id} alt="" />
+                <CoverCard
+                  href={href({ name: "book", serverId: server.id, bookId: b.id })}
+                  title={b.meta?.title ?? b.title}
+                  progress={readingPages(
+                    b,
+                    newestProgress(b.progress, localProgress(server, b.id)),
+                  )}
+                  cover={<Thumb client={client} serverId={server.id} bookId={b.id} alt="" />}
+                >
                   <span class="card-title">
                     {b.meta?.title ?? b.title}
                     {b.linked && <LinkMark />}
@@ -199,26 +220,39 @@ function ServerSeries(props: {
                   <span class="card-sub">
                     <Byline meta={b.meta} limit={2} link={false} />
                   </span>
-                </a>
+                </CoverCard>
               </li>
             ))}
-            {state.data?.page?.items.map((s) => (
-              <li key={s.id}>
-                <a
-                  href={href({ name: "series", serverId: server.id, seriesId: s.id })}
-                  class="card"
-                >
-                  <Thumb client={client} serverId={server.id} bookId={s.coverBookId} alt="" />
-                  <span class="card-title">{s.meta?.title ?? s.title}</span>
-                  <span class="card-sub">
-                    <Byline meta={s.meta} limit={2} link={false} />
-                    {s.meta && s.meta.authors.length + s.meta.circles.length > 0 && " · "}
-                    {s.mountName && `${s.mountName} · `}
-                    {s.bookCount} 冊
-                  </span>
-                </a>
-              </li>
-            ))}
+            {state.data?.page?.items.map((s) => {
+              const recent = latest.get(s.id);
+              return (
+                <li key={s.id}>
+                  <CoverCard
+                    href={href({ name: "series", serverId: server.id, seriesId: s.id })}
+                    title={s.meta?.title ?? s.title}
+                    progress={
+                      recent &&
+                      readingPages(
+                        recent.book,
+                        recent.progress,
+                        recent.book.meta?.title ?? recent.book.title,
+                      )
+                    }
+                    cover={
+                      <Thumb client={client} serverId={server.id} bookId={s.coverBookId} alt="" />
+                    }
+                  >
+                    <span class="card-title">{s.meta?.title ?? s.title}</span>
+                    <span class="card-sub">
+                      <Byline meta={s.meta} limit={2} link={false} />
+                      {s.meta && s.meta.authors.length + s.meta.circles.length > 0 && " · "}
+                      {s.mountName && `${s.mountName} · `}
+                      {s.bookCount} 冊
+                    </span>
+                  </CoverCard>
+                </li>
+              );
+            })}
           </ul>
           {data && total > size && pager("ページ（下）", true)}
         </>
@@ -322,6 +356,7 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                       bookId={item.book.id}
                       alt=""
                     />
+                    <PageProgress at={at} total={item.book.pageCount} />
                   </div>
                   <div class="resume-body">
                     <a
@@ -335,11 +370,6 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                       {item.book.linked && <LinkMark />}
                       {servers.length > 1 && ` · ${server.name}`}
                     </span>
-                    <progress
-                      max={Math.max(1, item.book.pageCount)}
-                      value={at}
-                      aria-label={`${item.book.pageCount} ページ中 ${at} ページ`}
-                    />
                     <span class="card-sub">
                       {at} / {item.book.pageCount} ページ
                     </span>
@@ -363,6 +393,7 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
       <FacetBrowser servers={servers.filter((s) => !refused.has(s.id))} params={params} />
       {servers.map((s) => (
         <ServerSeries
+          continuing={cont.data}
           key={s.id}
           server={s}
           servers={servers}
