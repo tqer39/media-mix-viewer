@@ -665,7 +665,7 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
  UNION SELECT work_id, name, role FROM tag_field_fallback JOIN requested USING(work_id) WHERE role='publisher'
  UNION SELECT requested.work_id, COALESCE(NULLIF(json_extract(comicinfo,'$.series'),''),fallback.name), 'series'
  FROM requested LEFT JOIN tag_field_fallback fallback ON fallback.work_id=requested.work_id
- AND fallback.role='series' AND fallback.source='comicinfo'
+ AND fallback.role='series' AND fallback.source IN ('comicinfo','proposal')
  WHERE COALESCE(NULLIF(json_extract(comicinfo,'$.series'),''),fallback.name) IS NOT NULL AND NOT EXISTS (
  SELECT 1 FROM books b JOIN series s ON b.series_id=s.id LEFT JOIN work_meta sm ON sm.work_id=s.id
  WHERE b.id=requested.work_id AND COALESCE(NULLIF(sm.manual_title,''),NULLIF(sm.auto_title,''),public_name(s.title)) NOT IN ('','/'))

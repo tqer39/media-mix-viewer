@@ -225,6 +225,8 @@ it("shows each book's own information after a correction elsewhere", async () =>
   });
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/api/v1/scan")) return Response.json({ admin: true });
+    if (url.endsWith("/metadata-proposals"))
+      return Response.json({ items: [], held: [], missing: [], version: "sample" });
     if (url.includes("/suggestions")) return Response.json({ open: [], accepted: [], hidden: [] });
     if (url.includes("/admin/works/a/metadata"))
       return Response.json({ ...meta, title: "直したA", overrides: ["title"] });

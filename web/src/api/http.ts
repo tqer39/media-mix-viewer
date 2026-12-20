@@ -59,7 +59,11 @@ export class HttpClient implements ApiClient {
     lifetime.throwIfAborted();
     const signal = init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime;
     let destination = this.baseUrl.replace(/\/$/, "") + url + query;
-    if (path.startsWith("/api/v1/admin/") || path === "/api/v1/works/{workId}/links/{targetId}") {
+    if (
+      path.startsWith("/api/v1/admin/") ||
+      path.endsWith("/metadata-grant") ||
+      path === "/api/v1/works/{workId}/links/{targetId}"
+    ) {
       const endpoint = new URL(destination, document.baseURI);
       const loopback =
         ["localhost", "[::1]"].includes(endpoint.hostname) ||
@@ -261,6 +265,48 @@ export class HttpClient implements ApiClient {
       },
     );
     return res.json();
+  }
+  reviewMetadata(workId: string) {
+    return this.json<components["schemas"]["MetadataReview"]>(
+      "/api/v1/admin/works/{workId}/metadata-proposals",
+      { workId },
+    );
+  }
+  async grantMetadata(
+    workId: string,
+    scope: components["schemas"]["MetadataScope"],
+  ): Promise<components["schemas"]["MetadataToken"]> {
+    const res = await this.request(
+      "/api/v1/works/{workId}/metadata-grant",
+      { workId },
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(scope),
+      },
+    );
+    return res.json();
+  }
+  async revokeMetadata(workId: string) {
+    await this.request("/api/v1/works/{workId}/metadata-grant", { workId }, { method: "DELETE" });
+  }
+  async decideMetadata(
+    workId: string,
+    id: string,
+    accept: boolean,
+    decision: components["schemas"]["MetadataDecision"],
+  ) {
+    await this.request(
+      accept
+        ? "/api/v1/admin/works/{workId}/metadata-proposals/{id}/accept"
+        : "/api/v1/admin/works/{workId}/metadata-proposals/{id}/reject",
+      { workId, id },
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(decision),
+      },
+    );
   }
   comicInfoJob() {
     return this.json<ComicInfoJob>("/api/v1/admin/metadata/comicinfo");

@@ -27,6 +27,12 @@ func syncFacets(ctx context.Context, tx *sql.Tx, work string) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM work_facets WHERE work_id=? AND role!='original'", work); err != nil {
 		return err
 	}
+	// Restore the reviewed value before reading the replacement ComicInfo.
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_facets(work_id,role,name,position)
+ SELECT work_id,field,value,0 FROM metadata_proposals WHERE work_id=? AND status='accepted'
+ AND field IN ('genre','character')`, work); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, query+" AND w.work_id=?", work)
 	return err
 }

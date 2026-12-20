@@ -25,6 +25,127 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /api/v1/works/{workId}/metadata-grant:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    post:
+      operationId: grantMetadata
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MetadataScope' }
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetadataToken' }
+        "400": { description: Invalid input }
+        "401": { description: Missing credentials }
+        "403": { description: Wrong scope or expired grant }
+        "404": { description: Work unavailable }
+        "409": { description: Duplicate or stale state }
+        "429": { description: Grant exhausted }
+    delete:
+      operationId: revokeMetadata
+      responses:
+        "204": { description: Completed }
+        "400": { description: Invalid input }
+        "401": { description: Missing credentials }
+        "403": { description: Wrong scope or expired grant }
+        "404": { description: Work unavailable }
+        "409": { description: Duplicate or stale state }
+        "429": { description: Grant exhausted }
+  /api/v1/works/{workId}/metadata-agent:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: readMetadataScope
+      security: [{ metadataGrant: [] }]
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetadataScope' }
+        "400": { description: Invalid input }
+        "401": { description: Missing credentials }
+        "403": { description: Wrong scope or expired grant }
+        "404": { description: Work unavailable }
+        "409": { description: Duplicate or stale state }
+        "429": { description: Grant exhausted }
+    post:
+      operationId: submitMetadataProposal
+      security: [{ metadataGrant: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MetadataSubmission' }
+      responses:
+        "204": { description: Completed }
+        "400": { description: Invalid input }
+        "401": { description: Missing credentials }
+        "403": { description: Wrong scope or expired grant }
+        "404": { description: Work unavailable }
+        "409": { description: Duplicate or stale state }
+        "429": { description: Grant exhausted }
+  /api/v1/admin/works/{workId}/metadata-proposals:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: reviewMetadataProposals
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetadataReview' }
+        "400": { description: Invalid input }
+        "401": { description: Missing credentials }
+        "403": { description: Wrong scope or expired grant }
+        "404": { description: Work unavailable }
+        "409": { description: Duplicate or stale state }
+        "429": { description: Grant exhausted }
+  /api/v1/admin/works/{workId}/metadata-proposals/{id}/accept:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+      - { in: path, name: id, required: true, schema: { type: string } }
+    post:
+      operationId: acceptMetadataProposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MetadataDecision' }
+      responses:
+        "204": { description: Completed }
+        "400": { description: Invalid input }
+        "401": { description: Missing credentials }
+        "403": { description: Wrong scope or expired grant }
+        "404": { description: Work unavailable }
+        "409": { description: Duplicate or stale state }
+        "429": { description: Grant exhausted }
+  /api/v1/admin/works/{workId}/metadata-proposals/{id}/reject:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+      - { in: path, name: id, required: true, schema: { type: string } }
+    post:
+      operationId: rejectMetadataProposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MetadataDecision' }
+      responses:
+        "204": { description: Completed }
+        "400": { description: Invalid input }
+        "401": { description: Missing credentials }
+        "403": { description: Wrong scope or expired grant }
+        "404": { description: Work unavailable }
+        "409": { description: Duplicate or stale state }
+        "429": { description: Grant exhausted }
   /api/v1/admin/works/{workId}/sources:
     parameters:
       - { in: path, name: workId, required: true, schema: { type: string } }
@@ -1372,6 +1493,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
 components:
   securitySchemes:
+    metadataGrant:
+      type: http
+      scheme: bearer
+      description: Single-book metadata proposals only, expires after 15 minutes.
     bearerAuth:
       type: http
       scheme: bearer
@@ -1570,6 +1695,66 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    MetadataScope:
+      type: object
+      required: [terms, fields, version]
+      properties:
+        terms: { type: array, items: { type: string }, minItems: 1, maxItems: 5 }
+        fields: { type: array, items: { $ref: '#/components/schemas/MetadataField' } }
+        version: { type: string }
+    MetadataField:
+      type: string
+      enum: [author, circle, series, publisher, genre, character, fanza, content]
+    MetadataToken:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+    MetadataDecision:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string }
+        groupId: { type: string }
+    MetadataEvidence:
+      type: object
+      required: [field, value, url, reason, observedAt]
+      properties:
+        field: { $ref: '#/components/schemas/MetadataField' }
+        value: { type: string }
+        url: { type: string, format: uri }
+        reason: { type: string }
+        observedAt: { type: string, format: date-time }
+    MetadataSubmission:
+      allOf:
+        - $ref: '#/components/schemas/MetadataEvidence'
+        - type: object
+          required: [version]
+          properties:
+            version: { type: string }
+    MetadataProposal:
+      allOf:
+        - $ref: '#/components/schemas/MetadataEvidence'
+        - type: object
+          required: [id, source]
+          properties:
+            id: { type: string }
+            source: { type: string, enum: [agent] }
+    MetadataReview:
+      type: object
+      required: [version, missing, held, items]
+      properties:
+        version: { type: string }
+        missing: { type: array, items: { $ref: '#/components/schemas/MetadataField' } }
+        items: { type: array, items: { $ref: '#/components/schemas/MetadataProposal' } }
+        held:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
     MetaSource:
       type: string
       enum: [manual, comicinfo, filename, folder, path]

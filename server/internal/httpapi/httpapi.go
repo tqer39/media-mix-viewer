@@ -35,11 +35,12 @@ type Server struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
-	pageGate  sync.RWMutex
-	chapters  chapterState
-	uploads   uploadState
-	scan      scanState
-	comicInfo comicInfoState
+	pageGate       sync.RWMutex
+	chapters       chapterState
+	metadataGrants metadataGrants
+	uploads        uploadState
+	scan           scanState
+	comicInfo      comicInfoState
 }
 
 // Scan rescans the library unless a scan is already running. It blocks.
@@ -107,6 +108,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.pageWrite(s.putSettings))
 	s.groupRoutes(api)
 	s.metadataRoutes(api)
+	s.proposalRoutes(api, mux)
 	s.suggestionRoutes(api)
 	s.linkRoutes(api)
 	s.playbackRoutes(api, mux)
