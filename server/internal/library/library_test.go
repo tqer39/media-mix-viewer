@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -166,5 +167,45 @@ func TestRemovedBooksAndKeptProgress(t *testing.T) {
 	b, err := s.GetBook(ctx, loose)
 	if err != nil || b.Progress == nil {
 		t.Fatalf("book back with progress: %v %+v", err, b)
+	}
+}
+
+func TestSeriesReadingBeyondContinueLimit(t *testing.T) {
+	s, root := setup(t)
+	ctx := context.Background()
+	if err := os.Remove(filepath.Join(root, "loose.cbz")); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 21; i++ {
+		testcbz.Write(t, filepath.Join(root, fmt.Sprintf("Demo%02d", i), "vol.cbz"), testcbz.Mixed()[:2])
+	}
+	scan(t, s)
+	page, _, err := s.ListSeries(ctx, Window{Limit: 21})
+	if err != nil || len(page) != 21 {
+		t.Fatalf("page: %v %d", err, len(page))
+	}
+	for i, x := range page {
+		if err := s.SaveProgress(ctx, x.CoverBookID, 1, false, time.Unix(int64(i), 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shelf, err := s.ListContinue(ctx, 20)
+	if err != nil || len(shelf) != 20 || shelf[19].Book.ID != page[1].CoverBookID {
+		t.Fatalf("shelf: %v %d", err, len(shelf))
+	}
+	first, _, err := s.ListSeries(ctx, Window{Limit: 1})
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first: %v", err)
+	}
+	got := first[0].Reading
+	if got == nil || got.ID != page[0].CoverBookID || got.Progress.Page != 1 || got.PageCount != 2 {
+		t.Fatalf("reading: %+v", got)
+	}
+	if err := s.SaveProgress(ctx, got.ID, 1, true, time.Unix(25, 0)); err != nil {
+		t.Fatal(err)
+	}
+	first, _, err = s.ListSeries(ctx, Window{Limit: 1})
+	if err != nil || len(first) != 1 || first[0].Reading != nil {
+		t.Fatalf("completed: %v %+v", err, first)
 	}
 }

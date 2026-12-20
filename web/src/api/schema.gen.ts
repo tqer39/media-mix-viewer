@@ -1244,7 +1244,15 @@ export interface components {
        */
       freeBytes: number | null;
     };
+    /** @description Most recently read unfinished visible volume in this series, independent of the continue shelf limit. */
+    SeriesReading: {
+      id: string;
+      title: string;
+      pageCount: number;
+      progress: components["schemas"]["Progress"];
+    };
     SeriesSummary: {
+      reading?: components["schemas"]["SeriesReading"];
       /** @description Display name of the mount, for administrators only */
       mountName?: string;
       id: string;

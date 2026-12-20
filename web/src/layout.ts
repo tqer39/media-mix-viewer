@@ -21,7 +21,7 @@ export interface Layout {
 }
 
 const KEY = "listLayout";
-const DEFAULT: Layout = { width: "standard", card: "medium" };
+const DEFAULT: Layout = { width: "full", card: "medium" };
 
 export function readLayout(): Layout {
   const stored = readPreference<Partial<Layout> | null>(KEY, null);

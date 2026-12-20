@@ -171,11 +171,20 @@ export class MockClient implements ApiClient {
       .filter((s) => s.title.toLowerCase().includes(q))
       .map((s) => {
         const books = this.lib.books.filter((b) => b.seriesId === s.id);
+        const reading = books
+          .flatMap((b) => {
+            const progress = this.progress.get(b.id);
+            return progress && !progress.completed
+              ? [{ id: b.id, title: b.title, pageCount: b.pages.length, progress }]
+              : [];
+          })
+          .sort((a, b) => b.progress.updatedAt.localeCompare(a.progress.updatedAt))[0];
         return {
           id: s.id,
           title: s.title,
           bookCount: books.length,
           coverBookId: books[0]?.id ?? "",
+          reading,
         };
       });
     return pageOf(all, null, window);

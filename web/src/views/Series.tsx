@@ -7,6 +7,7 @@ import { nextToRead, readingState, stateLabel } from "../reading";
 import { href } from "../router";
 import { clientFor, endpointTagOf, findServer } from "../servers";
 import { useShortcut } from "../shortcuts";
+import { CoverCard } from "./CoverCard";
 import { ErrorNote, LinkMark, Thumb } from "./common";
 import { MetaEditor } from "./MetaPanel";
 import { useLinkData, useLinkRevision } from "./pairs";
@@ -100,19 +101,29 @@ export function Series(props: { serverId: string; seriesId: string }) {
               const kind = readingState(p);
               return (
                 <li key={b.id}>
-                  <a href={href({ name: "book", serverId: server.id, bookId: b.id })} class="card">
-                    <Thumb client={clientFor(server)} serverId={server.id} bookId={b.id} alt="" />
+                  <CoverCard
+                    href={href({ name: "book", serverId: server.id, bookId: b.id })}
+                    title={b.meta?.title ?? b.title}
+                    meta={b.meta}
+                    series={b.seriesTitle}
+                    cover={
+                      <Thumb client={clientFor(server)} serverId={server.id} bookId={b.id} alt="" />
+                    }
+                    progress={
+                      kind === "reading" && p
+                        ? { at: startPage(p, b.pageCount) + 1, total: b.pageCount }
+                        : undefined
+                    }
+                  >
                     <span class="card-title">
                       {b.meta?.title ?? b.title}
                       {b.linked && <LinkMark />}
                     </span>
                     <span class="card-sub">
                       <span class={`state state-${kind}`}>{stateLabel[kind]}</span>{" "}
-                      {kind === "reading" && p
-                        ? `${startPage(p, b.pageCount) + 1}/${b.pageCount}`
-                        : `${b.pageCount} ページ`}
+                      {kind !== "reading" && `${b.pageCount} ページ`}
                     </span>
-                  </a>
+                  </CoverCard>
                 </li>
               );
             })}

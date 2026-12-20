@@ -75,26 +75,25 @@ h2 {
   display: grid;
   gap: 0.8rem;
 }
+.list-page:has(.grid) {
+  padding: 0.25rem max(0.5rem, env(safe-area-inset-right)) 1rem
+    max(0.5rem, env(safe-area-inset-left));
+}
+:where(.list-page:has(.grid)) h2 {
+  margin: 0.4rem 0;
+}
 .grid {
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 130px), 1fr));
+  gap: 0;
+  grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(var(--card-min, 130px), var(--card-limit, 33.333%)), 1fr)
+    );
 }
 .row {
   grid-auto-flow: column;
   grid-auto-columns: 130px;
   overflow-x: auto;
   padding-bottom: 0.5rem;
-}
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  color: var(--fg);
-}
-.card-title {
-  font-size: 0.9rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .card-sub {
   font-size: 0.75rem;
@@ -107,6 +106,105 @@ h2 {
   background: var(--card);
   border-radius: 4px;
   display: block;
+}
+.cover-tile,
+.resume-cover {
+  position: relative;
+  align-self: start;
+}
+.card {
+  display: block;
+  color: white;
+}
+.card .thumb {
+  border-radius: 0;
+}
+.cover-details {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  gap: 0.25rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: linear-gradient(#000c, #000f);
+  opacity: 0;
+  scrollbar-width: thin;
+}
+.cover-open {
+  flex: 1 0 auto;
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  color: white;
+  gap: 0.2rem;
+}
+.cover-field {
+  padding-inline: 0.4rem;
+  display: none;
+  color: #eee;
+  font-size: 0.75rem;
+}
+.cover-field:last-child {
+  padding-bottom: 0.5rem;
+}
+.cover-field a {
+  text-decoration: underline;
+  color: #b2d8ff;
+}
+.card-title {
+  margin-top: auto;
+  font-size: 0.9rem;
+  font-weight: bold;
+}
+.cover-details .card-sub {
+  color: #eee;
+}
+.cover-open:focus-visible {
+  outline: 3px solid white;
+  outline-offset: -4px;
+}
+:where(.card:has(.cover-open:focus-visible)) .cover-details {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+.cover-info {
+  display: none;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: #000b;
+  color: white;
+  border-radius: 50%;
+  font-size: 1.25rem;
+}
+@media (hover: none), (any-pointer: coarse) {
+  .cover-info {
+    display: block;
+  }
+  .card:has(.cover-info[aria-expanded="true"]) .cover-details {
+    top: 38px;
+    box-shadow: 0 -38px #000c;
+  }
+}
+@media (hover: hover) {
+  .card:hover .cover-details {
+    opacity: 1;
+    & .cover-field {
+      display: block;
+    }
+  }
+}
+.card:has(.thumb-missing) .cover-details,
+.card .cover-details:focus-within,
+.card:has(.cover-info[aria-expanded="true"]) .cover-details {
+  opacity: 1;
+  & .cover-field {
+    display: block;
+  }
 }
 .thumb-box {
   width: 100%;
@@ -398,6 +496,7 @@ h3 {
 }
 :root[data-card-size="large"] {
   --card-min: 180px;
+  --card-limit: 50%;
 }
 .list-count {
   margin-left: 0.6rem;
@@ -651,45 +750,72 @@ a.button.primary {
   background: #1f3a2c;
   color: #b4f0cc;
 }
+.resume-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  margin-bottom: 0.25rem;
+}
+.resume-head h2 {
+  margin-right: auto;
+}
+.resume-shelf .resume-head button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0.15rem;
+}
 .resume-list {
+  scrollbar-width: none;
   list-style: none;
   padding: 0 0 0.5rem;
   margin: 0;
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(260px, 340px);
+  grid-auto-columns: min(100%, 340px);
   gap: 0.8rem;
   overflow-x: auto;
 }
 .resume {
   display: grid;
-  grid-template-columns: 84px 1fr;
-  gap: 0.8rem;
-  padding: 0.7rem;
+  grid-template-columns: 54px 1fr;
+  gap: 0.45rem;
+  padding: 0.25rem;
   border-radius: 10px;
   background: var(--card);
 }
 .resume-body {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
   gap: 0.25rem;
   min-width: 0;
+}
+.resume-body .card-sub,
+.resume-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .resume-title {
   color: var(--fg);
   font-weight: bold;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.resume progress {
+.resume-cover progress,
+.card progress {
+  position: absolute;
+  inset: auto 0 0;
+  pointer-events: none;
   width: 100%;
   height: 6px;
   accent-color: var(--accent);
 }
 .resume .button {
-  align-self: flex-start;
-  margin-top: auto;
+  grid-column: 2;
+  grid-row: 1 / 4;
+  align-self: center;
+  padding: 0.5rem;
+  font-size: 0.8rem;
 }
 
 .shortcut-help {

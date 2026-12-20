@@ -19,13 +19,21 @@ import (
 
 // The JSON shapes below follow api/openapi.yaml.
 
+type SeriesReading struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	PageCount int      `json:"pageCount"`
+	Progress  Progress `json:"progress"`
+}
+
 type SeriesSummary struct {
-	MountName   string    `json:"mountName,omitempty"`
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	BookCount   int       `json:"bookCount"`
-	CoverBookID string    `json:"coverBookId"`
-	Meta        *WorkMeta `json:"meta,omitempty"`
+	Reading     *SeriesReading `json:"reading,omitempty"`
+	MountName   string         `json:"mountName,omitempty"`
+	ID          string         `json:"id"`
+	Title       string         `json:"title"`
+	BookCount   int            `json:"bookCount"`
+	CoverBookID string         `json:"coverBookId"`
+	Meta        *WorkMeta      `json:"meta,omitempty"`
 }
 
 type Progress struct {

@@ -1997,11 +1997,27 @@ components:
           type: [integer, "null"]
           format: int64
           description: Available bytes or null until a registered archive confirms connectivity
+    SeriesReading:
+      type: object
+      additionalProperties: false
+      description: Most recently read unfinished visible volume in this series, independent of the continue shelf limit.
+      required: [id, title, pageCount, progress]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        pageCount:
+          type: integer
+        progress:
+          $ref: "#/components/schemas/Progress"
     SeriesSummary:
       type: object
       additionalProperties: false
       required: [id, title, bookCount, coverBookId]
       properties:
+        reading:
+          $ref: "#/components/schemas/SeriesReading"
         mountName:
           type: string
           description: Display name of the mount, for administrators only
