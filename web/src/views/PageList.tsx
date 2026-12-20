@@ -28,7 +28,9 @@ export function PageList({
   count,
   segments,
   edit,
+  editRequest,
 }: {
+  editRequest?: number;
   edit?: BookDetail["pageEdit"];
   client: ApiClient;
   serverId: string;
@@ -60,6 +62,13 @@ export function PageList({
       link.scrollIntoView?.({ block: "center" });
     }
   }, [position]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!editRequest || !edit || !(client instanceof HttpClient)) return;
+    if (edit.count >= 2) setRange((current) => current ?? { anchor: -1 });
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: "start" });
+  }, [editRequest, edit, client]);
   if (count < 1) return null;
   const list = Math.floor(position.page / size);
   const start = list * size;
@@ -154,7 +163,9 @@ export function PageList({
   }
   return (
     <section class="page-list">
-      <h2>ページ一覧</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        ページ一覧
+      </h2>
       <div class="actions">
         <button type="button" disabled={!list} onClick={() => go(start - size)}>
           前へ
@@ -199,7 +210,8 @@ export function PageList({
         </form>
       </div>
       <p aria-live="polite">
-        {start + 1}〜{end} ページ · 選ぶとそのページから読めます
+        {start + 1}〜{end} ページ ·{" "}
+        {range ? "削除する範囲を選択してください" : "選ぶとそのページから読めます"}
       </p>
       {edit && client instanceof HttpClient && (
         <PageActions {...{ client, bookId, serverId, edit, range, setRange }} />

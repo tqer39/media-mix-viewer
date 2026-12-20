@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { openList } from "../listing";
 import { parseRoute } from "../router";
 import { DEFAULT_SERVER, endpointTag, saveServers } from "../servers";
@@ -138,4 +138,26 @@ it("shows reading progress from the series page without fetching the continue sh
   );
   expect(root.querySelector(".cover-details")?.textContent).toContain("Vol 2");
   expect(urls.some((url) => url.includes("/continue") || url.includes("/series/"))).toBe(false);
+});
+
+it.each([true, false])("gates the book edit shortcut on pageEdit=%s", async (enabled) => {
+  const prototype = HTMLDialogElement.prototype;
+  if (!prototype.close) {
+    Object.defineProperty(prototype, "close", { configurable: true, value: vi.fn() });
+    onTestFinished(() => {
+      Reflect.deleteProperty(prototype, "close");
+    });
+  }
+  serve(() => ({
+    ...book("2", null),
+    pages: [],
+    segments: [],
+    pageEdit: enabled ? { count: 10, depth: 0, version: "v" } : undefined,
+  }));
+  render(<Book serverId="self" bookId="2" />, root);
+  await vi.waitFor(() => expect(root.querySelector(".read-actions")).toBeTruthy());
+  const button = root.querySelector<HTMLButtonElement>(".read-actions button");
+  expect(button?.textContent).toBe(enabled ? "ページを編集" : undefined);
+  button?.click();
+  await vi.waitFor(() => expect(!!root.querySelector(".page-grid button")).toBe(enabled));
 });

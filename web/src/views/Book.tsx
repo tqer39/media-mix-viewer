@@ -16,10 +16,10 @@ import { SegmentEditor } from "./SegmentEditor";
 import { WorkTags } from "./WorkTags";
 
 /** Book detail: cover, how far it has been read, and its segments. */
-export function Book(props: { serverId: string; bookId: string }) {
+export function Book(props: { serverId: string; bookId: string; editPages?: boolean }) {
   return <BookDetail key={JSON.stringify([props.serverId, props.bookId])} {...props} />;
 }
-function BookDetail(props: { serverId: string; bookId: string }) {
+function BookDetail(props: { serverId: string; bookId: string; editPages?: boolean }) {
   const server = findServer(props.serverId);
   const client = server ? clientFor(server) : null;
   const state = useAsync(
@@ -34,6 +34,7 @@ function BookDetail(props: { serverId: string; bookId: string }) {
   const [edited, setEdited] = useState<{ key: string; meta: WorkMeta }>();
   const meta = edited?.key === workKey ? edited.meta : undefined;
   const book = state.data;
+  const [editRequest, requestEdit] = useState(props.editPages ? 1 : 0);
   useShortcut("up", () => {
     location.hash = book
       ? href({ name: "series", serverId: props.serverId, seriesId: book.seriesId })
@@ -96,6 +97,11 @@ function BookDetail(props: { serverId: string; bookId: string }) {
                   >
                     最初から読む
                   </a>
+                )}
+                {client instanceof HttpClient && book.pageEdit && book.pageCount > 0 && (
+                  <button type="button" onClick={() => requestEdit((n) => n + 1)}>
+                    ページを編集
+                  </button>
                 )}
               </div>
               <p class="muted">
@@ -160,6 +166,7 @@ function BookDetail(props: { serverId: string; bookId: string }) {
           </section>
           <PageList
             edit={book.pageEdit}
+            editRequest={editRequest}
             client={client}
             serverId={props.serverId}
             bookId={book.id}
