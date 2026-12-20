@@ -494,18 +494,18 @@ h3 {
 .grid[aria-busy="true"] {
   opacity: 0.6;
 .shortcut-help {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
+  max-height: calc(100% - 2rem);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+}
+.shortcut-help::backdrop {
   background: rgb(0 0 0 / 0.7);
 }
 .shortcut-help > section {
   max-width: 40rem;
-  max-height: 100%;
+  max-height: calc(100vh - 2rem);
   overflow: auto;
   padding: 1rem 1.2rem;
   border-radius: 0.5rem;

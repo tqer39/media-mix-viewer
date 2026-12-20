@@ -86,3 +86,32 @@ it("shows the main keys on the settings page from the same table", async () => {
   }
   render(null, box);
 });
+
+it("is a native modal dialog, so focus cannot leave it for the page behind", async () => {
+  const showModal = vi.fn(function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  });
+  const original = HTMLDialogElement.prototype.showModal;
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true,
+    value: showModal,
+  });
+  try {
+    await tick();
+    openShortcutHelp();
+    await tick();
+    const dialog = root.querySelector("dialog.shortcut-help") as HTMLDialogElement;
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(dialog.open).toBe(true);
+    // Keys inside it still go through the table: Esc closes it.
+    const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    dialog.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(root.querySelector("dialog")).toBeNull());
+  } finally {
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+      configurable: true,
+      value: original,
+    });
+  }
+});

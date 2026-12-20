@@ -1,9 +1,9 @@
 import { render } from "preact";
 import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 
-import { href, type Route, useRoute } from "./router";
+import { type Route, useRoute } from "./router";
 import { contentKey, findServer, serversChanged } from "./servers";
-import { leaveSettings, openSettings, useShortcut } from "./shortcuts";
+import { leaveSettings, openSettings, takeReturn, useShortcut } from "./shortcuts";
 import { Dock } from "./views/Dock";
 import "./style.css";
 import { applyLayout } from "./layout";
@@ -42,14 +42,22 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
 
 function RoutedViews() {
   const route = useRoute();
-  const page = useMemo(
-    () => ({ current: route.name === "reader" ? route.page : undefined }),
-    [route],
-  );
+  const page = useMemo(() => {
+    // The first screen after settings takes the page Ctrl + , left from, for the same
+    // endpoint and book only.
+    if (route.name === "settings") return { current: undefined };
+    const server = "serverId" in route ? findServer(route.serverId) : undefined;
+    const back = takeReturn(
+      route.name === "reader" && server ? contentKey(server, route.bookId) : null,
+    );
+    return { current: route.name === "reader" ? (back ?? route.page) : undefined };
+  }, [route]);
   const [revision, setRevision] = useState(0);
   useShortcut("settings", () => {
     if (route.name === "settings") return;
-    openSettings(route.name === "reader" ? href({ ...route, page: page.current }) : undefined);
+    const server = route.name === "reader" ? findServer(route.serverId) : undefined;
+    const key = route.name === "reader" && server ? contentKey(server, route.bookId) : null;
+    openSettings(key && page.current !== undefined ? { key, page: page.current } : undefined);
   });
   useShortcut("back", leaveSettings, { enabled: route.name === "settings" });
   useLayoutEffect(() => {

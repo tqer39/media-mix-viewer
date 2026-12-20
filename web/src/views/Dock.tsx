@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { href, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
-import { matches, useShortcut } from "../shortcuts";
+import { focusKey, useShortcut } from "../shortcuts";
 import { LinkMark } from "./common";
 import { Links } from "./Links";
 import { dockRequests, OpenPair, remember } from "./pairs";
@@ -393,12 +393,12 @@ export function Dock() {
             const vertical = innerHeight >= innerWidth;
             const positive = vertical ? "ArrowDown" : "ArrowRight";
             const negative = vertical ? "ArrowUp" : "ArrowLeft";
-            if (matches("splitReset", e)) {
+            if (focusKey("splitReset", e)) {
               e.preventDefault();
               setRatio(50);
               return;
             }
-            if (e.key !== positive && e.key !== negative) return;
+            if (!focusKey("splitResize", e) || (e.key !== positive && e.key !== negative)) return;
             e.preventDefault();
             const direction = vertical !== reverse ? 1 : -1;
             setRatio(splitPercent(ratio + direction * (e.key === positive ? 5 : -5)));
@@ -431,7 +431,7 @@ export function Dock() {
         playsInline
         tabIndex={floating ? 0 : undefined}
         onKeyDown={(e) => {
-          if (!floating || document.fullscreenElement) return;
+          if (!floating || document.fullscreenElement || !focusKey("floatMove", e)) return;
           const [x, y] = corner.split("-");
           switch (e.key) {
             case "ArrowLeft":

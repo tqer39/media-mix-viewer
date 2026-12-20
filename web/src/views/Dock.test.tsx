@@ -657,3 +657,35 @@ it("plays with K anywhere, leaves Space to the reader menu unless the dock has f
     root.remove();
   }
 });
+it("leaves Alt + arrows and IME keys alone on the split divider and the small window", async () => {
+  await begin();
+  const key = (target: Element, init: KeyboardEventInit) => {
+    const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(e);
+    return e;
+  };
+  button("並べる").click();
+  await tick();
+  const divider = root.querySelector(".divider") as HTMLElement;
+  const ratio = () => document.documentElement.style.getPropertyValue("--video-width");
+  const before = ratio();
+  const horizontal = innerHeight < innerWidth;
+  const arrow = horizontal ? "ArrowLeft" : "ArrowUp";
+  expect(key(divider, { key: arrow, altKey: true }).defaultPrevented).toBe(false);
+  expect(key(divider, { key: arrow, isComposing: true }).defaultPrevented).toBe(false);
+  expect(key(divider, { key: " ", keyCode: 229 }).defaultPrevented).toBe(false);
+  await tick();
+  expect(ratio()).toBe(before);
+  expect(key(divider, { key: arrow }).defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(ratio()).not.toBe(before));
+  button("小窓").click();
+  await tick();
+  const el = video();
+  expect(key(el, { key: "ArrowLeft", altKey: true }).defaultPrevented).toBe(false);
+  expect(key(el, { key: "ArrowLeft", isComposing: true }).defaultPrevented).toBe(false);
+  await tick();
+  expect(root.querySelector(".right-bottom")).toBeTruthy();
+  expect(key(el, { key: "ArrowLeft" }).defaultPrevented).toBe(true);
+  await tick();
+  expect(root.querySelector(".left-bottom")).toBeTruthy();
+});

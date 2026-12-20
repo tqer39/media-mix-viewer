@@ -88,8 +88,25 @@ it("preserves the current reader page across unrelated and necessary updates", a
     press({ key: ",", ctrlKey: true });
     await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("接続先"));
     press({ key: "Escape" });
-    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2?page=7"));
+    // The page is not written into the URL, so a reload or Back never rewinds to it.
+    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2"));
     await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 8"));
+    press({ key: "ArrowLeft" });
+    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 9"));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(put.mock.calls.at(-1)?.[1].page).toBe(8);
+    // Changing the endpoint while in settings drops the page left from: the other
+    // endpoint's book opens at its own position and never receives the old one.
+    press({ key: ",", ctrlKey: true });
+    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("接続先"));
+    saveServers([{ ...DEFAULT_SERVER, baseUrl: "/moved" }, other]);
+    await mock.putProgress("b2", { page: 2, completed: false });
+    put.mockClear();
+    press({ key: "Escape" });
+    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2"));
+    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 3"));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(put.mock.calls.map((c) => c[1].page)).not.toContain(8);
   } finally {
     render(null, root);
     root.remove();

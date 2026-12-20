@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  focusKey,
   type KeyLike,
   leaveSettings,
   matches,
+  OWN_DIALOG,
   openSettings,
   registerShortcut,
   SHORTCUTS,
   type ShortcutId,
+  takeReturn,
 } from "./shortcuts";
 
 const key = (init: Partial<KeyLike> & { key: string }): KeyLike => ({
@@ -130,6 +133,33 @@ describe("dispatch", () => {
     expect(calls).toEqual(["play"]);
   });
 
+  it("does not treat a focused link as a Space control", async () => {
+    mount({ id: "menu", name: "menu" });
+    const a = Object.assign(document.createElement("a"), { href: "#/" });
+    document.body.append(a);
+    expect(press(a, { key: " " }).defaultPrevented).toBe(true);
+    expect(calls).toEqual(["menu"]);
+  });
+
+  it("checks focused-control keys with the same table and IME guard", () => {
+    const key = (init: KeyboardEventInit) => new KeyboardEvent("keydown", init);
+    expect(focusKey("floatMove", key({ key: "ArrowLeft" }))).toBe(true);
+    expect(focusKey("floatMove", key({ key: "ArrowLeft", altKey: true }))).toBe(false);
+    expect(focusKey("splitResize", key({ key: "ArrowLeft", isComposing: true }))).toBe(false);
+    expect(focusKey("splitReset", key({ key: " ", keyCode: 229 }))).toBe(false);
+    expect(focusKey("splitReset", key({ key: "Enter" }))).toBe(true);
+  });
+
+  it("still dispatches inside the app's own modal dialog", async () => {
+    mount({ id: "back", name: "back" });
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    dialog.setAttribute(OWN_DIALOG, "");
+    document.body.append(dialog);
+    expect(press(dialog, { key: "Escape" }).defaultPrevented).toBe(true);
+    expect(calls).toEqual(["back"]);
+  });
+
   it("leaves every key to an open native dialog", async () => {
     mount({ id: "back", name: "back" });
     const dialog = document.createElement("dialog");
@@ -181,13 +211,27 @@ describe("settings return", () => {
     vi.restoreAllMocks();
     history.replaceState(null, "", "#/");
   });
-  it("records the live reader page and goes back to it", () => {
+  it("keeps the live reader page out of the URL and goes back", () => {
     history.replaceState(null, "", "#/s/self/read/b1?page=1");
-    openSettings("#/s/self/read/b1?page=5");
+    const before = history.length;
+    openSettings({ key: "k1", page: 5 });
     expect(location.hash).toBe("#/settings");
+    // The reader entry is untouched: Back and reload see the URL it was opened with.
+    expect(history.length).toBe(before + 1);
     const back = vi.spyOn(history, "back").mockImplementation(() => {});
     leaveSettings();
     expect(back).toHaveBeenCalled();
+    expect(takeReturn("k1")).toBe(5);
+    // Used once.
+    expect(takeReturn("k1")).toBeUndefined();
+  });
+  it("drops the return page for another endpoint or book", () => {
+    openSettings({ key: "k1", page: 5 });
+    expect(takeReturn("k2")).toBeUndefined();
+    expect(takeReturn("k1")).toBeUndefined();
+    openSettings({ key: "k1", page: 5 });
+    expect(takeReturn(null)).toBeUndefined();
+    expect(takeReturn("k1")).toBeUndefined();
   });
   it("goes home when settings was opened directly", () => {
     history.replaceState(null, "", "#/settings");

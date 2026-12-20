@@ -1,5 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { openShortcutHelp, SHORTCUTS, shortcutRequests, useShortcut } from "../shortcuts";
+import {
+  OWN_DIALOG,
+  openShortcutHelp,
+  SHORTCUTS,
+  shortcutRequests,
+  useShortcut,
+} from "../shortcuts";
 
 const groups = [...new Set(SHORTCUTS.map((s) => s.group))];
 
@@ -35,15 +41,23 @@ export function ShortcutSummary() {
 export function ShortcutHelp() {
   const [open, setOpen] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<Element | null>(null);
   useLayoutEffect(() => {
     const show = () => setOpen(true);
     shortcutRequests.addEventListener("help", show);
     return () => shortcutRequests.removeEventListener("help", show);
   }, []);
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    if (!open || !d || d.open) return;
+    returnFocus.current = document.activeElement;
+    // A native modal keeps focus inside and makes the rest of the page inert.
+    if (typeof d.showModal === "function") d.showModal();
+    else d.setAttribute("open", "");
+  }, [open]);
   useEffect(() => {
     if (!open) return;
-    returnFocus.current = document.activeElement;
     close.current?.focus();
     return () => {
       const el = returnFocus.current;
@@ -55,19 +69,20 @@ export function ShortcutHelp() {
   useShortcut("back", () => setOpen(false), { enabled: open, exclusive: true });
   if (!open) return null;
   return (
-    <div class="shortcut-help">
-      <section role="dialog" aria-modal="true" aria-labelledby="shortcut-help-title">
+    <dialog
+      ref={dialog}
+      class="shortcut-help"
+      aria-labelledby="shortcut-help-title"
+      {...{ [OWN_DIALOG]: "" }}
+      onCancel={(e) => {
+        e.preventDefault();
+        setOpen(false);
+      }}
+    >
+      <section>
         <header>
           <h2 id="shortcut-help-title">操作ガイド（キーボードショートカット）</h2>
-          <button
-            type="button"
-            ref={close}
-            onClick={() => setOpen(false)}
-            onKeyDown={(e) => {
-              // The close button is the only control. Keep focus inside the list.
-              if (e.key === "Tab") e.preventDefault();
-            }}
-          >
+          <button type="button" ref={close} onClick={() => setOpen(false)}>
             閉じる
           </button>
         </header>
@@ -96,6 +111,6 @@ export function ShortcutHelp() {
           で変換しているときは働きません。
         </p>
       </section>
-    </div>
+    </dialog>
   );
 }

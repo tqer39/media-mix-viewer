@@ -164,8 +164,9 @@ export function isTextEntry(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && !nonText.has(target.type);
 }
 
+// Links are not here: Space scrolls on a link rather than following it.
 const activatable =
-  'button, a[href], summary, video[controls], audio[controls], input, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"]';
+  'button, summary, video[controls], audio[controls], input, [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"]';
 
 /** Controls that Space or Enter presses. */
 function pressesOnSpace(target: EventTarget | null): boolean {
@@ -185,10 +186,24 @@ interface Entry {
 const entries = new Set<Entry>();
 let held: { key: string; id: ShortcutId } | undefined;
 
+/** True while an IME is composing text: the key belongs to the input method. */
+export function composing(e: KeyboardEvent): boolean {
+  return e.isComposing || e.keyCode === 229;
+}
+
+/** For keys handled by a focused control: same table, same IME guard. */
+export function focusKey(id: ShortcutId, e: KeyboardEvent): boolean {
+  return !e.defaultPrevented && !composing(e) && matches(id, e);
+}
+
+/** Marks the app's own modal dialogs, whose keys still go through this table. */
+export const OWN_DIALOG = "data-shortcuts";
+
 export function handleShortcut(e: KeyboardEvent): void {
-  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+  if (e.defaultPrevented || composing(e)) return;
   // Native modal dialogs and fullscreen keep their own keys, including Esc.
-  if (document.fullscreenElement || document.querySelector("dialog[open]")) return;
+  if (document.fullscreenElement || document.querySelector(`dialog[open]:not([${OWN_DIALOG}])`))
+    return;
   if (isTextEntry(e.target)) return;
   if ((e.key === " " || e.key === "Enter") && pressesOnSpace(e.target)) return;
   if (e.repeat && held?.key === e.key) {
@@ -267,15 +282,27 @@ export function openShortcutHelp(): void {
 
 const RETURN = "mmvReturn";
 
+let pendingReturn: { key: string; page: number } | undefined;
+
 /**
- * Opens settings so that Esc comes back to the same screen. `current` replaces the
- * current entry first, so the reader returns to the live page rather than the one it
- * was opened at.
+ * Opens settings so that Esc comes back to the same screen. `returnTo` is the live reader
+ * page, keyed by endpoint and book (contentKey). It stays in this tab's memory and is used
+ * at most once, so the URL, a reload and other tabs never see it.
  */
-export function openSettings(current?: string): void {
-  if (current) history.replaceState(history.state, "", current);
+export function openSettings(returnTo?: { key: string; page: number }): void {
+  pendingReturn = returnTo;
   location.hash = "#/settings";
   history.replaceState({ [RETURN]: true }, "");
+}
+
+/**
+ * Takes the reader page saved by openSettings. Call it on the first screen after settings:
+ * it is cleared either way, and only returned for the same endpoint and book.
+ */
+export function takeReturn(key: string | null): number | undefined {
+  const r = pendingReturn;
+  pendingReturn = undefined;
+  return r && key !== null && r.key === key ? r.page : undefined;
 }
 
 export function leaveSettings(): void {
