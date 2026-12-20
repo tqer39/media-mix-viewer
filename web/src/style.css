@@ -703,3 +703,94 @@ a.button.primary {
   align-self: flex-start;
   margin-top: auto;
 }
+
+.shortcut-help {
+  max-height: calc(100% - 2rem);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+}
+.shortcut-help::backdrop {
+  background: rgb(0 0 0 / 0.7);
+}
+.shortcut-help > section {
+  max-width: 40rem;
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  padding: 1rem 1.2rem;
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+.shortcut-help header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.shortcut-help h2,
+.shortcut-help h3 {
+  margin: 0.6rem 0;
+}
+.shortcut-help h3 {
+  font-size: 1rem;
+  color: var(--muted);
+}
+.shortcut-summary {
+  margin-top: 2rem;
+}
+.shortcut-help dl > div,
+.shortcut-summary dl > div {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 1rem;
+  margin: 0.4rem 0;
+}
+.shortcut-help dt,
+.shortcut-summary dt {
+  white-space: nowrap;
+}
+.shortcut-help dd,
+.shortcut-summary dd {
+  margin: 0;
+}
+.shortcut-help kbd,
+.shortcut-summary kbd {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid #555;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.9em;
+}
+@media (max-width: 30rem) {
+  .shortcut-help dl > div,
+  .shortcut-summary dl > div {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+}
+.volume-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 100%;
+  padding: 1rem;
+  text-align: center;
+}
+.volume-guide h2 {
+  margin: 0;
+}
+.volume-guide p {
+  margin: 0.2rem 0;
+}
+.volume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+.volume-cover {
+  width: min(12rem, 40vw);
+}

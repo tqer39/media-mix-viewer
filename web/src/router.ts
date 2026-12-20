@@ -18,8 +18,11 @@ export type Route =
   | { name: "series"; serverId: string; seriesId: string }
   | { name: "book"; serverId: string; bookId: string }
   | { name: "spreads"; serverId: string; bookId: string }
-  /** `page` (zero-based) opens the reader at that page instead of the saved position. */
-  | { name: "reader"; serverId: string; bookId: string; page?: number; at?: string };
+  /**
+   * `page` (zero-based) opens the reader at that page instead of the saved position.
+   * `list` is the ordered collection the reader was opened from; otherwise the series.
+   */
+  | { name: "reader"; serverId: string; bookId: string; page?: number; list?: string; at?: string };
 
 export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
@@ -48,11 +51,16 @@ export function parseRoute(hash: string): Route {
     if (parts[2] === "read") {
       const params = new URLSearchParams(query);
       const page = Number(params.get("page"));
+      const list = params.get("in");
       const at = params.get("at");
-      const route: Route = { name: "reader", serverId: parts[1], bookId: parts[3] };
-      return Number.isInteger(page) && page >= 0 && params.has("page")
-        ? { ...route, page, ...(at ? { at } : {}) }
-        : route;
+      return {
+        name: "reader",
+        serverId: parts[1],
+        bookId: parts[3],
+        ...(Number.isInteger(page) && page >= 0 && params.has("page") ? { page } : {}),
+        ...(list ? { list } : {}),
+        ...(at ? { at } : {}),
+      };
     }
   }
   return { name: "home" };
@@ -84,10 +92,14 @@ export function href(route: Route): string {
       return `#/s/${e(route.serverId)}/book/${e(route.bookId)}`;
     case "spreads":
       return `#/s/${e(route.serverId)}/spreads/${e(route.bookId)}`;
-    case "reader":
-      return `#/s/${e(route.serverId)}/read/${e(route.bookId)}${
-        route.page === undefined ? "" : `?page=${route.page}${route.at ? `&at=${e(route.at)}` : ""}`
-      }`;
+    case "reader": {
+      const query = new URLSearchParams();
+      if (route.page !== undefined) query.set("page", String(route.page));
+      if (route.list) query.set("in", route.list);
+      if (route.at) query.set("at", route.at);
+      const q = query.toString();
+      return `#/s/${e(route.serverId)}/read/${e(route.bookId)}${q ? `?${q}` : ""}`;
+    }
   }
 }
 

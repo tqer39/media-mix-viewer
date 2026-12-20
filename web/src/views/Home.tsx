@@ -176,7 +176,7 @@ function ServerSeries(props: {
           {data &&
             total === 0 &&
             (byBook ? (
-              <p class="muted">???????????</p>
+              <p class="muted">見つかりませんでした。</p>
             ) : (
               <EmptyLibrary
                 client={client}

@@ -47,6 +47,11 @@ func NaturalLess(a, b string) bool {
 	return naturalCompare(a, b) < 0
 }
 
+// NaturalCompare is the three-way form of NaturalLess.
+func NaturalCompare(a, b string) int {
+	return naturalCompare(a, b)
+}
+
 func naturalCompare(a, b string) int {
 	ca, cb := chunks(a), chunks(b)
 	for i := 0; i < len(ca) && i < len(cb); i++ {

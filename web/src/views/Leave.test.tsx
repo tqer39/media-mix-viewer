@@ -4,6 +4,7 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { guardLinks, navigate, useRoute } from "../router";
+import { openSettings } from "../shortcuts";
 import { Nav } from "./Nav";
 import { Upload } from "./Upload";
 
@@ -111,6 +112,18 @@ it("asks before a link or the menu leaves during a send, and stays when declined
   confirm.mockReturnValueOnce(true);
   expect(click("a.inline").defaultPrevented).toBe(false);
   expect(confirm).toHaveBeenCalledTimes(3);
+});
+
+it("asks before the settings shortcut changes the route or return state", async () => {
+  await startSending();
+  openSettings();
+  expect(location.hash).toBe("#/admin");
+  expect(history.state).toBeNull();
+  confirm.mockReturnValueOnce(true);
+  openSettings();
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(location.hash).toBe("#/settings");
+  expect(history.state).toEqual({ mmvReturn: true });
 });
 
 it("lets key commands ask through navigate", async () => {
