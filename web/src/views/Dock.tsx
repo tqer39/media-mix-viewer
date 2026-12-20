@@ -82,7 +82,8 @@ export function Dock() {
     reportMediaList(panel !== null);
   }, [panel]);
   const catalog = useRef<HTMLElement>(null);
-  const [catalogError, setCatalogError] = useState(false);
+  // undefined while the list has not loaded for this connection yet.
+  const [catalogError, setCatalogError] = useState<boolean>();
   const [works, list] = useState<Work[]>([]);
   const names = useMemo(() => workLabels(works), [works]);
   const [selected, select] = useState<{ server: ServerConfig; work: Work }>();
@@ -201,7 +202,7 @@ export function Dock() {
   useLayoutEffect(() => {
     list([]);
     fail("");
-    setCatalogError(false);
+    setCatalogError(undefined);
     if (catalog.current) catalog.current.scrollTop = 0;
   }, [server?.id, server?.baseUrl, server?.token]);
   useEffect(() => {
@@ -730,7 +731,15 @@ export function Dock() {
               {catalogError && (
                 <p role="alert">再生物を取得できません。接続先を確認してください。</p>
               )}
-              {!works.length && <p>表示できる作品がありません</p>}
+              {catalogError === undefined && !works.length && <p class="muted">読み込み中…</p>}
+              {catalogError === false && !works.length && (
+                <p>
+                  音声・動画がありません。音声か動画の置き場を登録して走査すると、ここに並びます（管理者の操作）。{" "}
+                  <a href={href({ name: "admin" })} onClick={() => open(null)}>
+                    管理を開く
+                  </a>
+                </p>
+              )}
               {works.map((w) => (
                 <div class="entry" key={w.id}>
                   <button

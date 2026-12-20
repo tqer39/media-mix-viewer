@@ -617,3 +617,18 @@ a.button.primary {
   color: #ffe1ac;
   overflow-wrap: anywhere;
 }
+.empty {
+  max-width: 40rem;
+  margin: 1rem 0;
+  padding: 1rem 1.2rem;
+  border: 1px solid #34404c;
+  border-radius: 12px;
+  background: var(--card);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.empty h3 {
+  margin: 0 0 0.4rem;
+  color: var(--fg);
+  font-size: 1.15rem;
+}

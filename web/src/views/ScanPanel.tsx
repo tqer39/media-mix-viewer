@@ -1,7 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
-import { type ApiClient, ApiError, type ScanStatus } from "../api/types";
+import { type ApiClient, ApiError, type Mount, type ScanStatus } from "../api/types";
+import { secureConnection } from "../connection";
 import { href } from "../router";
 import { ErrorNote, useAsync } from "./common";
+import { ViewerNote } from "./Empty";
 import { Upload } from "./Upload";
 
 export function formatDuration(ms: number | null): string {
@@ -18,7 +20,13 @@ function formatTime(iso: string | null): string {
 }
 
 /** Shows the library scan state of one server and lets the user start a rescan. */
-export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?: number }) {
+export function ScanPanel(props: {
+  serverId: string;
+  client: ApiClient;
+  pollMs?: number;
+  baseUrl?: string;
+}) {
+  const baseUrl = props.baseUrl ?? "";
   const { client, pollMs = 2000 } = props;
   const [status, setStatus] = useState<ScanStatus | null>(null);
   const [error, setError] = useState<unknown>(undefined);
@@ -69,13 +77,14 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
         {status.running ? "走査中" : status.startedAt ? "走査済み" : "まだ走査していません"}
         {status.error && <span class="error">（失敗: {status.error}）</span>}
       </p>
-      <p class="muted">
-        {status.admin
-          ? "管理者用トークンで接続しています。"
-          : status.canScan
-            ? "この接続先では走査できます。置き場の登録と漫画の取り込みには管理者用トークンが必要です。"
-            : "閲覧用トークンで接続しています。走査・置き場の登録・漫画の取り込みには管理者用トークンが必要です。"}
-      </p>
+      {status.admin ? (
+        <p class="muted">管理者用トークンで接続しています。</p>
+      ) : (
+        <ViewerNote
+          baseUrl={baseUrl}
+          task={`${status.canScan === false ? "走査・" : ""}置き場の登録・漫画の取り込み`}
+        />
+      )}
       {scanError !== undefined && <ErrorNote error={scanError} />}
       <dl class="scan-stats">
         <dt>見た冊数</dt>
@@ -97,7 +106,7 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
       </dl>
       {status.canScan !== false && (
         <button type="button" onClick={() => rescan()} disabled={status.running}>
-          ライブラリを走査し直す
+          {status.startedAt ? "ライブラリを走査し直す" : "走査を開始"}
         </button>
       )}
       {status.canScan && !status.admin && status.error && (
@@ -117,18 +126,26 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
         </button>
       )}
       {status.admin && (
-        <Mounts serverId={props.serverId} client={client} running={status.running} scan={rescan} />
+        <Mounts
+          secure={secureConnection(baseUrl)}
+          serverId={props.serverId}
+          client={client}
+          running={status.running}
+          scan={rescan}
+        />
       )}
     </div>
   );
 }
 
 function Mounts({
+  secure,
   serverId,
   client,
   running,
   scan,
 }: {
+  secure: boolean;
   serverId: string;
   client: ApiClient;
   running: boolean;
@@ -154,8 +171,13 @@ function Mounts({
     <section>
       <h3>置き場の管理</h3>
       <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
-      {state.error !== undefined && <ErrorNote error={state.error} />}
+      {state.error instanceof ApiError && state.error.status === 426 ? (
+        <p>置き場の管理と取り込みには、接続先の HTTPS が必要です。</p>
+      ) : (
+        state.error !== undefined && <ErrorNote error={state.error} />
+      )}
       {error !== undefined && <ErrorNote error={error} />}
+      {state.data && <UploadProblem client={client} secure={secure} mounts={state.data} />}
       {client.uploads && (
         <Upload
           serverId={serverId}
@@ -222,4 +244,18 @@ function Mounts({
       </button>
     </section>
   );
+}
+
+/** Why importing is unavailable, so the form is never just missing. */
+function UploadProblem(props: { client: ApiClient; secure: boolean; mounts: Mount[] }) {
+  const reason = !props.client.uploads
+    ? "この接続先は漫画の取り込みに対応していません。"
+    : !props.secure
+      ? "取り込みには、画面と接続先を HTTPS にしてください。"
+      : !globalThis.crypto?.subtle
+        ? "この環境ではファイルを検証できないため、取り込みを使えません。"
+        : !props.mounts.some((m) => m.enabled && m.writable)
+          ? "取り込み先がありません。サーバーの MMV_MOUNTS で書き込みを許可した漫画の置き場を用意し、下の一覧で「登録」を押してください。"
+          : "";
+  return reason ? <p class="notice">{reason}</p> : null;
 }

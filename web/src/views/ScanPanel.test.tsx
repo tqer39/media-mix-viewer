@@ -66,7 +66,7 @@ it("shows free space and registration only to administrators", async () => {
     }) as unknown as ApiClient;
   render(<ScanPanel serverId="self" client={client(false)} />, el);
   await vi.waitFor(() => expect(el.textContent).toContain("走査済み"));
-  expect(el.textContent).toContain("閲覧用トークンで接続しています");
+  expect(el.textContent).toContain("走査・置き場の登録・漫画の取り込みは管理者に依頼してください");
   expect(listMounts).not.toHaveBeenCalled();
   expect(el.querySelector("button")).toBeNull();
   render(<ScanPanel serverId="self" client={client(true)} />, el);
@@ -76,8 +76,11 @@ it("shows free space and registration only to administrators", async () => {
     Array.from(el.querySelectorAll("button")).find((b) => b.textContent === text);
   expect(button("登録")?.getAttribute("aria-label")).toContain("別冊（extra）");
   expect(el.querySelector(".upload")).toBeNull();
+  expect(el.textContent).toContain("取り込み先がありません");
+  expect(el.textContent).not.toContain("閲覧用で接続しています");
   button("登録")?.click();
   await vi.waitFor(() => expect(button("登録を解除")).toBeDefined());
+  expect(el.textContent).not.toContain("取り込み先がありません");
   expect(el.querySelector(".upload select")?.textContent).toContain("別冊");
   expect(el.querySelector(".upload select")?.textContent).not.toContain("予備");
   const input = el.querySelector(".upload input");
@@ -131,7 +134,10 @@ it("explains rights per connection when one token may scan", async () => {
     getScanStatus: async () => ({ ...base, running: false, admin: false, canScan: true }),
   } as unknown as ApiClient;
   render(<ScanPanel serverId="self" client={client} />, el);
-  await vi.waitFor(() => expect(el.textContent).toContain("この接続先では走査できます"));
+  await vi.waitFor(() =>
+    expect(el.textContent).toContain("置き場の登録・漫画の取り込みは管理者に依頼してください"),
+  );
+  expect(el.textContent).not.toContain("走査・置き場");
   expect(el.querySelector("button")?.textContent).toBe("ライブラリを走査し直す");
   render(null, el);
 });

@@ -13,7 +13,7 @@ function ConnectionPanel({ server }: { server: ServerConfig }) {
     key = ++nextPanelKey;
     panelKeys.set(client, key);
   }
-  return <ScanPanel serverId={server.id} key={key} client={client} />;
+  return <ScanPanel serverId={server.id} key={key} client={client} baseUrl={server.baseUrl} />;
 }
 
 /** Library administration, kept apart from reading: scan, storage and import. */

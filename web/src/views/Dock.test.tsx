@@ -629,3 +629,20 @@ it("moves focus into the list opened from the menu", async () => {
     root.remove();
   }
 });
+
+it("tells an empty catalog apart from loading and failure", async () => {
+  fetchMock.mockImplementationOnce(async () => reply([]));
+  render(<Dock />, root);
+  button("再生物を選ぶ").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
+  expect(root.querySelector(".catalog a")?.getAttribute("href")).toBe("#/admin");
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  button("閉じる").click();
+  await tick();
+  fetchMock.mockImplementationOnce(async () => new Response(null, { status: 500 }));
+  saveServers([{ ...DEFAULT_SERVER, baseUrl: "/changed" }]);
+  await tick();
+  button("再生物を選ぶ").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("再生物を取得できません"));
+  expect(root.textContent).not.toContain("音声・動画がありません");
+});

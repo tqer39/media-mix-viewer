@@ -17,6 +17,7 @@ import { href, parseRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { Connect } from "./Connect";
 import { LinkMark, LoadFailure, Thumb, useAsync } from "./common";
+import { EmptyLibrary } from "./Empty";
 import { Groups } from "./Groups";
 import { ListTools } from "./ListTools";
 import { Pager } from "./Pager";
@@ -158,7 +159,13 @@ function ServerSeries(props: {
               }}
             />
           )}
-          {data && total === 0 && <p class="muted">作品がありません。</p>}
+          {data && total === 0 && (
+            <EmptyLibrary
+              client={client}
+              baseUrl={server.baseUrl}
+              onScanned={() => retry((n) => n + 1)}
+            />
+          )}
           {data && total > 0 && pager("ページ（上）", false)}
           <ul class="grid" aria-busy={state.loading}>
             {data?.items.map((s) => (

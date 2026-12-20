@@ -44,6 +44,11 @@ describe("Nav", () => {
     reportMediaList(false);
     await vi.waitFor(() => expect(current()).toEqual(["ホーム"]));
     dockRequests.removeEventListener("openCatalog", opened);
+    const closed = vi.fn();
+    dockRequests.addEventListener("closeCatalog", closed);
+    root.querySelector<HTMLAnchorElement>('a[href="#/tags"]')?.click();
+    expect(closed).toHaveBeenCalledOnce();
+    dockRequests.removeEventListener("closeCatalog", closed);
   });
 });
 
