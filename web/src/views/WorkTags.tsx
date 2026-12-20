@@ -4,6 +4,7 @@ import type { Group, Segment } from "../api/types";
 import { clientFor, type ServerConfig } from "../servers";
 import { ErrorNote, useAsync } from "./common";
 import { homeHref } from "./Search";
+import { Suggestions } from "./Suggestions";
 import "./tags.css";
 
 const sameName = (g: Group, name: string) =>
@@ -93,20 +94,6 @@ export function WorkTags(props: {
         {d.kinds.map((k) => {
           const mine = attached.filter((x) => x.group.tagKind === k.id);
           if (!d.admin && mine.length === 0) return null;
-          // Originals of attached characters that are not attached yet.
-          const offered =
-            k.id === "original"
-              ? [
-                  ...new Set(
-                    attached
-                      .filter((x) => x.group.tagKind === "character")
-                      .flatMap((x) => x.group.originals ?? []),
-                  ),
-                ]
-                  .filter((id) => !attachedIds.has(id))
-                  .map((id) => byId.get(id))
-                  .filter((g): g is Group => !!g)
-              : [];
           const options = d.groups.filter(
             (g) => g.kind === "tag" && g.tagKind === k.id && !attachedIds.has(g.id),
           );
@@ -133,18 +120,6 @@ export function WorkTags(props: {
                     </a>
                   ),
                 )}
-                {d.admin &&
-                  offered.map((g) => (
-                    <button
-                      type="button"
-                      class="chip suggest"
-                      key={g.id}
-                      title="キャラクターの原作"
-                      onClick={() => run(() => edit(g.id, "add"))}
-                    >
-                      ＋ {g.name}
-                    </button>
-                  ))}
               </p>
               {d.admin && (
                 <p class="chips">
@@ -183,6 +158,17 @@ export function WorkTags(props: {
             </div>
           );
         })}
+        {d.admin && (
+          <Suggestions
+            key={JSON.stringify([workId, target])}
+            client={client}
+            workId={workId}
+            segmentId={target}
+            groups={d.groups}
+            kinds={d.kinds}
+            run={run}
+          />
+        )}
       </fieldset>
       {error !== undefined && <ErrorNote error={error} />}
     </section>

@@ -108,4 +108,53 @@ func TestMetadataScale(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d authors with counts: %v", len(people), time.Since(start))
+
+	// Suggested tags: 1000 more tags, each book carrying a few of them.
+	rows, err := db.Query(`SELECT id FROM books ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var books []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		books = append(books, id)
+	}
+	rows.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 1000 {
+		if _, err := tx.Exec(`INSERT INTO library_groups(id,kind,name,tag_kind) VALUES (?,'tag',?,?)`,
+			fmt.Sprintf("x%04d", i), fmt.Sprintf("話題%04d", i), []string{"content", "character", "original"}[i%3]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, b := range books {
+		for k := range 4 {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO group_members(group_id,book_id,position,origin) VALUES (?,?,0,'manual')`,
+				fmt.Sprintf("x%04d", (i*7+k*131)%1000), b); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var worst time.Duration
+	for _, b := range []string{books[0], books[len(books)/3], books[len(books)/2], books[len(books)-1]} {
+		start = time.Now()
+		got, err := s.SuggestTags(ctx, b, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d > worst {
+			worst = d
+		}
+		t.Logf("suggestions for one book: %d candidates in %v", len(got.Open), time.Since(start))
+	}
+	t.Logf("slowest suggestion request: %v", worst)
 }

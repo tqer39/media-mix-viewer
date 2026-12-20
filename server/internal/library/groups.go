@@ -41,6 +41,9 @@ type Membership struct {
 	SegmentID string `json:"segmentId"`
 	// Auto is set for tags attached by automatic metadata.
 	Auto bool `json:"auto"`
+	// Suggested is set for tags added from a suggestion. They are kept like
+	// manual tags.
+	Suggested bool `json:"suggested"`
 }
 type MemberEdit struct {
 	Action    string `json:"action"`
@@ -118,7 +121,7 @@ func (s *Store) Memberships(ctx context.Context, id string) ([]Membership, error
 	if !ok {
 		return nil, ErrNotFound
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT group_id,segment_id,origin='auto' FROM group_members WHERE book_id=?", id)
+	rows, err := s.DB.QueryContext(ctx, "SELECT group_id,segment_id,origin='auto',origin='suggestion' FROM group_members WHERE book_id=?", id)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +129,7 @@ func (s *Store) Memberships(ctx context.Context, id string) ([]Membership, error
 	out := []Membership{}
 	for rows.Next() {
 		var m Membership
-		if err := rows.Scan(&m.GroupID, &m.SegmentID, &m.Auto); err != nil {
+		if err := rows.Scan(&m.GroupID, &m.SegmentID, &m.Auto, &m.Suggested); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
