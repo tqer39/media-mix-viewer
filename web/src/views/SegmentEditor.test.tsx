@@ -246,7 +246,7 @@ it("keeps manual corrections when suggestions arrive late and saves only on conf
   const root = document.createElement("div");
   document.body.append(root);
   const onChange = vi.fn();
-  const suggestChapter = vi.fn(() => promise);
+  const suggestChapter = vi.fn((_book: string, _page: number, _signal: AbortSignal) => promise);
   Object.assign(client, { suggestChapter });
   render(
     <SegmentEditor
@@ -265,6 +265,7 @@ it("keeps manual corrections when suggestions arrive late and saves only on conf
   type(input("チャプターの名前"), "手入力");
   type(input("終了スライダー"), "5");
   await flush();
+  expect(suggestChapter.mock.calls[0]?.[2].aborted).toBe(true);
   resolve({ title: "目次", startPage: 0, endPage: 3 });
   await flush();
   expect(input("終了ページ").value).toBe("5");

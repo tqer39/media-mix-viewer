@@ -181,6 +181,7 @@ function DraftForm(
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const touched = useRef(false);
+  const analysis = useRef<AbortController | null>(null);
   const [status, setStatus] = useState("");
   const anchor = Number(props.initial.start) - 1;
   useEffect(() => {
@@ -193,6 +194,7 @@ function DraftForm(
     )
       return;
     const controller = new AbortController();
+    analysis.current = controller;
     setStatus("候補を調べています。手入力もできます。");
     client
       .suggestChapter(book.id, anchor, controller.signal)
@@ -221,6 +223,7 @@ function DraftForm(
   }, [client, book.id, book.pageCount, anchor, editing, split, segments]);
   function touch() {
     touched.current = true;
+    analysis.current?.abort();
     setStatus("");
   }
   const start = Number(d.start);

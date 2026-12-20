@@ -139,6 +139,9 @@ func measure(im image.Image) signal {
 // A blank verso ends a story. Sparse title pages and sustained changes of
 // palette can start one. Ignore isolated colour plates and failed decodes.
 func estimate(p []signal, at int) (int, int) {
+	if !p[at].valid {
+		return at, at
+	}
 	lo, hi := -1, len(p)
 	for i := 1; i < len(p); i++ {
 		prev, cur := p[i-1], p[i]
@@ -226,23 +229,42 @@ func (s *Server) chapterSuggestion(w http.ResponseWriter, r *http.Request) {
 	defer c.analysis.Unlock()
 	left, right := max(lo, at-16), min(hi, at+16)
 	pages := make([]signal, right-left+1)
-	for i := left; i <= right; i++ {
+	// Decode the anchor first. A damaged page is never evidence for extending
+	// a chapter, and no signals beyond a gap should influence either boundary.
+	read := func(i int) bool {
 		if r.Context().Err() != nil {
-			return
+			return false
 		}
 		file, _, name, err := s.Store.OpenPage(r.Context(), b.ID, i)
 		if err != nil {
-			continue
+			return false
 		}
+		defer file.Close()
 		data, _, err := s.Renderer.RenderFile(file, name, 128)
-		file.Close()
-		if err != nil {
-			continue
+		if err != nil || r.Context().Err() != nil {
+			return false
 		}
-		if im, err := imaging.Decode(data); err == nil {
-			pages[i-left] = measure(im)
+		im, err := imaging.Decode(data)
+		if err != nil {
+			return false
+		}
+		pages[i-left] = measure(im)
+		return true
+	}
+	first, last := at, at
+	if read(at) {
+		for first > left && read(first-1) {
+			first--
+		}
+		for last < right && read(last+1) {
+			last++
 		}
 	}
+	if r.Context().Err() != nil {
+		return
+	}
+	pages = pages[first-left : last-left+1]
+	left, right = first, last
 	a, z := estimate(pages, at-left)
 	a += left
 	z += left

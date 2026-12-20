@@ -97,7 +97,7 @@ func TestChapterGrant(t *testing.T) {
 }
 
 func TestRenderedChapterSuggestion(t *testing.T) {
-	h := newHarnessWithLog(t, nil, io.Discard, func(root string) {
+	h := newHarnessWithLog(t, func(c *config.Settings) { c.AdminToken = "fixture-admin" }, io.Discard, func(root string) {
 		var entries []testcbz.Entry
 		for i := range 9 {
 			im := image.NewRGBA(image.Rect(0, 0, 80, 120))
@@ -119,10 +119,31 @@ func TestRenderedChapterSuggestion(t *testing.T) {
 			entries = append(entries, testcbz.Entry{Name: fmt.Sprintf("%d.png", i), Data: buf.Bytes()})
 		}
 		testcbz.WriteEntries(t, filepath.Join(root, "fixture", "test.cbz"), entries)
+		entries[5].Data = []byte("broken png")
+		testcbz.WriteEntries(t, filepath.Join(root, "fixture", "broken.cbz"), entries)
 	})
 	var id string
 	if err := h.srv.Store.DB.QueryRow("SELECT id FROM visible_books WHERE rel_path LIKE '%test.cbz'").Scan(&id); err != nil {
 		t.Fatal(err)
+	}
+	var broken string
+	if err := h.srv.Store.DB.QueryRow("SELECT id FROM visible_books WHERE rel_path LIKE '%broken.cbz'").Scan(&broken); err != nil {
+		t.Fatal(err)
+	}
+	badPath := "/api/v1/books/" + broken + "/chapter-suggestion/5"
+	if got := decodeJSON[library.SegmentInput](t, h.do("GET", badPath, nil)); got.StartPage != 5 || got.EndPage != 5 || got.Title == "" {
+		t.Fatalf("unreadable anchor: %+v", got)
+	}
+	h.auth = "fixture-admin"
+	grant := decodeJSON[struct{ Token string }](t, h.do("POST", "/api/v1/books/"+broken+"/chapter-grant", nil))
+	h.auth = grant.Token
+	hint := library.SegmentInput{Title: "Fixture TOC", StartPage: 4, EndPage: 7}
+	if h.do("POST", "/api/v1/books/"+broken+"/chapter-agent", hint).Code != 204 {
+		t.Fatal("proposal rejected")
+	}
+	h.auth = token
+	if got := decodeJSON[library.SegmentInput](t, h.do("GET", badPath, nil)); got != hint {
+		t.Fatalf("lost TOC: %+v", got)
 	}
 	path := "/api/v1/books/" + id
 	got := decodeJSON[library.SegmentInput](t, h.do("GET", path+"/chapter-suggestion/5", nil))
