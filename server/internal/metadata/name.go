@@ -36,14 +36,15 @@ type Extract struct {
 	Authors []string `json:"authors,omitempty"`
 	Circles []string `json:"circles,omitempty"`
 	// Older cached extracts combined Teams and Publisher in Circles.
+	SeparateLabels  bool     `json:"separateLabels,omitempty"`
+	Labels          []string `json:"labels,omitempty"`
 	PublisherFields bool     `json:"publisherFields,omitempty"`
 	Publishers      []string `json:"publishers,omitempty"`
 	Tags            []string `json:"tags,omitempty"`
 	// Series is only filled from ComicInfo.xml and used for series titles.
 	Series string `json:"series,omitempty"`
-	// Originals are original works of a derivative work: trailing round
-	// brackets of a name that also names its circle or author, as in
-	// "[Circle (Author)] Title (Original)". They become "original" tags.
+	// Originals parsed from paths are only tag candidates. Only an explicit
+	// field in the stored ComicInfo extract can confirm a metadata value.
 	Originals []string `json:"originals,omitempty"`
 	// MaybeOriginals are trailing round brackets of a name without a people
 	// bracket. They are only suggested, never attached automatically.
@@ -73,6 +74,10 @@ var spaces = regexp.MustCompile(`\s+`)
 func Clean(s string) string {
 	s = norm.NFKC.String(s)
 	s = strings.Map(func(r rune) rune {
+		// Strip directional overrides and isolates while preserving RTL text.
+		if unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
 		if unicode.IsControl(r) {
 			return ' '
 		}

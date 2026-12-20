@@ -43,6 +43,9 @@ func TestTagKindsAPI(t *testing.T) {
 		t.Fatalf("originals: %+v", originals)
 	}
 	orig := originals[0].ID
+	if got := decodeJSON[[]library.BookSummary](t, h.do("GET", "/api/v1/books?original="+url.QueryEscape("架空原作"), nil)); len(got) != 0 {
+		t.Fatalf("held name-only tag leaked into metadata filter: %v", got)
+	}
 
 	// Viewers cannot edit.
 	h.auth = token

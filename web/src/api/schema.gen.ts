@@ -993,7 +993,11 @@ export interface components {
       characters?: string[];
       /** @description ComicInfo series when the work has no named library series. */
       publicationSeries?: string;
-      /** @description Publishers and imprints explicitly identified in ComicInfo. */
+      /** @description Imprints under the publisher, if known. */
+      labels?: string[];
+      /** @description Source works of a derivative work. */
+      originals?: string[];
+      /** @description Publishers from ComicInfo. Older unsplit entries may still include imprints. */
       publishers?: string[];
       fanzaNumbers?: string[];
       authors: components["schemas"]["MetaValue"][];
@@ -1393,7 +1397,7 @@ export interface components {
     /** @description Part of the display title, original name, an author or a circle */
     Q: string;
     /**
-     * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
+     * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
      *     names and aliases of any kind (tag) or of one tag kind (for example character).
      */
     Target: string;
@@ -1403,6 +1407,10 @@ export interface components {
     Author: string[];
     /** @description Exact circle value. Repeat to require all values on the same book, AND with other fields and tag. */
     Circle: string[];
+    /** @description Exact label value. Repeat to require all values on the same book, AND with other fields and tag. */
+    Label: string[];
+    /** @description Exact original value. Repeat to require all values on the same book, AND with other fields and tag. */
+    Original: string[];
     /** @description Exact genre value. Repeat to require all values on the same book, AND with other fields and tag. */
     Genre: string[];
     /** @description Exact character value. Repeat to require all values on the same book, AND with other fields and tag. */
@@ -2274,7 +2282,7 @@ export interface operations {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
+         * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -2282,6 +2290,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle value. Repeat to require all values on the same book, AND with other fields and tag. */
         circle?: components["parameters"]["Circle"];
+        /** @description Exact label value. Repeat to require all values on the same book, AND with other fields and tag. */
+        label?: components["parameters"]["Label"];
+        /** @description Exact original value. Repeat to require all values on the same book, AND with other fields and tag. */
+        original?: components["parameters"]["Original"];
         /** @description Exact genre value. Repeat to require all values on the same book, AND with other fields and tag. */
         genre?: components["parameters"]["Genre"];
         /** @description Exact character value. Repeat to require all values on the same book, AND with other fields and tag. */
@@ -2394,7 +2406,7 @@ export interface operations {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
+         * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -2404,6 +2416,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle value. Repeat to require all values on the same book, AND with other fields and tag. */
         circle?: components["parameters"]["Circle"];
+        /** @description Exact label value. Repeat to require all values on the same book, AND with other fields and tag. */
+        label?: components["parameters"]["Label"];
+        /** @description Exact original value. Repeat to require all values on the same book, AND with other fields and tag. */
+        original?: components["parameters"]["Original"];
         /** @description Exact genre value. Repeat to require all values on the same book, AND with other fields and tag. */
         genre?: components["parameters"]["Genre"];
         /** @description Exact character value. Repeat to require all values on the same book, AND with other fields and tag. */
@@ -2451,7 +2467,16 @@ export interface operations {
          *     clients from before paging; new clients should always send it.
          */
         limit?: components["parameters"]["Limit"];
-        field: "author" | "circle" | "genre" | "character" | "series" | "publisher" | "fanza";
+        field:
+          | "author"
+          | "circle"
+          | "genre"
+          | "character"
+          | "series"
+          | "publisher"
+          | "label"
+          | "original"
+          | "fanza";
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
       };
@@ -2704,7 +2729,7 @@ export interface operations {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
+         * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -2714,6 +2739,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle value. Repeat to require all values on the same book, AND with other fields and tag. */
         circle?: components["parameters"]["Circle"];
+        /** @description Exact label value. Repeat to require all values on the same book, AND with other fields and tag. */
+        label?: components["parameters"]["Label"];
+        /** @description Exact original value. Repeat to require all values on the same book, AND with other fields and tag. */
+        original?: components["parameters"]["Original"];
         /** @description Exact genre value. Repeat to require all values on the same book, AND with other fields and tag. */
         genre?: components["parameters"]["Genre"];
         /** @description Exact character value. Repeat to require all values on the same book, AND with other fields and tag. */

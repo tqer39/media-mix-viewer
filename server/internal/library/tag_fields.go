@@ -16,7 +16,7 @@ import (
 // Only the local database exposes the aggregate view. No names enter logs.
 const tagFieldSchema = `
 CREATE TABLE IF NOT EXISTS work_facets (
- work_id TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('genre','character')),
+ work_id TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('genre','character','label','original')),
  name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(work_id,role,name)
 );
 CREATE INDEX IF NOT EXISTS work_facets_by_name ON work_facets(role,name,work_id);
@@ -45,19 +45,25 @@ CREATE TABLE IF NOT EXISTS withdrawn_tag_review (
  group_id TEXT NOT NULL, book_id TEXT NOT NULL, name TEXT NOT NULL,
  role TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(group_id,book_id)
 );
+CREATE TABLE IF NOT EXISTS publisher_review (
+ work_id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(work_id,name)
+);
 DROP VIEW IF EXISTS private_tag_review;
 CREATE VIEW private_tag_review AS
  SELECT name,role,reason,count(*) AS links FROM (
  SELECT g.name,r.role,r.reason FROM tag_field_review r
  JOIN group_members m USING(group_id,book_id,segment_id)
  JOIN library_groups g ON g.id=r.group_id WHERE m.origin='auto'
+ UNION ALL SELECT p.name,'label','legacy_publisher_or_label' FROM publisher_review p
+ WHERE NOT EXISTS (SELECT 1 FROM tag_field_review r JOIN library_groups g ON g.id=r.group_id
+ WHERE r.book_id=p.work_id AND g.name=p.name)
  UNION ALL SELECT name,role,reason FROM withdrawn_tag_review w
  WHERE NOT EXISTS (SELECT 1 FROM group_members m WHERE m.group_id=w.group_id
  AND m.book_id=w.book_id AND m.segment_id=''))
  GROUP BY name,role,reason;
 DROP VIEW IF EXISTS private_tag_counts;
 CREATE VIEW private_tag_counts AS
- WITH roles(role) AS (VALUES ('author'),('circle'),('publisher'),('series'),('genre'),('character'),('unknown')),
+ WITH roles(role) AS (VALUES ('author'),('circle'),('publisher'),('label'),('original'),('series'),('genre'),('character'),('unknown')),
  moved AS (SELECT role,SUM(added) AS added,COUNT(*) AS detached FROM work_tag_moves GROUP BY role),
  held AS (SELECT role,SUM(links) AS held FROM private_tag_review GROUP BY role)
  SELECT role,COALESCE(added,0) AS added,COALESCE(detached-added,0) AS matched,
@@ -79,10 +85,13 @@ const restoreTagPeople = `INSERT INTO work_people(work_id,role,manual,name,sourc
 type fieldCounts struct{ Added, Matched, Detached, Held int }
 
 func layoutTagNames(rel string, layouts metadata.Layouts) []string {
+	return layoutNames(rel, layouts, metadata.RoleTag)
+}
+func layoutNames(rel string, layouts metadata.Layouts, want metadata.Role) []string {
 	parts := strings.Split(path.Dir(rel), "/")
 	var tags []string
 	for i, role := range layouts[len(parts)] {
-		if role == metadata.RoleTag {
+		if role == want {
 			tags = append(tags, metadata.Clean(parts[i]))
 		}
 	}
@@ -93,7 +102,7 @@ func layoutTagNames(rel string, layouts metadata.Layouts) []string {
 // resetting a layout. Neither work_meta nor an accessible mount is required.
 // The ordinary reset below still preserves manual and accepted memberships.
 func withdrawLayoutTags(ctx context.Context, tx *sql.Tx, stored string, next metadata.Layouts) error {
-	if !strings.Contains(stored, "tag") {
+	if !strings.Contains(stored, "tag") && !strings.Contains(stored, "original") {
 		return nil
 	}
 	old, err := metadata.ParseLayouts(stored)
@@ -103,7 +112,7 @@ func withdrawLayoutTags(ctx context.Context, tx *sql.Tx, stored string, next met
 	rows, err := tx.QueryContext(ctx, `SELECT m.group_id,m.book_id,b.rel_path,g.name,COALESCE(a.alias,''),
  COALESCE(r.role,'unknown'),COALESCE(r.reason,'layout_withdrawn')
  FROM group_members m JOIN books b ON b.id=m.book_id JOIN library_groups g ON g.id=m.group_id
- LEFT JOIN tag_aliases a ON a.group_id=g.id AND a.tag_kind='content'
+ LEFT JOIN tag_aliases a ON a.group_id=g.id AND a.tag_kind=g.tag_kind
  LEFT JOIN tag_field_review r USING(group_id,book_id,segment_id)
  WHERE m.origin='auto' AND m.segment_id='' AND g.kind='tag'`)
 	if err != nil {
@@ -118,8 +127,8 @@ func withdrawLayoutTags(ctx context.Context, tx *sql.Tx, stored string, next met
 		if err := rows.Scan(&l.group, &l.book, &rel, &l.name, &alias, &l.role, &l.reason); err != nil {
 			return err
 		}
-		for _, name := range layoutTagNames(rel, old) {
-			if (strings.EqualFold(l.name, name) || strings.EqualFold(alias, name)) && !slices.Contains(layoutTagNames(rel, next), name) {
+		for _, name := range append(layoutTagNames(rel, old), layoutNames(rel, old, metadata.RoleOriginal)...) {
+			if (strings.EqualFold(l.name, name) || strings.EqualFold(alias, name)) && !slices.Contains(append(layoutTagNames(rel, next), layoutNames(rel, next, metadata.RoleOriginal)...), name) {
 				withdrawn = append(withdrawn, l)
 				break
 			}
@@ -141,6 +150,7 @@ func withdrawLayoutTags(ctx context.Context, tx *sql.Tx, stored string, next met
 }
 
 type tagEvidence struct {
+	title, fileTitle                             string
 	missing, invalid, manualAuthor, manualCircle bool
 	comic                                        metadata.Extract
 	series                                       string
@@ -155,10 +165,10 @@ func loadTagEvidence(ctx context.Context, tx *sql.Tx, work string) (*tagEvidence
 	var rel, layouts string
 	err := tx.QueryRowContext(ctx, `SELECT w.work_id IS NULL,COALESCE(w.manual_authors,0),COALESCE(w.manual_circles,0),w.comicinfo,
  COALESCE(NULLIF(sm.manual_title,''),NULLIF(sm.auto_title,''),public_name(s.title),''),
- COALESCE(b.rel_path,''),COALESCE((SELECT value FROM meta_state WHERE key='layouts'),'')
+ COALESCE(w.manual_title,NULLIF(w.auto_title,''),b.title,''),COALESCE(b.rel_path,''),COALESCE((SELECT value FROM meta_state WHERE key='layouts'),'')
  FROM (SELECT ? AS id) x LEFT JOIN work_meta w ON w.work_id=x.id AND w.kind IN ('book','playback')
  LEFT JOIN books b ON b.id=x.id LEFT JOIN series s ON s.id=b.series_id
- LEFT JOIN work_meta sm ON sm.work_id=s.id`, work).Scan(&e.missing, &e.manualAuthor, &e.manualCircle, &raw, &e.series, &rel, &layouts)
+ LEFT JOIN work_meta sm ON sm.work_id=s.id`, work).Scan(&e.missing, &e.manualAuthor, &e.manualCircle, &raw, &e.series, &e.title, &rel, &layouts)
 	if err != nil {
 		return nil, err
 	}
@@ -178,6 +188,9 @@ func loadTagEvidence(ctx context.Context, tx *sql.Tx, work string) (*tagEvidence
 		e.comic = *v
 	} else if raw.Valid {
 		e.invalid = true
+	}
+	if rel != "" {
+		e.fileTitle = metadata.ParseName(strings.TrimSuffix(path.Base(rel), path.Ext(rel))).Title
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT role,name,source,0 FROM effective_people WHERE work_id=?1
  UNION ALL SELECT role,name,source,1 FROM work_tag_moves WHERE work_id=?1`, work)
@@ -215,7 +228,7 @@ func (e *tagEvidence) classify(name string) (role, source, reason string) {
 			roles[key] = src
 		}
 	}
-	for key, list := range map[string][]string{"author": e.comic.Authors, "circle": e.comic.Circles, "publisher": e.comic.Publishers} {
+	for key, list := range map[string][]string{"author": e.comic.Authors, "circle": e.comic.Circles, "label": e.comic.Labels, "publisher": e.comic.Publishers} {
 		if slices.Contains(list, name) && roles[key] == "" {
 			roles[key] = "comicinfo"
 		}
@@ -235,6 +248,9 @@ func (e *tagEvidence) classify(name string) (role, source, reason string) {
 	if slices.Contains(e.comic.Tags, name) || slices.Contains(e.comic.Characters, name) || slices.Contains(e.comic.Originals, name) {
 		return role, source, "content_conflict"
 	}
+	if role == "publisher" && !e.comic.SeparateLabels {
+		return role, source, "legacy_publisher_or_label"
+	}
 	if role == "circle" && source == "comicinfo" && !e.comic.PublisherFields {
 		return role, source, "legacy_team_or_publisher"
 	}
@@ -253,6 +269,9 @@ func (e *tagEvidence) classify(name string) (role, source, reason string) {
 }
 
 func (e *tagEvidence) confirmed(name string) bool {
+	if e.originalSource(name) != "" && e.originalReason(name) == "" {
+		return true
+	}
 	if slices.Contains(e.layoutTags, name) {
 		return false
 	}
@@ -267,7 +286,7 @@ func (e *tagEvidence) confirmed(name string) bool {
 		return false
 	}
 	// Only suppress tags for names already persisted in the effective fields.
-	return role == "publisher" || role == "series" || e.people[role][name] != ""
+	return role == "label" || role == "publisher" || role == "series" || e.people[role][name] != ""
 }
 
 type fieldLink struct {
@@ -280,7 +299,10 @@ func migrateTagFields(db *sql.DB) (map[string]fieldCounts, error) {
 	stats := map[string]fieldCounts{}
 	s := Store{DB: db}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, tagFieldSchema); err != nil {
+		if err := upgradeFacets(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, tagFieldSchema+publicationSchema); err != nil {
 			return err
 		}
 		if err := ensurePublisherIndex(ctx, tx); err != nil {
@@ -289,7 +311,22 @@ func migrateTagFields(db *sql.DB) (map[string]fieldCounts, error) {
 		if err := syncFacets(ctx, tx, ""); err != nil {
 			return err
 		}
-		return migrateTagLinks(ctx, tx, "", stats)
+		if err := migrateLabels(ctx, tx, stats); err != nil {
+			return err
+		}
+		if err := migrateTagLinks(ctx, tx, "", stats); err != nil {
+			return err
+		}
+		for _, role := range []string{"label", "original"} {
+			c, ok := stats[role]
+			if err := tx.QueryRowContext(ctx, "SELECT held FROM private_tag_counts WHERE role=?", role).Scan(&c.Held); err != nil {
+				return err
+			}
+			if ok || c.Held > 0 {
+				stats[role] = c
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -304,7 +341,7 @@ func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[str
 	query := `SELECT book_id,group_id,g.name,g.tag_kind,
  EXISTS(SELECT 1 FROM tag_aliases WHERE group_id=g.id), (1` + acceptedMembership + `)
  FROM group_members JOIN library_groups g ON g.id=group_id
- WHERE g.kind='tag' AND g.tag_kind IN ('content','character') AND origin='auto' AND segment_id=''
+ WHERE g.kind='tag' AND g.tag_kind IN ('content','character','original') AND origin='auto' AND segment_id=''
  AND NOT (` + fanzaGroup + `)`
 	var args []any
 	if only != "" {
@@ -341,7 +378,7 @@ func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[str
 			continue
 		}
 		role, source, reason := e.classifyLink(l)
-		if only != "" && role != "genre" && role != "character" && reason != "character_homonym" {
+		if only != "" && role != "original" && role != "label" && role != "genre" && role != "character" && reason != "character_homonym" {
 			continue
 		}
 		if role == "unknown" && reason == "tags_or_genre" && e.comic.SeparateGenres && !l.alias && !l.accepted {
@@ -398,7 +435,12 @@ func moveTagField(ctx context.Context, tx *sql.Tx, l fieldLink, role, source str
 			return false, err
 		}
 	}
-	facet := role == "genre" || role == "character"
+	if role == "original" {
+		if err := saveOriginal(ctx, tx, l.work, l.name, 0); err != nil {
+			return false, err
+		}
+	}
+	facet := role == "original" || role == "label" || role == "genre" || role == "character"
 	if facet {
 		var saved bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM work_facets WHERE work_id=? AND role=? AND name=?)`, l.work, role, l.name).Scan(&saved); err != nil {

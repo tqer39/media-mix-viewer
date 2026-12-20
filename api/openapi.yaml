@@ -460,6 +460,8 @@ paths:
         - $ref: "#/components/parameters/Target"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Label"
+        - $ref: "#/components/parameters/Original"
         - $ref: "#/components/parameters/Genre"
         - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Series"
@@ -546,6 +548,8 @@ paths:
         - $ref: "#/components/parameters/Tag"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Label"
+        - $ref: "#/components/parameters/Original"
         - $ref: "#/components/parameters/Genre"
         - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Series"
@@ -580,7 +584,7 @@ paths:
         - name: field
           in: query
           required: true
-          schema: { type: string, enum: [author, circle, genre, character, series, publisher, fanza] }
+          schema: { type: string, enum: [author, circle, genre, character, series, publisher, label, original, fanza] }
         - $ref: "#/components/parameters/Q"
       responses:
         "200":
@@ -753,6 +757,8 @@ paths:
         - $ref: "#/components/parameters/Tag"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Label"
+        - $ref: "#/components/parameters/Original"
         - $ref: "#/components/parameters/Genre"
         - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Series"
@@ -1397,7 +1403,7 @@ components:
       name: target
       in: query
       description: |
-        Limits q to the display and original titles, to author, circle, genre or character names, to tag
+        Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
         names and aliases of any kind (tag) or of one tag kind (for example character).
       schema: { type: string, pattern: '^[a-z]{0,32}$', default: all }
     Tag:
@@ -1419,6 +1425,26 @@ components:
       name: circle
       in: query
       description: Exact circle value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
+    Label:
+      name: label
+      in: query
+      description: Exact label value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
+    Original:
+      name: original
+      in: query
+      description: Exact original value. Repeat to require all values on the same book, AND with other fields and tag.
       style: form
       explode: true
       schema:
@@ -1571,11 +1597,21 @@ components:
         publicationSeries:
           type: string
           description: ComicInfo series when the work has no named library series.
+        labels:
+          type: array
+          uniqueItems: true
+          items: { type: string }
+          description: Imprints under the publisher, if known.
+        originals:
+          type: array
+          uniqueItems: true
+          items: { type: string }
+          description: Source works of a derivative work.
         publishers:
           type: array
           uniqueItems: true
           items: { type: string }
-          description: Publishers and imprints explicitly identified in ComicInfo.
+          description: Publishers from ComicInfo. Older unsplit entries may still include imprints.
         fanzaNumbers:
           type: array
           uniqueItems: true

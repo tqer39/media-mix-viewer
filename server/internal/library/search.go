@@ -16,7 +16,7 @@ import (
 
 // MetadataFields lists the repeatable exact filters shared by all catalogue endpoints.
 func MetadataFields() []string {
-	return []string{"author", "circle", "genre", "character", "series", "publisher", "fanza"}
+	return []string{"author", "circle", "genre", "character", "series", "publisher", "label", "original", "fanza"}
 }
 
 // Filter narrows and orders a list. Zero values list everything by title.
@@ -176,7 +176,7 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
  AND (g.name LIKE ? ESCAPE '\' OR g.id IN (SELECT group_id FROM tag_aliases WHERE alias LIKE ? ESCAPE '\'))`
 		parts = append(parts, self+` IN (`+people+`)`, self+` IN (`+tags+`)`)
 		args = append(args, p, role, kind, p, p)
-		if f.Target == "" || f.Target == "all" || f.Target == "genre" || f.Target == "character" {
+		if f.Target == "" || f.Target == "all" || f.Target == "original" || f.Target == "label" || f.Target == "genre" || f.Target == "character" {
 			parts = append(parts, facet(`SELECT work_id FROM visible_facets WHERE name LIKE ? ESCAPE '\' AND ? IN ('','all',role)`))
 			args = append(args, p, f.Target)
 		}

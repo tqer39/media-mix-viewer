@@ -42,7 +42,7 @@ func TestMetadataAPI(t *testing.T) {
 	}
 	h.do("GET", "/api/v1/works/"+id+"/metadata", nil)
 	members := decodeJSON[[]library.Membership](t, h.do("GET", "/api/v1/works/"+id+"/groups", nil))
-	if len(members) != 1 || !members[0].Auto {
+	if len(members) != 1 || !members[0].Auto || len(books[0].Meta.Originals) != 0 {
 		t.Fatalf("auto tag: %+v", members)
 	}
 

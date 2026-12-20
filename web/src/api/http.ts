@@ -200,7 +200,16 @@ export class HttpClient implements ApiClient {
     return this.page<components["schemas"]["BookSummary"]>("/api/v1/books", {}, window, filter);
   }
   async listFacets(
-    field: "author" | "circle" | "genre" | "character" | "series" | "publisher" | "fanza",
+    field:
+      | "author"
+      | "circle"
+      | "genre"
+      | "character"
+      | "series"
+      | "publisher"
+      | "label"
+      | "original"
+      | "fanza",
     q: string,
     offset: number,
     limit: number,

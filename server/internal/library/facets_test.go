@@ -117,22 +117,22 @@ func TestPublisherIndexUpgrade(t *testing.T) {
 func TestVisibleFacets(t *testing.T) {
 	ctx := context.Background()
 	s, root := metaSetup(t)
-	comicInfoCBZ(t, filepath.Join(root, "Demo", "1.cbz"), "<ComicInfo><Publisher>Demo Press</Publisher><Genre>Fantasy, History</Genre><Characters>Iris</Characters></ComicInfo>")
+	comicInfoCBZ(t, filepath.Join(root, "Demo", "[Writer] First (Source).cbz"), "<ComicInfo><Publisher>Demo Press</Publisher><Imprint>Line,Second</Imprint><OriginalWork>Source</OriginalWork><Genre>Fantasy, History</Genre><Characters>Iris</Characters></ComicInfo>")
 	comicInfoCBZ(t, filepath.Join(root, "Demo", "2.cbz"), "<ComicInfo><Genre>Fantasy</Genre><Characters>Leo</Characters></ComicInfo>")
 	scan(t, s)
 	refresh(t, s)
-	id := bookByPath(t, s, "Demo/1.cbz").ID
+	id := bookByPath(t, s, "Demo/[Writer] First (Source).cbz").ID
 	if _, err := s.DB.Exec("INSERT INTO work_fanza(work_id,number) VALUES (?,?)", id, "d_000012"); err != nil {
 		t.Fatal(err)
 	}
-	for field, name := range map[string]string{"series": "Demo", "publisher": "Demo Press", "fanza": "d_000012"} {
+	for field, name := range map[string]string{"original": "Source", "label": "Line", "series": "Demo", "publisher": "Demo Press", "fanza": "d_000012"} {
 		list, err := s.Facets(ctx, field, name)
 		if err != nil || len(list) != 1 || list[0].Name != name {
 			t.Fatal(field, list, err)
 		}
 	}
 	for _, f := range []Filter{
-		{Exact: map[string][]string{"genre": {"Fantasy", "History"}, "publisher": {"Demo Press"}, "series": {"Demo"}, "fanza": {"d_000012"}}},
+		{Exact: map[string][]string{"original": {"Source"}, "label": {"Line", "Second"}, "genre": {"Fantasy", "History"}, "publisher": {"Demo Press"}, "series": {"Demo"}, "fanza": {"d_000012"}}},
 		{Genre: "Fantasy", Character: "Iris"}, {Q: "ist", Target: "genre"}, {Q: "Iri", Target: "character"}, {Q: "Iris"}} {
 		books, err := s.searchBooksAll(ctx, f)
 		if err != nil || len(books) != 1 {
@@ -172,7 +172,7 @@ func TestVisibleFacets(t *testing.T) {
 	if _, err = s.DB.Exec("UPDATE mounts SET enabled=0"); err != nil {
 		t.Fatal(err)
 	}
-	for _, role := range []string{"genre", "character", "series", "publisher", "fanza"} {
+	for _, role := range []string{"label", "original", "genre", "character", "series", "publisher", "fanza"} {
 		list, err = s.Facets(ctx, role, "")
 		if err != nil || len(list) != 0 {
 			t.Fatal(list, err)

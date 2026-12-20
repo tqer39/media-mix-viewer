@@ -74,7 +74,7 @@ func TestParseComicInfo(t *testing.T) {
 	want := Extract{
 		Title: "星の庭", Series: "庭シリーズ",
 		Authors: []string{"山田花子", "鈴木一郎"}, Circles: []string{"架空サークル"},
-		SeparateGenres: true, PublisherFields: true, Publishers: []string{"架空出版"},
+		SeparateGenres: true, PublisherFields: true, SeparateLabels: true, Publishers: []string{"架空出版"},
 		Tags:       []string{"ファンタジー", "日常", "日本語"},
 		Genres:     []string{"日常", "学園"},
 		Characters: []string{"架空の主人公", "架空の相棒"},
@@ -160,5 +160,18 @@ func TestResolve(t *testing.T) {
 	}
 	if !reflect.DeepEqual(r.Tags, want) || !reflect.DeepEqual(r.Suggested, []TagValue{{"架空原作", KindOriginal, FileName}}) {
 		t.Fatalf("%#v %#v", r.Tags, r.Suggested)
+	}
+}
+
+func TestParseComicInfoBidiControls(t *testing.T) {
+	const doc = "<ComicInfo><Title>א!ב</Title><Publisher>A!B</Publisher><Imprint>C!D</Imprint><Writer>E!F</Writer><Characters>G!H</Characters><Genre>I!J</Genre><Tags>K!L</Tags><OriginalWork>M!N</OriginalWork><Parody>O!P</Parody></ComicInfo>"
+	const controls = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d&#x202E;\u2066\u2067\u2068\u2069"
+	want, err := ParseComicInfo([]byte(strings.ReplaceAll(doc, "!", "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseComicInfo([]byte(strings.ReplaceAll(doc, "!", controls)))
+	if err != nil || got.Title != "אב" || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, err %v, want %+v", got, err, want)
 	}
 }

@@ -215,7 +215,9 @@ it("shows each book's own information after a correction elsewhere", async () =>
       title,
       authors: [],
       publicationSeries: id === "a" ? "架空シリーズ" : undefined,
-      publishers: id === "a" ? ["架空出版", "架空文庫"] : [],
+      publishers: id === "a" ? ["架空出版"] : [],
+      originals: id === "a" ? ["架空原作"] : [],
+      labels: id === "a" ? ["架空文庫"] : [],
       genres: id === "a" ? ["Mystery", "History"] : [],
       characters: id === "a" ? ["Iris"] : [],
       fanzaNumbers: id === "a" ? ["d_000012", "d_123456"] : [],
@@ -235,7 +237,8 @@ it("shows each book's own information after a correction elsewhere", async () =>
   render(<Book serverId={server.id} bookId="a" />, root);
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("本A"));
   expect(root.textContent).toContain("FANZA商品番号 d_000012、d_123456");
-  expect(root.textContent).toContain("出版社 架空出版、架空文庫");
+  expect(root.textContent).toContain("出版社 架空出版");
+  expect(root.textContent).toContain("レーベル 架空文庫");
   expect(root.textContent).toContain("シリーズ 架空シリーズ");
   expect([...root.querySelectorAll(".facet-values a")].map((a) => a.textContent)).toEqual([
     "Mystery",
@@ -244,6 +247,8 @@ it("shows each book's own information after a correction elsewhere", async () =>
   ]);
   for (const [field, name] of Object.entries({
     publisher: "架空出版",
+    label: "架空文庫",
+    original: "架空原作",
     series: "架空シリーズ",
     fanza: "d_000012",
   })) {
@@ -272,6 +277,8 @@ it("round trips multiple values without splitting punctuation and keeps the tag"
     genre: ["A,B", "C & D"],
     tag: "t",
     publisher: "Press",
+    label: ["Line", "Second"],
+    original: ["One", "Two"],
     series: "Set",
     fanza: "d_000012",
   };
