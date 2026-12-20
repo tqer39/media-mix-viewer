@@ -22,12 +22,12 @@ Characters は同じ作品のキャラクタータグと照合します。別種
 ## レーベルと原作
 
 同じ起動トランザクションで旧版の制約を更新します。`meta_state.publication_v1`（key の値）で旧出版社欄の変換を一度に限ります。
-旧版の混合配列は順番で分割しません。同じ巻のファイル名・作品フォルダー名にある `【レーベル】` または明示的な Imprint が根拠です。
+旧版の混合配列は順番で分割しません。レーベルの根拠は同じ巻の ComicInfo の Imprint です。ファイル名やフォルダー名の `【…】` だけでは移しません。
 不明な旧値は出版社欄に残し、解除済みでタグがない場合も `publisher_review` から確認できます。
 `work_labels(work_id,name,publisher)` は明示された出版社が一つの時だけ親を返します。
 
 人名の角括弧を伴う末尾の丸括弧、公開設定の original 階層を原作の根拠にします。
-タイトル・シリーズと一致する名前、根拠のない旧タグ、別名や承認済みの関連は保持します。
+全半角・大小文字・空白・括弧・記号の違いを除いてタイトルやシリーズと一致する名前、一般的な分類名や版の表記、根拠のない旧タグ、別名や承認済みの関連は保持します。
 `work_tag_moves.source` が移行元です。管理者は下記の集計後、個別の関連と元情報を非公開で照合してください。
 キャラクターと原作は同じ巻だけで対応を決めません。既存の手動指定は tag_links に維持します。
 将来メタ情報同士を結ぶ場合は work_id、character、original の複合キーに出典と確認状態を持たせ、確認済みの組だけを表示します。
@@ -44,7 +44,7 @@ SELECT role, count(DISTINCT work_id) AS works, count(*) AS current_values FROM w
 SELECT role, added, matched, detached, held FROM private_tag_counts ORDER BY role;
 ```
 
-`author` は作者、`circle` はサークル、`series` はシリーズ、`publisher` は出版社・レーベル、`genre` はジャンル、`character` はキャラクター、`unknown` は役割未確定です。
+`author` は作者、`circle` はサークル、`series` はシリーズ、`publisher` は出版社、`label` はレーベル、`original` は原作、`genre` はジャンル、`character` はキャラクター、`unknown` は役割未確定です。
 `added` は移行による新規保存、`matched` は既存一致、`detached` は両者の合計です。
 この3列は作品・役割・名前の組を重複なく数えた累積値です。`held` は現在保留中の関連数です。
 起動ログの件数はその回の処理分だけです。
@@ -60,6 +60,7 @@ SELECT name, role, reason, links FROM private_tag_review ORDER BY role, reason, 
 | reason | 保留理由 |
 | --- | --- |
 | legacy_publisher_or_label | 旧出版社欄の値をレーベルと区別できない |
+| ambiguous_original | 分類名や版の表記など、原作名と判断できない |
 | title_or_series | 原作候補が作品自身のタイトルやシリーズと一致 |
 | missing_meta / invalid_cache | 作品情報がない、または保存済みの情報を読めない |
 | no_evidence / multiple_roles | 同じ作品内に根拠がない、または複数の役割に一致 |

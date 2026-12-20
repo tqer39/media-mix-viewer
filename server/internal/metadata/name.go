@@ -177,7 +177,8 @@ func People(s string) (circles, authors []string) {
 //	[Author] Title
 //	【Label】Title
 //
-// Lenticular brackets identify imprints. Other notes become tags. Curly brackets (scan groups, uploaders) are dropped.
+// Leading round brackets, trailing round and square brackets and lenticular
+// brackets become tags. Curly brackets (scan groups, uploaders) are dropped.
 // Volume numbers stay in the title. A name without this structure is kept
 // as the title unchanged.
 func ParseName(name string) Extract {
@@ -189,11 +190,7 @@ func ParseName(name string) Extract {
 		if !ok || open == '[' || open == '{' {
 			break
 		}
-		if open == '【' && !isLabel(inner) && Clean(rest) != "" {
-			e.Labels = appendTag(e.Labels, inner)
-		} else {
-			e.Tags = appendTag(e.Tags, inner)
-		}
+		e.Tags = appendTag(e.Tags, inner)
 		s = strings.TrimSpace(rest)
 	}
 	// Leading square brackets: dates and labels are skipped until the first
@@ -223,8 +220,6 @@ func ParseName(name string) Extract {
 			break
 		}
 		switch {
-		case open == '【' && !isLabel(inner):
-			e.Labels = appendTag(e.Labels, inner)
 		case open == '{':
 		case open != '(' || notOriginal(inner):
 			e.Tags = appendTag(e.Tags, inner)
@@ -241,11 +236,7 @@ func ParseName(name string) Extract {
 		if !ok || open != '【' || Clean(rest) == "" {
 			break
 		}
-		if open == '【' && !isLabel(inner) && Clean(rest) != "" {
-			e.Labels = appendTag(e.Labels, inner)
-		} else {
-			e.Tags = appendTag(e.Tags, inner)
-		}
+		e.Tags = appendTag(e.Tags, inner)
 		s = strings.TrimSpace(rest)
 	}
 	e.Title = Clean(s)
@@ -289,6 +280,19 @@ var copyNote = regexp.MustCompile(`(?i)((日本|英|中国|韓国|台湾|繁体�
 func notOriginal(s string) bool {
 	s = Clean(s)
 	return isLabel(s) || copyNote.MatchString(s)
+}
+
+// AmbiguousOriginal also guards explicit folder roles and older extracts.
+// These generic descriptors cannot establish the identity of a source work.
+func AmbiguousOriginal(key string) bool {
+	if notOriginal(key) || strings.IndexFunc(key, unicode.IsLetter) < 0 {
+		return true
+	}
+	switch strings.ToLower(key) {
+	case "漫画", "マンガ", "まんが", "アニメ", "ゲーム", "小説", "同人", "同人誌", "一般向け", "成人向け", "創作", "創作物", "原作", "作品", "作品名", "不明", "その他", "未分類", "なし", "パロディ", "まとめ", "短編集", "限定", "通常", "特典", "おまけ", "manga", "comic", "comics", "anime", "game", "novel", "unknown", "other", "parody", "edition":
+		return true
+	}
+	return false
 }
 
 func appendTag(tags []string, s string) []string {

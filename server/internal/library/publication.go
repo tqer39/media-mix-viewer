@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
 )
@@ -51,27 +52,6 @@ func migrateLabels(ctx context.Context, tx *sql.Tx, stats map[string]fieldCounts
 	if err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT b.id,b.rel_path FROM books b JOIN publisher_review p ON p.work_id=b.id`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, rel string
-		if err := rows.Scan(&id, &rel); err != nil {
-			return err
-		}
-		var e tagEvidence
-		e.readPublication(rel, "")
-		for _, v := range e.labels {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_facets SELECT work_id,'label',name,0 FROM publisher_review WHERE work_id=? AND name=?`, id, v.Name); err != nil {
-				return err
-			}
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM publisher_review AS p WHERE EXISTS(SELECT 1 FROM work_facets f WHERE f.work_id=p.work_id AND f.role='label' AND f.name=p.name)`); err != nil {
 		return err
 	}
@@ -102,7 +82,18 @@ func (e *tagEvidence) originalSource(name string) string {
 	return ""
 }
 
+// Compare only for exclusion. Never use this lossy key as positive evidence.
+func publicationKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) {
+			return r
+		}
+		return -1
+	}, metadata.Clean(s))
+}
+
 func (e *tagEvidence) originalReason(name string) string {
+	key := publicationKey(name)
 	switch {
 	case e.missing:
 		return "missing_meta"
@@ -110,7 +101,9 @@ func (e *tagEvidence) originalReason(name string) string {
 		return "invalid_cache"
 	case e.originalSource(name) == "":
 		return "no_evidence"
-	case name == e.title || name == e.comic.Title || name == e.series || name == e.comic.Series || name == e.fileTitle:
+	case key == "" || metadata.AmbiguousOriginal(key):
+		return "ambiguous_original"
+	case slices.ContainsFunc([]string{e.title, e.comic.Title, e.series, e.comic.Series, e.fileTitle}, func(title string) bool { return strings.EqualFold(key, publicationKey(title)) }):
 		return "title_or_series"
 	case slices.Contains(e.comic.Tags, name) || slices.Contains(e.comic.Characters, name) || slices.Contains(e.comic.Genres, name) || slices.Contains(e.layoutTags, name):
 		return "content_conflict"
@@ -127,7 +120,6 @@ func (e *tagEvidence) readPublication(rel, layouts string) {
 	e.fileTitle = file.Title
 	folder := metadata.FromFolder(path.Dir(rel), levels)
 	r := metadata.Resolve(metadata.Candidate{Source: metadata.ComicInfo, Extract: e.comic}, metadata.Candidate{Source: metadata.FileName, Extract: file}, metadata.Candidate{Source: metadata.Folder, Extract: folder})
-	e.labels = r.Labels
 	for _, v := range r.Tags {
 		if v.Kind == metadata.KindOriginal {
 			e.originals = append(e.originals, v)

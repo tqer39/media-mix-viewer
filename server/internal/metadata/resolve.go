@@ -153,7 +153,6 @@ type Resolved struct {
 	TitleSource  Source
 	Authors      []Value
 	Circles      []Value
-	Labels       []Value
 	// Tags are attached automatically.
 	Tags []TagValue
 	// Suggested tags are too uncertain to attach; they are only proposed.
@@ -187,12 +186,6 @@ func Resolve(candidates ...Candidate) Resolved {
 					seen[key] = true
 					*list = append(*list, TagValue{t, kind, c.Source})
 				}
-			}
-		}
-		for _, label := range e.Labels {
-			if !seen["label/"+label] {
-				seen["label/"+label] = true
-				r.Labels = append(r.Labels, Value{label, c.Source})
 			}
 		}
 		add(&r.Tags, e.Tags, KindContent)

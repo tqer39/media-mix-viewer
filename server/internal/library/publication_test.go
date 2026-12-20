@@ -32,10 +32,10 @@ func TestPublicationUpgrade(t *testing.T) {
  INSERT INTO work_facets VALUES('a','genre','Demo',0);
  INSERT INTO series VALUES('s','library','Collection','Collection');
  INSERT INTO books VALUES('a','s','library','Collection/[Writer] 【Line】 Story (Source).cbz','Story',1,1,1),
- ('b','s','library','Collection/[Writer] Story (Story).cbz','Story',1,1,1),
+ ('b','s','library','Collection/[Writer] 【Legacy】 Story (Story).cbz','Story',1,1,1),
  ('c','s','library','Collection/[Writer] Story (Collection).cbz','Story',1,1,1);
  INSERT INTO work_meta(work_id,kind,comicinfo) VALUES
- ('a','book','{"publisherFields":true,"publishers":["Press","Line"]}'),('b','book',NULL),('c','book',NULL);
+ ('a','book','{"publisherFields":true,"separateLabels":true,"publishers":["Press"],"labels":["Line"]}'),('b','book','{"publisherFields":true,"publishers":["Legacy"]}'),('c','book',NULL);
  INSERT INTO work_tag_moves VALUES('a','publisher','Line','comicinfo',1);
  INSERT INTO library_groups(id,kind,name,tag_kind) VALUES ('o','tag','Source','original'),('t','tag','Story','original'),('s','tag','Collection','original'),('u','tag','Unknown','original');
  INSERT INTO group_members(group_id,book_id,origin) VALUES ('o','a','auto'),('t','b','auto'),('s','c','auto'),('u','a','auto');
@@ -88,5 +88,48 @@ func TestPublicationCollection(t *testing.T) {
 		if err != nil || len(got) != 1 || got[0].Books != 1 {
 			t.Fatal(got, err)
 		}
+	}
+}
+
+func TestAmbiguousPublicationTagsStayAttached(t *testing.T) {
+	for _, tc := range []struct{ file, kind, name string }{
+		{"【総集編】Story", "content", "総集編"},
+		{"[Writer] 【特装版】 Story", "content", "特装版"},
+		{"Story 【電子版】", "content", "電子版"},
+		{"【Line】Story", "content", "Line"},
+		{"[Writer] Story (story)", "original", "story"},
+		{"[Writer] Story (Ｓ ｔｏｒｙ)", "original", "S tory"},
+		{"[Writer] Story (【sToRy】)", "original", "【sToRy】"},
+		{"[Writer] Story (col-lection)", "original", "col-lection"},
+		{"[Writer] Story (オリジナル)", "original", "オリジナル"},
+		{"[Writer] Story (漫画)", "original", "漫画"},
+		{"[Writer] Story (総集編)", "original", "総集編"},
+		{"[Writer] Story (特装版)", "original", "特装版"},
+		{"[Writer] Story (電子版)", "original", "電子版"},
+		{"[Writer] Story (★★)", "original", "★★"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "dummy.db")
+			s := &Store{}
+			reopenFieldDB(t, s, file)
+			must := func(q string, args ...any) {
+				t.Helper()
+				if _, err := s.DB.Exec(q, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			must("INSERT INTO series VALUES('s','library','Collection','Collection')")
+			must("INSERT INTO books VALUES('a','s','library',?,'Story',1,1,1)", "Collection/"+tc.file+".cbz")
+			must("INSERT INTO work_meta(work_id,kind) VALUES('a','book')")
+			must("INSERT INTO library_groups(id,kind,name,tag_kind) VALUES('g','tag',?,?)", tc.name, tc.kind)
+			must("INSERT INTO group_members(group_id,book_id,origin) VALUES('g','a','auto')")
+			for range 2 {
+				reopenFieldDB(t, s, file)
+				var held, fields int
+				if err := s.DB.QueryRow("SELECT (SELECT count(*) FROM tag_field_review JOIN group_members USING(group_id,book_id,segment_id) WHERE group_id='g'),(SELECT count(*) FROM work_facets)").Scan(&held, &fields); err != nil || held != 1 || fields != 0 {
+					t.Fatalf("held=%d fields=%d err=%v", held, fields, err)
+				}
+			}
+		})
 	}
 }

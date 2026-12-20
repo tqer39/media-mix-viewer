@@ -208,11 +208,6 @@ func (s *Store) applyAuto(ctx context.Context, tx *sql.Tx, id, kind string, r me
 	if _, err := tx.ExecContext(ctx, restoreTagPeople, id); err != nil {
 		return err
 	}
-	for i, v := range r.Labels {
-		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO work_facets VALUES (?,'label',?,?)", id, v.Name, i); err != nil {
-			return err
-		}
-	}
 	if err := applyAutoTags(ctx, tx, id, r.Tags); err != nil {
 		return err
 	}

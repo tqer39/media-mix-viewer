@@ -150,7 +150,6 @@ func withdrawLayoutTags(ctx context.Context, tx *sql.Tx, stored string, next met
 }
 
 type tagEvidence struct {
-	labels                                       []metadata.Value
 	originals                                    []metadata.TagValue
 	title, fileTitle                             string
 	missing, invalid, manualAuthor, manualCircle bool
@@ -230,15 +229,7 @@ func (e *tagEvidence) classify(name string) (role, source, reason string) {
 			roles[key] = src
 		}
 	}
-	for _, v := range e.labels {
-		if v.Name == name {
-			roles["label"] = string(v.Source)
-		}
-	}
 	for key, list := range map[string][]string{"author": e.comic.Authors, "circle": e.comic.Circles, "label": e.comic.Labels, "publisher": e.comic.Publishers} {
-		if key == "publisher" && !e.comic.SeparateLabels && roles["label"] != "" {
-			continue
-		}
 		if slices.Contains(list, name) && roles[key] == "" {
 			roles[key] = "comicinfo"
 		}
@@ -439,11 +430,6 @@ func moveTagField(ctx context.Context, tx *sql.Tx, l fieldLink, role, source str
 		}
 		added = n == 1
 		if err := tx.QueryRowContext(ctx, `SELECT source FROM effective_people WHERE work_id=? AND role=? AND name=?`, l.work, role, l.name).Scan(&source); err != nil {
-			return false, err
-		}
-	}
-	if role == "label" && source != "comicinfo" {
-		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO work_facets VALUES (?,'label',?,0)", l.work, l.name); err != nil {
 			return false, err
 		}
 	}
