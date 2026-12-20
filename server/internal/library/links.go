@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 )
@@ -45,10 +46,13 @@ func (s *Store) setLinkAvailability(ctx context.Context, root string, available 
 }
 
 type LinkedWork struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Kind  string `json:"kind"`
-	score int
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Kind        string `json:"kind"`
+	SeriesTitle string `json:"seriesTitle,omitempty"`
+	MountName   string `json:"mountName,omitempty"`
+	Root        string `json:"-"`
+	score       int
 }
 
 var ErrLink = errors.New("invalid work link or kind")
@@ -103,12 +107,17 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
  WHEN value->>'mime' LIKE 'audio/%' THEN 'audio' END)
  FROM json_each(w.tracks) WHERE ?2='' OR value->>'mime' LIKE ?2||'/%'),
  CASE WHEN NOT EXISTS(SELECT 1 FROM json_each(w.tracks) WHERE value->>'mime' <> '') THEN w.kind ELSE '' END)`
-	query := `SELECT id,title,` + trackKind + `, '',0 FROM visible_works w WHERE id IN (SELECT target FROM visible_links WHERE source=?1)`
+	const fields = `SELECT w.id,w.title,` + trackKind + `,coalesce(s.title,''),coalesce(b.root,p.root)`
+	const sources = ` FROM visible_works w
+ LEFT JOIN visible_books b ON b.id=w.id
+ LEFT JOIN visible_series s ON s.id=b.series_id
+ LEFT JOIN playback p ON p.id=w.id `
+	query := fields + `, '',0` + sources + `WHERE w.id IN (SELECT target FROM visible_links WHERE source=?1)`
 	if search {
 		query = `WITH tags AS (SELECT book_id,name FROM group_members JOIN library_groups g ON group_id=g.id WHERE g.kind='tag')
- SELECT w.id,w.title,` + trackKind + `,coalesce(group_concat(t.name,char(10)),''),EXISTS(
+ ` + fields + `,coalesce(group_concat(t.name,char(10)),''),EXISTS(
  SELECT 1 FROM tags x JOIN tags y USING(name) WHERE x.book_id=?1 AND y.book_id=w.id)
- FROM visible_works w LEFT JOIN tags t ON t.book_id=w.id
+ ` + sources + `LEFT JOIN tags t ON t.book_id=w.id
  WHERE w.id<>?1 AND w.id NOT IN (SELECT target FROM visible_links WHERE source=?1)
  GROUP BY w.id`
 	}
@@ -121,8 +130,14 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 	for rows.Next() {
 		var v LinkedWork
 		var tags string
-		if err = rows.Scan(&v.ID, &v.Title, &v.Kind, &tags, &v.score); err != nil {
+		if err = rows.Scan(&v.ID, &v.Title, &v.Kind, &v.SeriesTitle, &v.Root, &tags, &v.score); err != nil {
 			return nil, err
+		}
+		// The catalogue title may contain parent directories. Only use the final display component.
+		if v.SeriesTitle == "/" {
+			v.SeriesTitle = ""
+		} else if v.SeriesTitle != "" {
+			v.SeriesTitle = path.Base(strings.ReplaceAll(v.SeriesTitle, "\\", "/"))
 		}
 		name := strings.ToLower(v.Title)
 		if kind != "" && v.Kind != kind || !strings.Contains(name, q) && !strings.Contains(strings.ToLower(tags), q) {

@@ -6,10 +6,11 @@ import { href } from "../router";
 import { clientFor, type ServerConfig } from "../servers";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { dockRequests, OpenPair, preferred, useLinkRevision } from "./pairs";
+import { labels, workLabels } from "./workLabels";
 import "./links.css";
 
 type Work = components["schemas"]["LinkedWork"];
-const labels = { manga: "漫画", audio: "音声", video: "動画" };
+
 type Props = {
   server: ServerConfig;
   id: string;
@@ -35,6 +36,7 @@ function Section({ server, id, media, reader, playing, client }: Props & { clien
   if (state.error) return <ErrorNote error={state.error} />;
   if (!state.data) return null;
   const { works, admin } = state.data;
+  const names = workLabels(works);
   const pairs = works.filter((w) => (media ? w.kind === "manga" : w.kind !== "manga"));
   const last = preferred(
     server,
@@ -85,12 +87,12 @@ function Section({ server, id, media, reader, playing, client }: Props & { clien
             >
               {pairs.map((w) => (
                 <option key={w.id} value={w.id}>
-                  {w.title}
+                  {names.get(w.id)}
                 </option>
               ))}
             </select>
           ) : (
-            primary.title
+            names.get(primary.id)
           )}
         </div>
       )}
@@ -101,16 +103,14 @@ function Section({ server, id, media, reader, playing, client }: Props & { clien
               <Thumb client={client} serverId={server.id} bookId={w.id} alt="" />
             </span>
           )}
-          <span>
-            {labels[w.kind]} · {w.title}
-          </span>
+          <span>{names.get(w.id)}</span>
           <button type="button" onClick={() => open(w)}>
             {reader ? "再生" : (w.kind === "manga") === !!media ? "一緒に開く" : "開く"}
           </button>
           {admin && !reader && (
             <button
               type="button"
-              aria-label={`${w.title} の紐付けを解除`}
+              aria-label={`${names.get(w.id)} の紐付けを解除`}
               disabled={busy}
               onClick={() => change([w.id], false)}
             >
@@ -161,6 +161,7 @@ function Picker({
   const [kind, filter] = useState("");
   const [selected, select] = useState<string[]>([]);
   const [items, list] = useState<Work[]>();
+  const names = workLabels(items ?? []);
   const [error, fail] = useState<unknown>();
   useEffect(() => {
     dialog.current?.showModal();
@@ -224,7 +225,7 @@ function Picker({
                 )
               }
             />
-            {labels[w.kind]} · {w.title}
+            {names.get(w.id)}
           </label>
         ))}
       </div>

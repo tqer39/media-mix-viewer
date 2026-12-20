@@ -162,6 +162,12 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 	}
 	detail := decodeJSON[library.SeriesDetail](t, h.do("GET", "/api/v1/series/"+series[0].ID, nil))
 	bookID := detail.Books[0].ID
+	workURL := "/api/v1/works/" + bookID
+	candidates := decodeJSON[[]map[string]any](t, h.do("GET", workURL+"/candidates", nil))
+	if len(candidates) != 1 || candidates[0]["seriesTitle"] != "series-a" || candidates[0]["mountName"] != nil {
+		t.Fatal(candidates)
+	}
+	h.do("GET", workURL+"/links", nil)
 	if h.do("GET", "/api/v1/series/nope", nil).Code != http.StatusNotFound {
 		t.Fatal("unknown series should 404")
 	}
@@ -259,7 +265,7 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 
 	// Every operation in the contract must have been exercised above.
 	for _, op := range []string{
-		"healthz", "listSeries", "getSeries", "getBook", "getPage", "getThumbnail",
+		"listLinks", "searchCandidates", "healthz", "listSeries", "getSeries", "getBook", "getPage", "getThumbnail",
 		"putProgress", "putBookSettings", "listContinue", "startScan", "getScanStatus",
 		"listSegments", "createSegment", "updateSegment", "deleteSegment", "getPageThumbnail",
 	} {

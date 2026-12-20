@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { href, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { LinkMark } from "./common";
@@ -16,6 +16,7 @@ import {
   type Work,
   writePreference,
 } from "./playback";
+import { workLabels } from "./workLabels";
 import "./dock.css";
 
 function usePreference<T>(key: string, initial: T) {
@@ -60,6 +61,7 @@ export function Dock() {
     return () => dockRequests.removeEventListener("linksChanged", changed);
   });
   const [works, list] = useState<Work[]>([]);
+  const names = useMemo(() => workLabels(works), [works]);
   const [selected, select] = useState<{ server: ServerConfig; work: Work }>();
   const [item, current] = useState<Item>();
   const [playing, playState] = useState(false);
@@ -693,7 +695,7 @@ export function Dock() {
                       open("tracks");
                     }}
                   >
-                    {w.title}
+                    {names.get(w.id)}
                     {w.linked && <LinkMark />} · {w.tracks.length} 件
                   </button>
                   {w.tracks.some((t) => t.mime) ? (
@@ -709,7 +711,11 @@ export function Dock() {
           ) : (
             selected && (
               <>
-                <h2>{selected.work.title}</h2>
+                <h2>
+                  {server && same(server, selected.server)
+                    ? (names.get(selected.work.id) ?? selected.work.title)
+                    : selected.work.title}
+                </h2>
                 <Links
                   key={selected.work.id}
                   media

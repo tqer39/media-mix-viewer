@@ -17,11 +17,21 @@ func (s *Server) linkRoutes(api *http.ServeMux) {
 				s.fail(w, err)
 				return
 			}
+			admin := s.admin(r)
+			if admin {
+				names := make(map[string]string)
+				for _, mount := range s.Store.Mounts() {
+					names[mount.ID] = mount.Name
+				}
+				for i := range works {
+					works[i].MountName = names[works[i].Root]
+				}
+			}
 			if search {
 				writeJSON(w, works)
 				return
 			}
-			writeJSON(w, map[string]any{"works": works, "admin": s.admin(r)})
+			writeJSON(w, map[string]any{"works": works, "admin": admin})
 		})
 	}
 	for _, method := range []string{"PUT", "DELETE"} {

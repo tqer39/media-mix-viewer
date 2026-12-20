@@ -826,6 +826,8 @@ components:
         id: { type: string, description: Use the book thumbnail endpoint for manga. }
         title: { type: string }
         kind: { type: string, enum: [manga, audio, video] }
+        seriesTitle: { type: string, description: Manga series display name when available. }
+        mountName: { type: string, description: Display name of the visible mount for administrators only. }
     WorkLinks:
       type: object
       required: [admin, works]

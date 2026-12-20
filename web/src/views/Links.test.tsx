@@ -90,3 +90,71 @@ it("refreshes series, continue and group marks for the edited connection", async
     });
   }
 });
+
+it("distinguishes matching names in the list, selector and reader without per-work requests", async () => {
+  const works = [
+    { id: "abcdef01", title: "Same", kind: "audio" },
+    { id: "abcdef02", title: "Same", kind: "audio" },
+    { id: "abcdef03", title: "Same", kind: "video" },
+  ];
+  const fetch = vi.fn(async () => Response.json({ admin: false, works }));
+  vi.stubGlobal("fetch", fetch);
+  render(<Links id="book" server={server} />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll("option")).toHaveLength(3));
+  const names = Array.from(root.querySelectorAll("option"), (e) => e.textContent);
+  expect(new Set(names).size).toBe(3);
+  expect(names[0]).toContain("音声");
+  expect(names[2]).toContain("動画");
+  for (const name of names) expect(root.textContent?.split(name ?? "").length).toBe(3);
+  render(<Links id="book" server={server} reader />, root);
+  for (const name of names) expect(root.textContent).toContain(name);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("shows the series and allowed mount labels for identical volumes", async () => {
+  const works = ["A", "B"].map((seriesTitle) => ({
+    id: seriesTitle,
+    seriesTitle,
+    mountName: "Shelf",
+    kind: "manga",
+    title: "01",
+  }));
+  vi.stubGlobal("fetch", async () => Response.json({ admin: false, works }));
+  render(<Links id="media" media server={server} />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll("option")).toHaveLength(2));
+  const names = Array.from(root.querySelectorAll("option"), (e) => e.textContent);
+  expect(names[0]).toContain("A · 01");
+  expect(names[1]).toContain("B · 01");
+  expect(names[0]).toContain("Shelf");
+});
+
+it("labels identical candidates from the search response alone", async () => {
+  const items = [
+    { id: "a", kind: "manga", seriesTitle: "First", title: "01" },
+    { id: "b", kind: "manga", seriesTitle: "Second", title: "01" },
+    { id: "c", kind: "audio", mountName: "Shelf", title: "Match" },
+    { id: "d", kind: "audio", mountName: "Shelf", title: "Match" },
+    { id: "e", kind: "video", mountName: "Shelf", title: "Match" },
+  ];
+  const fetch = vi.fn(async (url: string) =>
+    Response.json(url.endsWith("/links") ? { admin: true, works: [] } : items),
+  );
+  vi.stubGlobal("fetch", fetch);
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    value: vi.fn(),
+    configurable: true,
+  });
+  try {
+    render(<Links id="base" server={server} />, root);
+    await vi.waitFor(() => expect(root.querySelector("button")).toBeTruthy());
+    root.querySelector("button")?.click();
+    await vi.waitFor(() => expect(root.querySelectorAll("dialog label")).toHaveLength(5));
+    const choices = Array.from(root.querySelectorAll("dialog label"), (e) => e.textContent);
+    expect(new Set(choices).size).toBe(5);
+    expect(choices[0]).toContain("First · 01");
+    expect(choices[3]).toContain("Shelf");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+  }
+});

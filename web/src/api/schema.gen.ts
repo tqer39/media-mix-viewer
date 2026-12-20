@@ -555,6 +555,10 @@ export interface components {
       title: string;
       /** @enum {string} */
       kind: "manga" | "audio" | "video";
+      /** @description Manga series display name when available. */
+      seriesTitle?: string;
+      /** @description Display name of the visible mount for administrators only. */
+      mountName?: string;
     };
     WorkLinks: {
       admin: boolean;

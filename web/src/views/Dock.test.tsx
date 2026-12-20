@@ -506,12 +506,12 @@ it("names each unlink action and the picker dialog", async () => {
   try {
     button("再生物を選ぶ").click();
     await vi.waitFor(() => expect(root.textContent).toContain("Mix"));
-    button("Mix · 2 件").click();
+    button("動画 · Mix · 2 件").click();
     await vi.waitFor(() => expect(root.textContent).toContain("＋ 紐付ける"));
     const labels = Array.from(root.querySelectorAll(".workLinks button"))
       .filter((b) => b.textContent?.trim() === "解除")
       .map((b) => b.getAttribute("aria-label"));
-    expect.soft(labels).toEqual(["A の紐付けを解除", "B の紐付けを解除"]);
+    expect.soft(labels).toEqual(["音声 · A の紐付けを解除", "音声 · B の紐付けを解除"]);
     button("＋ 紐付ける").click();
     await vi.waitFor(() =>
       expect(root.querySelector("dialog")?.getAttribute("aria-label")).toBe("紐付ける作品を探す"),
@@ -519,4 +519,22 @@ it("names each unlink action and the picker dialog", async () => {
   } finally {
     Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
   }
+});
+
+it("distinguishes same-title playback works in the full picker", async () => {
+  fetchMock.mockResolvedValueOnce(
+    reply([
+      work,
+      ...["aaaaaa1", "aaaaaa2"].map((id) => ({ ...work, id, tracks: work.tracks.slice(1) })),
+    ]),
+  );
+  button("再生物を選ぶ").click();
+  await vi.waitFor(() => expect(root.querySelectorAll(".entry")).toHaveLength(3));
+  const names = Array.from(
+    root.querySelectorAll(".entry button:first-child"),
+    (el) => el.textContent,
+  );
+  expect(new Set(names).size).toBe(3);
+  expect(names[0]).toContain("動画");
+  expect(names[1]).toContain("音声");
 });
