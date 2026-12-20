@@ -425,3 +425,60 @@ it("uses a fixed book axis, mirrors expansion and shrink, and leaves typing alon
   render(null, root);
   root.remove();
 });
+
+it("keeps a continuous drag across preview renders until release or cancellation", async () => {
+  const client = new MockClient();
+  const book = await client.getBook("b5");
+  const root = document.createElement("div");
+  render(
+    <SegmentEditor
+      client={client}
+      book={book}
+      segments={[]}
+      serverId="self"
+      current={[2]}
+      onChange={vi.fn()}
+    />,
+    root,
+  );
+  const rail = root.querySelector(".chapter-rail") as HTMLElement;
+  rail.getBoundingClientRect = () => new DOMRect(0, 0, 500, 12);
+  const thumb = root.querySelector(".chapter-handle.end input") as HTMLInputElement;
+  const capture = vi.fn();
+  thumb.setPointerCapture = capture;
+  const send = async (type: string, clientX: number, pointerId = 7) => {
+    const event = new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId,
+      isPrimary: true,
+      clientX,
+      button: 0,
+    });
+    thumb.dispatchEvent(event);
+    await flush();
+    return event.defaultPrevented;
+  };
+  expect(await send("pointerdown", 310)).toBe(true);
+  expect(capture).toHaveBeenCalledWith(7);
+  for (const [x, page] of [
+    [210, 4],
+    [110, 5],
+    [10, 6],
+  ] as const) {
+    await send("pointermove", x);
+    expect(thumb.valueAsNumber).toBe(page);
+    expect(root.querySelector(".chapter-handle.end input")).toBe(thumb);
+  }
+  await send("pointerup", 10);
+  await send("pointermove", 310);
+  expect(thumb.value).toBe("6");
+  await send("pointerdown", 0);
+  await send("pointermove", 200, 8);
+  expect(thumb.value).toBe("6");
+  await send("pointermove", 100);
+  await send("pointercancel", 100);
+  await send("pointermove", 300);
+  expect(thumb.value).toBe("5");
+  render(null, root);
+});

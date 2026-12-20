@@ -1,3 +1,4 @@
+import { useRef } from "preact/hooks";
 import type { Segment } from "../api/types";
 
 type Edge = "start" | "end";
@@ -25,7 +26,22 @@ export function ChapterAxis({
   move,
   onInteract,
 }: Props) {
+  const rail = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; offset: number } | null>(null);
   const position = (page: number) => (count === 1 ? 50 : (100 * (page - 1)) / (count - 1));
+  // Chromium can end its native range drag on the first preview update.
+  // Capture on the input itself and retain the grab offset across renders.
+  function dragTo(edge: Edge, id: number, x: number) {
+    const active = drag.current;
+    if (!active || active.id !== id) return;
+    const rect = rail.current?.getBoundingClientRect();
+    if (!rect?.width) return;
+    const fraction = (x - active.offset - rect.left) / rect.width;
+    move(edge, 1 + Math.round((leftBound ? fraction : 1 - fraction) * (count - 1)));
+  }
+  function release(id: number) {
+    if (drag.current?.id === id) drag.current = null;
+  }
   // Include half a page on each side so even a one-page chapter has a visible band.
   const band = (a: number, b: number) => {
     const half = count === 1 ? 50 : 50 / (count - 1);
@@ -36,7 +52,7 @@ export function ChapterAxis({
   return (
     <>
       <div class="chapter-axis" dir={leftBound ? "ltr" : "rtl"}>
-        <div class="chapter-rail">
+        <div class="chapter-rail" ref={rail}>
           {occupied.map((g) => (
             <span
               key={g.id}
@@ -63,8 +79,33 @@ export function ChapterAxis({
                 disabled={disabled || fixed || count === 1}
                 aria-label={`${label}スライダー`}
                 aria-valuetext={`p.${page}`}
-                onPointerDown={onInteract}
-                onInput={(e) => move(edge, e.currentTarget.valueAsNumber)}
+                onPointerDown={(e) => {
+                  if (e.currentTarget.disabled || e.button !== 0 || !e.isPrimary || drag.current)
+                    return;
+                  const rect = rail.current?.getBoundingClientRect();
+                  if (!rect?.width) return;
+                  e.preventDefault();
+                  const input = e.currentTarget;
+                  input.setPointerCapture(e.pointerId);
+                  input.focus({ preventScroll: true });
+                  const center =
+                    rect.left +
+                    (rect.width * (leftBound ? position(page) : 100 - position(page))) / 100;
+                  const delta = e.clientX - center;
+                  drag.current = { id: e.pointerId, offset: Math.abs(delta) <= 22 ? delta : 0 };
+                  onInteract();
+                  dragTo(edge, e.pointerId, e.clientX);
+                }}
+                onPointerMove={(e) => dragTo(edge, e.pointerId, e.clientX)}
+                onPointerUp={(e) => {
+                  dragTo(edge, e.pointerId, e.clientX);
+                  release(e.pointerId);
+                }}
+                onPointerCancel={(e) => release(e.pointerId)}
+                onLostPointerCapture={(e) => release(e.pointerId)}
+                onInput={(e) => {
+                  if (!drag.current) move(edge, e.currentTarget.valueAsNumber);
+                }}
               />
               <div class="chapter-marker">
                 <span style={{ left: `${leftBound ? position(page) : 100 - position(page)}%` }}>
