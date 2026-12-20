@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { HttpClient } from "../api/http";
 import type { ApiClient, BookDetail } from "../api/types";
 import { pageCache } from "../images";
 import { type Action, swipeAction, tapAction } from "../input";
@@ -475,6 +476,14 @@ function ReaderBody(props: {
       {menu && (
         <div class="menu">
           <a href={href({ name: "book", serverId, bookId: book.id })}>← {book.seriesTitle}</a>
+          {client instanceof HttpClient && book.pageEdit && book.pageCount > 0 && (
+            <a
+              class="edit-pages"
+              href={href({ name: "book", serverId, bookId: book.id, editPages: true })}
+            >
+              ページを編集
+            </a>
+          )}
           <span class="menu-title">
             {book.title}
             {segment && <span class="menu-segment"> · {segment.title}</span>}

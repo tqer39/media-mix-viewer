@@ -43,7 +43,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
     case "series":
       return <Series serverId={route.serverId} seriesId={route.seriesId} />;
     case "book":
-      return <Book serverId={route.serverId} bookId={route.bookId} />;
+      return <Book editPages={route.editPages} serverId={route.serverId} bookId={route.bookId} />;
     case "spreads":
       return <SpreadCheck serverId={route.serverId} bookId={route.bookId} />;
     case "reader":

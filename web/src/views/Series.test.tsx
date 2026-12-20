@@ -1,10 +1,11 @@
 import { render } from "preact";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { openList } from "../listing";
 import { parseRoute } from "../router";
 import { DEFAULT_SERVER, endpointTag, saveServers } from "../servers";
 import { Book } from "./Book";
 import { Home } from "./Home";
+import { Reader } from "./Reader";
 import { Series } from "./Series";
 
 const root = document.createElement("div");
@@ -139,3 +140,69 @@ it("shows reading progress from the series page without fetching the continue sh
   expect(root.querySelector(".cover-details")?.textContent).toContain("Vol 2");
   expect(urls.some((url) => url.includes("/continue") || url.includes("/series/"))).toBe(false);
 });
+
+function stubDialogClose() {
+  const prototype = HTMLDialogElement.prototype;
+  if (!prototype.close) {
+    Object.defineProperty(prototype, "close", { configurable: true, value: vi.fn() });
+    onTestFinished(() => {
+      Reflect.deleteProperty(prototype, "close");
+    });
+  }
+}
+it.each([0, 1, 10])("opens the available page controls for edit count %i", async (count) => {
+  stubDialogClose();
+  const enabled = count > 0;
+  serve(() => ({
+    ...book("2", null),
+    pageCount: count || 10,
+    pages: [],
+    segments: [],
+    pageEdit: enabled ? { count, depth: 0, version: "v" } : undefined,
+  }));
+  render(<Book serverId="self" bookId="2" />, root);
+  await vi.waitFor(() => expect(root.querySelector(".read-actions")).toBeTruthy());
+  const button = root.querySelector<HTMLButtonElement>(".read-actions button");
+  expect(button?.textContent).toBe(enabled ? "ページを編集" : undefined);
+  button?.click();
+  await vi.waitFor(() => expect(!!root.querySelector(".page-grid button")).toBe(count > 1));
+  if (count === 1)
+    await vi.waitFor(() =>
+      expect(root.textContent).toContain("1ページの巻はページを削除できません"),
+    );
+});
+
+it.each([true, false])(
+  "gates the reader edit link on pageEdit=%s and keeps the reading position",
+  async (enabled) => {
+    stubDialogClose();
+    serve(() => ({
+      ...book("2", null),
+      pages: Array.from({ length: 10 }, () => ({ width: 600, height: 800 })),
+      settings: { shift: false, singlePages: [] },
+      segments: [],
+      pageEdit: enabled ? { count: 10, depth: 0, version: "v" } : undefined,
+    }));
+    render(
+      <Reader serverId="self" bookId="2" startAt={4} currentPage={{ current: undefined }} />,
+      root,
+    );
+    await vi.waitFor(() => expect(root.querySelector(".stage")).toBeTruthy());
+    const stage = root.querySelector<HTMLElement>(".stage");
+    if (!stage) throw Error("missing stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 600));
+    stage.dispatchEvent(new MouseEvent("click", { clientX: 200 }));
+    await vi.waitFor(() => expect(root.querySelector(".menu")).toBeTruthy());
+    const link = Array.from(root.querySelectorAll<HTMLAnchorElement>(".menu a")).find(
+      (a) => a.textContent === "ページを編集",
+    );
+    expect(!!link).toBe(enabled);
+    const target = link ?? root.querySelector<HTMLAnchorElement>(".menu a");
+    const route = parseRoute(target?.hash ?? "");
+    if (route.name !== "book") throw Error("missing book route");
+    render(<Book {...route} />, root);
+    await vi.waitFor(() => expect(root.querySelector(".page-grid")).toBeTruthy());
+    expect(!!root.querySelector(".page-grid button")).toBe(enabled);
+    expect(root.querySelector(".read-actions a")?.textContent).toBe("続きから読む（5 ページ）");
+  },
+);

@@ -16,7 +16,7 @@ export type Route =
   | { name: "more" }
   | { name: "settings" }
   | { name: "series"; serverId: string; seriesId: string }
-  | { name: "book"; serverId: string; bookId: string }
+  | { name: "book"; editPages?: boolean; serverId: string; bookId: string }
   | { name: "spreads"; serverId: string; bookId: string }
   /**
    * `page` (zero-based) opens the reader at that page instead of the saved position.
@@ -56,7 +56,13 @@ export function parseRoute(hash: string): Route {
   }
   if (parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
-    if (parts[2] === "book") return { name: "book", serverId: parts[1], bookId: parts[3] };
+    if (parts[2] === "book")
+      return {
+        name: "book",
+        serverId: parts[1],
+        bookId: parts[3],
+        ...(params.edit === "pages" ? { editPages: true } : {}),
+      };
     if (parts[2] === "spreads") return { name: "spreads", serverId: parts[1], bookId: parts[3] };
     if (parts[2] === "read") {
       const params = new URLSearchParams(query);
@@ -99,7 +105,7 @@ export function href(route: Route): string {
     case "series":
       return `#/s/${e(route.serverId)}/series/${e(route.seriesId)}`;
     case "book":
-      return `#/s/${e(route.serverId)}/book/${e(route.bookId)}`;
+      return `#/s/${e(route.serverId)}/book/${e(route.bookId)}${route.editPages ? "?edit=pages" : ""}`;
     case "spreads":
       return `#/s/${e(route.serverId)}/spreads/${e(route.bookId)}`;
     case "reader": {
