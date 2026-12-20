@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ApiClient, ScanStatus } from "../api/types";
+import { type ApiClient, ApiError, type ScanStatus } from "../api/types";
 import { secureConnection } from "../connection";
 import { href } from "../router";
 import { ErrorNote } from "./common";
@@ -85,10 +85,15 @@ export function EmptyLibrary(props: {
         </>
       )}
       {startError !== undefined && (
-        <div role="alert">
-          <p class="error">走査を開始できませんでした。</p>
-          <ErrorNote error={startError} />
-        </div>
+        <p class="error" role="alert">
+          {startError instanceof ApiError && startError.status === 401
+            ? "走査を開始できませんでした。トークンを確かめてください。"
+            : startError instanceof ApiError && startError.status === 403
+              ? "走査を開始できませんでした。この接続先のトークンでは走査できません。"
+              : startError instanceof ApiError
+                ? `走査を開始できませんでした（HTTP ${startError.status}）。時間をおいてもう一度試してください。`
+                : "走査を開始できませんでした。通信状態を確かめてから、もう一度試してください。"}
+        </p>
       )}
       {status?.running && <p>走査しています。終わると作品が並びます。</p>}
       {idle && status.error && (

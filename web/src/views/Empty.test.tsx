@@ -160,6 +160,10 @@ it("keeps a refused scan start visible after the next status check", async () =>
   await vi.waitFor(() => expect(root.querySelector("button.primary")).toBeTruthy());
   (root.querySelector("button.primary") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(root.textContent).toContain("走査を開始できませんでした"));
+  // One message, without the raw request line.
+  expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(root.textContent).toContain("HTTP 503");
+  expect(root.textContent).not.toContain("/api/v1/scan");
   // The status check that follows the attempt succeeds; the failure stays.
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(root.textContent).toContain("走査を開始できませんでした");
