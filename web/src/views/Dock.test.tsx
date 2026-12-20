@@ -134,6 +134,29 @@ it("renews an expired ticket before seeking past ten minutes", async () => {
   el.dispatchEvent(new Event("loadedmetadata"));
   expect(el.currentTime).toBe(650);
 });
+it("plays the pending seek target when Play is pressed during renewal", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "duration", { value: 720 });
+  el.dispatchEvent(new Event("loadedmetadata"));
+  await tick();
+  el.currentTime = 37;
+  vi.mocked(el.play).mockClear();
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 601000);
+  delay = "ticket";
+  const slider = root.querySelector(".seek") as HTMLInputElement;
+  slider.value = "650";
+  slider.dispatchEvent(new Event("input"));
+  await tick();
+  button("再生").click();
+  await tick();
+  release();
+  await tick();
+  el.dispatchEvent(new Event("loadedmetadata"));
+  expect(el.currentTime).toBe(650);
+  expect(el.play).toHaveBeenCalledOnce();
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(2);
+});
 it("keeps a pause made while the seek ticket is pending", async () => {
   await begin();
   const el = video();
@@ -317,12 +340,12 @@ it("keeps the latest pagehide position across a reload while a PUT is pending", 
   const oldRelease = release;
   video().currentTime = 17;
   dispatchEvent(new Event("pagehide"));
-  expect(readPreference(`playback-recovery.v2.${contentKey(DEFAULT_SERVER, "mix")}`, null)).toEqual(
-    {
-      trackId: "one",
-      seconds: 17,
-    },
-  );
+  expect(
+    readPreference(`playback-recovery.v2.${contentKey(DEFAULT_SERVER, "mix")}`, null),
+  ).toMatchObject({
+    trackId: "one",
+    seconds: 17,
+  });
   render(null, root);
   delay = "";
   oldRelease();
@@ -334,9 +357,10 @@ it("keeps the latest pagehide position across a reload while a PUT is pending", 
   expect(
     requests.filter((r) => r.method === "PUT").map((r) => JSON.parse(String(r.body)).seconds),
   ).toEqual([4, 17]);
-  expect(
-    readPreference(`playback-recovery.v2.${contentKey(DEFAULT_SERVER, "mix")}`, null),
-  ).toBeNull();
+  const key = `playback-recovery.v2.${contentKey(DEFAULT_SERVER, "mix")}`;
+  expect(readPreference(`${key}.ack`, null)).toEqual(
+    readPreference<{ revision: string } | null>(key, null)?.revision,
+  );
 });
 it("serializes saves and keeps the last seek", async () => {
   await begin();

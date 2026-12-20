@@ -50,7 +50,7 @@ describe("progress", () => {
       JSON.stringify({ page: 5, completed: false, updatedAt: new Date().toISOString() }),
     );
     expect(localProgress(b, "b1")).toBeNull();
-    expect(localStorage.getItem(legacy)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(legacy) ?? "null")?.page).toBe(5);
     expect(localProgress({ ...a, baseUrl: `${a.baseUrl}/` }, "b1")?.page).toBe(5);
   });
   it("prefers the newer record", () => {

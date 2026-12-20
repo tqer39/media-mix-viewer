@@ -37,6 +37,25 @@ it("does not replay a checkpoint to a different endpoint with identical IDs", as
     fetch.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(String(init.body))]),
   ).toEqual([["https://EXAMPLE.test:443/a/api/v1/playback/mix/position", "PUT", pos]]);
 });
+it("does not acknowledge another tab's queued checkpoint", async () => {
+  saveServers([DEFAULT_SERVER]);
+  const remote = { trackId: "one", seconds: 4 };
+  const latest = { trackId: "one", seconds: 17 };
+  vi.stubGlobal("fetch", async () => Response.json(remote));
+  const a = new PositionWriter(DEFAULT_SERVER, new AbortController().signal);
+  const controller = new AbortController();
+  const b = new PositionWriter(DEFAULT_SERVER, controller.signal);
+  const first = a.save("mix", remote);
+  a.checkpoint();
+  const second = b.save("mix", remote);
+  void b.save("mix", latest);
+  b.checkpoint();
+  controller.abort();
+  await Promise.all([first, second]);
+  expect(
+    await new PositionWriter(DEFAULT_SERVER, new AbortController().signal).resume("mix"),
+  ).toEqual(latest);
+});
 it("discards unscoped recovery data without a PUT", async () => {
   const key = "mmv.playback-recovery.self/mix";
   localStorage.setItem(key, JSON.stringify({ trackId: "one", seconds: 12 }));

@@ -8,7 +8,7 @@ export type Position = components["schemas"]["PlaybackPosition"];
 export type Item = { server: ServerConfig; work: Work; track: Track };
 // Keep one in-flight PUT per work. A later seek supersedes all pending values.
 export class PositionWriter {
-  private pending = new Map<string, Position>();
+  private pending = new Map<string, { position: Position; revision: string }>();
   constructor(
     private server: ServerConfig,
     private signal: AbortSignal,
@@ -22,47 +22,57 @@ export class PositionWriter {
   checkpoint() {
     for (const [id, pos] of this.pending) {
       const key = this.key(id);
-      if (key) writePreference(key, pos);
+      if (key) writePreference(key, { ...pos.position, revision: pos.revision });
     }
   }
   async resume(id: string) {
     const pending = this.pending.get(id);
-    if (pending) return pending;
+    if (pending) return pending.position;
     discardDevice(`mmv.playback-recovery.${this.server.id}/${id}`);
     const key = this.key(id);
-    const recovery = key ? readPreference<Position | null>(key, null) : null;
+    const recovery = key
+      ? readPreference<(Position & { revision?: string }) | null>(key, null)
+      : null;
     if (
       recovery &&
+      key &&
+      (recovery.revision ?? "legacy") !== readPreference(`${key}.ack`, null) &&
       typeof recovery.trackId === "string" &&
       Number.isFinite(recovery.seconds) &&
       recovery.seconds >= 0
     ) {
-      void this.save(id, recovery).catch(() => {
+      const position = { trackId: recovery.trackId, seconds: recovery.seconds };
+      void this.save(id, position, recovery.revision ?? "legacy").catch(() => {
         /* Keep the checkpoint for the next retry. */
       });
-      return recovery;
+      return position;
     }
     const stored = await clientFor(this.server).playbackPosition(id, this.signal);
-    return this.pending.get(id) ?? stored;
+    return this.pending.get(id)?.position ?? stored;
   }
-  async save(id: string, value: Position) {
+  async save(
+    id: string,
+    value: Position,
+    revision: string = crypto.getRandomValues(new Uint32Array(4)).join("-"),
+  ) {
     const busy = this.pending.has(id);
-    this.pending.set(id, value);
+    this.pending.set(id, { position: value, revision });
     if (busy) return;
     try {
       while (!this.signal.aborted) {
         const next = this.pending.get(id);
         if (!next) return;
         try {
-          await clientFor(this.server).putPlaybackPosition(id, next, this.signal);
+          await clientFor(this.server).putPlaybackPosition(id, next.position, this.signal);
           const key = this.key(id);
           if (
             key &&
             !this.signal.aborted &&
-            this.pending.get(id) === next &&
-            readPreference(key, null) !== null
+            (readPreference<{ revision?: string } | null>(key, null)?.revision ?? "legacy") ===
+              next.revision
           )
-            writePreference(key, null);
+            // A different tab can replace the checkpoint even between a read and a write.
+            writePreference(`${key}.ack`, next.revision);
         } catch (err) {
           if (this.pending.get(id) === next && !this.signal.aborted) throw err;
         }

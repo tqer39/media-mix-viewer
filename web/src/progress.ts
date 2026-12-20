@@ -3,13 +3,13 @@
 // the server was unreachable is not lost.
 
 import type { ApiClient, Progress } from "./api/types";
-import { discardDevice, readDevice, writeDevice } from "./deviceStorage";
+import { readDevice, writeDevice } from "./deviceStorage";
 import { contentKey, type Endpoint } from "./servers";
 
 const PREFIX = "mmv.progress.";
 
 export function localProgress(server: Endpoint, bookId: string): Progress | null {
-  discardDevice(`${PREFIX}${server.id}/${bookId}`);
+  // Leave unscoped records intact for a future user-confirmed migration.
   const key = contentKey(server, bookId);
   const raw = key && readDevice(`${PREFIX}v2.${key}`);
   if (!raw) return null;

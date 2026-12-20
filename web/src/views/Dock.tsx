@@ -55,7 +55,7 @@ export function Dock() {
   const [duration, length] = useState(0);
   const [error, fail] = useState("");
   const sequence = useRef(0);
-  const renewingSeek = useRef(0);
+  const renewingSeek = useRef<{ request: number; play: boolean } | null>(null);
   const issued = useRef(0);
   const lastSave = useRef(0);
   const resume = useRef(0);
@@ -201,14 +201,15 @@ export function Dock() {
     const request = ++sequence.current;
     fail("");
     const el = player.current;
-    if (auto === "preserve") renewingSeek.current = request;
     const signal = connection(next.server)?.controller.signal;
     if (!el || !signal) return;
+    const seek = auto === "preserve" ? { request, play: false } : null;
+    renewingSeek.current = seek;
     try {
       const url = await clientFor(next.server).playbackUrl(next.work.id, next.track.id, signal);
       if (signal.aborted || sequence.current !== request) return;
       // A seek can outlive a pause or play command. Sample before replacing the source.
-      const shouldPlay = auto === "preserve" ? !el.paused : auto;
+      const shouldPlay = auto === "preserve" ? seek?.play === true || !el.paused : auto;
       save();
       el.pause();
       issued.current = Date.now();
@@ -223,6 +224,8 @@ export function Dock() {
       el.load();
     } catch {
       if (!signal.aborted && sequence.current === request) fail("再生を開始できません");
+    } finally {
+      if (renewingSeek.current === seek) renewingSeek.current = null;
     }
   }
   async function continueWork(s: ServerConfig, w: Work) {
@@ -258,9 +261,14 @@ export function Dock() {
     if (!el || !item) return;
     if (!el.paused) {
       // Keep a pending seek target, but cancel an automatic track change.
-      if (renewingSeek.current !== sequence.current) sequence.current++;
+      if (renewingSeek.current?.request === sequence.current) renewingSeek.current.play = false;
+      else sequence.current++;
       autoplay.current = false;
       el.pause();
+      return;
+    }
+    if (renewingSeek.current?.request === sequence.current) {
+      renewingSeek.current.play = true;
       return;
     }
     if (el.error || Date.now() - issued.current > 570000) {
