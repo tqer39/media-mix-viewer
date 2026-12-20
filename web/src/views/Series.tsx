@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { WorkMeta } from "../api/types";
+import { listHref } from "../listing";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, findServer } from "../servers";
@@ -26,9 +27,9 @@ export function Series(props: { serverId: string; seriesId: string }) {
   const [edited, setEdited] = useState<{ key: string; meta: WorkMeta }>();
   const shown = (edited?.key === workKey ? edited.meta : undefined) ?? state.data?.meta;
   return (
-    <main class="page">
+    <main class="page list-page">
       <header class="bar">
-        <a href={href({ name: "home" })}>← 戻る</a>
+        <a href={listHref()}>← 戻る</a>
         <h1>{shown?.title ?? state.data?.title ?? ""}</h1>
       </header>
       {state.data && (

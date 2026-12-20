@@ -61,8 +61,9 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
     testing.current = client;
     setStatus("確認中…");
     try {
-      const series = await client.listSeries();
-      if (!Array.isArray(series)) throw new Error();
+      // One item is enough to prove the URL and token; the list itself is not needed.
+      const series = await client.listSeries({ offset: 0, limit: 1 });
+      if (!Array.isArray(series.items)) throw new Error();
       if (testing.current !== client) return;
       setStatus(save ? "" : "接続できました");
       if (save) {

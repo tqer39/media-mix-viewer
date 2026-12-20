@@ -66,6 +66,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description Sorted by title, then by ID. */
     get: operations["listPlayback"];
     put?: never;
     post?: never;
@@ -236,8 +237,9 @@ export interface paths {
     };
     /**
      * Search books by title, author or circle
-     * @description Returns at most 500 books. Search and sort parameters are shared with
-     *     listSeries so that paging can be added to both without changing them.
+     * @description One page of the matching books in the order of sort and order (ties end with
+     *     the ID). Without limit the first 500 are returned. The search and sort
+     *     parameters are the same as for listSeries.
      */
     get: operations["searchBooks"];
     put?: never;
@@ -372,7 +374,12 @@ export interface paths {
     };
     /**
      * List series (one per folder that directly contains books)
-     * @description A series matches an author or circle when it or any of its books has it.
+     * @description Sorted by display title, then by ID, unless sort says otherwise. Every key
+     *     follows order and ties end with the ID, so pages taken with offset and limit
+     *     neither overlap nor skip items while the library does not change. A scan or an
+     *     upload between two requests can shift items across page boundaries
+     *     (one item shown twice or skipped). A series matches an author or circle when it
+     *     or any of its books has it.
      */
     get: operations["listSeries"];
     put?: never;
@@ -971,6 +978,13 @@ export interface components {
     };
   };
   parameters: {
+    /** @description Number of items to skip in the list order. Defaults to 0. */
+    Offset: number;
+    /**
+     * @description Page size, at most 500. Without it the whole list is returned, as for
+     *     clients from before paging; new clients should always send it.
+     */
+    Limit: number;
     /** @description Part of the display title, original name, an author or a circle */
     Q: string;
     /** @description Limits q to the display and original titles, or to author or circle names */
@@ -991,7 +1005,10 @@ export interface components {
     PageIndex: number;
   };
   requestBodies: never;
-  headers: never;
+  headers: {
+    /** @description Number of items in the whole list, regardless of offset and limit. */
+    TotalCount: number;
+  };
   pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -1115,7 +1132,15 @@ export interface operations {
   };
   listPlayback: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -1125,12 +1150,14 @@ export interface operations {
       /** @description Success */
       200: {
         headers: {
+          "X-Total-Count": components["headers"]["TotalCount"];
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["PlaybackWork"][];
         };
       };
+      400: components["responses"]["BadRequest"];
       /** @description Request failed */
       default: {
         headers: {
@@ -1442,7 +1469,15 @@ export interface operations {
   };
   listGroupBooks: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+      };
       header?: never;
       path: {
         groupId: string;
@@ -1454,6 +1489,7 @@ export interface operations {
       /** @description Success */
       200: {
         headers: {
+          "X-Total-Count": components["headers"]["TotalCount"];
           [name: string]: unknown;
         };
         content: {
@@ -1527,6 +1563,13 @@ export interface operations {
   searchBooks: {
     parameters: {
       query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /** @description Limits q to the display and original titles, or to author or circle names */
@@ -1551,6 +1594,7 @@ export interface operations {
       /** @description Matching books */
       200: {
         headers: {
+          "X-Total-Count": components["headers"]["TotalCount"];
           [name: string]: unknown;
         };
         content: {
@@ -1781,6 +1825,13 @@ export interface operations {
   listSeries: {
     parameters: {
       query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /** @description Limits q to the display and original titles, or to author or circle names */
@@ -1805,6 +1856,7 @@ export interface operations {
       /** @description Series sorted by display title unless sort says otherwise */
       200: {
         headers: {
+          "X-Total-Count": components["headers"]["TotalCount"];
           [name: string]: unknown;
         };
         content: {

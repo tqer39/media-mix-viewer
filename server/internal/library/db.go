@@ -98,6 +98,13 @@ CREATE TABLE IF NOT EXISTS progress (
 );
 `
 
+// listIndexes serve paged lists in their sort order. IF NOT EXISTS lets existing
+// databases gain them on the next start.
+const listIndexes = `
+CREATE INDEX IF NOT EXISTS series_title ON series(title, id);
+CREATE INDEX IF NOT EXISTS books_series_path ON books(series_id, rel_path);
+`
+
 // Open opens (creating if needed) the database at path and applies the schema.
 func Open(path string) (*sql.DB, error) {
 	if dir := filepath.Dir(path); dir != "" {
@@ -117,7 +124,7 @@ func Open(path string) (*sql.DB, error) {
 	// SQLite allows one writer; a single connection avoids SQLITE_BUSY between our own
 	// goroutines and is plenty for a single-user viewer.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + segmentSchema + groupSchema + playbackSchema + linkSchema + metaSchema); err != nil {
+	if _, err := db.Exec(schema + segmentSchema + groupSchema + playbackSchema + linkSchema + metaSchema + listIndexes); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}

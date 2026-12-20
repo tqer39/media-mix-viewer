@@ -92,15 +92,29 @@ func (s *Store) Memberships(ctx context.Context, id string) ([]Membership, error
 	return out, rows.Err()
 }
 
-func (s *Store) GroupBooks(ctx context.Context, id string) ([]BookSummary, error) {
+// GroupBooks returns one window of a tag or collection in reading order, and the
+// number of visible books in it.
+func (s *Store) GroupBooks(ctx context.Context, id string, w Window) ([]BookSummary, int, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	var kind string
-	err := s.DB.QueryRowContext(ctx, "SELECT kind FROM library_groups WHERE id=?", id).Scan(&kind)
+	err = tx.QueryRowContext(ctx, "SELECT kind FROM library_groups WHERE id=?", id).Scan(&kind)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
+		return nil, 0, ErrNotFound
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	var total int
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT m.book_id) FROM group_members m
+ JOIN visible_books b ON b.id=m.book_id JOIN visible_series s ON s.id=b.series_id WHERE m.group_id=?`, id).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+	limit, offset := w.sql()
 	// Collections keep the administrator's order. Tags are ordered by public
 	// names only: positions of automatic tags follow the scan, which walks
 	// private parent folders.
@@ -108,25 +122,28 @@ func (s *Store) GroupBooks(ctx context.Context, id string) ([]BookSummary, error
 	if kind == "collection" {
 		order = "m.pos," + order
 	}
-	rows, err := s.DB.QueryContext(ctx, bookSummarySelect+`
+	rows, err := tx.QueryContext(ctx, bookSummarySelect+`
  JOIN (SELECT book_id,MIN(position) AS pos FROM group_members WHERE group_id=? GROUP BY book_id) m ON m.book_id=b.id
- ORDER BY `+order, id)
+ ORDER BY `+order+` LIMIT ? OFFSET ?`, id, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := []BookSummary{}
 	for rows.Next() {
 		b, err := scanBookSummary(rows)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, b)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return out, s.withMeta(ctx, out)
+	// The database has one connection: finish the read before loading metadata.
+	rows.Close()
+	_ = tx.Rollback()
+	return out, total, s.withMeta(ctx, out)
 }
 
 // keepTagEdits runs before a tag is renamed or deleted. Automatic

@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 )
@@ -27,7 +28,7 @@ type Filter struct {
 
 var ErrFilter = errors.New("invalid search or sort")
 
-// MaxSearchResults caps book searches until the list API pages.
+// MaxSearchResults is the page size of a book search without a limit.
 const MaxSearchResults = 500
 
 func (f Filter) validate() error {
@@ -166,84 +167,115 @@ func (f Filter) orderBy(self, original string, path ...string) string {
 	}
 }
 
-// SearchSeries lists series matching f.
-func (s *Store) SearchSeries(ctx context.Context, f Filter) ([]SeriesSummary, error) {
+// SearchSeries returns one window of the series matching f, in f's order,
+// and the number of matching series.
+func (s *Store) SearchSeries(ctx context.Context, f Filter, w Window) ([]SeriesSummary, int, error) {
 	if err := f.validate(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	cond, args := f.where("s.id", "public_name(s.title)", true)
-	//nolint:gosec // G202: cond and the order are fixed fragments; values are bound
-	rows, err := s.DB.QueryContext(ctx, `
-		SELECT s.root, s.id, public_name(s.title), COUNT(b.id),
-		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = s.id ORDER BY b2.rel_path LIMIT 1)
-		FROM visible_series s JOIN visible_books b ON b.series_id = s.id
-		LEFT JOIN work_meta m ON m.work_id = s.id
-		WHERE s.id IN (SELECT s.id FROM visible_series s LEFT JOIN work_meta m ON m.work_id = s.id WHERE `+cond+`)
-		GROUP BY s.id ORDER BY `+f.orderBy("s.id", "public_name(s.title)", "public_name(s.title)", "s.id"), args...)
+	from := ` FROM visible_series s LEFT JOIN work_meta m ON m.work_id = s.id
+		WHERE EXISTS(SELECT 1 FROM visible_books b WHERE b.series_id = s.id) AND ` + cond
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = tx.Rollback() }()
+	var total int
+	//nolint:gosec // G202: cond is built from fixed fragments; values are bound
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*)`+from, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit, offset := w.sql()
+	//nolint:gosec // G202: cond and the order are fixed fragments; values are bound
+	rows, err := tx.QueryContext(ctx, `
+		SELECT s.root, s.id, public_name(s.title),
+		  (SELECT COUNT(*) FROM visible_books b WHERE b.series_id = s.id),
+		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = s.id ORDER BY b2.rel_path LIMIT 1)`+from+`
+		ORDER BY `+f.orderBy("s.id", "public_name(s.title)", "public_name(s.title)", "s.id")+` LIMIT ? OFFSET ?`,
+		append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
 	out := []SeriesSummary{}
 	for rows.Next() {
 		var x SeriesSummary
 		var root string
 		if err := rows.Scan(&root, &x.ID, &x.Title, &x.BookCount, &x.CoverBookID); err != nil {
-			return nil, err
-		}
-		m, ok := s.Mount(root)
-		if !ok {
-			continue
+			rows.Close()
+			return nil, 0, err
 		}
 		// The handler clears it for viewers.
-		if len(s.Extra) > 0 {
+		if m, ok := s.Mount(root); ok && len(s.Extra) > 0 {
 			x.MountName = m.Name
 		}
 		out = append(out, x)
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	// The database has one connection: finish the read before loading metadata.
+	_ = tx.Rollback()
 	fallback := make(map[string]string, len(out))
 	for _, x := range out {
 		fallback[x.ID] = x.Title
 	}
 	meta, err := s.loadMeta(ctx, fallback)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for i := range out {
 		out[i].Meta = meta[out[i].ID]
 	}
-	return out, nil
+	return out, total, nil
 }
 
-// SearchBooks lists up to MaxSearchResults books matching f.
-func (s *Store) SearchBooks(ctx context.Context, f Filter) ([]BookSummary, error) {
+// SearchBooks returns one window of the books matching f and the number of
+// matching books. Without a limit it returns the first MaxSearchResults.
+func (s *Store) SearchBooks(ctx context.Context, f Filter, w Window) ([]BookSummary, int, error) {
 	if err := f.validate(); err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	if w.Limit <= 0 {
+		w.Limit = MaxSearchResults
 	}
 	cond, args := f.where("b.id", "b.title", false)
-	rows, err := s.DB.QueryContext(ctx, bookSummarySelect+`
-		LEFT JOIN work_meta m ON m.work_id = b.id
-		WHERE `+cond+` ORDER BY `+f.orderBy("b.id", "b.title", "public_name(s.title)", "b.title", "b.id")+` LIMIT ?`,
-		append(args, MaxSearchResults)...)
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = tx.Rollback() }()
+	var total int
+	//nolint:gosec // G202: cond is built from fixed fragments; values are bound
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM visible_books b JOIN visible_series s ON s.id = b.series_id
+		LEFT JOIN work_meta m ON m.work_id = b.id WHERE `+cond, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit, offset := w.sql()
+	//nolint:gosec // G202: cond and the order are fixed fragments; values are bound
+	rows, err := tx.QueryContext(ctx, bookSummarySelect+`
+		LEFT JOIN work_meta m ON m.work_id = b.id
+		WHERE `+cond+` ORDER BY `+f.orderBy("b.id", "b.title", "public_name(s.title)", "b.title", "b.id")+` LIMIT ? OFFSET ?`,
+		append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
 	out := []BookSummary{}
 	for rows.Next() {
 		b, err := scanBookSummary(rows)
 		if err != nil {
-			return nil, err
+			rows.Close()
+			return nil, 0, err
 		}
 		out = append(out, b)
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return out, s.withMeta(ctx, out)
+	_ = tx.Rollback()
+	return out, total, s.withMeta(ctx, out)
 }
 
 // Person is one author or circle with the number of visible works.

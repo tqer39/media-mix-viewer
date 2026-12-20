@@ -90,13 +90,13 @@ func TestMetadataScale(t *testing.T) {
 
 	for _, f := range []Filter{{}, {Q: "作品01"}, {Q: "作者00", Target: "author"}, {Author: "作者007"}, {Sort: "author", Desc: true}} {
 		start = time.Now()
-		series, err := s.SearchSeries(ctx, f)
+		series, err := s.searchSeriesAll(ctx, f)
 		if err != nil {
 			t.Fatal(err)
 		}
 		mid := time.Since(start)
 		start = time.Now()
-		books, err := s.SearchBooks(ctx, f)
+		books, err := s.searchBooksAll(ctx, f)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,13 +1,25 @@
-import { useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { BookSummary, ContinueItem, ListFilter, SeriesSummary } from "../api/types";
+import type { BookSummary, ContinueItem, Paged, SeriesSummary } from "../api/types";
+import {
+  listPosition,
+  listState,
+  openList,
+  pageCount,
+  saveListPosition,
+  storedPageSize,
+  withList,
+  withPageSize,
+} from "../listing";
 import { localProgress, newestProgress } from "../progress";
-import { href } from "../router";
+import { href, parseRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
+import { ListTools } from "./ListTools";
+import { Pager } from "./Pager";
 import { useLinkData, useLinkRevision } from "./pairs";
-import { Byline, FilterBar, narrows } from "./Search";
+import { Byline, FilterBar, filterFromParams, narrows } from "./Search";
 
 interface ContinueEntry {
   server: ServerConfig;
@@ -30,73 +42,131 @@ async function loadContinue(servers: ServerConfig[]): Promise<ContinueEntry[]> {
     .sort((a, b) => b.item.progress.updatedAt.localeCompare(a.item.progress.updatedAt));
 }
 
-/** Books matching a search or an author or circle, across series. */
-function BookResults(props: { server: ServerConfig; client: HttpClient; filter: ListFilter }) {
-  const { server, client, filter } = props;
-  const state = useAsync<BookSummary[]>(
-    () => client.searchBooks(filter),
-    [server.id, JSON.stringify(filter)],
-  );
-  return (
-    <>
-      {state.loading && <p class="muted">読み込み中…</p>}
-      {state.error !== undefined && <ErrorNote error={state.error} />}
-      {state.data && <p class="muted">{state.data.length} 件</p>}
-      {state.data?.length === 0 && <p class="muted">見つかりませんでした。</p>}
-      {state.data?.length === 500 && <p class="muted">先頭の 500 件を表示しています。</p>}
-      <ul class="grid">
-        {state.data?.map((b) => (
-          <li key={b.id}>
-            <a href={href({ name: "book", serverId: server.id, bookId: b.id })} class="card">
-              <Thumb client={client} serverId={server.id} bookId={b.id} alt="" />
-              <span class="card-title">
-                {b.meta?.title ?? b.title}
-                {b.linked && <LinkMark />}
-              </span>
-              <span class="card-sub">
-                <Byline meta={b.meta} limit={2} link={false} />
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </>
-  );
+type ListParams = Record<string, string>;
+
+// Apply a change to the list state in the current URL, not to the params this
+// render saw, so two lists correcting their pages at once do not undo each other.
+function go(change: (params: ListParams) => ListParams, replace = false) {
+  const route = parseRoute(location.hash);
+  const url = href({
+    name: "home",
+    params: change(route.name === "home" ? (route.params ?? {}) : {}),
+  });
+  if (replace) location.replace(url);
+  else location.hash = url;
 }
 
-function ServerSeries(props: { server: ServerConfig; showName: boolean; filter?: ListFilter }) {
-  const [filter, setFilter] = useState(false);
-  const { server } = props;
+function ServerSeries(props: {
+  server: ServerConfig;
+  showName: boolean;
+  params?: ListParams;
+  /** The list URL; a section reports when it has loaded what that URL asks for. */
+  listKey: string;
+  onSettled: (id: string, listKey: string) => void;
+}) {
+  const { server, params } = props;
   const client = clientFor(server);
-  const byBook = narrows(props.filter) && client instanceof HttpClient;
-  // Book results replace the tag panel, so its selection ends with them.
-  useEffect(() => {
-    if (byBook) setFilter(false);
-  }, [byBook]);
-  const state = useAsync<SeriesSummary[]>(
-    () => (byBook ? Promise.resolve([]) : client.listSeries(props.filter)),
-    [server.id, JSON.stringify(props.filter ?? {})],
+  const { size, page, group } = listState(params, server.id);
+  // Search and sort apply to every server; a search lists books instead of series.
+  const filter = filterFromParams(params);
+  const byBook = narrows(filter) && client instanceof HttpClient;
+  const section = useRef<HTMLElement>(null);
+  const want = JSON.stringify([page, size, group, filter]);
+  // Keep the previous page on screen while the next one loads, so the layout
+  // does not collapse; this component never changes server. A filtered view
+  // lists the group instead (in Groups), so the series are not fetched.
+  // A failure is tagged with its request too, so it settles this URL but an
+  // older failure never settles a newer one.
+  const state = useAsync(
+    async () => {
+      try {
+        const window = { offset: (page - 1) * size, limit: size };
+        if (byBook && client instanceof HttpClient)
+          return { want, page: undefined, books: await client.searchBooks(filter, window) };
+        return { want, page: group ? undefined : await client.listSeries(window, filter) };
+      } catch (error) {
+        return { want, page: undefined, error: error ?? new Error("failed") };
+      }
+    },
+    [server.id, want],
+    true,
   );
-  if (byBook && props.filter)
-    return (
-      <section>
-        <h2>{props.showName ? server.name : "ライブラリ"}</h2>
-        <BookResults server={server} client={client} filter={props.filter} />
-      </section>
-    );
+  const books: Paged<BookSummary> | undefined = state.data?.books;
+  const data: Paged<SeriesSummary | BookSummary> | undefined = state.data?.page ?? books;
+  const failure = state.data?.error;
+  const total = data?.total ?? 0;
+  const [groupTotal, setGroupTotal] = useState<{ want: string; total: number }>();
+  const grouped = group && !byBook;
+  const settled = grouped ? groupTotal?.want === want : !state.loading && state.data?.want === want;
+  useEffect(() => {
+    if (settled) props.onSettled(server.id, props.listKey);
+  }, [settled, props.listKey]);
+  useEffect(() => {
+    // A page past the end (the library shrank): show the last page instead.
+    if (data && page > pageCount(total, size)) toPage(pageCount(total, size), true);
+  }, [data]);
+  // A correction (page past the end) replaces the history entry, so going back
+  // does not land on the bad URL again.
+  function toPage(next: number, replace = false) {
+    go((p) => withList(p, server.id, { page: next }), replace);
+    if (replace) return;
+    // From the lower pager, bring the top of this list back into view.
+    const top = section.current?.getBoundingClientRect().top;
+    if (top !== undefined && top < 0) section.current?.scrollIntoView();
+  }
+  const pager = (label: string, jump: boolean) => (
+    <Pager label={label} page={page} size={size} total={total} onPage={toPage} jump={jump} />
+  );
+  const tools = <ListTools size={size} onSize={(n) => go((p) => withPageSize(p, n))} />;
+  // The heading shows how many works the current view holds (all, or the filter).
+  const shown = grouped ? (groupTotal?.want === want ? groupTotal.total : undefined) : data?.total;
   return (
-    <section>
-      <h2>{props.showName ? server.name : "ライブラリ"}</h2>
-      {state.data && client instanceof HttpClient && (
-        <Groups client={client} serverId={server.id} onFilter={setFilter} />
+    <section ref={section}>
+      <h2>
+        {props.showName ? server.name : "ライブラリ"}
+        {shown !== undefined && <span class="list-count">{shown.toLocaleString()} 件</span>}
+      </h2>
+      {!(client instanceof HttpClient) && tools}
+      {state.data && !failure && !byBook && client instanceof HttpClient && (
+        <Groups
+          client={client}
+          serverId={server.id}
+          selected={group}
+          onSelect={(id, replace) => go((p) => withList(p, server.id, { group: id }), replace)}
+          tools={tools}
+          list={{
+            page,
+            size,
+            onPage: toPage,
+            onLoaded: (n) => setGroupTotal({ want, total: n }),
+          }}
+        />
       )}
-      {!filter && (
+      {byBook && tools}
+      {(!group || byBook) && (
         <>
-          {state.loading && <p class="muted">読み込み中…</p>}
-          {state.error !== undefined && <ErrorNote error={state.error} />}
-          {state.data?.length === 0 && <p class="muted">作品がありません。</p>}
-          <ul class="grid">
-            {state.data?.map((s) => (
+          {state.loading && !data && <p class="muted">読み込み中…</p>}
+          {failure !== undefined && <ErrorNote error={failure} />}
+          {data && total === 0 && (
+            <p class="muted">{byBook ? "見つかりませんでした。" : "作品がありません。"}</p>
+          )}
+          {data && total > 0 && pager("ページ（上）", false)}
+          <ul class="grid" aria-busy={state.loading}>
+            {books?.items.map((b) => (
+              <li key={b.id}>
+                <a href={href({ name: "book", serverId: server.id, bookId: b.id })} class="card">
+                  <Thumb client={client} serverId={server.id} bookId={b.id} alt="" />
+                  <span class="card-title">
+                    {b.meta?.title ?? b.title}
+                    {b.linked && <LinkMark />}
+                  </span>
+                  <span class="card-sub">
+                    <Byline meta={b.meta} limit={2} link={false} />
+                  </span>
+                </a>
+              </li>
+            ))}
+            {state.data?.page?.items.map((s) => (
               <li key={s.id}>
                 <a
                   href={href({ name: "series", serverId: server.id, seriesId: s.id })}
@@ -114,19 +184,69 @@ function ServerSeries(props: { server: ServerConfig; showName: boolean; filter?:
               </li>
             ))}
           </ul>
+          {data && total > size && pager("ページ（下）", true)}
         </>
       )}
     </section>
   );
 }
 
-export function Home(props: { filter?: ListFilter }) {
+/**
+ * Returns to the saved scroll position of this list URL once every list on the
+ * page has loaded, unless the user has started scrolling by then.
+ */
+function useListScroll(hash: string, ready: boolean) {
+  const touched = useRef(false);
+  // Take the target when the URL is entered: scroll events while the list is
+  // still short (the browser clamping the position) must not replace it.
+  const target = useMemo(() => listPosition(hash), [hash]);
+  // A layout effect, so the listeners go away as soon as the list is left; and
+  // only scrolling on this very URL is recorded (the next screen's clamping is not).
+  useLayoutEffect(() => {
+    touched.current = false;
+    const stop = () => {
+      touched.current = true;
+    };
+    const save = () => {
+      if (location.hash === hash) saveListPosition(hash, scrollY);
+    };
+    const events = ["wheel", "touchstart", "keydown"] as const;
+    for (const e of events) addEventListener(e, stop, { passive: true });
+    addEventListener("scroll", save, { passive: true });
+    return () => {
+      for (const e of events) removeEventListener(e, stop);
+      removeEventListener("scroll", save);
+    };
+  }, [hash]);
+  useLayoutEffect(() => {
+    if (ready && target !== undefined && !touched.current) scrollTo(0, target);
+  }, [hash, ready]);
+}
+
+export function Home(props: { params?: ListParams }) {
   const servers = loadServers();
+  // The page size is part of the URL, so a list URL keeps meaning the same items
+  // when the size stored on the device changes later.
+  const params = props.params?.size
+    ? props.params
+    : { ...props.params, size: String(storedPageSize()) };
+  const hash = openList({ name: "home", params });
+  useLayoutEffect(() => {
+    if (params !== props.params)
+      go((p) => ({ ...p, size: p.size ?? String(storedPageSize()) }), true);
+  }, [params !== props.params]);
+  const [settled, setSettled] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const onSettled = useCallback(
+    (id: string, key: string) =>
+      setSettled((prev) => (prev.get(id) === key ? prev : new Map(prev).set(id, key))),
+    [],
+  );
   const clients = servers.map(clientFor);
   const linkRevision = useLinkRevision(...clients);
   const cont = useLinkData(() => loadContinue(servers), clients, linkRevision);
+  useListScroll(hash, !cont.loading && servers.every((s) => settled.get(s.id) === hash));
   return (
-    <main class="page">
+    <main class="page list-page">
       <header class="bar">
         <h1>media-mix-viewer</h1>
         <a href={href({ name: "settings" })}>設定</a>
@@ -164,13 +284,20 @@ export function Home(props: { filter?: ListFilter }) {
       )}
       {servers.length > 0 && (
         <FilterBar
-          key={JSON.stringify(props.filter ?? {})}
+          key={JSON.stringify(filterFromParams(params))}
           servers={servers}
-          filter={props.filter}
+          params={params}
         />
       )}
       {servers.map((s) => (
-        <ServerSeries key={s.id} server={s} showName={servers.length > 1} filter={props.filter} />
+        <ServerSeries
+          key={s.id}
+          server={s}
+          showName={servers.length > 1}
+          params={params}
+          listKey={hash}
+          onSettled={onSettled}
+        />
       ))}
     </main>
   );

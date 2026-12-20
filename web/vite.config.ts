@@ -11,5 +11,5 @@ export default defineConfig({
     proxy: { "/api": apiTarget, "/healthz": apiTarget },
   },
   build: { target: "es2022" },
-  test: { environment: "jsdom" },
+  test: { environment: "jsdom", setupFiles: ["src/test-setup.ts"] },
 });

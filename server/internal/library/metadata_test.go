@@ -117,7 +117,7 @@ func TestAutomaticMetadata(t *testing.T) {
 		t.Fatalf("comicinfo tags: %v", tags)
 	}
 
-	series, err := s.ListSeries(ctx)
+	series, _, err := s.ListSeries(ctx, Window{})
 	if err != nil || len(series) != 2 {
 		t.Fatal(series, err)
 	}
@@ -126,43 +126,43 @@ func TestAutomaticMetadata(t *testing.T) {
 		t.Fatalf("series: %+v %+v", series[0].Meta, series[1].Meta)
 	}
 
-	byAuthor, err := s.SearchSeries(ctx, Filter{Author: "鈴木一郎"})
+	byAuthor, err := s.searchSeriesAll(ctx, Filter{Author: "鈴木一郎"})
 	if err != nil || len(byAuthor) != 1 || byAuthor[0].Title != "同人" {
 		t.Fatalf("series by author: %+v %v", byAuthor, err)
 	}
-	books, err := s.SearchBooks(ctx, Filter{Author: "山田花子", Sort: "title", Desc: true})
+	books, err := s.searchBooksAll(ctx, Filter{Author: "山田花子", Sort: "title", Desc: true})
 	if err != nil || len(books) != 3 || books[0].Meta.Title != "第2巻" || books[2].Meta.Title != "夜の庭" {
 		t.Fatalf("books by author: %+v %v", books, err)
 	}
-	books, err = s.SearchBooks(ctx, Filter{Q: "サークル"})
+	books, err = s.searchBooksAll(ctx, Filter{Q: "サークル"})
 	if err != nil || len(books) != 1 {
 		t.Fatalf("q matches circles: %+v %v", books, err)
 	}
-	if books, err = s.SearchBooks(ctx, Filter{Q: "佐藤", Target: "title"}); err != nil || len(books) != 0 {
+	if books, err = s.searchBooksAll(ctx, Filter{Q: "佐藤", Target: "title"}); err != nil || len(books) != 0 {
 		t.Fatalf("title target: %+v %v", books, err)
 	}
-	if books, err = s.SearchBooks(ctx, Filter{Q: "佐藤", Target: "author"}); err != nil || len(books) != 1 {
+	if books, err = s.searchBooksAll(ctx, Filter{Q: "佐藤", Target: "author"}); err != nil || len(books) != 1 {
 		t.Fatalf("author target: %+v %v", books, err)
 	}
-	if books, err = s.SearchBooks(ctx, Filter{Q: "庭", Target: "author"}); err != nil || len(books) != 0 {
+	if books, err = s.searchBooksAll(ctx, Filter{Q: "庭", Target: "author"}); err != nil || len(books) != 0 {
 		t.Fatalf("author target ignores titles: %+v %v", books, err)
 	}
-	if series, err := s.SearchSeries(ctx, Filter{Q: "佐藤", Target: "circle"}); err != nil || len(series) != 0 {
+	if series, err := s.searchSeriesAll(ctx, Filter{Q: "佐藤", Target: "circle"}); err != nil || len(series) != 0 {
 		t.Fatalf("circle target: %+v %v", series, err)
 	}
-	books, err = s.SearchBooks(ctx, Filter{Q: "%"})
+	books, err = s.searchBooksAll(ctx, Filter{Q: "%"})
 	if err != nil || len(books) != 0 {
 		t.Fatalf("q is literal: %+v %v", books, err)
 	}
-	books, err = s.SearchBooks(ctx, Filter{Sort: "author"})
+	books, err = s.searchBooksAll(ctx, Filter{Sort: "author"})
 	if err != nil || len(books) != 4 || books[0].Meta.Authors[0].Name != "佐藤次郎" {
 		t.Fatalf("sort by author: %+v %v", books, err)
 	}
-	books, err = s.SearchBooks(ctx, Filter{Sort: "circle", Desc: true})
+	books, err = s.searchBooksAll(ctx, Filter{Sort: "circle", Desc: true})
 	if err != nil || books[0].Meta.Circles[0].Name != "架空サークル" {
 		t.Fatalf("works without circles go last: %+v %v", books, err)
 	}
-	if _, err := s.SearchBooks(ctx, Filter{Sort: "x"}); !errors.Is(err, ErrFilter) {
+	if _, err := s.searchBooksAll(ctx, Filter{Sort: "x"}); !errors.Is(err, ErrFilter) {
 		t.Fatal(err)
 	}
 	people, err := s.People(ctx, "author", "")
@@ -225,7 +225,7 @@ func TestManualMetadataSurvivesRescan(t *testing.T) {
 		t.Fatalf("removed tag came back: %v", tags)
 	}
 	// The series lists the corrected author.
-	series, _ := s.SearchSeries(ctx, Filter{Author: "手直し作者"})
+	series, _ := s.searchSeriesAll(ctx, Filter{Author: "手直し作者"})
 	if len(series) != 1 || !slices.Contains(names(series[0].Meta.Authors), "手直し作者:manual") {
 		t.Fatalf("series: %+v", series)
 	}
