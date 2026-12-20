@@ -109,3 +109,16 @@ it("asks for updated admin credentials when upload authorization expires", () =>
     "設定で管理者トークンを保存し直してください",
   );
 });
+
+it("leaves authentication errors to the connection form", async () => {
+  const client = {
+    getScanStatus: async () => {
+      throw new ApiError(401, "unauthorized");
+    },
+  } as unknown as ApiClient;
+  const el = document.createElement("div");
+  render(<ScanPanel serverId="self" client={client} />, el);
+  await vi.waitFor(() => expect(el.textContent).toContain("上の欄"));
+  expect(el.querySelector(".error")).toBeNull();
+  render(null, el);
+});

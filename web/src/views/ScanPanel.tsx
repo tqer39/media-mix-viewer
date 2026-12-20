@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import type { ApiClient, ScanStatus } from "../api/types";
+import { type ApiClient, ApiError, type ScanStatus } from "../api/types";
 import { ErrorNote, useAsync } from "./common";
 import { Upload } from "./Upload";
 
@@ -53,6 +53,8 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
     setTick((n) => n + 1);
   };
 
+  if (error instanceof ApiError && error.status === 401)
+    return <p class="muted">上の欄でトークンを保存すると走査の状態を確認できます。</p>;
   if (error !== undefined) return <ErrorNote error={error} />;
   if (!status) return <p class="muted">走査の状態を読み込み中…</p>;
   return (

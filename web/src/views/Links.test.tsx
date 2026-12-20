@@ -199,3 +199,12 @@ it("names pair actions with the selected or row-specific target", async () => {
   render(<Links id="book" reader server={server} />, root);
   expect(names()).toEqual(["音声 · A を再生", "音声 · B を再生"]);
 });
+
+it("reports a rejected library only once and skips filters", async () => {
+  const fetch = vi.fn(async (_url: string) => new Response(null, { status: 401 }));
+  vi.stubGlobal("fetch", fetch);
+  render(<Home />, root);
+  await vi.waitFor(() => expect(root.querySelector(".error")).toBeTruthy());
+  expect(root.querySelectorAll(".error")).toHaveLength(1);
+  expect(fetch.mock.calls.flat().join()).not.toContain("/groups");
+});
