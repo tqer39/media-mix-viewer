@@ -160,6 +160,7 @@ function Mounts({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const state = useAsync(() => client.listMounts(), [client, revision], true);
+  const { blocked, problem } = importProblem(client, secure, state.data);
   const heading = useRef<HTMLHeadingElement>(null);
   const uploadArea = useRef<HTMLElement>(null);
   const focused = useRef(false);
@@ -195,8 +196,8 @@ function Mounts({
       )}
       {error !== undefined && <ErrorNote error={error} />}
       <section ref={uploadArea} tabIndex={-1} aria-label="漫画の取り込み">
-        {state.data && <UploadProblem client={client} secure={secure} mounts={state.data} />}
-        {client.uploads && (
+        {problem && <p class="notice">{problem}</p>}
+        {client.uploads && !blocked && (
           <Upload
             serverId={serverId}
             api={client.uploads}
@@ -265,16 +266,22 @@ function Mounts({
   );
 }
 
-/** Why importing is unavailable, so the form is never just missing. */
-function UploadProblem(props: { client: ApiClient; secure: boolean; mounts: Mount[] }) {
-  const reason = !props.client.uploads
-    ? "この接続先は漫画の取り込みに対応していません。"
-    : !props.secure
-      ? "取り込みには、画面と接続先を HTTPS にしてください。"
-      : !globalThis.crypto?.subtle
-        ? "この環境ではファイルを検証できないため、取り込みを使えません。"
-        : !props.mounts.some((m) => m.enabled && m.writable)
-          ? "取り込み先がありません。サーバーの MMV_MOUNTS で書き込みを許可した漫画の置き場を用意し、下の一覧で「登録」を押してください。"
-          : "";
-  return reason ? <p class="notice">{reason}</p> : null;
+/** Why importing cannot work here, if it cannot; `blocked` hides the form itself. */
+function importProblem(client: ApiClient, secure: boolean, mounts: Mount[] | undefined) {
+  if (!client.uploads)
+    return { blocked: true, problem: "この接続先は漫画の取り込みに対応していません。" };
+  if (!secure)
+    return { blocked: true, problem: "取り込みには、画面と接続先を HTTPS にしてください。" };
+  if (!globalThis.crypto?.subtle)
+    return {
+      blocked: true,
+      problem: "この環境ではファイルを検証できないため、取り込みを使えません。",
+    };
+  if (mounts && !mounts.some((m) => m.enabled && m.writable))
+    return {
+      blocked: false,
+      problem:
+        "取り込み先がありません。サーバーの MMV_MOUNTS で書き込みを許可した漫画の置き場を用意し、下の一覧で「登録」を押してください。",
+    };
+  return { blocked: false, problem: "" };
 }

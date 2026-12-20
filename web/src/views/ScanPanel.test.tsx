@@ -161,3 +161,23 @@ it("moves focus to the import form it was opened for", async () => {
     el.remove();
   }
 });
+
+it("hides the import form when this environment cannot verify files", async () => {
+  vi.stubGlobal("crypto", {});
+  const el = document.createElement("div");
+  const client = {
+    getScanStatus: async () => ({ ...base, running: false, admin: true, canScan: true }),
+    listMounts: async () => [
+      { id: "extra", name: "別冊", writable: true, enabled: true, freeBytes: 1 },
+    ],
+    uploads: {},
+  } as unknown as ApiClient;
+  try {
+    render(<ScanPanel serverId="self" client={client} />, el);
+    await vi.waitFor(() => expect(el.textContent).toContain("ファイルを検証できない"));
+    expect(el.querySelector(".upload")).toBeNull();
+  } finally {
+    render(null, el);
+    vi.unstubAllGlobals();
+  }
+});

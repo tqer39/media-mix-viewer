@@ -648,22 +648,30 @@ it("tells an empty catalog apart from loading and failure", async () => {
 });
 
 it("shows loading, not an empty result, while a reopened list reloads", async () => {
-  fetchMock.mockImplementationOnce(async () => reply([]));
-  render(<Dock />, root);
-  button("再生物を選ぶ").click();
-  await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
-  button("閉じる").click();
-  await tick();
-  fetchMock.mockImplementationOnce(async () => {
-    await new Promise<void>((resolve) => {
-      release = resolve;
-    });
+  const original = fetchMock.getMockImplementation();
+  let gate: Promise<void> | undefined;
+  let open = () => {};
+  fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+    if (!url.endsWith("/playback")) return original?.(url, init) ?? reply([]);
+    await gate;
     return reply([]);
   });
-  button("再生物を選ぶ").click();
-  await tick();
-  expect(root.textContent).toContain("読み込み中");
-  expect(root.textContent).not.toContain("音声・動画がありません");
-  release();
-  await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
+  try {
+    render(<Dock />, root);
+    button("再生物を選ぶ").click();
+    await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
+    button("閉じる").click();
+    await vi.waitFor(() => expect(root.querySelector(".catalog")).toBeNull());
+    gate = new Promise((resolve) => {
+      open = resolve;
+    });
+    button("再生物を選ぶ").click();
+    await vi.waitFor(() => expect(root.textContent).toContain("読み込み中"));
+    expect(root.textContent).not.toContain("音声・動画がありません");
+    open();
+    await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
+  } finally {
+    open();
+    if (original) fetchMock.mockImplementation(original);
+  }
 });
