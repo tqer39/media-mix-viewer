@@ -114,7 +114,12 @@ function Section({ server, id, media, reader, playing, client }: Props & { clien
             {reader ? "再生" : (w.kind === "manga") === !!media ? "一緒に開く" : "開く"}
           </button>
           {admin && !reader && (
-            <button type="button" disabled={busy} onClick={() => change([w.id], false)}>
+            <button
+              type="button"
+              aria-label={`${w.title} の紐付けを解除`}
+              disabled={busy}
+              onClick={() => change([w.id], false)}
+            >
               解除
             </button>
           )}
@@ -188,7 +193,7 @@ function Picker({
     };
   }, [client, id, q, kind]);
   return (
-    <dialog ref={dialog} class="linkPicker" onCancel={close}>
+    <dialog aria-label="紐付ける作品を探す" ref={dialog} class="linkPicker" onCancel={close}>
       <h2>紐付ける作品を探す</h2>
       <div class="linkRow">
         <input
@@ -210,6 +215,7 @@ function Picker({
       {error && <ErrorNote error={error} />}
       <div class="linkChoices">
         {!error && !items && <p>検索中…</p>}
+        {items?.length === 50 && <p>上位50件を表示しています。名前・タグや種類で絞り込めます。</p>}
         {items?.length === 0 && <p>候補がありません</p>}
         {items?.map((w) => (
           <label class="linkRow" key={w.id}>

@@ -2,6 +2,7 @@ import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
+import { dockRequests, OpenPair } from "./pairs";
 import { readPreference, writePreference } from "./playback";
 
 const root = document.createElement("div");
@@ -439,4 +440,54 @@ it("measures a reversed vertical pane from the bottom", async () => {
   divider.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
   await tick();
   expect(localStorage.getItem("mmv.ratio")).toBe("50");
+});
+
+it("keeps a page-specific reader route when playing its partner", async () => {
+  const hash = "#/s/self/read/demo?page=4";
+  history.replaceState(null, "", hash);
+  fetchMock.mockResolvedValueOnce(reply(work));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await vi.waitFor(() => expect(video().getAttribute("src")).toBe("/stream"));
+  expect(location.hash).toBe(hash);
+});
+
+it("names the linked-work marker in the catalog", async () => {
+  fetchMock.mockResolvedValueOnce(reply([{ ...work, linked: true }]));
+  button("再生物を選ぶ").click();
+  await vi.waitFor(() =>
+    expect(root.querySelector('.entry [role="img"]')?.getAttribute("aria-label")).toBe(
+      "紐付いた作品あり",
+    ),
+  );
+});
+
+it("names each unlink action and the picker dialog", async () => {
+  vi.stubGlobal("fetch", async (url: string) =>
+    url.endsWith("/links")
+      ? reply({
+          admin: true,
+          works: ["A", "B"].map((title) => ({ id: title, title, kind: "audio" })),
+        })
+      : reply([work]),
+  );
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    value: vi.fn(),
+    configurable: true,
+  });
+  try {
+    button("再生物を選ぶ").click();
+    await vi.waitFor(() => expect(root.textContent).toContain("Mix"));
+    button("Mix · 2 件").click();
+    await vi.waitFor(() => expect(root.textContent).toContain("＋ 紐付ける"));
+    const labels = Array.from(root.querySelectorAll(".workLinks button"))
+      .filter((b) => b.textContent?.trim() === "解除")
+      .map((b) => b.getAttribute("aria-label"));
+    expect.soft(labels).toEqual(["A の紐付けを解除", "B の紐付けを解除"]);
+    button("＋ 紐付ける").click();
+    await vi.waitFor(() =>
+      expect(root.querySelector("dialog")?.getAttribute("aria-label")).toBe("紐付ける作品を探す"),
+    );
+  } finally {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+  }
 });

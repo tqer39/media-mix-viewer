@@ -1,7 +1,7 @@
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, findServer } from "../servers";
-import { ErrorNote, Thumb, useAsync } from "./common";
+import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
 
 export function Series(props: { serverId: string; seriesId: string }) {
   const server = findServer(props.serverId);
@@ -31,7 +31,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
                   <Thumb client={clientFor(server)} serverId={server.id} bookId={b.id} alt="" />
                   <span class="card-title">
                     {b.title}
-                    {b.linked && <span title="紐付いた作品あり"> 🔗</span>}
+                    {b.linked && <LinkMark />}
                   </span>
                   <span class="card-sub">
                     {b.pageCount} ページ · {status}

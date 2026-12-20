@@ -1,6 +1,8 @@
 package library
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -78,6 +80,10 @@ func TestLinkVisibility(t *testing.T) {
 		if err != nil || b.Linked != (want > 0) {
 			t.Fatal("marker", err)
 		}
+		playback, err := s.Playback(ctx, media)
+		if err != nil || len(playback) != 1 || playback[0].Linked != (want > 0) {
+			t.Fatal("playback marker", err)
+		}
 	}
 	check(1)
 	if err := os.Rename(root, root+"-away"); err != nil {
@@ -101,4 +107,91 @@ func TestLinkVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(0)
+}
+
+func TestIncompleteScanKeepsLinks(t *testing.T) {
+	s, root := setup(t)
+	scan(t, s)
+	ctx := t.Context()
+	a, b := ID("book", RootLibrary, "loose.cbz"), ID("book", RootLibrary, "series-a/vol 2.cbz")
+	if err := s.EditLink(ctx, a, b, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "broken.cbz"), []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ScanRoots(ctx, RootLibrary, quiet, nil, false); !errors.Is(err, ErrIncomplete) {
+		t.Fatal(err)
+	}
+	if works, err := s.Links(ctx, a, false, "", ""); err != nil || len(works) != 1 {
+		t.Fatal(works, err)
+	}
+}
+
+func TestCandidateKinds(t *testing.T) {
+	s, _ := setup(t)
+	scan(t, s)
+	root := t.TempDir()
+	ctx := t.Context()
+	s.Extra = []config.Mount{{ID: "test", Kind: "video", Path: root, Name: "Demo"}}
+	if err := s.ConfigureMounts(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Register(ctx, "test", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"A/a.wav", "B/b.webm", "C/c.wav", "C/c.webm"} {
+		path := filepath.Join(root, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.ScanRoots(ctx, "test", quiet, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	book := ID("book", RootLibrary, "loose.cbz")
+	for kind, first := range map[string]string{"audio": "A", "video": "B"} {
+		works, err := s.Links(ctx, book, true, "", kind)
+		if err != nil || len(works) != 2 || works[0].Title != first || works[0].Kind != kind || works[1].Title != "C" {
+			t.Error(kind, works, err)
+		}
+	}
+	if err := s.EditLink(ctx, book, playbackID("test", "C"), true); err != nil {
+		t.Fatal(err)
+	}
+	if works, err := s.Links(ctx, book, false, "", ""); err != nil || len(works) != 1 || works[0].Kind != "video" {
+		t.Fatal(works, err)
+	}
+}
+
+func TestCandidateLimitAfterRanking(t *testing.T) {
+	s, _ := setup(t)
+	scan(t, s)
+	ctx := t.Context()
+	book := ID("book", RootLibrary, "loose.cbz")
+	for i := range 51 {
+		id := fmt.Sprintf("dummy-%02d", i)
+		title := id
+		if i == 50 {
+			title = "loose match"
+		}
+		if _, err := s.DB.Exec("INSERT INTO books SELECT ?,series_id,root,?,?,size,mtime_ns,page_count FROM books WHERE id=?", id, id, title, book); err != nil {
+			t.Fatal(err)
+		}
+	}
+	works, err := s.Links(ctx, book, true, "", "")
+	if err != nil || len(works) != 50 || works[0].Title != "loose match" {
+		t.Fatal(len(works), err)
+	}
+	for i := range 51 {
+		if err := s.EditLink(ctx, book, fmt.Sprintf("dummy-%02d", i), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if links, err := s.Links(ctx, book, false, "", ""); err != nil || len(links) != 51 {
+		t.Fatal(len(links), err)
+	}
 }

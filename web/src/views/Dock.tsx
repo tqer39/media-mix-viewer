@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { href, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
+import { LinkMark } from "./common";
 import { Links } from "./Links";
 import { dockRequests, OpenPair, remember } from "./pairs";
 import {
@@ -297,7 +298,9 @@ export function Dock() {
         }
         if (book) {
           remember(s, book, media);
-          location.hash = href({ name: "reader", serverId: s.id, bookId: book });
+          if (route.name !== "reader" || route.serverId !== s.id || route.bookId !== book) {
+            location.hash = href({ name: "reader", serverId: s.id, bookId: book });
+          }
         }
         await continueWork(s, w);
       } catch {
@@ -665,7 +668,7 @@ export function Dock() {
                     }}
                   >
                     {w.title}
-                    {w.linked && " 🔗"} · {w.tracks.length} 件
+                    {w.linked && <LinkMark />} · {w.tracks.length} 件
                   </button>
                   {w.tracks.some((t) => t.mime) ? (
                     <button type="button" onClick={() => continueWork(server, w)}>

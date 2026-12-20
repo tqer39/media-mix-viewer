@@ -4,7 +4,7 @@ import type { ContinueItem, SeriesSummary } from "../api/types";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
-import { ErrorNote, Thumb, useAsync } from "./common";
+import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
 
 interface ContinueEntry {
@@ -98,8 +98,8 @@ export function Home() {
                   <span class="card-title">{item.book.seriesTitle}</span>
                   <span class="card-sub">
                     {item.book.title}
-                    {item.book.linked && <span title="紐付いた作品あり"> 🔗</span>} ·{" "}
-                    {item.progress.page + 1}/{item.book.pageCount}
+                    {item.book.linked && <LinkMark />} · {item.progress.page + 1}/
+                    {item.book.pageCount}
                   </span>
                 </a>
               </li>

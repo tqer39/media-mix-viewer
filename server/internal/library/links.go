@@ -20,13 +20,18 @@ CREATE TRIGGER IF NOT EXISTS unlink_playback AFTER DELETE ON playback
 BEGIN DELETE FROM work_links WHERE a=OLD.id OR b=OLD.id; END;
 CREATE TABLE IF NOT EXISTS media_kinds(root TEXT PRIMARY KEY,kind TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS unavailable_roots(root TEXT PRIMARY KEY);
-CREATE VIEW IF NOT EXISTS visible_works AS
- SELECT id,title,'manga' AS kind FROM visible_books WHERE root NOT IN (SELECT root FROM unavailable_roots)
- UNION ALL SELECT p.id,p.title,k.kind FROM playback p JOIN media_kinds k ON k.root=p.root
+DROP VIEW IF EXISTS visible_links;
+DROP VIEW IF EXISTS visible_works;
+CREATE VIEW visible_works AS
+ SELECT id,title,'manga' AS kind,NULL AS tracks FROM visible_books WHERE root NOT IN (SELECT root FROM unavailable_roots)
+ UNION ALL SELECT p.id,p.title,k.kind,p.tracks FROM playback p JOIN media_kinds k ON k.root=p.root
  JOIN mounts m ON m.id=p.root JOIN mount_identity i ON i.id=p.root WHERE m.enabled AND m.configured AND p.root NOT IN (SELECT root FROM unavailable_roots);
-CREATE VIEW IF NOT EXISTS visible_links AS
- SELECT a AS source,b AS target FROM work_links WHERE EXISTS(SELECT 1 FROM visible_works WHERE id=b)
- UNION ALL SELECT b,a FROM work_links WHERE EXISTS(SELECT 1 FROM visible_works WHERE id=a);
+CREATE VIEW visible_links AS
+ SELECT source,target FROM (
+   SELECT a AS source,b AS target FROM work_links
+   UNION ALL SELECT b,a FROM work_links
+ ) WHERE EXISTS(SELECT 1 FROM visible_works WHERE id=source)
+     AND EXISTS(SELECT 1 FROM visible_works WHERE id=target);
 `
 
 // Retain edges during failed scans. A successful rescan restores visibility.
@@ -91,16 +96,23 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 	}
 	title = strings.ToLower(title)
 	q = strings.ToLower(strings.TrimSpace(q))
-	query := `SELECT id,title,kind,'',0 FROM visible_works WHERE id IN (SELECT target FROM visible_links WHERE source=?1)`
+	// Mixed works match both filters. Prefer video for the unfiltered label.
+	// Fall back to the mount kind only if no track has a supported MIME type.
+	const trackKind = `COALESCE((SELECT max(CASE
+ WHEN value->>'mime' LIKE 'video/%' THEN 'video'
+ WHEN value->>'mime' LIKE 'audio/%' THEN 'audio' END)
+ FROM json_each(w.tracks) WHERE ?2='' OR value->>'mime' LIKE ?2||'/%'),
+ CASE WHEN NOT EXISTS(SELECT 1 FROM json_each(w.tracks) WHERE value->>'mime' <> '') THEN w.kind ELSE '' END)`
+	query := `SELECT id,title,` + trackKind + `, '',0 FROM visible_works w WHERE id IN (SELECT target FROM visible_links WHERE source=?1)`
 	if search {
 		query = `WITH tags AS (SELECT book_id,name FROM group_members JOIN library_groups g ON group_id=g.id WHERE g.kind='tag')
- SELECT w.id,w.title,w.kind,coalesce(group_concat(t.name,char(10)),''),EXISTS(
+ SELECT w.id,w.title,` + trackKind + `,coalesce(group_concat(t.name,char(10)),''),EXISTS(
  SELECT 1 FROM tags x JOIN tags y USING(name) WHERE x.book_id=?1 AND y.book_id=w.id)
  FROM visible_works w LEFT JOIN tags t ON t.book_id=w.id
  WHERE w.id<>?1 AND w.id NOT IN (SELECT target FROM visible_links WHERE source=?1)
  GROUP BY w.id`
 	}
-	rows, err := s.DB.QueryContext(ctx, query, id)
+	rows, err := s.DB.QueryContext(ctx, query, id, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -133,5 +145,8 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 	slices.SortFunc(out, func(a, b LinkedWork) int {
 		return cmp.Or(cmp.Compare(b.score, a.score), strings.Compare(a.Title, b.Title), strings.Compare(a.ID, b.ID))
 	})
+	if search && len(out) > 50 {
+		out = out[:50]
+	}
 	return out, rows.Err()
 }

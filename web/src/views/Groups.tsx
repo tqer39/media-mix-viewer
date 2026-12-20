@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
 import type { Segment } from "../api/types";
 import { href } from "../router";
-import { ErrorNote, useAsync } from "./common";
+import { ErrorNote, LinkMark, useAsync } from "./common";
 
 export function Groups({
   client,
@@ -178,7 +178,7 @@ export function Groups({
                 <li key={b.id}>
                   <a href={href({ ...route, name: "book" })}>
                     {b.seriesTitle} · {b.title}
-                    {b.linked && <span title="紐付いた作品あり"> 🔗</span>}
+                    {b.linked && <LinkMark />}
                   </a>{" "}
                   <a href={href({ ...route, name: "reader" })}>読む</a>
                   {admin &&

@@ -64,7 +64,7 @@ func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, pr
 		} else {
 			total = result
 		}
-		if err == nil || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrReplacement) || errors.Is(err, ErrIncomplete) {
+		if err == nil || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrReplacement) {
 			err = errors.Join(err, s.setLinkAvailability(ctx, m.ID, err == nil))
 		}
 		if err != nil {
