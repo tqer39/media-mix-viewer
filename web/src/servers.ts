@@ -165,6 +165,27 @@ export function clientFor(server: ServerConfig): ApiClient {
   return c;
 }
 
+/**
+ * A short tag for the endpoint (server ID and API URL, not the token). A reader URL with a
+ * page carries it, so the page is not applied to the same book ID on another endpoint
+ * (an old URL in the history after the endpoint changed).
+ */
+export function endpointTag(server: Endpoint): string {
+  const key =
+    contentKey(server, "") ??
+    `${server.id}
+${server.baseUrl}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
+/** endpointTag() of the server with this ID as it is configured now. */
+export function endpointTagOf(id: string): string | undefined {
+  const server = findServer(id);
+  return server && endpointTag(server);
+}
+
 export function findServer(id: string): ServerConfig | undefined {
   return loadServers().find((s) => s.id === id);
 }

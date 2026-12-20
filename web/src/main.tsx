@@ -9,7 +9,7 @@ import {
 } from "./fullscreen";
 import { guardLinks, href, type Route, useRoute } from "./router";
 import { ActiveScreen } from "./screen";
-import { contentKey, findServer, loadServers, serversChanged } from "./servers";
+import { contentKey, endpointTagOf, findServer, loadServers, serversChanged } from "./servers";
 import { leaveSettings, openSettings, useShortcut } from "./shortcuts";
 import { Dock } from "./views/Dock";
 import { takeStart } from "./volumes";
@@ -79,7 +79,9 @@ export function RoutedViews() {
     // A volume change asks for its start page once (volumes.ts).
     const server = findServer(shown.serverId);
     const start = takeStart(server ? contentKey(server, shown.bookId) : null);
-    return { current: start ?? shown.page };
+    // A page in the URL applies only on the endpoint it was chosen on (see endpointTag).
+    const foreign = shown.at !== undefined && shown.at !== endpointTagOf(shown.serverId);
+    return { current: start ?? (foreign ? undefined : shown.page) };
   }, [shown]);
   const [revision, setRevision] = useState(0);
   useShortcut("settings", () => {
