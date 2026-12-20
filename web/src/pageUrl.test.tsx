@@ -66,7 +66,7 @@ it("applies a page from the URL only on the endpoint it was chosen on", async ()
     await vi.waitFor(() => expect(img()).toBe("ページ 6"));
     // The endpoint changes; the old link comes back from the history.
     location.hash = "#/";
-    await wait(50);
+    await vi.waitFor(() => expect(root.querySelector("main.list-page")).not.toBeNull());
     const moved = { ...DEFAULT_SERVER, baseUrl: "/moved" };
     saveServers([moved]);
     localStorage.setItem(
@@ -76,6 +76,7 @@ it("applies a page from the URL only on the endpoint it was chosen on", async ()
     put.mockClear();
     location.hash = link;
     await vi.waitFor(() => expect(img()).toBe("ページ 2"));
+    expect(location.hash).toBe(link);
     await wait(400);
     expect(put.mock.calls.map((c) => c[1].page)).not.toContain(5);
     // A link made on the new endpoint, or one without a tag (typed by hand), still opens

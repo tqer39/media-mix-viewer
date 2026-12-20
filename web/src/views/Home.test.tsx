@@ -9,6 +9,7 @@ import { Home } from "./Home";
 const root = document.createElement("div");
 function RoutedHome() {
   const route = useRoute();
+  if (route.name === "manga") return <Home shelf={false} params={route.params} />;
   return <Home params={route.name === "home" ? route.params : undefined} />;
 }
 const urls: string[] = [];
@@ -424,4 +425,41 @@ it.each(["author=A", "tag=t"])("does not reorder a collection narrowed by %s", a
   expect(buttons("下へ").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
   expect(buttons("外す").some((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
   expect(root.textContent).toContain("絞り込みを解除してから並べ替えてください");
+});
+
+it("does not normalize a stale list over a reader URL before hashchange arrives", () => {
+  const reader = "#/s/self/read/b1?page=5&at=demo";
+  history.replaceState(null, "", reader);
+  render(<Home />, root);
+  expect(location.hash).toBe(reader);
+});
+
+it("keeps manga pagination and history when page two takes 180 ms", async () => {
+  const request = fetch;
+  let delayed = false;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.includes("offset=48")) {
+      delayed = true;
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    }
+    return request(url);
+  });
+  history.replaceState(null, "", "#/manga");
+  const entries = history.length;
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(cards()).toHaveLength(48));
+  expect(location.hash).toBe("#/manga?size=48");
+  expect(history.length).toBe(entries);
+  button("次のページ").click();
+  const second = "#/manga?size=48&page.self=2";
+  await vi.waitFor(() => expect(delayed).toBe(true));
+  expect(location.hash).toBe(second);
+  history.back();
+  await vi.waitFor(() => expect(location.hash).toBe("#/manga?size=48"));
+  await vi.waitFor(() => expect(cards()[0]?.textContent).toContain("Series 0"));
+  history.forward();
+  await vi.waitFor(() => expect(cards()[0]?.textContent).toContain("Series 48"));
+  expect(location.hash).toBe(second);
+  expect(listHref()).toBe(second);
+  expect(history.length).toBe(entries + 1);
 });

@@ -51,10 +51,11 @@ type ListParams = Record<string, string>;
 // Home and 漫画 share the list state; a change stays on the list it came from.
 function go(change: (params: ListParams) => ListParams, replace = false) {
   const route = parseRoute(location.hash);
-  const list = route.name === "manga" ? "manga" : "home";
+  // A pending list render can finish after navigation, before hashchange arrives.
+  if (route.name !== "home" && route.name !== "manga") return;
   const url = href({
-    name: list,
-    params: change(route.name === list ? (route.params ?? {}) : {}),
+    name: route.name,
+    params: change(route.params ?? {}),
   });
   if (replace) location.replace(url);
   else location.hash = url;
