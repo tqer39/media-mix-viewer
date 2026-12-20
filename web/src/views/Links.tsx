@@ -303,7 +303,9 @@ function Sources({
           ? "URL の形式、長さ、重複を確認してください。"
           : e instanceof ApiError && e.status === 426
             ? e.message
-            : "出典を更新できませんでした。",
+            : e instanceof ApiError && e.status === 404
+              ? "作品または出典が見つかりません。詳細を開き直してください。"
+              : "出典を更新できませんでした。",
       );
     } finally {
       setBusy(false);
@@ -314,27 +316,37 @@ function Sources({
       <h2>出典 URL</h2>
       {sources.length === 0 && <p class="muted">登録されていません</p>}
       {sources
-        .filter((s) => safeSource(s.url))
+        .filter((s) => admin || safeSource(s.url))
         .map((s) => (
           <div class="linkRow" key={s.id}>
             <span>
-              <a
-                href={s.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                referrerPolicy="no-referrer"
-              >
-                {s.url}
-              </a>
+              {safeSource(s.url) ? (
+                <a
+                  href={s.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  referrerPolicy="no-referrer"
+                >
+                  {s.url}
+                </a>
+              ) : (
+                "無効な出典 URL"
+              )}
             </span>
             {admin && (
               <>
-                <button type="button" disabled={busy} onClick={() => reset(s.id, s.url)}>
+                <button
+                  type="button"
+                  aria-label={`${s.url} を編集`}
+                  disabled={busy}
+                  onClick={() => reset(s.id, s.url)}
+                >
                   編集
                 </button>
                 <button
                   type="button"
                   disabled={busy}
+                  aria-label={`${s.url} を削除`}
                   onClick={() => {
                     if (confirm(`この出典を削除しますか？\n${s.url}`)) void save(s.id);
                   }}

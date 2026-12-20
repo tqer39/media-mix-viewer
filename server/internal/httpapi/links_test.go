@@ -29,7 +29,7 @@ func TestSources(t *testing.T) {
 	}
 	const valid = "https://example.org/"
 	h.auth = "admin-fixture"
-	for _, bad := range []string{"", "//example.org", "javascript:alert(1)", "data:text/plain,x", "file:///tmp", "https://user:pw@example.org", "https://@example.org", "https://:80", "https://example.org:65536", "https://example.org\\@evil.example", "https://bad host"} {
+	for _, bad := range []string{"", "//example.org", "javascript:alert(1)", "data:text/plain,x", "file:///tmp", "https://user:pw@example.org", "https://@example.org", "https://:80", "https://example.org:65536", "https://example.org\\@evil.example", "https://bad host", "https://256.1.1.1/", "https://example.org</", "https://example.123/", "https://192.168.0.999/", "https://example.org:80:90/"} {
 		check("POST", base, bad, 400)
 	}
 	check("POST", base, valid, 204)
@@ -52,6 +52,7 @@ func TestSources(t *testing.T) {
 		t.Fatal(list())
 	}
 	check("DELETE", item, "", 204)
+	check("PUT", item, valid, 404)
 	if len(list()) != 1 {
 		t.Fatal(list())
 	}

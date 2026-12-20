@@ -32,6 +32,32 @@ func (s *Store) Sources(ctx context.Context, work string) ([]Source, error) {
 	return out, rows.Err()
 }
 
+// Browsers interpret a numeric final label as IPv4. Require canonical
+// dotted decimal in that case, avoiding octal and shortened addresses.
+func sourceHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if len(host) > 253 {
+		return false
+	}
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if r != '-' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+				return false
+			}
+		}
+	}
+	last := labels[len(labels)-1]
+	if strings.Trim(last, "0123456789") == "" || strings.HasPrefix(last, "0x") && strings.Trim(last[2:], "0123456789abcdef") == "" {
+		ip, err := netip.ParseAddr(host)
+		return err == nil && ip.Is4()
+	}
+	return true
+}
+
 func sourceURL(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || len(raw) > 2048 || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "\\") || strings.IndexFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
@@ -43,7 +69,7 @@ func sourceURL(raw string) (string, error) {
 		if err != nil || !ip.Is6() || ip.Zone() != "" {
 			return "", ErrLink
 		}
-	} else if strings.ContainsAny(host, ":[]%") || strings.Trim(host, ".") == "" {
+	} else if !sourceHost(host) {
 		return "", ErrLink
 	}
 	u.Host = strings.ToLower(strings.TrimSuffix(u.Host, ":"))
@@ -103,8 +129,14 @@ func (s *Store) EditSource(ctx context.Context, work, id, raw string, remove boo
 		return err
 	}
 	if n == 0 {
-		if remove {
-			return ErrNotFound
+		if id != "" {
+			var exists bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM work_sources WHERE work_id=? AND id=?)", work, id).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				return ErrNotFound
+			}
 		}
 		return ErrLink
 	}

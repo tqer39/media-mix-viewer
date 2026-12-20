@@ -218,6 +218,12 @@ it.each([true, false])("shows safe sources and scopes editing to admins (%s)", a
   const link = root.querySelector("a");
   expect(link?.rel).toBe("noopener noreferrer");
   expect(link?.target).toBe("_blank");
+  expect(root.querySelectorAll('button[aria-label$="を削除"]')).toHaveLength(admin ? 3 : 0);
   expect(Boolean(root.querySelector('input[type="url"]'))).toBe(admin);
+  for (const action of ["編集", "削除"]) {
+    expect(
+      Boolean(root.querySelector(`button[aria-label="https://example.org/a を${action}"]`)),
+    ).toBe(admin);
+  }
   expect(fetch).toHaveBeenCalledTimes(1);
 });
