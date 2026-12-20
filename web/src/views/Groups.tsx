@@ -63,10 +63,16 @@ export function Groups({
     return { groups, admin: status.admin, members };
   }, [client, version, bookId]);
   const linkRevision = useLinkRevision(client);
+  // The error a list keeps showing may belong to the previous group; remember
+  // which group's request failed so a 404 is only acted on for that group.
+  const failedFor = useRef("");
   const books = useLinkData(
     () =>
       id && !bookId
-        ? client.groupBooks(id, { offset: (page - 1) * size, limit: size })
+        ? client.groupBooks(id, { offset: (page - 1) * size, limit: size }).catch((e: unknown) => {
+            failedFor.current = id;
+            throw e;
+          })
         : Promise.resolve({ items: [], total: 0 }),
     [client, id, bookId, page, size],
     version,
@@ -100,6 +106,7 @@ export function Groups({
       id &&
       books.error instanceof ApiError &&
       books.error.status === 404 &&
+      failedFor.current === id &&
       missing.current !== id
     ) {
       missing.current = id;

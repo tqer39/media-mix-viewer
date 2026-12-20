@@ -327,3 +327,33 @@ it("drops a filter whose group was deleted in another tab after the list was loa
   await vi.waitFor(() => expect(location.hash).toBe("#/?size=48"));
   await vi.waitFor(() => expect(root.querySelector(".error")).toBeNull());
 });
+
+it("does not treat the previous group's 404 as the next group's", async () => {
+  const calls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    calls.push(url);
+    if (url === "/api/v1/groups")
+      return Response.json([
+        { id: "a", name: "A", kind: "tag" },
+        { id: "b", name: "B", kind: "tag" },
+      ]);
+    // A stays listed but its books keep failing.
+    if (url.startsWith("/api/v1/groups/a/books?"))
+      return Response.json({ error: "not found" }, { status: 404 });
+    if (url.endsWith("/scan")) return Response.json({ admin: false });
+    return Response.json([], { headers: { "X-Total-Count": "0" } });
+  });
+  const count = (prefix: string) => calls.filter((u) => u.startsWith(prefix)).length;
+  const groupLists = () => calls.filter((u) => u === "/api/v1/groups").length;
+  location.hash = "#/?size=48&group.self=a";
+  render(<RoutedHome />, root);
+  // A's 404 reloads the group list once (A is still listed, so the error stays).
+  await vi.waitFor(() => expect(count("/api/v1/groups/a/books?")).toBe(2));
+  await vi.waitFor(() => expect(root.querySelector(".error")).toBeTruthy());
+  const lists = groupLists();
+  location.hash = "#/?size=48&group.self=b";
+  await vi.waitFor(() => expect(count("/api/v1/groups/b/books?")).toBe(1));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(count("/api/v1/groups/b/books?")).toBe(1);
+  expect(groupLists()).toBe(lists);
+});
