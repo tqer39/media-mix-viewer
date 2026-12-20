@@ -11,7 +11,9 @@ import {
   serverState,
   serversChanged,
 } from "../servers";
+import { CHARACTER_KEYS, characterKeys, openShortcutHelp } from "../shortcuts";
 import { readPreference, writePreference } from "./playback";
+import { ShortcutSummary } from "./ShortcutHelp";
 
 function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) => void }) {
   const [s, setS] = useState(props.initial);
@@ -154,6 +156,9 @@ export function Settings() {
     >
       <header class="bar">
         <h1>設定</h1>
+        <button type="button" onClick={openShortcutHelp}>
+          ？ 操作ガイド
+        </button>
       </header>
       <p class="muted">
         置き場の登録・走査・漫画の取り込みは<a href={href({ name: "admin" })}>管理</a>
@@ -168,6 +173,15 @@ export function Settings() {
           onChange={(e) => writePreference("continue", e.currentTarget.checked)}
         />{" "}
         リーダーを閉じても再生を続ける
+      </label>
+      <label>
+        <input
+          style={{ width: "auto" }}
+          type="checkbox"
+          defaultChecked={characterKeys()}
+          onChange={(e) => writePreference(CHARACTER_KEYS, e.currentTarget.checked)}
+        />{" "}
+        1文字のショートカット（K で再生／一時停止）を使う
       </label>
       <h2>接続先</h2>
       <p class="muted">
@@ -252,6 +266,7 @@ export function Settings() {
           接続先を追加
         </button>
       )}
+      <ShortcutSummary />
     </main>
   );
 }

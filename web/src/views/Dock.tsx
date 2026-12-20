@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { navigate, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
+import { focusKey, useShortcut } from "../shortcuts";
 import { LinkMark } from "./common";
 import { Links } from "./Links";
 import { MEDIA_LIST_ID, reportMediaList } from "./Nav";
@@ -384,6 +385,14 @@ export function Dock() {
     if (book) pendingPair.current = { request: sequence.current, book };
     void el.play().catch(() => fail("再生できません"));
   }
+  // In the reader Space opens its menu, so play and pause there with K or from the dock.
+  useShortcut("playPause", (e) => {
+    if (!item) return false;
+    const fromDock = e.target instanceof Element && !!e.target.closest(".dock");
+    if (e.key === " " && reading && !fromDock) return false;
+    toggle();
+  });
+  useShortcut("back", () => open(null), { enabled: !!panel, priority: 20 });
   function tracks() {
     if (item) {
       select(item);
@@ -405,12 +414,12 @@ export function Dock() {
             const vertical = innerHeight >= innerWidth;
             const positive = vertical ? "ArrowDown" : "ArrowRight";
             const negative = vertical ? "ArrowUp" : "ArrowLeft";
-            if (e.key === "Enter" || e.key === " ") {
+            if (focusKey("splitReset", e)) {
               e.preventDefault();
               setRatio(50);
               return;
             }
-            if (e.key !== positive && e.key !== negative) return;
+            if (!focusKey("splitResize", e) || (e.key !== positive && e.key !== negative)) return;
             e.preventDefault();
             const direction = vertical !== reverse ? 1 : -1;
             setRatio(splitPercent(ratio + direction * (e.key === positive ? 5 : -5)));
@@ -443,7 +452,7 @@ export function Dock() {
         playsInline
         tabIndex={floating ? 0 : undefined}
         onKeyDown={(e) => {
-          if (!floating || document.fullscreenElement) return;
+          if (!floating || document.fullscreenElement || !focusKey("floatMove", e)) return;
           const [x, y] = corner.split("-");
           switch (e.key) {
             case "ArrowLeft":
