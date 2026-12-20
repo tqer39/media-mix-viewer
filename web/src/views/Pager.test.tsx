@@ -27,6 +27,8 @@ it("jumps to a page number, kept within the pages", async () => {
   render(<Pager label="p" page={2} size={10} total={100} onPage={onPage} jump />, root);
   const field = root.querySelector('[aria-label="ページ指定"]') as HTMLInputElement;
   const form = root.querySelector("form") as HTMLFormElement;
+  // The browser must not reject 0 or 99 before they are clamped.
+  expect(form.noValidate).toBe(true);
   for (const value of ["7", "99", "0"]) {
     field.value = value;
     field.dispatchEvent(new Event("input"));

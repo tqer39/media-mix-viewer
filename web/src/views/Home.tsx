@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ContinueItem } from "../api/types";
 import {
@@ -12,7 +12,7 @@ import {
   withPageSize,
 } from "../listing";
 import { localProgress, newestProgress } from "../progress";
-import { href } from "../router";
+import { href, parseRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
@@ -43,8 +43,14 @@ async function loadContinue(servers: ServerConfig[]): Promise<ContinueEntry[]> {
 
 type ListParams = Record<string, string>;
 
-function go(params: ListParams, replace = false) {
-  const url = href({ name: "home", params });
+// Apply a change to the list state in the current URL, not to the params this
+// render saw, so two lists correcting their pages at once do not undo each other.
+function go(change: (params: ListParams) => ListParams, replace = false) {
+  const route = parseRoute(location.hash);
+  const url = href({
+    name: "home",
+    params: change(route.name === "home" ? (route.params ?? {}) : {}),
+  });
   if (replace) location.replace(url);
   else location.hash = url;
 }
@@ -94,7 +100,7 @@ function ServerSeries(props: {
   // A correction (page past the end) replaces the history entry, so going back
   // does not land on the bad URL again.
   function toPage(next: number, replace = false) {
-    go(withList(params, server.id, { page: next }), replace);
+    go((p) => withList(p, server.id, { page: next }), replace);
     if (replace) return;
     // From the lower pager, bring the top of this list back into view.
     const top = section.current?.getBoundingClientRect().top;
@@ -103,7 +109,7 @@ function ServerSeries(props: {
   const pager = (label: string, jump: boolean) => (
     <Pager label={label} page={page} size={size} total={total} onPage={toPage} jump={jump} />
   );
-  const tools = <ListTools size={size} onSize={(n) => go(withPageSize(params, n))} />;
+  const tools = <ListTools size={size} onSize={(n) => go((p) => withPageSize(p, n))} />;
   // The heading shows how many works the current view holds (all, or the filter).
   const shown = group ? (groupTotal?.want === want ? groupTotal.total : undefined) : data?.total;
   return (
@@ -118,7 +124,7 @@ function ServerSeries(props: {
           client={client}
           serverId={server.id}
           selected={group}
-          onSelect={(id) => go(withList(params, server.id, { group: id }))}
+          onSelect={(id) => go((p) => withList(p, server.id, { group: id }))}
           tools={tools}
           list={{
             page,
@@ -164,6 +170,9 @@ function ServerSeries(props: {
  */
 function useListScroll(hash: string, ready: boolean) {
   const touched = useRef(false);
+  // Take the target when the URL is entered: scroll events while the list is
+  // still short (the browser clamping the position) must not replace it.
+  const target = useMemo(() => listPosition(hash), [hash]);
   useEffect(() => {
     touched.current = false;
     const stop = () => {
@@ -179,8 +188,7 @@ function useListScroll(hash: string, ready: boolean) {
     };
   }, [hash]);
   useLayoutEffect(() => {
-    const y = listPosition(hash);
-    if (ready && y !== undefined && !touched.current) scrollTo(0, y);
+    if (ready && target !== undefined && !touched.current) scrollTo(0, target);
   }, [hash, ready]);
 }
 
@@ -193,7 +201,8 @@ export function Home(props: { params?: ListParams }) {
     : { ...props.params, size: String(storedPageSize()) };
   const hash = openList({ name: "home", params });
   useLayoutEffect(() => {
-    if (params !== props.params) go(params, true);
+    if (params !== props.params)
+      go((p) => ({ ...p, size: p.size ?? String(storedPageSize()) }), true);
   }, [params !== props.params]);
   const [settled, setSettled] = useState<ReadonlyMap<string, string>>(() => new Map());
   const onSettled = useCallback(

@@ -18,15 +18,21 @@ export function storedPageSize(): number {
   return validSize(readPreference<unknown>(SIZE_KEY, null)) ?? DEFAULT_PAGE_SIZE;
 }
 
+const MAX_OFFSET = 2 ** 31 - 1;
+
 export type ListParams = Record<string, string>;
 
 /** Each server has its own page and filter; the page size is shared. */
 export function listState(params: ListParams | undefined, serverId: string) {
   const p = params ?? {};
+  const size = validSize(p.size) ?? storedPageSize();
   const page = Number(p[`page.${serverId}`]);
   return {
-    size: validSize(p.size) ?? storedPageSize(),
-    page: Number.isInteger(page) && page >= 1 ? page : 1,
+    size,
+    // Keep the offset within what the server accepts; a page past the end is
+    // then answered with the total and corrected to the last page.
+    page:
+      Number.isInteger(page) && page >= 1 ? Math.min(page, Math.floor(MAX_OFFSET / size) + 1) : 1,
     group: p[`group.${serverId}`] ?? "",
   };
 }

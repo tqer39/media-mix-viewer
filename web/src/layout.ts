@@ -38,7 +38,11 @@ export function applyLayout(layout: Layout = readLayout()) {
   root.dataset.cardSize = layout.card;
 }
 
+/** Fired on window when the layout changes, so every control shows the new value. */
+export const layoutChanged = "mmv:layout-changed";
+
 export function saveLayout(layout: Layout) {
   writePreference(KEY, layout);
   applyLayout(layout);
+  globalThis.dispatchEvent?.(new Event(layoutChanged));
 }

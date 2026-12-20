@@ -38,6 +38,8 @@ export function Pager(props: {
       {props.jump && count > 1 && (
         <form
           class="pager-jump"
+          // Out-of-range numbers are clamped below, not rejected by the browser.
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             go();

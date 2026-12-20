@@ -159,3 +159,63 @@ it("restores the scroll position even when the list fails to load", async () => 
   await vi.waitFor(() => expect(root.querySelector(".error")).toBeTruthy());
   await vi.waitFor(() => expect(scroll).toHaveBeenCalledWith(0, 500));
 });
+
+it("corrects two connections past the end at once without undoing each other", async () => {
+  saveServers([DEFAULT_SERVER, { ...DEFAULT_SERVER, id: "x", name: "X" }]);
+  location.hash = "#/?size=48&page.self=9&page.x=9";
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => {
+    const q = new URLSearchParams(location.hash.slice(3));
+    expect([q.get("page.self"), q.get("page.x")]).toEqual(["3", "3"]);
+  });
+});
+
+it("keeps the position to restore when the short list fires scroll events while loading", async () => {
+  saveListPosition("#/?size=48", 700);
+  const scroll = vi.fn();
+  vi.stubGlobal("scrollTo", scroll);
+  const respond = fetch;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.startsWith("/api/v1/series?")) await held;
+    return respond(url);
+  });
+  location.hash = "#/?size=48";
+  render(<RoutedHome />, root);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  // The browser clamps the position of the still empty page and reports it.
+  dispatchEvent(new Event("scroll"));
+  release();
+  await vi.waitFor(() => expect(cards()).toHaveLength(48));
+  await vi.waitFor(() => expect(scroll).toHaveBeenCalledWith(0, 700));
+});
+
+it("shows the same layout in the options of every connection", async () => {
+  saveServers([DEFAULT_SERVER, { ...DEFAULT_SERVER, id: "x", name: "X" }]);
+  location.hash = "#/?size=48";
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll(".list-tools-wide")).toHaveLength(2));
+  const widths = () =>
+    Array.from(
+      root.querySelectorAll<HTMLSelectElement>(".list-tools-wide label:nth-of-type(1) select"),
+      (s) => s.value,
+    );
+  const first = root.querySelector(".list-tools-wide label select") as HTMLSelectElement;
+  first.value = "full";
+  first.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(widths()).toEqual(["full", "full"]));
+  const second = root.querySelectorAll<HTMLSelectElement>(
+    ".list-tools-wide label:nth-of-type(2) select",
+  )[1];
+  if (!second) throw new Error("no thumbnail select");
+  second.value = "small";
+  second.dispatchEvent(new Event("change"));
+  // Changing the thumbnail size in the other section keeps the new width.
+  expect(JSON.parse(localStorage.getItem("mmv.listLayout") ?? "{}")).toEqual({
+    width: "full",
+    card: "small",
+  });
+});

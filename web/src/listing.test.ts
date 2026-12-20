@@ -22,6 +22,12 @@ describe("list state", () => {
     });
   });
 
+  it("keeps a huge page number within the offsets the server accepts", () => {
+    const { page, size } = listState({ size: "48", "page.a": "50000000" }, "a");
+    expect((page - 1) * size).toBeLessThanOrEqual(2 ** 31 - 1);
+    expect((page - 1) * size).toBeGreaterThan(2 ** 31 - 1 - 48);
+  });
+
   it("keeps each server's page apart and restarts at page 1 for a new filter", () => {
     const params = withList({ "page.a": "4", "page.b": "2" }, "a", { group: "tag" });
     expect(params).toEqual({ "group.a": "tag", "page.b": "2" });

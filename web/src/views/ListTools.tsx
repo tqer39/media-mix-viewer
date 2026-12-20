@@ -1,5 +1,5 @@
-import { useState } from "preact/hooks";
-import { CARD_SIZES, type Layout, readLayout, saveLayout, WIDTHS } from "../layout";
+import { useEffect, useState } from "preact/hooks";
+import { CARD_SIZES, type Layout, layoutChanged, readLayout, saveLayout, WIDTHS } from "../layout";
 import { PAGE_SIZES } from "../listing";
 
 /**
@@ -7,11 +7,14 @@ import { PAGE_SIZES } from "../listing";
  * narrow screens they fold into one "表示" menu.
  */
 export function ListTools(props: { size: number; onSize: (size: number) => void }) {
+  // One control per connection on the home screen; all show the shared setting.
   const [layout, setLayout] = useState(readLayout);
-  const change = (next: Layout) => {
-    saveLayout(next);
-    setLayout(next);
-  };
+  useEffect(() => {
+    const refresh = () => setLayout(readLayout());
+    addEventListener(layoutChanged, refresh);
+    return () => removeEventListener(layoutChanged, refresh);
+  }, []);
+  const change = (next: Layout) => saveLayout(next);
   const controls = (
     <>
       <select
