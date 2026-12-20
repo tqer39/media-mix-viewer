@@ -299,3 +299,31 @@ it("does not record scrolling after the list URL was left", async () => {
   expect(listPosition("#/?size=48")).toBe(600);
   y(0);
 });
+
+it("drops a filter whose group was deleted in another tab after the list was loaded", async () => {
+  let groups = [
+    { id: "a", name: "A", kind: "tag" },
+    { id: "b", name: "B", kind: "tag" },
+  ];
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/api/v1/groups") return Response.json(groups);
+    const m = /^\/api\/v1\/groups\/(\w+)\/books\?/.exec(url);
+    if (m)
+      return groups.some((g) => g.id === m[1])
+        ? Response.json([], { headers: { "X-Total-Count": "0" } })
+        : Response.json({ error: "not found" }, { status: 404 });
+    if (url.endsWith("/scan")) return Response.json({ admin: false });
+    return Response.json([], { headers: { "X-Total-Count": "0" } });
+  });
+  location.hash = "#/?size=48&group.self=a";
+  render(<RoutedHome />, root);
+  const selected = () => root.querySelector<HTMLSelectElement>(".groups select")?.value;
+  await vi.waitFor(() => expect(selected()).toBe("a"));
+  location.hash = "#/?size=48&group.self=b";
+  await vi.waitFor(() => expect(selected()).toBe("b"));
+  // Another tab deletes A; this tab still holds the list that includes it.
+  groups = groups.filter((g) => g.id !== "a");
+  location.hash = "#/?size=48&group.self=a";
+  await vi.waitFor(() => expect(location.hash).toBe("#/?size=48"));
+  await vi.waitFor(() => expect(root.querySelector(".error")).toBeNull());
+});

@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
-import type { Segment } from "../api/types";
+import { ApiError, type Segment } from "../api/types";
 import { pageCount } from "../listing";
 import { href } from "../router";
 import { ErrorNote, LinkMark, useAsync } from "./common";
@@ -88,8 +88,24 @@ export function Groups({
     // from the URL instead of leaving an error the selector cannot clear.
     // A group chosen here (just created) may be missing only from the list
     // loaded before it existed.
-    if (onSelect && id && data.data && !group && id !== chosen.current) onSelect("", true);
+    if (onSelect && id && data.data && !group && (id !== chosen.current || missing.current === id))
+      onSelect("", true);
   }, [data.data, id]);
+  // The group list may be older than the selection (deleted in another tab, then
+  // browser back): a 404 for its books reloads the list once, which drops it above.
+  const missing = useRef("");
+  useEffect(() => {
+    if (
+      onSelect &&
+      id &&
+      books.error instanceof ApiError &&
+      books.error.status === 404 &&
+      missing.current !== id
+    ) {
+      missing.current = id;
+      refresh((v) => v + 1);
+    }
+  }, [books.error, id]);
   const admin = data.data?.admin;
   const chosen = useRef("");
   function choose(value: string) {
