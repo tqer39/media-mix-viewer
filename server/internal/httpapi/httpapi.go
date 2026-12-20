@@ -103,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.putSettings)
 	s.groupRoutes(api)
 	s.metadataRoutes(api)
+	s.suggestionRoutes(api)
 	s.linkRoutes(api)
 	s.playbackRoutes(api, mux)
 	api.HandleFunc("GET /api/v1/books/{bookId}/segments", s.listSegments)
@@ -204,7 +205,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, library.ErrPageOutOfRange):
 		writeError(w, http.StatusBadRequest, "page out of range")
-	case errors.Is(err, library.ErrLink), errors.Is(err, library.ErrGroup), errors.Is(err, library.ErrFilter), errors.Is(err, library.ErrInvalidMeta), errors.Is(err, library.ErrTagKind):
+	case errors.Is(err, library.ErrLink), errors.Is(err, library.ErrGroup), errors.Is(err, library.ErrFilter), errors.Is(err, library.ErrInvalidMeta), errors.Is(err, library.ErrTagKind), errors.Is(err, library.ErrSuggestion):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, library.ErrInvalidSettings):
 		writeError(w, http.StatusBadRequest, "singlePages must list pages of the book")
