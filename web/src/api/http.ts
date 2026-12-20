@@ -34,9 +34,21 @@ export class HttpClient implements ApiClient {
     const url = path.replace(/\{(\w+)\}/g, (_, k: string) =>
       encodeURIComponent(String(params[k] ?? "")),
     );
+    let destination = this.baseUrl.replace(/\/$/, "") + url + query;
+    if (path.startsWith("/api/v1/admin/")) {
+      const endpoint = new URL(destination, document.baseURI);
+      const loopback =
+        ["localhost", "[::1]"].includes(endpoint.hostname) ||
+        /^127(?:\.\d{1,3}){3}$/.test(endpoint.hostname);
+      if (endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && loopback)) {
+        throw new ApiError(426, "管理用の接続先には HTTPS を指定してください。");
+      }
+      destination = endpoint.href;
+      init = { ...init, redirect: "error" };
+    }
     const headers = new Headers(init.headers);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
-    const res = await fetch(this.baseUrl.replace(/\/$/, "") + url + query, { ...init, headers });
+    const res = await fetch(destination, { ...init, headers });
     if (!res.ok && res.status !== acceptedStatus)
       throw new ApiError(res.status, `${init.method ?? "GET"} ${url}: ${res.status}`);
     return res;

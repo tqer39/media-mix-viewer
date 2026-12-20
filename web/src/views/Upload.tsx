@@ -16,6 +16,8 @@ export function uploadProblem(e: unknown) {
         return "一覧や保存先の同名の本、別の転送、走査中または置き場の変更を確認してください。";
       case 412:
         return "登録済みの本を確認できません。置き場の接続と内容を確認し、本を復元するか、移動済みなら一覧を作り直してから再開してください。";
+      case 426:
+        return "管理用の接続先には HTTPS を指定してください。";
       case 422:
         return "画像だけの正常な ZIP / CBZ を選んでください。";
       case 503:

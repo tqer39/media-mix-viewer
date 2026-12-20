@@ -82,9 +82,21 @@ func (s *Store) RecoverPublication(ctx context.Context, m config.Mount) error {
 		final, e := dir.Lstat(target)
 		if e == nil {
 			if stage == nil {
-				return ErrUnavailable
-			}
-			if os.SameFile(stage, final) {
+				// Cleanup may have removed the stage before clearing intent.
+				// Never unlink a target without the original staging witness.
+				if !final.Mode().IsRegular() {
+					return ErrUnavailable
+				}
+				f, err := dir.Open(target)
+				if err != nil {
+					return ErrUnavailable
+				}
+				actual, err := fsid.ID(f)
+				_ = f.Close()
+				if err != nil || actual == fileID {
+					return ErrUnavailable
+				}
+			} else if os.SameFile(stage, final) {
 				if err := dir.Remove(target); err != nil {
 					return ErrUnavailable
 				}

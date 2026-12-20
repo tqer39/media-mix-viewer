@@ -48,3 +48,33 @@ it("distinguishes a published book from a successful cancellation", async () => 
   stubFetch(Response.json({ error: "busy" }, { status: 409 }));
   await expect(api.cancel("extra", "abc")).rejects.toMatchObject({ status: 409 });
 });
+
+it("blocks remote HTTP before sending management credentials or upload bytes", async () => {
+  const fetch = stubFetch(Response.json({}));
+  for (const base of ["http://192.0.2.1:8080", "http://localhost.example.test", "//example.test"]) {
+    const client = new HttpClient(base, "test");
+    const api = client.uploads;
+    await expect(client.listMounts()).rejects.toMatchObject({ status: 426 });
+    await expect(
+      api.begin("extra", { name: "a.zip", size: 1, hashes: ["x"] }),
+    ).rejects.toMatchObject({ status: 426 });
+    await expect(api.append("extra", "id", 0, new Blob(["x"]))).rejects.toMatchObject({
+      status: 426,
+    });
+    await expect(api.cancel("extra", "id")).rejects.toMatchObject({ status: 426 });
+  }
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("allows HTTPS and loopback without following redirects", async () => {
+  for (const base of [
+    "https://example.test",
+    "http://localhost",
+    "http://127.0.0.1",
+    "http://[::1]",
+  ]) {
+    const fetch = stubFetch(Response.json([]));
+    await new HttpClient(base, "test").listMounts();
+    expect(fetch.mock.calls[0]?.[1]?.redirect).toBe("error");
+  }
+});

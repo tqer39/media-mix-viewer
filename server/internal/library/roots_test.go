@@ -309,7 +309,7 @@ func TestPublishChecksConfiguredRoot(t *testing.T) {
 }
 
 func TestInterruptedPublicationBeforeScan(t *testing.T) {
-	for _, mode := range []string{"linked", "beforeLink", "replacement", "readonly", "committed"} {
+	for _, mode := range []string{"linked", "beforeLink", "replacement", "replacementAfterCleanup", "readonly", "committed"} {
 		t.Run(mode, func(t *testing.T) {
 			s, _ := setup(t)
 			root := t.TempDir()
@@ -338,8 +338,13 @@ func TestInterruptedPublicationBeforeScan(t *testing.T) {
 			if err = file.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if mode == "replacement" {
+			if mode == "replacement" || mode == "replacementAfterCleanup" {
 				testcbz.Write(t, filepath.Join(root, target), testcbz.Mixed()[:1])
+				if mode == "replacementAfterCleanup" {
+					if err := dir.Remove(part); err != nil {
+						t.Fatal(err)
+					}
+				}
 			} else if mode != "beforeLink" {
 				if err = dir.Link(part, target); err != nil {
 					t.Fatal(err)
@@ -387,7 +392,7 @@ func TestInterruptedPublicationBeforeScan(t *testing.T) {
 			if pending != 0 {
 				t.Fatal("pending record retained")
 			}
-			want := mode == "replacement" || mode == "committed"
+			want := mode == "replacement" || mode == "replacementAfterCleanup" || mode == "committed"
 			if _, err = dir.Stat(target); (err == nil) != want || (books == 1) != want {
 				t.Fatal("wrong recovery", books, err)
 			}
