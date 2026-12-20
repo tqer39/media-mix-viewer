@@ -49,24 +49,30 @@ it("loads one page at a time and keeps page and size in the URL", async () => {
   render(<RoutedHome />, root);
   await vi.waitFor(() => expect(cards()).toHaveLength(48));
   expect(urls).toContain("/api/v1/series?offset=0&limit=48");
-  expect(root.textContent).toContain("100 件中 1–48 件");
+  expect(root.querySelector(".list-count")?.textContent).toBe("100 件");
+  expect(root.textContent).toContain("1 / 3 ページ");
 
   button("次のページ").click();
-  await vi.waitFor(() => expect(root.textContent).toContain("100 件中 49–96 件"));
+  await vi.waitFor(() => expect(root.textContent).toContain("2 / 3 ページ"));
   expect(location.hash).toBe("#/?page.self=2");
   expect(urls).toContain("/api/v1/series?offset=48&limit=48");
   // Back links from a work return to this page.
   expect(listHref()).toBe("#/?page.self=2");
 
-  const size = root.querySelector(".pager-size select") as HTMLSelectElement;
+  const size = root.querySelector('[aria-label="1 ページの件数"]') as HTMLSelectElement;
   size.value = "24";
   size.dispatchEvent(new Event("change"));
   // Item 49 stays in view: it is on page 3 of 24.
-  await vi.waitFor(() => expect(root.textContent).toContain("100 件中 49–72 件"));
+  await vi.waitFor(() => expect(root.textContent).toContain("3 / 5 ページ"));
+  expect(cards()[0]?.textContent).toContain("Series 48");
   expect(new URLSearchParams(location.hash.slice(3)).get("page.self")).toBe("3");
   expect(localStorage.getItem("mmv.listPageSize")).toBe("24");
 
-  button("最後のページ").click();
+  const jump = root.querySelector('[aria-label="ページ指定"]') as HTMLInputElement;
+  jump.value = "5";
+  jump.dispatchEvent(new Event("input"));
+  await Promise.resolve();
+  jump.form?.dispatchEvent(new Event("submit", { cancelable: true }));
   await vi.waitFor(() => expect(cards()).toHaveLength(4));
 });
 
@@ -99,7 +105,8 @@ it("pages a group filter from the URL and restarts at page 1 when it is cleared"
   });
   location.hash = "#/?group.self=g&page.self=2";
   render(<RoutedHome />, root);
-  await vi.waitFor(() => expect(root.textContent).toContain("60 件中 49–60 件"));
+  await vi.waitFor(() => expect(root.textContent).toContain("2 / 2 ページ"));
+  expect(root.querySelector(".list-count")?.textContent).toBe("60 件");
   expect(urls).toContain("/api/v1/groups/g/books?offset=48&limit=48");
   expect(urls.some((u) => u.startsWith("/api/v1/series?"))).toBe(false);
   expect(root.querySelector(".groups ol")?.getAttribute("start")).toBe("49");

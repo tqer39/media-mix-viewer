@@ -6,7 +6,7 @@ import { readPreference, writePreference } from "./views/playback";
 export const WIDTHS = [
   { id: "standard", label: "標準" },
   { id: "wide", label: "広い" },
-  { id: "full", label: "全幅" },
+  { id: "full", label: "画面いっぱい" },
 ] as const;
 export const CARD_SIZES = [
   { id: "small", label: "小" },

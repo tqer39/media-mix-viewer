@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ContinueItem } from "../api/types";
-import { CARD_SIZES, type Layout, readLayout, saveLayout, WIDTHS } from "../layout";
 import {
   listPosition,
   listState,
@@ -16,6 +15,7 @@ import { href } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
+import { ListTools } from "./ListTools";
 import { Pager } from "./Pager";
 import { useLinkData, useLinkRevision } from "./pairs";
 
@@ -72,8 +72,8 @@ function ServerSeries(props: {
   );
   const data = state.data?.page;
   const total = data?.total ?? 0;
-  const [groupLoaded, setGroupLoaded] = useState("");
-  const settled = group ? groupLoaded === want : !state.loading && state.data?.want === want;
+  const [groupTotal, setGroupTotal] = useState<{ want: string; total: number }>();
+  const settled = group ? groupTotal?.want === want : !state.loading && state.data?.want === want;
   useEffect(() => {
     if (settled) props.onSettled(server.id, props.listKey);
   }, [settled, props.listKey]);
@@ -94,31 +94,31 @@ function ServerSeries(props: {
     const top = section.current?.getBoundingClientRect().top;
     if (top !== undefined && top < 0) section.current?.scrollIntoView();
   };
-  const pager = (label: string, withSize: boolean) => (
-    <Pager
-      label={label}
-      page={page}
-      size={size}
-      total={total}
-      onPage={toPage}
-      onSize={withSize ? (n) => go(withPageSize(params, n)) : undefined}
-    />
+  const pager = (label: string, jump: boolean) => (
+    <Pager label={label} page={page} size={size} total={total} onPage={toPage} jump={jump} />
   );
+  const tools = <ListTools size={size} onSize={(n) => go(withPageSize(params, n))} />;
+  // The heading shows how many works the current view holds (all, or the filter).
+  const shown = group ? (groupTotal?.want === want ? groupTotal.total : undefined) : data?.total;
   return (
     <section ref={section}>
-      <h2>{props.showName ? server.name : "ライブラリ"}</h2>
+      <h2>
+        {props.showName ? server.name : "ライブラリ"}
+        {shown !== undefined && <span class="list-count">{shown.toLocaleString()} 件</span>}
+      </h2>
+      {!(client instanceof HttpClient) && tools}
       {state.data && client instanceof HttpClient && (
         <Groups
           client={client}
           serverId={server.id}
           selected={group}
           onSelect={(id) => go(withList(params, server.id, { group: id }))}
+          tools={tools}
           list={{
             page,
             size,
             onPage: toPage,
-            onSize: (n) => go(withPageSize(params, n)),
-            onLoaded: () => setGroupLoaded(want),
+            onLoaded: (n) => setGroupTotal({ want, total: n }),
           }}
         />
       )}
@@ -127,7 +127,7 @@ function ServerSeries(props: {
           {state.loading && !data && <p class="muted">読み込み中…</p>}
           {state.error !== undefined && <ErrorNote error={state.error} />}
           {data && total === 0 && <p class="muted">作品がありません。</p>}
-          {data && total > 0 && pager("ページ（上）", true)}
+          {data && total > 0 && pager("ページ（上）", false)}
           <ul class="grid" aria-busy={state.loading}>
             {data?.items.map((s) => (
               <li key={s.id}>
@@ -145,48 +145,10 @@ function ServerSeries(props: {
               </li>
             ))}
           </ul>
-          {data && total > size && pager("ページ（下）", false)}
+          {data && total > size && pager("ページ（下）", true)}
         </>
       )}
     </section>
-  );
-}
-
-function LayoutControls() {
-  const [layout, setLayout] = useState(readLayout);
-  const change = (next: Layout) => {
-    saveLayout(next);
-    setLayout(next);
-  };
-  return (
-    <div class="layout-controls">
-      <label>
-        幅
-        <select
-          value={layout.width}
-          onChange={(e) => change({ ...layout, width: e.currentTarget.value as Layout["width"] })}
-        >
-          {WIDTHS.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        サムネイル
-        <select
-          value={layout.card}
-          onChange={(e) => change({ ...layout, card: e.currentTarget.value as Layout["card"] })}
-        >
-          {CARD_SIZES.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
   );
 }
 
@@ -233,7 +195,6 @@ export function Home(props: { params?: ListParams }) {
     <main class="page list-page">
       <header class="bar">
         <h1>media-mix-viewer</h1>
-        <LayoutControls />
         <a href={href({ name: "settings" })}>設定</a>
       </header>
       {servers.length === 0 && (

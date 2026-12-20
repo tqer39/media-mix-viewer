@@ -1,31 +1,37 @@
 import { render } from "preact";
 import { expect, it, vi } from "vitest";
-import { Pager, pageNumbers } from "./Pager";
+import { Pager } from "./Pager";
 
-it("shows the ends and the pages around the current one", () => {
-  expect(pageNumbers(1, 1)).toEqual([1]);
-  expect(pageNumbers(1, 10)).toEqual([1, 2, 3, "gap", 10]);
-  expect(pageNumbers(6, 10)).toEqual([1, "gap", 4, 5, 6, 7, 8, "gap", 10]);
-  expect(pageNumbers(10, 10)).toEqual([1, "gap", 8, 9, 10]);
-});
+const button = (root: Element, label: string) =>
+  root.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement;
 
-it("reports the range and moves between pages", () => {
+it("shows the page and moves to the previous or next page", () => {
   const root = document.createElement("div");
   const onPage = vi.fn();
-  const onSize = vi.fn();
-  render(<Pager label="p" page={2} size={48} total={100} onPage={onPage} onSize={onSize} />, root);
-  expect(root.textContent).toContain("100 件中 49–96 件");
-  expect(root.querySelector('[aria-current="page"]')?.textContent).toBe("2");
-  (root.querySelector('[aria-label="次のページ"]') as HTMLButtonElement).click();
-  (root.querySelector('[aria-label="先頭のページ"]') as HTMLButtonElement).click();
+  render(<Pager label="p" page={2} size={48} total={100} onPage={onPage} />, root);
+  expect(root.textContent).toContain("2 / 3 ページ");
+  button(root, "次のページ").click();
+  button(root, "前のページ").click();
   expect(onPage.mock.calls).toEqual([[3], [1]]);
-  const select = root.querySelector("select") as HTMLSelectElement;
-  select.value = "96";
-  select.dispatchEvent(new Event("change"));
-  expect(onSize).toHaveBeenCalledWith(96);
+  expect(root.querySelector('[aria-label="ページ指定"]')).toBeNull();
   render(<Pager label="p" page={3} size={48} total={100} onPage={onPage} />, root);
-  expect((root.querySelector('[aria-label="次のページ"]') as HTMLButtonElement).disabled).toBe(
-    true,
-  );
-  expect(root.querySelector("select")).toBeNull();
+  expect(button(root, "次のページ").disabled).toBe(true);
+  render(<Pager label="p" page={1} size={48} total={0} onPage={onPage} />, root);
+  expect(root.textContent).toContain("1 / 1 ページ");
+  expect(button(root, "前のページ").disabled).toBe(true);
+});
+
+it("jumps to a page number, kept within the pages", async () => {
+  const root = document.createElement("div");
+  const onPage = vi.fn();
+  render(<Pager label="p" page={2} size={10} total={100} onPage={onPage} jump />, root);
+  const field = root.querySelector('[aria-label="ページ指定"]') as HTMLInputElement;
+  const form = root.querySelector("form") as HTMLFormElement;
+  for (const value of ["7", "99", "0"]) {
+    field.value = value;
+    field.dispatchEvent(new Event("input"));
+    await Promise.resolve();
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+  }
+  expect(onPage.mock.calls).toEqual([[7], [10], [1]]);
 });

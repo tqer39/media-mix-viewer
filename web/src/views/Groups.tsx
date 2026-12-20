@@ -1,3 +1,4 @@
+import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
 import type { Segment } from "../api/types";
@@ -14,6 +15,7 @@ export function Groups({
   segments,
   selected,
   onSelect,
+  tools,
   list,
 }: {
   client: HttpClient;
@@ -23,13 +25,14 @@ export function Groups({
   /** On the home screen the chosen filter lives in the URL. */
   selected?: string;
   onSelect?: (id: string) => void;
+  /** Display options of the home list, shown below the filter. */
+  tools?: JSX.Element;
   list?: {
     page: number;
     size: number;
     onPage: (page: number) => void;
-    onSize: (size: number) => void;
-    /** Called when the page the props ask for is on screen. */
-    onLoaded: () => void;
+    /** Called with the group size when the page the props ask for is on screen. */
+    onLoaded: (total: number) => void;
   };
 }) {
   const [version, refresh] = useState(0);
@@ -62,7 +65,7 @@ export function Groups({
   const total = books.data?.total ?? 0;
   const loaded = !books.loading && books.data !== undefined;
   useEffect(() => {
-    if (loaded || books.error !== undefined) list?.onLoaded();
+    if (loaded || books.error !== undefined) list?.onLoaded(total);
   }, [loaded, books.error, id, page, size]);
   useEffect(() => {
     // A page past the end (books were removed): show the last page instead.
@@ -201,6 +204,7 @@ export function Groups({
           </>
         )}
       </fieldset>
+      {!bookId && tools}
       {failure !== undefined && <ErrorNote error={failure} />}
       {id && !bookId && (
         <>
@@ -212,7 +216,6 @@ export function Groups({
               size={size}
               total={total}
               onPage={list.onPage}
-              onSize={list.onSize}
             />
           )}
           <ol start={(page - 1) * size + 1}>
@@ -251,6 +254,7 @@ export function Groups({
               size={size}
               total={total}
               onPage={list.onPage}
+              jump
             />
           )}
         </>
