@@ -37,7 +37,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
     case "tags":
       return <Tags />;
     case "admin":
-      return <Admin />;
+      return <Admin server={route.server} focus={route.focus} />;
     case "more":
       return <More />;
     case "series":

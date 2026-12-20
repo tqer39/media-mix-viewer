@@ -427,6 +427,12 @@ it.each(["author=A", "tag=t"])("does not reorder a collection narrowed by %s", a
   expect(root.textContent).toContain("絞り込みを解除してから並べ替えてください");
 });
 
+it("distinguishes an empty search result from an empty library", async () => {
+  render(<Home params={{ q: "absent", size: "24" }} />, root);
+  await vi.waitFor(() => expect(root.textContent).toContain("見つかりませんでした。"));
+  expect(root.querySelector(".empty")).toBeNull();
+});
+
 it("does not normalize a stale list over a reader URL before hashchange arrives", () => {
   const reader = "#/s/self/read/b1?page=5&at=demo";
   history.replaceState(null, "", reader);

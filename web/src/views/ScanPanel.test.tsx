@@ -68,7 +68,7 @@ it("shows free space and registration only to administrators", async () => {
     }) as unknown as ApiClient;
   render(<ScanPanel serverId="self" client={client(false)} />, el);
   await vi.waitFor(() => expect(el.textContent).toContain("走査済み"));
-  expect(el.textContent).toContain("閲覧用トークンで接続しています");
+  expect(el.textContent).toContain("走査・置き場の登録・漫画の取り込みは管理者に依頼してください");
   expect(listMounts).not.toHaveBeenCalled();
   expect(el.querySelector("button")).toBeNull();
   render(<ScanPanel serverId="self" client={client(true)} />, el);
@@ -78,8 +78,11 @@ it("shows free space and registration only to administrators", async () => {
     Array.from(el.querySelectorAll("button")).find((b) => b.textContent === text);
   expect(button("登録")?.getAttribute("aria-label")).toContain("別冊（extra）");
   expect(el.querySelector(".upload")).toBeNull();
+  expect(el.textContent).toContain("取り込み先がありません");
+  expect(el.textContent).not.toContain("閲覧用で接続しています");
   button("登録")?.click();
   await vi.waitFor(() => expect(button("登録を解除")).toBeDefined());
+  expect(el.textContent).not.toContain("取り込み先がありません");
   expect(el.querySelector(".upload select")?.textContent).toContain("別冊");
   expect(el.querySelector(".upload select")?.textContent).not.toContain("予備");
   const input = el.querySelector(".upload input");
@@ -133,7 +136,78 @@ it("explains rights per connection when one token may scan", async () => {
     getScanStatus: async () => ({ ...base, running: false, admin: false, canScan: true }),
   } as unknown as ApiClient;
   render(<ScanPanel serverId="self" client={client} />, el);
-  await vi.waitFor(() => expect(el.textContent).toContain("この接続先では走査できます"));
+  await vi.waitFor(() =>
+    expect(el.textContent).toContain("置き場の登録・漫画の取り込みは管理者に依頼してください"),
+  );
+  expect(el.textContent).not.toContain("走査・置き場");
   expect(el.querySelector("button")?.textContent).toBe("ライブラリを走査し直す");
   render(null, el);
+});
+
+it("moves focus to the import form it was opened for", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const client = {
+    getScanStatus: async () => ({ ...base, running: false, admin: true, canScan: true }),
+    listMounts: async () => [],
+    uploads: {},
+  } as unknown as ApiClient;
+  try {
+    render(<ScanPanel serverId="self" client={client} focus="upload" />, el);
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("漫画の取り込み"),
+    );
+    expect(document.activeElement?.textContent).toContain("取り込み先がありません");
+  } finally {
+    render(null, el);
+    el.remove();
+  }
+});
+
+it("hides the import form when this environment cannot verify files", async () => {
+  vi.stubGlobal("crypto", {});
+  const el = document.createElement("div");
+  const client = {
+    getScanStatus: async () => ({ ...base, running: false, admin: true, canScan: true }),
+    listMounts: async () => [
+      { id: "extra", name: "別冊", writable: true, enabled: true, freeBytes: 1 },
+    ],
+    uploads: {},
+  } as unknown as ApiClient;
+  try {
+    render(<ScanPanel serverId="self" client={client} />, el);
+    await vi.waitFor(() => expect(el.textContent).toContain("ファイルを検証できない"));
+    expect(el.querySelector(".upload")).toBeNull();
+  } finally {
+    render(null, el);
+    vi.unstubAllGlobals();
+  }
+});
+
+it("moves focus again when the URL asks for another part of the same panel", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const client = {
+    getScanStatus: async () => ({ ...base, running: false, admin: true, canScan: true }),
+    listMounts: async () => [],
+    uploads: {},
+  } as unknown as ApiClient;
+  try {
+    render(<ScanPanel serverId="self" client={client} focus="upload" />, el);
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("漫画の取り込み"),
+    );
+    render(<ScanPanel serverId="self" client={client} focus="mounts" />, el);
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("置き場の管理"));
+    render(<ScanPanel serverId="self" client={client} />, el);
+    render(<ScanPanel serverId="self" client={client} focus="mounts" />, el);
+    (document.activeElement as HTMLElement | null)?.blur();
+    render(<ScanPanel serverId="self" client={client} focus="upload" />, el);
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("漫画の取り込み"),
+    );
+  } finally {
+    render(null, el);
+    el.remove();
+  }
 });

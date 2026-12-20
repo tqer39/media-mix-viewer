@@ -1,23 +1,32 @@
 import { useLayoutEffect, useState } from "preact/hooks";
-import { href } from "../router";
+import { type AdminFocus, href } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { ScanPanel } from "./ScanPanel";
 
 // A replacement client resets only that connection's transfer and scan state.
 const panelKeys = new WeakMap<object, number>();
 let nextPanelKey = 0;
-function ConnectionPanel({ server }: { server: ServerConfig }) {
+function ConnectionPanel({ server, focus }: { server: ServerConfig; focus?: AdminFocus }) {
   const client = clientFor(server);
   let key = panelKeys.get(client);
   if (key === undefined) {
     key = ++nextPanelKey;
     panelKeys.set(client, key);
   }
-  return <ScanPanel serverId={server.id} key={key} client={client} />;
+  return (
+    <ScanPanel
+      serverId={server.id}
+      key={key}
+      client={client}
+      baseUrl={server.baseUrl}
+      focus={focus}
+    />
+  );
 }
 
 /** Library administration, kept apart from reading: scan, storage and import. */
-export function Admin() {
+/** `server` and `focus` bring one connection's storage list or import form into view. */
+export function Admin(props: { server?: string; focus?: AdminFocus }) {
   const [servers, setServers] = useState(loadServers);
   useLayoutEffect(() => {
     const refresh = () => setServers(loadServers());
@@ -39,7 +48,7 @@ export function Admin() {
       {servers.map((s) => (
         <section key={s.id} class="server">
           <h2>{s.name}</h2>
-          <ConnectionPanel server={s} />
+          <ConnectionPanel server={s} focus={props.server === s.id ? props.focus : undefined} />
         </section>
       ))}
     </main>

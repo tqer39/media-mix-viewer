@@ -1,9 +1,11 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import { type ApiClient, ApiError, type ScanStatus } from "../api/types";
-import { href } from "../router";
+import { type ApiClient, ApiError, type Mount, type ScanStatus } from "../api/types";
+import { secureConnection } from "../connection";
+import { type AdminFocus, href } from "../router";
 import { ComicInfoPanel } from "./ComicInfoPanel";
 import { ErrorNote, useAsync } from "./common";
+import { ViewerNote } from "./Empty";
 import { Upload } from "./Upload";
 
 export function formatDuration(ms: number | null): string {
@@ -20,7 +22,15 @@ function formatTime(iso: string | null): string {
 }
 
 /** Shows the library scan state of one server and lets the user start a rescan. */
-export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?: number }) {
+export function ScanPanel(props: {
+  serverId: string;
+  client: ApiClient;
+  pollMs?: number;
+  baseUrl?: string;
+  /** Moves focus to this part once it is shown (administrators only). */
+  focus?: AdminFocus;
+}) {
+  const baseUrl = props.baseUrl ?? "";
   const { client, pollMs = 2000 } = props;
   const [status, setStatus] = useState<ScanStatus | null>(null);
   const [error, setError] = useState<unknown>(undefined);
@@ -71,13 +81,14 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
         {status.running ? "走査中" : status.startedAt ? "走査済み" : "まだ走査していません"}
         {status.error && <span class="error">（失敗: {status.error}）</span>}
       </p>
-      <p class="muted">
-        {status.admin
-          ? "管理者用トークンで接続しています。"
-          : status.canScan
-            ? "この接続先では走査できます。置き場の登録と漫画の取り込みには管理者用トークンが必要です。"
-            : "閲覧用トークンで接続しています。走査・置き場の登録・漫画の取り込みには管理者用トークンが必要です。"}
-      </p>
+      {status.admin ? (
+        <p class="muted">管理者用トークンで接続しています。</p>
+      ) : (
+        <ViewerNote
+          baseUrl={baseUrl}
+          task={`${status.canScan === false ? "走査・" : ""}置き場の登録・漫画の取り込み`}
+        />
+      )}
       {scanError !== undefined && <ErrorNote error={scanError} />}
       <dl class="scan-stats">
         <dt>見た冊数</dt>
@@ -99,7 +110,7 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
       </dl>
       {status.canScan !== false && (
         <button type="button" onClick={() => rescan()} disabled={status.running}>
-          ライブラリを走査し直す
+          {status.startedAt ? "ライブラリを走査し直す" : "走査を開始"}
         </button>
       )}
       {status.canScan && !status.admin && status.error && (
@@ -119,7 +130,14 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
         </button>
       )}
       {status.admin && (
-        <Mounts serverId={props.serverId} client={client} running={status.running} scan={rescan} />
+        <Mounts
+          secure={secureConnection(baseUrl)}
+          serverId={props.serverId}
+          client={client}
+          running={status.running}
+          scan={rescan}
+          focus={props.focus}
+        />
       )}
       {status.admin && client instanceof HttpClient && <ComicInfoPanel client={client} />}
     </div>
@@ -127,11 +145,15 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
 }
 
 function Mounts({
+  focus,
+  secure,
   serverId,
   client,
   running,
   scan,
 }: {
+  focus?: AdminFocus;
+  secure: boolean;
   serverId: string;
   client: ApiClient;
   running: boolean;
@@ -141,6 +163,19 @@ function Mounts({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const state = useAsync(() => client.listMounts(), [client, revision], true);
+  const { blocked, problem } = importProblem(client, secure, state.data);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const uploadArea = useRef<HTMLElement>(null);
+  // Apply each requested part once, and again whenever the URL asks for another.
+  const focused = useRef<AdminFocus | undefined>(undefined);
+  useEffect(() => {
+    if (!focus) focused.current = undefined;
+    if (!focus || focused.current === focus || state.loading) return;
+    focused.current = focus;
+    const target = focus === "upload" ? uploadArea.current : heading.current;
+    target?.scrollIntoView?.({ block: "start" });
+    target?.focus();
+  }, [focus, state.loading]);
   const register = async (id: string, enabled: boolean) => {
     setBusy(true);
     setError(undefined);
@@ -155,17 +190,26 @@ function Mounts({
   };
   return (
     <section>
-      <h3>置き場の管理</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        置き場の管理
+      </h3>
       <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
-      {state.error !== undefined && <ErrorNote error={state.error} />}
-      {error !== undefined && <ErrorNote error={error} />}
-      {client.uploads && (
-        <Upload
-          serverId={serverId}
-          api={client.uploads}
-          mounts={(state.data ?? []).filter((m) => m.enabled && m.writable)}
-        />
+      {state.error instanceof ApiError && state.error.status === 426 ? (
+        <p>置き場の管理と取り込みには、接続先の HTTPS が必要です。</p>
+      ) : (
+        state.error !== undefined && <ErrorNote error={state.error} />
       )}
+      {error !== undefined && <ErrorNote error={error} />}
+      <section ref={uploadArea} tabIndex={-1} aria-label="漫画の取り込み">
+        {problem && <p class="notice">{problem}</p>}
+        {client.uploads && !blocked && (
+          <Upload
+            serverId={serverId}
+            api={client.uploads}
+            mounts={(state.data ?? []).filter((m) => m.enabled && m.writable)}
+          />
+        )}
+      </section>
       {state.data?.map((m) => (
         <div class="server-form" key={m.id}>
           <strong>
@@ -225,4 +269,24 @@ function Mounts({
       </button>
     </section>
   );
+}
+
+/** Why importing cannot work here, if it cannot; `blocked` hides the form itself. */
+function importProblem(client: ApiClient, secure: boolean, mounts: Mount[] | undefined) {
+  if (!client.uploads)
+    return { blocked: true, problem: "この接続先は漫画の取り込みに対応していません。" };
+  if (!secure)
+    return { blocked: true, problem: "取り込みには、画面と接続先を HTTPS にしてください。" };
+  if (!globalThis.crypto?.subtle)
+    return {
+      blocked: true,
+      problem: "この環境ではファイルを検証できないため、取り込みを使えません。",
+    };
+  if (mounts && !mounts.some((m) => m.enabled && m.writable))
+    return {
+      blocked: false,
+      problem:
+        "取り込み先がありません。サーバーの MMV_MOUNTS で書き込みを許可した漫画の置き場を用意し、下の一覧で「登録」を押してください。",
+    };
+  return { blocked: false, problem: "" };
 }
