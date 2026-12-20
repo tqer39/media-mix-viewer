@@ -372,15 +372,23 @@ it("keeps the latest pagehide position across a reload while a PUT is pending", 
   const oldRelease = release;
   video().currentTime = 17;
   dispatchEvent(new Event("pagehide"));
-  expect(
-    readPreference(`playback-recovery.v2.${contentKey(DEFAULT_SERVER, "mix")}`, null),
-  ).toMatchObject({
+  const prefix = `mmv.playback-recovery.v3.${contentKey(DEFAULT_SERVER, "mix")}.`;
+  const key = Object.keys(localStorage).find((k) => k.startsWith(prefix));
+  if (!key) throw Error("missing checkpoint");
+  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
     trackId: "one",
     seconds: 17,
   });
   render(null, root);
   delay = "";
   oldRelease();
+  fetchMock
+    .mockResolvedValueOnce(reply([work]))
+    .mockImplementationOnce(async (_url, init) => {
+      requests.push(init);
+      return reply(JSON.parse(String(init.body)));
+    })
+    .mockResolvedValueOnce(reply(JSON.parse(localStorage.getItem(key) ?? "null")));
   render(<Dock />, root);
   await begin();
   Object.defineProperty(video(), "duration", { value: 100 });
@@ -389,10 +397,7 @@ it("keeps the latest pagehide position across a reload while a PUT is pending", 
   expect(
     requests.filter((r) => r.method === "PUT").map((r) => JSON.parse(String(r.body)).seconds),
   ).toEqual([4, 17]);
-  const key = `playback-recovery.v2.${contentKey(DEFAULT_SERVER, "mix")}`;
-  expect(readPreference(`${key}.ack`, null)).toEqual(
-    readPreference<{ revision: string } | null>(key, null)?.revision,
-  );
+  expect(localStorage.getItem(key)).toBeNull();
 });
 it("serializes saves and keeps the last seek", async () => {
   await begin();

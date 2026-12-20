@@ -13,13 +13,27 @@ export function readDevice(key: string): string | null {
   }
 }
 
-// Unscoped legacy progress cannot safely be attributed to an endpoint.
+// Snapshot both storage layers before recovery starts deleting confirmed entries.
+export function deviceKeys(prefix: string): string[] {
+  const keys = new Set([...temporary.keys()].filter((key) => key.startsWith(prefix)));
+  try {
+    const storage = globalThis.localStorage;
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(prefix)) keys.add(key);
+    }
+  } catch {
+    // Session-only checkpoints remain available when persistent storage is blocked.
+  }
+  return [...keys];
+}
+
 export function discardDevice(key: string) {
   temporary.delete(key);
   try {
     globalThis.localStorage.removeItem(key);
   } catch {
-    // The new keys never read this value, even when deletion is blocked.
+    // A retained checkpoint is safe to replay with its original revision.
   }
 }
 

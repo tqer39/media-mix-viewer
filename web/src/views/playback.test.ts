@@ -1,13 +1,101 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { DEFAULT_SERVER, saveServers } from "../servers";
+import { contentKey, DEFAULT_SERVER, saveServers } from "../servers";
 import { clock, displayMode, PositionWriter, snap, splitPercent } from "./playback";
 
-function positionResponse(init: RequestInit, remote: { trackId: string; seconds: number }) {
-  return Response.json(init.body ? JSON.parse(String(init.body)) : { ...remote, revision: "" });
+function positionServer(remote: { trackId: string; seconds: number }) {
+  const stored = new Map<string, unknown>();
+  return async (url: string, init: RequestInit) => {
+    const key = new URL(url, document.baseURI).href;
+    if (init.body) stored.set(key, JSON.parse(String(init.body)));
+    return Response.json(stored.get(key) ?? { ...remote, revision: "" });
+  };
 }
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+});
+it.each([
+  { aFirst: true, trackId: "one", seconds: 1800 },
+  { aFirst: false, trackId: "one", seconds: 650 },
+  { aFirst: true, trackId: "two", seconds: 4 },
+  { aFirst: false, trackId: "two", seconds: 4 },
+])(
+  "recovers the winning writer across pagehide order and retries $aFirst $trackId $seconds",
+  async ({ aFirst, trackId, seconds }) => {
+    saveServers([DEFAULT_SERVER]);
+    let stored = { trackId: "one", seconds: 0, revision: "" };
+    let offline = false;
+    const puts: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      if (init.body) {
+        const body = String(init.body);
+        puts.push(body);
+        if (offline) throw Error("offline");
+        const update = JSON.parse(body);
+        const same = stored.revision.slice(0, 32) === update.revision.slice(0, 32);
+        if (same ? stored.revision < update.revision : stored.revision === update.base)
+          stored = { trackId: update.trackId, seconds: update.seconds, revision: update.revision };
+      }
+      return Response.json(stored);
+    });
+    const writer = () => new PositionWriter(DEFAULT_SERVER, new AbortController().signal);
+    const a = writer(),
+      b = writer();
+    await Promise.all([a.resume("mix"), b.resume("mix")]);
+    await a.save("mix", { trackId: "one", seconds: 12 });
+    offline = true;
+    const saves = Promise.allSettled([
+      a.save("mix", { trackId, seconds }),
+      b.save("mix", { trackId: "one", seconds: 7 }),
+    ]);
+    for (const tab of aFirst ? [a, b] : [b, a]) tab.checkpoint();
+    await saves;
+    const original = puts.slice(1).sort();
+    puts.length = 0;
+    await expect(writer().resume("mix")).rejects.toThrow("offline");
+    expect(puts.sort()).toEqual(original);
+    offline = false;
+    puts.length = 0;
+    const results = await Promise.all([writer().resume("mix"), writer().resume("mix")]);
+    expect(results).toEqual([
+      { trackId, seconds },
+      { trackId, seconds },
+    ]);
+    expect(puts.sort()).toEqual([...original, ...original].sort());
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("mmv.playback-recovery."))).toEqual(
+      [],
+    );
+    puts.length = 0;
+    expect(await writer().resume("mix")).toEqual({ trackId, seconds });
+    expect(puts).toEqual([]);
+  },
+);
+it("retries only the failed writer and never sends a mismatched revision", async () => {
+  saveServers([DEFAULT_SERVER]);
+  const key = contentKey(DEFAULT_SERVER, "mix");
+  const prefix = `mmv.playback-recovery.v3.${key}.`;
+  const a = { base: "", revision: `${"a".repeat(32)}:000000000002`, trackId: "one", seconds: 650 };
+  const b = { ...a, revision: `${"b".repeat(32)}:000000000001`, seconds: 7 };
+  const legacy = `mmv.playback-recovery.v2.${key}`;
+  localStorage.setItem(prefix + a.revision, JSON.stringify(a));
+  localStorage.setItem(prefix + b.revision, JSON.stringify(a));
+  localStorage.setItem(legacy, JSON.stringify(b));
+  const puts: string[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    if (init.body) {
+      puts.push(JSON.parse(String(init.body)).revision);
+      if (puts.length === 1) return new Response(null, { status: 503 });
+    }
+    return Response.json(a);
+  });
+  const resume = () =>
+    new PositionWriter(DEFAULT_SERVER, new AbortController().signal).resume("mix");
+  await expect(resume()).rejects.toThrow("503");
+  expect(localStorage.getItem(prefix + a.revision)).toBe(JSON.stringify(a));
+  expect(localStorage.getItem(`${legacy}.ack`)).toBe(JSON.stringify(b.revision));
+  expect(await resume()).toEqual({ trackId: "one", seconds: 650 });
+  expect(puts).toEqual([a.revision, b.revision, a.revision]);
+  expect(localStorage.getItem(prefix + a.revision)).toBeNull();
 });
 it("keeps the accepted base when overlapping position GETs finish in reverse order", async () => {
   saveServers([DEFAULT_SERVER]);
@@ -51,7 +139,7 @@ it("does not replay a checkpoint to a different endpoint with identical IDs", as
   const b = { ...a, baseUrl: "https://example.test/b" };
   const pos = { trackId: "one", seconds: 12 };
   const remote = { trackId: "one", seconds: 99 };
-  const fetch = vi.fn(async (_url: string, init: RequestInit) => positionResponse(init, remote));
+  const fetch = vi.fn(positionServer(remote));
   vi.stubGlobal("fetch", fetch);
   saveServers([a]);
   const controller = new AbortController();
@@ -75,7 +163,11 @@ it("does not replay a checkpoint to a different endpoint with identical IDs", as
     pos,
   );
   expect(
-    fetch.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(String(init.body))]),
+    fetch.mock.calls.map(([url, init]) => [
+      url,
+      init.method ?? "GET",
+      init.body && JSON.parse(String(init.body)),
+    ]),
   ).toEqual([
     [
       "https://EXAMPLE.test:443/a/api/v1/playback/mix/position",
@@ -86,13 +178,14 @@ it("does not replay a checkpoint to a different endpoint with identical IDs", as
         revision: expect.stringMatching(/:000000000001$/),
       }),
     ],
+    ["https://EXAMPLE.test:443/a/api/v1/playback/mix/position", "GET", undefined],
   ]);
 });
 it("does not acknowledge another tab's queued checkpoint", async () => {
   saveServers([DEFAULT_SERVER]);
   const remote = { trackId: "one", seconds: 4 };
   const latest = { trackId: "one", seconds: 17 };
-  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => positionResponse(init, remote));
+  vi.stubGlobal("fetch", positionServer(remote));
   const a = new PositionWriter(DEFAULT_SERVER, new AbortController().signal);
   const controller = new AbortController();
   const b = new PositionWriter(DEFAULT_SERVER, controller.signal);
@@ -135,7 +228,7 @@ it.each([200, 404])(
       "GET",
       "PUT",
       "PUT",
-      ...(status === 404 ? ["GET"] : []),
+      "GET",
       "GET",
     ]);
     expect(fetch.mock.calls[2]?.[1].body).toBe(fetch.mock.calls[1]?.[1].body);

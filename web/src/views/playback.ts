@@ -1,6 +1,6 @@
 import type { components } from "../api/schema.gen";
 import { ApiError } from "../api/types";
-import { discardDevice, readDevice, writeDevice } from "../deviceStorage";
+import { deviceKeys, discardDevice, readDevice, writeDevice } from "../deviceStorage";
 import { clientFor, contentKey, type ServerConfig } from "../servers";
 
 export type Work = components["schemas"]["PlaybackWork"];
@@ -21,28 +21,57 @@ export class PositionWriter {
     private server: ServerConfig,
     private signal: AbortSignal,
   ) {}
-  private key(id: string) {
+  // A revision includes the writer ID and operation number. Removing this
+  // immutable key acknowledges only that operation, even across concurrent tabs.
+  private key(id: string, revision: string) {
     const key = contentKey(this.server, id);
-    return key === null ? null : `playback-recovery.v2.${key}`;
+    return key && `mmv.playback-recovery.v3.${key}.${revision}`;
   }
-  // A keepalive request may finish after the page is gone, when the next
-  // queued PUT can no longer start. Only persist the last unacknowledged seek.
   checkpoint() {
     for (const [id, pos] of this.pending) {
-      const key = this.key(id);
-      if (key) writePreference(key, pos);
+      const key = this.key(id, pos.revision);
+      if (key) writeDevice(key, JSON.stringify(pos));
     }
   }
   private async send(id: string, update: Update) {
     const stored = await clientFor(this.server).putPlaybackPosition(id, update, this.signal);
-    const key = this.key(id);
-    if (
-      key &&
-      !this.signal.aborted &&
-      readPreference<Update | null>(key, null)?.revision === update.revision
-    )
-      writePreference(`${key}.ack`, update.revision);
+    const key = this.key(id, update.revision);
+    if (key && !this.signal.aborted && readDevice(key) !== null) discardDevice(key);
     return stored;
+  }
+  private checkpoints(id: string) {
+    const prefix = this.key(id, "");
+    if (!prefix) return [];
+    const valid = /^[0-9a-f]{32}:[0-9]{12}$/;
+    const legacy = `mmv.playback-recovery.v2.${contentKey(this.server, id)}`;
+    const entries: { key: string; update: Update }[] = [];
+    for (const key of [...deviceKeys(prefix), legacy]) {
+      const raw = readDevice(key);
+      if (!raw) continue;
+      let update: Update;
+      try {
+        update = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (
+        !update ||
+        typeof update.revision !== "string" ||
+        !valid.test(update.revision) ||
+        typeof update.base !== "string" ||
+        (update.base !== "" && !valid.test(update.base)) ||
+        typeof update.trackId !== "string" ||
+        !Number.isFinite(update.seconds) ||
+        update.seconds < 0 ||
+        update.seconds > 1e9
+      )
+        continue;
+      if (key === legacy) {
+        if (readDevice(`${key}.ack`) === JSON.stringify(update.revision)) continue;
+      } else if (key !== prefix + update.revision) continue;
+      entries.push({ key, update });
+    }
+    return entries;
   }
   async resume(id: string, isCurrent = () => true): Promise<Position> {
     const request = Symbol();
@@ -50,30 +79,32 @@ export class PositionWriter {
     const pending = this.pending.get(id);
     if (pending) return pending;
     discardDevice(`mmv.playback-recovery.${this.server.id}/${id}`);
-    const key = this.key(id);
-    const recovery = key ? readPreference<Update | null>(key, null) : null;
-    const valid = /^[0-9a-f]{32}:[0-9]{12}$/;
-    // Never assign fresh ordering information to a pre-versioning checkpoint.
-    const replay =
-      key &&
-      recovery &&
-      valid.test(recovery.revision) &&
-      (recovery.base === "" || valid.test(recovery.base)) &&
-      recovery.revision !== readPreference(`${key}.ack`, null) &&
-      typeof recovery.trackId === "string" &&
-      Number.isFinite(recovery.seconds) &&
-      recovery.seconds >= 0 &&
-      recovery.seconds <= 1e9;
-    const stored = replay
-      ? await this.send(id, recovery).catch(async (error: unknown) => {
-          // The saved track may have disappeared during a rescan.
-          if (!(error instanceof ApiError && error.status === 404)) throw error;
-          const current = await clientFor(this.server).playbackPosition(id, this.signal);
-          if (readPreference<Update | null>(key, null)?.revision === recovery.revision)
-            writePreference(`${key}.ack`, recovery.revision);
-          return current;
-        })
-      : await clientFor(this.server).playbackPosition(id, this.signal);
+    const client = clientFor(this.server);
+    const confirmed: { key: string; revision: string }[] = [];
+    let failure: unknown;
+    for (const { key, update } of this.checkpoints(id)) {
+      this.signal.throwIfAborted();
+      try {
+        await client.putPlaybackPosition(id, update, this.signal);
+      } catch (error) {
+        // A removed track is terminal if the work itself can still be read.
+        if (!(error instanceof ApiError && error.status === 404)) {
+          failure = error;
+          continue;
+        }
+      }
+      confirmed.push({ key, revision: update.revision });
+    }
+    const stored = await client.playbackPosition(id, this.signal);
+    for (const { key, revision } of confirmed) {
+      // Old clients share one mutable slot. Never delete a concurrent replacement.
+      if (key.startsWith("mmv.playback-recovery.v2.")) {
+        if (readPreference<Update | null>(key.slice(4), null)?.revision === revision)
+          writeDevice(`${key}.ack`, JSON.stringify(revision));
+      } else discardDevice(key);
+    }
+    // Do not start a new writer over a partially recovered position.
+    if (failure) throw failure;
     // A superseded read must never lend its revision to the active track.
     if (this.signal.aborted || this.latestResume.get(id) !== request || !isCurrent())
       return { trackId: stored.trackId, seconds: stored.seconds };
