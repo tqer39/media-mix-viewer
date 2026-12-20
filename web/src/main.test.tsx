@@ -109,6 +109,8 @@ it("preserves the current reader page across unrelated and necessary updates", a
     expect(put.mock.calls.map((c) => c[1].page)).not.toContain(8);
   } finally {
     render(null, root);
+    // Let Preact finish its pending after-paint callback while jsdom still owns rAF.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
     root.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

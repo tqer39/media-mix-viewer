@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openShortcutHelp, SHORTCUTS, useShortcut } from "../shortcuts";
 import { RETURN_FOCUS, ShortcutHelp, ShortcutSummary } from "./ShortcutHelp";
 
@@ -29,6 +29,10 @@ beforeEach(() => {
     </>,
     root,
   );
+});
+// Let Preact finish its pending after-paint callback while jsdom still owns rAF.
+afterAll(async () => {
+  await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 });
 afterEach(() => {
   render(null, root);
