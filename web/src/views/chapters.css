@@ -249,13 +249,6 @@
   margin-top: 0.5rem;
 }
 
-.chapter-bound input[type="range"] {
-  grid-column: 1 / -1;
-  width: 100%;
-  padding: 0;
-  accent-color: var(--accent);
-  cursor: ew-resize;
-}
 .chapter-pair {
   position: relative;
   padding: 1.5rem 0.2rem 0.2rem;
@@ -276,4 +269,134 @@
 }
 .chapter-page.in-range {
   box-shadow: inset 0 0 0 1px #87c9ff;
+}
+
+.chapter-axis {
+  position: relative;
+  height: 100px;
+  margin-top: 0.5rem;
+}
+.chapter-rail,
+.chapter-marker {
+  position: absolute;
+  inset-inline: 22px;
+}
+.chapter-rail {
+  top: 44px;
+  height: 12px;
+  border-radius: 6px;
+  background: #424d5a;
+  overflow: hidden;
+}
+.chapter-scale span {
+  direction: ltr;
+}
+.chapter-rail span {
+  position: absolute;
+  height: 100%;
+  min-width: 2px;
+}
+.chapter-occupied,
+.chapter-key.other::before {
+  background: repeating-linear-gradient(125deg, #f4c57f 0 3px, #80562e 3px 6px);
+  box-shadow: inset 0 0 0 1px #201910;
+}
+.chapter-selection,
+.chapter-key::before {
+  background: #67b8ff;
+}
+.chapter-handle {
+  position: absolute;
+  width: 100%;
+  height: 44px;
+}
+.chapter-handle.start {
+  top: 0;
+}
+.chapter-handle.end {
+  bottom: 0;
+}
+.chapter-handle input[type="range"] {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  height: 44px;
+  width: 100%;
+  touch-action: pan-y;
+  cursor: ew-resize;
+  opacity: 0;
+}
+.chapter-handle input::-webkit-slider-thumb {
+  appearance: none;
+  width: 44px;
+  height: 44px;
+}
+.chapter-handle input::-moz-range-thumb {
+  width: 44px;
+  height: 44px;
+  border: 0;
+}
+.chapter-marker {
+  pointer-events: none;
+  top: 0;
+}
+.chapter-marker span {
+  position: absolute;
+  transform: translateX(-50%);
+  width: 44px;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #06192a;
+  background: #91d0ff;
+  line-height: 32px;
+  border-radius: 8px;
+}
+.chapter-handle.start span {
+  top: 4px;
+}
+.chapter-handle.end span {
+  top: 8px;
+}
+.chapter-marker span::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 7px);
+  border: 7px solid transparent;
+}
+.chapter-handle.start span::after {
+  top: 100%;
+  border-top-color: #91d0ff;
+}
+.chapter-handle.end span::after {
+  bottom: 100%;
+  border-bottom-color: #91d0ff;
+}
+.chapter-handle input:focus-visible + .chapter-marker span {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.chapter-handle input:disabled + .chapter-marker {
+  opacity: 0.55;
+}
+.chapter-scale {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.chapter-key::before {
+  content: "";
+  display: inline-block;
+  width: 1rem;
+  height: 0.65rem;
+  border-radius: 2px;
+  margin-right: 0.3rem;
 }

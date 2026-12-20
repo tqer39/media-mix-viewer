@@ -213,6 +213,19 @@ it("previews a split from an overlapping draft, supports both bindings and only 
   expect(root.querySelector(".chapter-preview")?.getAttribute("dir")).toBe("ltr");
   expect(root.querySelector(".chapter-current button")?.textContent).toContain("左 p.2");
   await click(".chapter-split-offer");
+  const fixed = root.querySelector<HTMLInputElement>('[aria-label="終了スライダー"]');
+  expect(fixed?.disabled).toBe(true);
+  const form = root.querySelector("form");
+  form?.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await flush();
+  expect(fixed?.value).toBe("4");
   expect(root.querySelector(".split-review")?.textContent).toContain("p1");
   expect(root.querySelector(".split-review")?.textContent).toContain("p2-4");
   expect(root.querySelector(".split-review")?.textContent).toContain("タグなし");
@@ -317,4 +330,155 @@ it("prefills the free side of a spread and confirms the proposal without typing"
   expect(saved[1]).toMatchObject(proposal);
   render(null, root);
   root.remove();
+});
+
+it("uses a fixed book axis, mirrors expansion and shrink, and leaves typing alone", async () => {
+  const client = new MockClient();
+  const book = await client.getBook("b5");
+  const root = document.createElement("dialog");
+  root.open = true;
+  document.body.append(root);
+  const reserved = [
+    { id: "before", title: "前", startPage: 0, endPage: 0 },
+    { id: "after", title: "後", startPage: 5, endPage: 5 },
+  ];
+  render(
+    <SegmentEditor
+      client={client}
+      book={book}
+      serverId="self"
+      segments={reserved}
+      current={[2]}
+      onChange={vi.fn()}
+    />,
+    root,
+  );
+  await flush();
+  const sliders = [...root.querySelectorAll<HTMLInputElement>(".chapter-axis input[type=range]")];
+  expect(sliders.map((s) => [s.min, s.max])).toEqual([
+    ["1", "6"],
+    ["1", "6"],
+  ]);
+  expect(root.querySelectorAll(".chapter-occupied")).toHaveLength(2);
+  const values = () => sliders.map((s) => Number(s.value));
+  const key = async (
+    key: string,
+    shiftKey = false,
+    target: Element = root,
+    init: KeyboardEventInit = {},
+  ) => {
+    const e = new KeyboardEvent("keydown", {
+      key,
+      shiftKey,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    target.dispatchEvent(e);
+    await flush();
+    return e.defaultPrevented;
+  };
+  expect(values()).toEqual([3, 3]);
+  const reader = vi.fn();
+  window.addEventListener("keydown", reader);
+  try {
+    expect(await key("ArrowLeft")).toBe(true);
+    expect(await key("ArrowRight")).toBe(true);
+    expect(reader).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("keydown", reader);
+  }
+  expect(values()).toEqual([2, 4]);
+  await key("ArrowRight");
+  await key("ArrowLeft");
+  await key("ArrowLeft");
+  expect(values()).toEqual([2, 5]);
+  await key("ArrowLeft", true);
+  await key("ArrowRight", true);
+  expect(values()).toEqual([3, 4]);
+  for (const el of root.querySelectorAll("input:not([type=range])"))
+    expect(await key("ArrowLeft", false, el)).toBe(false);
+  for (const init of [
+    { isComposing: true },
+    { keyCode: 229 },
+    { ctrlKey: true },
+    { altKey: true },
+    { metaKey: true },
+  ])
+    expect(await key("ArrowRight", false, root, init)).toBe(false);
+  expect(values()).toEqual([3, 4]);
+  root.querySelector<HTMLButtonElement>('[aria-label="左綴じ"]')?.click();
+  await flush();
+  await key("ArrowRight", false, sliders[0]);
+  expect(values()).toEqual([3, 5]);
+  await key("ArrowLeft");
+  expect(values()).toEqual([2, 5]);
+  await key("ArrowRight", true);
+  await key("ArrowLeft", true);
+  await key("ArrowLeft", true);
+  await key("ArrowRight", true);
+  expect(values()).toEqual([4, 4]);
+  type(sliders[0] as HTMLInputElement, "1");
+  type(sliders[1] as HTMLInputElement, "6");
+  await flush();
+  expect(values()).toEqual([2, 5]);
+  render(null, root);
+  root.remove();
+});
+
+it("keeps a continuous drag across preview renders until release or cancellation", async () => {
+  const client = new MockClient();
+  const book = await client.getBook("b5");
+  const root = document.createElement("div");
+  render(
+    <SegmentEditor
+      client={client}
+      book={book}
+      segments={[]}
+      serverId="self"
+      current={[2]}
+      onChange={vi.fn()}
+    />,
+    root,
+  );
+  const rail = root.querySelector(".chapter-rail") as HTMLElement;
+  rail.getBoundingClientRect = () => new DOMRect(0, 0, 500, 12);
+  const thumb = root.querySelector(".chapter-handle.end input") as HTMLInputElement;
+  const capture = vi.fn();
+  thumb.setPointerCapture = capture;
+  const send = async (type: string, clientX: number, pointerId = 7) => {
+    const event = new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId,
+      isPrimary: true,
+      clientX,
+      button: 0,
+    });
+    thumb.dispatchEvent(event);
+    await flush();
+    return event.defaultPrevented;
+  };
+  expect(await send("pointerdown", 310)).toBe(true);
+  expect(capture).toHaveBeenCalledWith(7);
+  for (const [x, page] of [
+    [210, 4],
+    [110, 5],
+    [10, 6],
+  ] as const) {
+    await send("pointermove", x);
+    expect(thumb.valueAsNumber).toBe(page);
+    expect(root.querySelector(".chapter-handle.end input")).toBe(thumb);
+  }
+  await send("pointerup", 10);
+  await send("pointermove", 310);
+  expect(thumb.value).toBe("6");
+  await send("pointerdown", 0);
+  await send("pointermove", 200, 8);
+  expect(thumb.value).toBe("6");
+  await send("pointermove", 100);
+  await send("pointercancel", 100);
+  await send("pointermove", 300);
+  expect(thumb.value).toBe("5");
+  render(null, root);
 });
