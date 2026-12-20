@@ -46,6 +46,9 @@ func TestPlaybackRange(t *testing.T) {
 	if len(works) != 1 {
 		t.Fatal(works)
 	}
+	if rec := h.do("GET", mediaPath+"?offset=1&limit=1", nil); rec.Body.String() != "[]\n" || rec.Header().Get("X-Total-Count") != "1" {
+		t.Fatalf("paged playback: %s %v", rec.Body, rec.Header())
+	}
 	work := works[0]
 	base := mediaPath + "/" + work.ID
 	track := work.Tracks[0].ID

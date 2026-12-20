@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useRoute } from "../router";
 import { clientFor, saveServers, DEFAULT_SERVER as server } from "../servers";
 import { Home } from "./Home";
 import { Links } from "./Links";
@@ -7,11 +8,17 @@ import { dockRequests, OpenPair } from "./pairs";
 import { Series } from "./Series";
 
 const root = document.createElement("div");
+// The group filter lives in the URL, so Home follows the route like in main.tsx.
+function RoutedHome() {
+  const route = useRoute();
+  return <Home params={route.name === "home" ? route.params : undefined} />;
+}
 beforeEach(() => saveServers([server]));
 afterEach(() => {
   render(null, root);
   vi.unstubAllGlobals();
   localStorage.clear();
+  location.hash = "";
 });
 
 it.each([404, 401, 500])("distinguishes hidden links from request errors (%i)", async (status) => {
@@ -59,13 +66,13 @@ it("refreshes series, continue and group marks for the edited connection", async
       ]);
     if (url.endsWith("/series/s")) return Response.json({ books: [book] });
     if (url.endsWith("/groups")) return Response.json([{ id: "g", kind: "tag", name: "Test" }]);
-    if (url.endsWith("/groups/g/books")) return Response.json([book]);
+    if (url.includes("/groups/g/books?")) return Response.json([book]);
     return Response.json([]);
   });
   vi.stubGlobal("fetch", fetch);
   render(
     <>
-      <Home />
+      <RoutedHome />
       <Series serverId={server.id} seriesId="s" />
     </>,
     root,

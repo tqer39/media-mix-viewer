@@ -66,6 +66,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description Sorted by title, then by ID. */
     get: operations["listPlayback"];
     put?: never;
     post?: never;
@@ -251,7 +252,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List series (one per folder that directly contains books) */
+    /**
+     * List series (one per folder that directly contains books)
+     * @description Sorted by title, then by ID, so pages taken with offset and limit never
+     *     overlap. Search terms and sort keys will be added as further query
+     *     parameters that combine with the window.
+     */
     get: operations["listSeries"];
     put?: never;
     post?: never;
@@ -790,13 +796,23 @@ export interface components {
     };
   };
   parameters: {
+    /** @description Number of items to skip in the list order. Defaults to 0. */
+    Offset: number;
+    /**
+     * @description Page size, at most 500. Without it the whole list is returned, as for
+     *     clients from before paging; new clients should always send it.
+     */
+    Limit: number;
     SeriesId: string;
     BookId: string;
     SegmentId: string;
     PageIndex: number;
   };
   requestBodies: never;
-  headers: never;
+  headers: {
+    /** @description Number of items in the whole list, regardless of offset and limit. */
+    TotalCount: number;
+  };
   pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -920,7 +936,15 @@ export interface operations {
   };
   listPlayback: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -930,12 +954,14 @@ export interface operations {
       /** @description Success */
       200: {
         headers: {
+          "X-Total-Count": components["headers"]["TotalCount"];
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["PlaybackWork"][];
         };
       };
+      400: components["responses"]["BadRequest"];
       /** @description Request failed */
       default: {
         headers: {
@@ -1247,7 +1273,15 @@ export interface operations {
   };
   listGroupBooks: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+      };
       header?: never;
       path: {
         groupId: string;
@@ -1259,6 +1293,7 @@ export interface operations {
       /** @description Success */
       200: {
         headers: {
+          "X-Total-Count": components["headers"]["TotalCount"];
           [name: string]: unknown;
         };
         content: {
@@ -1351,7 +1386,15 @@ export interface operations {
   };
   listSeries: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -1361,12 +1404,14 @@ export interface operations {
       /** @description Series sorted by title */
       200: {
         headers: {
+          "X-Total-Count": components["headers"]["TotalCount"];
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["SeriesSummary"][];
         };
       };
+      400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
     };
   };

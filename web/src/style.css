@@ -76,7 +76,7 @@ h2 {
   gap: 0.8rem;
 }
 .grid {
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 130px), 1fr));
 }
 .row {
   grid-auto-flow: column;
@@ -395,4 +395,79 @@ h3 {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+
+/* List screens: width and card size are chosen per device (layout.ts). The
+   reader and the playback dock do not use these rules. */
+:root[data-list-width="wide"] .list-page {
+  max-width: 1600px;
+}
+:root[data-list-width="full"] .list-page {
+  max-width: none;
+}
+:root[data-card-size="small"] {
+  --card-min: 100px;
+}
+:root[data-card-size="large"] {
+  --card-min: 180px;
+}
+.bar {
+  flex-wrap: wrap;
+}
+.layout-controls {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.layout-controls label,
+.pager-size {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.layout-controls select,
+.pager-size select {
+  font: inherit;
+  background: #000;
+  color: var(--fg);
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 0.3rem;
+}
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: center;
+  margin: 0.6rem 0;
+}
+.pager-count {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.pager-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+}
+.pager-btn {
+  min-width: 2.4rem;
+  padding: 0.35rem 0.6rem;
+}
+.pager-btn[aria-current="page"] {
+  background: #2a4a6a;
+  border-color: var(--accent);
+}
+.pager-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pager-gap {
+  color: var(--muted);
+}
+.grid[aria-busy="true"] {
+  opacity: 0.6;
 }

@@ -27,6 +27,27 @@ export type ScanStatus = S["ScanStatus"];
 export type Segment = S["Segment"];
 export type SegmentInput = S["SegmentInput"];
 
+/** A window of a list: skip `offset` items and return at most `limit`. */
+export interface ListWindow {
+  offset: number;
+  limit: number;
+}
+/** One page of a list and the size of the whole list. */
+export interface Paged<T> {
+  items: T[];
+  total: number;
+}
+/**
+ * Builds a page from a list response. Servers from before paging ignore the window,
+ * send no total and return the whole list, so the page is cut out here instead.
+ */
+export function pageOf<T>(items: T[], total: string | null, window?: ListWindow): Paged<T> {
+  const n = total === null || total === "" ? Number.NaN : Number(total);
+  if (Number.isInteger(n) && n >= 0) return { items, total: n };
+  if (!window) return { items, total: items.length };
+  return { items: items.slice(window.offset, window.offset + window.limit), total: items.length };
+}
+
 /** Everything the UI needs from one server. HTTP and mock implementations exist. */
 export interface ApiClient {
   listPlayback(signal?: AbortSignal): Promise<S["PlaybackWork"][]>;
@@ -38,7 +59,8 @@ export interface ApiClient {
     position: PlaybackUpdate,
     signal?: AbortSignal,
   ): Promise<PlaybackPosition>;
-  listSeries(): Promise<SeriesSummary[]>;
+  /** Without a window the whole list is returned. */
+  listSeries(window?: ListWindow): Promise<Paged<SeriesSummary>>;
   getSeries(id: string): Promise<SeriesDetail>;
   getBook(id: string): Promise<BookDetail>;
   listContinue(): Promise<ContinueItem[]>;

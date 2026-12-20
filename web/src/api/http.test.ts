@@ -27,6 +27,13 @@ describe("HttpClient", () => {
     expect(new Headers(init?.headers).has("Authorization")).toBe(false);
   });
 
+  it("asks for one page and reads the total from the header", async () => {
+    const fetch = stubFetch(Response.json([{ id: "s" }], { headers: { "X-Total-Count": "120" } }));
+    const page = await new HttpClient("", "").listSeries({ offset: 48, limit: 48 });
+    expect(fetch.mock.calls[0]?.[0]).toBe("/api/v1/series?offset=48&limit=48");
+    expect(page).toEqual({ items: [{ id: "s" }], total: 120 });
+  });
+
   it("sends progress as JSON and raises on errors", async () => {
     const fetch = stubFetch(new Response(null, { status: 204 }));
     await new HttpClient("", "t").putProgress("b1", { page: 2, completed: false });
