@@ -103,8 +103,8 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/books/{bookId}/pages/{pageIndex}", s.getPage)
 	api.HandleFunc("GET /api/v1/books/{bookId}/thumbnail", s.getThumbnail)
 	api.HandleFunc("GET /api/v1/books/{bookId}/pages/{pageIndex}/thumbnail", s.getPageThumbnail)
-	api.HandleFunc("PUT /api/v1/books/{bookId}/progress", s.putProgress)
-	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.putSettings)
+	api.HandleFunc("PUT /api/v1/books/{bookId}/progress", s.pageWrite(s.putProgress))
+	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.pageWrite(s.putSettings))
 	s.groupRoutes(api)
 	s.metadataRoutes(api)
 	s.suggestionRoutes(api)
@@ -115,10 +115,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/books/{bookId}/chapter-agent/pages/{pageIndex}", s.chapterAgent)
 	mux.HandleFunc("POST /api/v1/books/{bookId}/chapter-agent", s.chapterAgent)
 	api.HandleFunc("GET /api/v1/books/{bookId}/segments", s.listSegments)
-	api.HandleFunc("POST /api/v1/books/{bookId}/segments", s.createSegment)
-	api.HandleFunc("POST /api/v1/books/{bookId}/segments/{segmentId}/split", s.splitSegment)
-	api.HandleFunc("PUT /api/v1/books/{bookId}/segments/{segmentId}", s.updateSegment)
-	api.HandleFunc("DELETE /api/v1/books/{bookId}/segments/{segmentId}", s.deleteSegment)
+	api.HandleFunc("POST /api/v1/books/{bookId}/segments", s.pageWrite(s.createSegment))
+	api.HandleFunc("POST /api/v1/books/{bookId}/segments/{segmentId}/split", s.pageWrite(s.splitSegment))
+	api.HandleFunc("PUT /api/v1/books/{bookId}/segments/{segmentId}", s.pageWrite(s.updateSegment))
+	api.HandleFunc("DELETE /api/v1/books/{bookId}/segments/{segmentId}", s.pageWrite(s.deleteSegment))
 	api.HandleFunc("GET /api/v1/continue", s.listContinue)
 	api.HandleFunc("PUT /api/v1/admin/mounts/{mountId}", s.register)
 	api.HandleFunc("GET /api/v1/admin/mounts", s.mounts)
@@ -264,12 +264,12 @@ func (s *Server) getSeries(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 	v, err := s.Store.GetBook(r.Context(), r.PathValue("bookId"))
-	if err == nil && s.Settings.PageTrash != "" {
+	if err == nil {
+		v.PageRevision, err = s.Store.PageRevision(r.Context(), v.ID)
+	}
+	if err == nil && s.Settings.PageTrash != "" && s.admin(r) {
 		if state, e := s.Store.PageEditState(r.Context(), v.ID); e == nil {
-			v.PageRevision = state.Version
-			if s.admin(r) {
-				v.PageEdit = &state
-			}
+			v.PageEdit = &state
 		}
 	}
 	if err != nil {

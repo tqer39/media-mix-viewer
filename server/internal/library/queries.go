@@ -80,9 +80,10 @@ type ContinueItem struct {
 
 // Store answers catalogue queries.
 type Store struct {
-	DB    *sql.DB
-	Extra []config.Mount
-	Root  string // filesystem path of RootLibrary
+	PageTrash string
+	DB        *sql.DB
+	Extra     []config.Mount
+	Root      string // filesystem path of RootLibrary
 	// Layouts gives folder levels a meaning for automatic metadata.
 	Layouts metadata.Layouts
 

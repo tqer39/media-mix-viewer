@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -81,7 +82,28 @@ func TestPageEdit(t *testing.T) {
 		t.Fatal("lost tag")
 	}
 	check(run(action("delete", 4, 4)))
-	check(run(action("empty", 0, 0)))
+	if runtime.GOOS == "windows" {
+		item, err := s.latestEdit(id)
+		check(err)
+		src := filepath.Join(trash, item.token+".original")
+		discard := src + ".discard"
+		check(os.Rename(src, discard))
+		lock, err := os.Open(discard)
+		check(err)
+		if run(action("empty", 0, 0)) == nil {
+			t.Fatal("expected sharing violation")
+		}
+		check(lock.Close())
+		if state().Depth != 1 {
+			t.Error("lost pending purge")
+		}
+		check(s.RecoverPageSwaps(ctx))
+		if _, err = os.Stat(discard); !os.IsNotExist(err) {
+			t.Error("discard left after restart")
+		}
+	} else {
+		check(run(action("empty", 0, 0)))
+	}
 	if state().Depth != 0 || run(action("restore", 0, 0)) == nil {
 		t.Fatal("empty")
 	}

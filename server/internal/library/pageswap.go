@@ -18,7 +18,7 @@ func (s *Store) RecoverPageSwaps(ctx context.Context) error {
 		var id string
 		err := s.DB.QueryRowContext(ctx, "SELECT book FROM page_swap LIMIT 1").Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil
+			return s.recoverDiscards(ctx)
 		}
 		if err != nil {
 			return err

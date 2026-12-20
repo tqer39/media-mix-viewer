@@ -864,6 +864,7 @@ paths:
       operationId: putProgress
       summary: Save the reading position
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
       requestBody:
         required: true
@@ -872,6 +873,7 @@ paths:
             schema:
               $ref: "#/components/schemas/ProgressInput"
       responses:
+        "409": { $ref: "#/components/responses/Conflict" }
         "204":
           description: Saved
         "400":
@@ -885,6 +887,7 @@ paths:
       operationId: putBookSettings
       summary: Save per-book reader settings
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
       requestBody:
         required: true
@@ -893,6 +896,7 @@ paths:
             schema:
               $ref: "#/components/schemas/BookSettings"
       responses:
+        "409": { $ref: "#/components/responses/Conflict" }
         "204":
           description: Saved
         "400":
@@ -1023,6 +1027,7 @@ paths:
       operationId: createSegment
       summary: Add a segment to a book
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
       requestBody:
         required: true
@@ -1050,6 +1055,7 @@ paths:
       operationId: splitSegment
       summary: Split a chapter atomically, retaining its ID and tags on the first part
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
         - $ref: "#/components/parameters/SegmentId"
       requestBody:
@@ -1086,6 +1092,7 @@ paths:
       operationId: updateSegment
       summary: Change the title or page range of a segment
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
         - $ref: "#/components/parameters/SegmentId"
       requestBody:
@@ -1113,9 +1120,11 @@ paths:
       operationId: deleteSegment
       summary: Remove a segment
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
         - $ref: "#/components/parameters/SegmentId"
       responses:
+        "409": { $ref: "#/components/responses/Conflict" }
         "204":
           description: Removed
         "401":
@@ -1382,6 +1391,11 @@ components:
       required: true
       schema:
         type: string
+    PageRevision:
+      in: query
+      name: pageRevision
+      description: Required after a page edit, including after restore. Use the revision from the displayed book.
+      schema: { type: string }
     BookId:
       name: bookId
       in: path

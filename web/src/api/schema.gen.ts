@@ -1380,6 +1380,8 @@ export interface components {
     Sort: "title" | "author" | "circle" | "path";
     Order: "asc" | "desc";
     SeriesId: string;
+    /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+    PageRevision: string;
     BookId: string;
     SegmentId: string;
     PageIndex: number;
@@ -2807,7 +2809,10 @@ export interface operations {
   };
   putProgress: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -2830,11 +2835,15 @@ export interface operations {
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
   putBookSettings: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -2857,6 +2866,7 @@ export interface operations {
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
   suggestChapter: {
@@ -3032,7 +3042,10 @@ export interface operations {
   };
   createSegment: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -3062,7 +3075,10 @@ export interface operations {
   };
   splitSegment: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -3101,7 +3117,10 @@ export interface operations {
   };
   updateSegment: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -3132,7 +3151,10 @@ export interface operations {
   };
   deleteSegment: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -3151,6 +3173,7 @@ export interface operations {
       };
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
   listContinue: {

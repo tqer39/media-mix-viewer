@@ -3,11 +3,12 @@ package library
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 )
 
 type PageAction struct {
@@ -27,6 +28,13 @@ type trashItem struct {
 	token, before, after string
 	first, last          int
 	original, edited     pageSnapshot
+}
+
+// PageRevision survives emptying the trash and undoing the final edit.
+func (s *Store) PageRevision(ctx context.Context, id string) (string, error) {
+	var revision string
+	err := s.DB.QueryRowContext(ctx, "SELECT COALESCE((SELECT revision FROM page_revisions WHERE book=?),'')", id).Scan(&revision)
+	return revision, err
 }
 
 func (s *Store) PageEditState(ctx context.Context, id string) (EditState, error) {
@@ -56,7 +64,11 @@ func (s *Store) PageEditState(ctx context.Context, id string) (EditState, error)
 	if err != nil || identity == "" {
 		return state, ErrPageConflict
 	}
-	state.Version = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%s/%s/%d/%d/%s", id, identity, size, mtime, top)))
+	rev, err := s.PageRevision(ctx, id)
+	if err != nil {
+		return state, err
+	}
+	state.Version = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%s/%s/%d/%d/%s/%s", id, identity, size, mtime, top, rev)))
 	return state, nil
 }
 
@@ -70,60 +82,14 @@ func (s *Store) latestEdit(id string) (*trashItem, error) {
 	return &item, errors.Join(json.Unmarshal([]byte(before), &item.original), json.Unmarshal([]byte(after), &item.edited))
 }
 
-func (s *Store) emptyTrash(dir *os.Root, id string) error {
-	for {
-		var item trashItem
-		err := s.DB.QueryRow("SELECT token,before_hash FROM page_trash WHERE book=? ORDER BY seq LIMIT 1", id).Scan(&item.token, &item.before)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		name := item.token + ".original"
-		file, _, err := pageFile(dir, name)
-		if err == nil {
-			sum, e := fileDigest(file)
-			_ = file.Close()
-			if e != nil || sum != item.before {
-				return ErrPageConflict
-			}
-			if err = dir.Rename(name, name+".discard"); err != nil {
-				return err
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		// A previous empty operation may have stopped after the rename.
-		discard, _, err := pageFile(dir, name+".discard")
-		if err != nil {
-			return err
-		}
-		sum, err := fileDigest(discard)
-		_ = discard.Close()
-		if err != nil || sum != item.before {
-			return ErrPageConflict
-		}
-		if err = syncPublication(dir, ""); err != nil {
-			return err
-		}
-		if _, err = s.DB.Exec("DELETE FROM page_trash WHERE book=? AND token=?", id, item.token); err != nil {
-			return err
-		}
-		if err = dir.Remove(name + ".discard"); err != nil {
-			return err
-		}
-		if err = syncPublication(dir, ""); err != nil {
-			return err
-		}
-	}
-}
-
 func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageAction) (err error) {
 	if !s.editMu.TryLock() {
 		return ErrPageConflict
 	}
 	defer s.editMu.Unlock()
+	if s.PageTrash != "" && s.PageTrash != trashPath {
+		return ErrPageConflict
+	}
 	if err = s.RecoverPageSwaps(ctx); err != nil {
 		return err
 	}
@@ -136,6 +102,9 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		return err
 	}
 	defer func() { _ = trash.Close() }()
+	if s.PageTrash == "" {
+		s.PageTrash = trashPath
+	}
 	var restore *trashItem
 	switch in.Action {
 	case "delete":
@@ -266,9 +235,19 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		}
 		_, err = tx.Exec(`INSERT INTO page_trash(book,token,before_hash,after_hash,first_idx,last_idx,snapshot,edited) VALUES(?,?,?,?,?,?,?,?)`, id, token, before, after, in.First, in.Last, string(a), string(b))
 	} else {
+		identity, e := fsid.RootID(trash)
+		if e != nil {
+			return e
+		}
+		if _, e = tx.Exec("INSERT INTO page_discard(token,book,digest,directory_id) VALUES(?,?,?,?)", restore.token, id, restore.before, identity); e != nil {
+			return e
+		}
 		_, err = tx.Exec("DELETE FROM page_trash WHERE token=?", restore.token)
 	}
 	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec("INSERT OR REPLACE INTO page_revisions(book,revision) VALUES(?,?)", id, newSegmentID()+newSegmentID()); err != nil {
 		return err
 	}
 	st, err := dir.Stat(temp)
@@ -314,10 +293,7 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		return err
 	}
 	if restore != nil {
-		if err = trash.Remove(restore.token + ".original"); err != nil {
-			return err
-		}
-		return syncPublication(trash, "")
+		return s.recoverDiscards(context.Background())
 	}
 	return nil
 }

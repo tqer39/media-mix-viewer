@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
@@ -36,6 +38,17 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 		t.Fatal("viewer saw edit controls")
 	}
 	h.auth = admin
+	save := func(path, revision, method, body string) int {
+		req := httptest.NewRequest(method, book+path+revision, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+admin)
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	progress := `{"page":2,"completed":false}`
+	if code := save("/progress", "", "PUT", progress); code != 204 {
+		t.Fatalf("unmodified: %d", code)
+	}
 	first := detail()
 	if first.PageEdit == nil {
 		t.Fatal("admin cannot edit")
@@ -57,9 +70,52 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 	if updated.PageRevision == first.PageRevision || updated.PageCount != 3 {
 		t.Fatal(updated)
 	}
+	checkWrites := func(d library.BookDetail, old string) {
+		t.Helper()
+		for _, q := range []string{"", "?pageRevision=" + old} {
+			for _, v := range []struct{ path, method, body string }{
+				{"/progress", "PUT", progress},
+				{"/settings", "PUT", `{"shift":true,"singlePages":[1]}`},
+				{"/segments", "POST", `{"title":"late","startPage":0,"endPage":1}`},
+				{"/segments/stale", "DELETE", ""},
+			} {
+				if code := save(v.path, q, v.method, v.body); code != 409 {
+					t.Errorf("%s %s got %d", v.path, q, code)
+				}
+			}
+		}
+		if code := save("/progress", "?pageRevision="+d.PageRevision, "PUT", progress); code != 204 {
+			t.Fatalf("current: %d", code)
+		}
+	}
+	checkWrites(updated, first.PageRevision)
 	in.Action = "restore"
-	in.Version = updated.PageRevision
+	in.Version = updated.PageEdit.Version
 	if h.do("POST", path, in).Code != 204 || detail().PageCount != 5 {
 		t.Fatal("restore")
+	}
+	restored := detail()
+	checkWrites(restored, updated.PageRevision)
+	in.Action = "delete"
+	in.Version = restored.PageEdit.Version
+	if h.do("POST", path, in).Code != 204 {
+		t.Fatal("second delete")
+	}
+	latest := detail()
+	in.Action = "empty"
+	in.Version = latest.PageEdit.Version
+	if h.do("POST", path, in).Code != 204 {
+		t.Fatal("empty")
+	}
+	emptied := detail()
+	if emptied.PageRevision != latest.PageRevision || emptied.PageEdit.Depth != 0 {
+		t.Fatal("empty changed generation")
+	}
+	checkWrites(emptied, restored.PageRevision)
+	if code := save("/settings", "?pageRevision="+emptied.PageRevision, "PUT", `{"shift":true,"singlePages":[1]}`); code != 204 {
+		t.Fatal("current settings", code)
+	}
+	if code := save("/segments", "?pageRevision="+emptied.PageRevision, "POST", `{"title":"current","startPage":0,"endPage":1}`); code != 201 {
+		t.Fatal("current chapter", code)
 	}
 }

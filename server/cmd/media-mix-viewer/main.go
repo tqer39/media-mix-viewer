@@ -120,7 +120,7 @@ func run(log *slog.Logger) error {
 	}
 	srv := &httpapi.Server{
 		Settings: settings,
-		Store:    &library.Store{DB: db, Root: settings.LibraryDir, Extra: settings.Mounts, Layouts: settings.FolderLayouts},
+		Store:    &library.Store{DB: db, Root: settings.LibraryDir, Extra: settings.Mounts, Layouts: settings.FolderLayouts, PageTrash: settings.PageTrash},
 		Renderer: imaging.NewRenderer(settings.CacheDir, settings.ImageFormat, settings.ImageQuality),
 		UI:       ui,
 		Log:      log,
