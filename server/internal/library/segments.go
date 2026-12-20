@@ -181,7 +181,7 @@ func (s *Store) SplitSegment(ctx context.Context, bookID, segmentID string, expe
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var current SegmentInput
 	var count int
 	err = tx.QueryRowContext(ctx, `SELECT s.title,s.start_page,s.end_page,b.page_count
