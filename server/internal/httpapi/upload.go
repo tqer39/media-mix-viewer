@@ -479,9 +479,6 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		}
 		needed = u.Size - st.Size()
 	}
-	if free := freeBytes(path); free == nil || *free < uint64(needed)+(16<<20) {
-		return uploadFailure(507, "insufficient storage")
-	}
 	if u == nil {
 		if !s.scan.reservePublish() {
 			return uploadFailure(409, "scan busy")
@@ -490,6 +487,11 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		if err := s.Store.RecoverPublication(ctx, m); err != nil {
 			return uploadFailure(503, "publication recovery pending")
 		}
+	}
+	if free := freeBytes(path); free == nil || *free < uint64(needed)+(16<<20) {
+		return uploadFailure(507, "insufficient storage")
+	}
+	if u == nil {
 		if _, err := dir.Lstat(in.target()); !errors.Is(err, os.ErrNotExist) {
 			return uploadFailure(409, "name exists")
 		}

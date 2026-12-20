@@ -391,3 +391,22 @@ func TestCaseAndStaleReceipt(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoverBeforeCapacityCheck(t *testing.T) {
+	f := newRecoveryFixture(t)
+	db := f.srv.Store.DB
+	// Simulate a crash after unlinking both names but before clearing intent.
+	if _, err := db.Exec(`INSERT INTO pending_publications(root,directory_id,file_id,part,target)
+ SELECT id,identity,'gone','.mmv-gone.part','gone.cbz' FROM mount_identity WHERE id='extra'`); err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the internal capacity guard without filling the test volume.
+	r := f.srv.processUpload(t.Context(), config.Mount{ID: "extra", Path: f.root, Writable: true}, "POST", "", manifest{Name: "next.zip", Size: 1 << 62}, nil, 0)
+	if r.status != 507 {
+		t.Fatal(r.status)
+	}
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM pending_publications").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("pending after capacity check: %d, %v", count, err)
+	}
+}
