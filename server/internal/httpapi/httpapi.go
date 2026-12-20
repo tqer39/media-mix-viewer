@@ -34,8 +34,9 @@ type Server struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
-	uploads uploadState
-	scan    scanState
+	uploads   uploadState
+	scan      scanState
+	comicInfo comicInfoState
 }
 
 // Scan rescans the library unless a scan is already running. It blocks.
@@ -71,6 +72,9 @@ func (s *Server) scanMount(ctx context.Context, id string, rebaseline bool) {
 			publicErr = errors.New("走査に失敗しました")
 		}
 	}
+	// New and changed books carry their ComicInfo.xml extract; resolve
+	// their titles and people before reporting the scan as finished.
+	s.RefreshMetadata(ctx)
 	s.scan.end(s.Now(), res, publicErr)
 	if err != nil {
 		s.Log.Error("scan failed", "err", err, "seen", res.Seen(), "took", time.Since(start).Round(time.Millisecond))
@@ -98,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/books/{bookId}/progress", s.putProgress)
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.putSettings)
 	s.groupRoutes(api)
+	s.metadataRoutes(api)
 	s.linkRoutes(api)
 	s.playbackRoutes(api, mux)
 	api.HandleFunc("GET /api/v1/books/{bookId}/segments", s.listSegments)
@@ -199,7 +204,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, library.ErrPageOutOfRange):
 		writeError(w, http.StatusBadRequest, "page out of range")
-	case errors.Is(err, library.ErrLink), errors.Is(err, library.ErrGroup):
+	case errors.Is(err, library.ErrLink), errors.Is(err, library.ErrGroup), errors.Is(err, library.ErrFilter), errors.Is(err, library.ErrInvalidMeta):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, library.ErrInvalidSettings):
 		writeError(w, http.StatusBadRequest, "singlePages must list pages of the book")
@@ -218,10 +223,20 @@ func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, total, err := s.Store.ListSeries(r.Context(), win)
+	f, ok := s.filterOf(w, r)
+	if !ok {
+		return
+	}
+	v, total, err := s.Store.SearchSeries(r.Context(), f, win)
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	// Mount names are for administrators, as on linked works.
+	if !s.admin(r) {
+		for i := range v {
+			v[i].MountName = ""
+		}
 	}
 	writeList(w, v, total)
 }

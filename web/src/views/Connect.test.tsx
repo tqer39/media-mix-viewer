@@ -12,7 +12,7 @@ afterEach(() => {
 });
 const auth = (init?: RequestInit) => new Headers(init?.headers).get("Authorization");
 async function enter(value: string) {
-  const input = root.querySelector("input") as HTMLInputElement;
+  const input = root.querySelector("form.connect input") as HTMLInputElement;
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
   await vi.waitFor(() =>
@@ -20,7 +20,7 @@ async function enter(value: string) {
   );
 }
 const submit = () =>
-  root.querySelector("form")?.dispatchEvent(new Event("submit", { cancelable: true }));
+  root.querySelector("form.connect")?.dispatchEvent(new Event("submit", { cancelable: true }));
 
 it.each(["", "incorrect"])("asks for the token on its own screen (%s)", async (token) => {
   saveServers([{ ...DEFAULT_SERVER, token }]);
@@ -44,7 +44,7 @@ it("keeps a rejected token out of storage and says so once under the field", asy
   saveServers([{ ...DEFAULT_SERVER, token: "stored" }]);
   vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
   render(<Home />, root);
-  await vi.waitFor(() => expect(root.querySelector("form")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector("form.connect")).toBeTruthy());
   await enter("typo");
   submit();
   await vi.waitFor(() => expect(root.textContent).toContain("トークンが違います"));
@@ -57,7 +57,7 @@ it("does not overwrite a connection changed while entering a token", async () =>
     auth(init) ? Response.json([]) : new Response(null, { status: 401 }),
   );
   render(<Home />, root);
-  await vi.waitFor(() => expect(root.querySelector("input")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector("form.connect input")).toBeTruthy());
   await enter("example");
   const replacement = [{ ...DEFAULT_SERVER, name: "Updated" }];
   localStorage.setItem("mmv.servers", JSON.stringify(replacement));
@@ -75,7 +75,7 @@ it("asks only the rejected connection for a token when there are several", async
   render(<Home />, root);
   await vi.waitFor(() => expect(root.querySelector("form.connect")).toBeTruthy());
   expect(root.querySelector(".connect-screen")).toBeNull();
-  expect(root.querySelector("form h2")?.textContent).toBe("Other に接続");
+  expect(root.querySelector("form.connect h2")?.textContent).toBe("Other に接続");
 });
 
 it("offers a retry instead of an empty list when the server cannot be reached", async () => {
@@ -130,12 +130,16 @@ it("locks the field while the token is being checked", async () => {
       : Promise.resolve(new Response(null, { status: 401 })),
   );
   render(<Home />, root);
-  await vi.waitFor(() => expect(root.querySelector("input")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector("form.connect input")).toBeTruthy());
   await enter("example");
   submit();
-  await vi.waitFor(() => expect(root.querySelector("input")).toHaveProperty("readOnly", true));
+  await vi.waitFor(() =>
+    expect(root.querySelector("form.connect input")).toHaveProperty("readOnly", true),
+  );
   answer(new Response(null, { status: 401 }));
-  await vi.waitFor(() => expect(root.querySelector("input")).toHaveProperty("readOnly", false));
+  await vi.waitFor(() =>
+    expect(root.querySelector("form.connect input")).toHaveProperty("readOnly", false),
+  );
 });
 
 it("reloads the continue shelf too when retrying after a network failure", async () => {

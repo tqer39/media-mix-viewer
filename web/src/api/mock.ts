@@ -5,6 +5,7 @@ import type {
   BookDetail,
   BookSettings,
   ContinueItem,
+  ListFilter,
   ListWindow,
   Page,
   Paged,
@@ -159,12 +160,20 @@ export class MockClient implements ApiClient {
     };
   }
 
-  async listSeries(window?: ListWindow): Promise<Paged<SeriesSummary>> {
+  async listSeries(window?: ListWindow, filter: ListFilter = {}): Promise<Paged<SeriesSummary>> {
     await this.wait();
-    const all = this.lib.series.map((s) => {
-      const books = this.lib.books.filter((b) => b.seriesId === s.id);
-      return { id: s.id, title: s.title, bookCount: books.length, coverBookId: books[0]?.id ?? "" };
-    });
+    const q = filter.q?.toLowerCase() ?? "";
+    const all = this.lib.series
+      .filter((s) => s.title.toLowerCase().includes(q))
+      .map((s) => {
+        const books = this.lib.books.filter((b) => b.seriesId === s.id);
+        return {
+          id: s.id,
+          title: s.title,
+          bookCount: books.length,
+          coverBookId: books[0]?.id ?? "",
+        };
+      });
     return pageOf(all, null, window);
   }
 

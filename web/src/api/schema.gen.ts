@@ -198,7 +198,14 @@ export interface paths {
       };
       cookie?: never;
     };
-    /** Filter books by book or segment tag, or list a collection in reading order */
+    /**
+     * Filter books by book or segment tag, or list a collection in reading order
+     * @description The same search, filters and sort as searchBooks, applied to the books of the
+     *     group; the window and X-Total-Count cover the combined result. A tag follows sort
+     *     and order. A collection always lists its books in the administrator's order, so
+     *     sort and order do not apply to it. Viewers get 404 for a group that no visible
+     *     work carries, as for an unknown ID.
+     */
     get: operations["listGroupBooks"];
     /** Add or remove a book or segment, or move a collection book one place (administrator only) */
     put: operations["editMember"];
@@ -223,6 +230,126 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/books": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Search books by title, author or circle
+     * @description One page of the matching books in the order of sort and order (ties end with
+     *     the ID). Without limit the first 500 are returned. The search and sort
+     *     parameters are the same as for listSeries.
+     */
+    get: operations["searchBooks"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/people": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Authors or circles of visible works with the number of works */
+    get: operations["listPeople"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/works/{workId}/metadata": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    /** Display title, authors and circles of a book, series or audio or video work */
+    get: operations["getWorkMetadata"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/works/{workId}/groups": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    /** Tags of a book or audio or video work */
+    get: operations["listWorkMemberships"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/works/{workId}/metadata": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Correct or reset the title, authors or circles (administrator only)
+     * @description A field set to a value is stored as a manual value that wins over every
+     *     automatic source and survives rescans. A field set to null returns to the
+     *     automatic value. Omitted fields are unchanged.
+     */
+    put: operations["editWorkMetadata"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/metadata/comicinfo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Progress of reading ComicInfo.xml for books catalogued earlier (administrator only) */
+    get: operations["getComicInfoJob"];
+    put?: never;
+    /** Start or resume reading ComicInfo.xml of pending books (administrator only) */
+    post: operations["startComicInfoJob"];
+    /** Stop after the current batch; a later start resumes (administrator only) */
+    delete: operations["stopComicInfoJob"];
     options?: never;
     head?: never;
     patch?: never;
@@ -254,11 +381,12 @@ export interface paths {
     };
     /**
      * List series (one per folder that directly contains books)
-     * @description Sorted by title, then by ID, so pages taken with offset and limit neither
-     *     overlap nor skip items while the library does not change. A scan or an
+     * @description Sorted by display title, then by ID, unless sort says otherwise. Every key
+     *     follows order and ties end with the ID, so pages taken with offset and limit
+     *     neither overlap nor skip items while the library does not change. A scan or an
      *     upload between two requests can shift items across page boundaries
-     *     (one item shown twice or skipped). Search terms and sort keys will be added as further query
-     *     parameters that combine with the window.
+     *     (one item shown twice or skipped). A series matches an author or circle when it
+     *     or any of its books has it.
      */
     get: operations["listSeries"];
     put?: never;
@@ -557,6 +685,51 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * @description manual: corrected by an administrator. comicinfo: ComicInfo.xml in the archive.
+     *     filename: the archive or folder name. folder: parent folder levels. path: the unparsed original name.
+     * @enum {string}
+     */
+    MetaSource: "manual" | "comicinfo" | "filename" | "folder" | "path";
+    MetaValue: {
+      name: string;
+      source: components["schemas"]["MetaSource"];
+    };
+    WorkMeta: {
+      /** @description Display title. Never contains a mount name or a path outside the library. */
+      title: string;
+      titleSource: components["schemas"]["MetaSource"];
+      authors: components["schemas"]["MetaValue"][];
+      circles: components["schemas"]["MetaValue"][];
+      /** @description Fields an administrator corrected by hand */
+      overrides: ("title" | "authors" | "circles")[];
+    };
+    WorkMetaEdit: {
+      title?: string | null;
+      authors?: string[] | null;
+      circles?: string[] | null;
+    };
+    Person: {
+      name: string;
+      /** @description Visible manga books */
+      books: number;
+      /** @description Visible audio and video works */
+      playback: number;
+    };
+    ComicInfoJob: {
+      running: boolean;
+      /** @description Visible books */
+      total: number;
+      /** @description Visible books whose ComicInfo.xml has not been read for the current file */
+      pending: number;
+      /** @description Books read in the current or last run */
+      done: number;
+      /** @description Books skipped in the current or last run; a later run retries them */
+      failed: number;
+      startedAt: string | null;
+      finishedAt: string | null;
+      error: string | null;
+    };
     LinkedWork: {
       /** @description Use the book thumbnail endpoint for manga. */
       id: string;
@@ -582,6 +755,8 @@ export interface components {
       id: string;
       title: string;
       tracks: components["schemas"]["PlaybackTrack"][];
+      /** @description Taken from the work folder's own name and administrator corrections only */
+      meta?: components["schemas"]["WorkMeta"];
     };
     PlaybackPosition: {
       trackId: string;
@@ -617,8 +792,13 @@ export interface components {
     Membership: {
       groupId: string;
       segmentId: string;
+      /** @description Attached by automatic metadata. Removing it by hand keeps it off on later rescans. */
+      auto?: boolean;
     };
-    /** @description Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down. */
+    /**
+     * @description Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down.
+     *     For tags, bookId may also name an audio or video work.
+     */
     MemberEdit: {
       bookId: string;
       /** @enum {string} */
@@ -690,26 +870,31 @@ export interface components {
       freeBytes: number | null;
     };
     SeriesSummary: {
+      /** @description Display name of the mount, for administrators only */
       mountName?: string;
       id: string;
-      /** @description Folder name relative to the library root */
+      /** @description The folder's own name; parent folders and mounts are never shown */
       title: string;
       bookCount: number;
       /** @description Book whose thumbnail represents the series */
       coverBookId: string;
+      meta?: components["schemas"]["WorkMeta"];
     };
     BookSummary: {
       linked?: boolean;
       id: string;
       title: string;
       seriesId: string;
+      /** @description The series folder's own name */
       seriesTitle: string;
       pageCount: number;
       progress: components["schemas"]["Progress"] | null;
+      meta?: components["schemas"]["WorkMeta"];
     };
     SeriesDetail: {
       id: string;
       title: string;
+      meta?: components["schemas"]["WorkMeta"];
       books: components["schemas"]["BookSummary"][];
     };
     Page: {
@@ -749,12 +934,14 @@ export interface components {
       id: string;
       title: string;
       seriesId: string;
+      /** @description The series folder's own name */
       seriesTitle: string;
       pageCount: number;
       pages: components["schemas"]["Page"][];
       settings: components["schemas"]["BookSettings"];
       segments: components["schemas"]["Segment"][];
       progress: components["schemas"]["Progress"] | null;
+      meta?: components["schemas"]["WorkMeta"];
     };
     ContinueItem: {
       book: components["schemas"]["BookSummary"];
@@ -805,6 +992,20 @@ export interface components {
      *     clients from before paging; new clients should always send it.
      */
     Limit: number;
+    /** @description Part of the display title, original name, an author or a circle */
+    Q: string;
+    /** @description Limits q to the display and original titles, or to author or circle names */
+    Target: "all" | "title" | "author" | "circle";
+    /** @description Exact author name */
+    Author: string;
+    /** @description Exact circle name */
+    Circle: string;
+    /**
+     * @description Works without an author or circle come last when sorting by it. path sorts by the
+     *     folder's own name and file name. Every key follows order; ties end with the ID.
+     */
+    Sort: "title" | "author" | "circle" | "path";
+    Order: "asc" | "desc";
     SeriesId: string;
     BookId: string;
     SegmentId: string;
@@ -1283,6 +1484,20 @@ export interface operations {
          *     clients from before paging; new clients should always send it.
          */
         limit?: components["parameters"]["Limit"];
+        /** @description Part of the display title, original name, an author or a circle */
+        q?: components["parameters"]["Q"];
+        /** @description Limits q to the display and original titles, or to author or circle names */
+        target?: components["parameters"]["Target"];
+        /** @description Exact author name */
+        author?: components["parameters"]["Author"];
+        /** @description Exact circle name */
+        circle?: components["parameters"]["Circle"];
+        /**
+         * @description Works without an author or circle come last when sorting by it. path sorts by the
+         *     folder's own name and file name. Every key follows order; ties end with the ID.
+         */
+        sort?: components["parameters"]["Sort"];
+        order?: components["parameters"]["Order"];
       };
       header?: never;
       path: {
@@ -1366,6 +1581,248 @@ export interface operations {
       404: components["responses"]["NotFound"];
     };
   };
+  searchBooks: {
+    parameters: {
+      query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+        /** @description Part of the display title, original name, an author or a circle */
+        q?: components["parameters"]["Q"];
+        /** @description Limits q to the display and original titles, or to author or circle names */
+        target?: components["parameters"]["Target"];
+        /** @description Exact author name */
+        author?: components["parameters"]["Author"];
+        /** @description Exact circle name */
+        circle?: components["parameters"]["Circle"];
+        /**
+         * @description Works without an author or circle come last when sorting by it. path sorts by the
+         *     folder's own name and file name. Every key follows order; ties end with the ID.
+         */
+        sort?: components["parameters"]["Sort"];
+        order?: components["parameters"]["Order"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Matching books */
+      200: {
+        headers: {
+          "X-Total-Count": components["headers"]["TotalCount"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookSummary"][];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  listPeople: {
+    parameters: {
+      query: {
+        role: "author" | "circle";
+        /** @description Part of the display title, original name, an author or a circle */
+        q?: components["parameters"]["Q"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Most works first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Person"][];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  getWorkMetadata: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Effective values with their sources */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WorkMeta"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listWorkMemberships: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Membership"][];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  editWorkMetadata: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkMetaEdit"];
+      };
+    };
+    responses: {
+      /** @description Updated values */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WorkMeta"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getComicInfoJob: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Job state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComicInfoJob"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  startComicInfoJob: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Already running */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  stopComicInfoJob: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Stopping or not running */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   healthz: {
     parameters: {
       query?: never;
@@ -1396,6 +1853,20 @@ export interface operations {
          *     clients from before paging; new clients should always send it.
          */
         limit?: components["parameters"]["Limit"];
+        /** @description Part of the display title, original name, an author or a circle */
+        q?: components["parameters"]["Q"];
+        /** @description Limits q to the display and original titles, or to author or circle names */
+        target?: components["parameters"]["Target"];
+        /** @description Exact author name */
+        author?: components["parameters"]["Author"];
+        /** @description Exact circle name */
+        circle?: components["parameters"]["Circle"];
+        /**
+         * @description Works without an author or circle come last when sorting by it. path sorts by the
+         *     folder's own name and file name. Every key follows order; ties end with the ID.
+         */
+        sort?: components["parameters"]["Sort"];
+        order?: components["parameters"]["Order"];
       };
       header?: never;
       path?: never;
@@ -1403,7 +1874,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Series sorted by title */
+      /** @description Series sorted by display title unless sort says otherwise */
       200: {
         headers: {
           "X-Total-Count": components["headers"]["TotalCount"];

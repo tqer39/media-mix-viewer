@@ -1,9 +1,14 @@
+import { useState } from "preact/hooks";
+import { HttpClient } from "../api/http";
+import type { WorkMeta } from "../api/types";
 import { listHref } from "../listing";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, findServer } from "../servers";
 import { ErrorNote, LinkMark, Thumb } from "./common";
+import { MetaEditor } from "./MetaPanel";
 import { useLinkData, useLinkRevision } from "./pairs";
+import { Byline } from "./Search";
 
 export function Series(props: { serverId: string; seriesId: string }) {
   const server = findServer(props.serverId);
@@ -17,12 +22,30 @@ export function Series(props: { serverId: string; seriesId: string }) {
     [client, props.seriesId],
     linkRevision,
   );
+  // A correction belongs to one series on one server; the view is reused across both.
+  const workKey = JSON.stringify([props.serverId, props.seriesId]);
+  const [edited, setEdited] = useState<{ key: string; meta: WorkMeta }>();
+  const shown = (edited?.key === workKey ? edited.meta : undefined) ?? state.data?.meta;
   return (
     <main class="page list-page">
       <header class="bar">
         <a href={listHref()}>← 戻る</a>
-        <h1>{state.data?.title ?? ""}</h1>
+        <h1>{shown?.title ?? state.data?.title ?? ""}</h1>
       </header>
+      {state.data && (
+        <p>
+          <Byline meta={shown} />{" "}
+          {client instanceof HttpClient && (
+            <MetaEditor
+              key={workKey}
+              client={client}
+              workId={props.seriesId}
+              meta={shown}
+              onChange={(m) => setEdited({ key: workKey, meta: m })}
+            />
+          )}
+        </p>
+      )}
       {state.loading && !state.data && <p class="muted">読み込み中…</p>}
       {state.error !== undefined && <ErrorNote error={state.error} />}
       {server && state.data && (

@@ -12,8 +12,30 @@ import (
 	"os"
 	"path/filepath"
 
-	_ "modernc.org/sqlite" // cgo-free SQLite driver
+	"database/sql/driver"
+	"path"
+	"strings"
+
+	"modernc.org/sqlite" // cgo-free SQLite driver
 )
+
+// public_name(title) is the last component of a series folder, the only part
+// of a path that viewers may see (like linked works). The root stays "/".
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("public_name", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		s, _ := args[0].(string)
+		return PublicName(s), nil
+	})
+}
+
+// PublicName returns the last component of a slash-separated path.
+func PublicName(p string) string {
+	p = strings.Trim(strings.ReplaceAll(p, "\\", "/"), "/")
+	if p == "" {
+		return "/"
+	}
+	return path.Base(p)
+}
 
 // RootLibrary is the read-only library folder.
 const RootLibrary = "library"
@@ -102,11 +124,15 @@ func Open(path string) (*sql.DB, error) {
 	// SQLite allows one writer; a single connection avoids SQLITE_BUSY between our own
 	// goroutines and is plenty for a single-user viewer.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + segmentSchema + groupSchema + playbackSchema + linkSchema + listIndexes); err != nil {
+	if _, err := db.Exec(schema + segmentSchema + groupSchema + playbackSchema + linkSchema + metaSchema + listIndexes); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
 	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	if err := migrateMeta(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}

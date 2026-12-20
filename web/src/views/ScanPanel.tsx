@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { HttpClient } from "../api/http";
 import { type ApiClient, ApiError, type Mount, type ScanStatus } from "../api/types";
 import { secureConnection } from "../connection";
 import { type AdminFocus, href } from "../router";
+import { ComicInfoPanel } from "./ComicInfoPanel";
 import { ErrorNote, useAsync } from "./common";
 import { ViewerNote } from "./Empty";
 import { Upload } from "./Upload";
@@ -137,6 +139,7 @@ export function ScanPanel(props: {
           focus={props.focus}
         />
       )}
+      {status.admin && client instanceof HttpClient && <ComicInfoPanel client={client} />}
     </div>
   );
 }
