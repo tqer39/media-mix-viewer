@@ -1,8 +1,10 @@
 import { render } from "preact";
-import { useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
-import { type Route, useRoute } from "./router";
-import { contentKey, findServer, serversChanged } from "./servers";
+import { href, type Route, useRoute } from "./router";
+import { ActiveScreen } from "./screen";
+import { contentKey, findServer, loadServers, serversChanged } from "./servers";
+import { leaveSettings, openSettings, useShortcut } from "./shortcuts";
 import { Dock } from "./views/Dock";
 import "./style.css";
 import { applyLayout } from "./layout";
@@ -11,12 +13,13 @@ import { Home } from "./views/Home";
 import { Reader } from "./views/Reader";
 import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
+import { ShortcutHelp } from "./views/ShortcutHelp";
 import { SpreadCheck } from "./views/SpreadCheck";
 
 function App({ route, page }: { route: Route; page: { current: number | undefined } }) {
   switch (route.name) {
     case "settings":
-      return <Settings />;
+      return null;
     case "series":
       return <Series serverId={route.serverId} seriesId={route.seriesId} />;
     case "book":
@@ -26,7 +29,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
     case "reader":
       return (
         <Reader
-          key={JSON.stringify([route.serverId, route.bookId])}
+          key={JSON.stringify([route.serverId, route.bookId, route.page ?? null])}
           serverId={route.serverId}
           bookId={route.bookId}
           startAt={page.current}
@@ -40,23 +43,51 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
 
 function RoutedViews() {
   const route = useRoute();
+  const settings = route.name === "settings";
+  // Settings is shown over the reader it was opened from, which stays mounted but hidden
+  // and inert (screen.ts). Coming back (Esc, Back) shows that same reader again, so its
+  // page and state need no restoring. Other screens are left as usual and open again from
+  // their URL (lists keep their scroll position, listing.ts). Any other route replaces it.
+  const content = useRef<Route | undefined>(undefined);
+  if (!settings && (!content.current || href(content.current) !== href(route)))
+    content.current = route;
+  if (settings && content.current?.name !== "reader") content.current = undefined;
+  const shown = content.current;
   const page = useMemo(
-    () => ({ current: route.name === "reader" ? route.page : undefined }),
-    [route],
+    () => ({ current: shown?.name === "reader" ? shown.page : undefined }),
+    [shown],
   );
   const [revision, setRevision] = useState(0);
+  useShortcut("settings", () => {
+    if (route.name !== "settings") openSettings();
+  });
+  useShortcut("back", leaveSettings, { enabled: route.name === "settings" });
   useLayoutEffect(() => {
-    // Settings refreshes its individual forms. Home shows all servers.
-    if (route.name === "settings") return;
-    let active = "serverId" in route ? findServer(route.serverId) : undefined;
+    if (!shown) return;
+    if (settings) {
+      // An endpoint added, changed or removed in settings drops the hidden reader (it
+      // saves only to its own endpoint, and only an unsaved page). Esc then goes home:
+      // the same book ID on another server need not be the same book.
+      const before = JSON.stringify(loadServers());
+      const drop = () => {
+        if (JSON.stringify(loadServers()) === before) return;
+        content.current = undefined;
+        history.replaceState(null, "");
+        setRevision((n) => n + 1);
+      };
+      addEventListener(serversChanged, drop);
+      return () => removeEventListener(serversChanged, drop);
+    }
+    // Home shows all servers. Other screens follow their endpoint.
+    let active = "serverId" in shown ? findServer(shown.serverId) : undefined;
     const refresh = () => {
-      if ("serverId" in route) {
-        const next = findServer(route.serverId);
+      if ("serverId" in shown) {
+        const next = findServer(shown.serverId);
         if (active?.baseUrl === next?.baseUrl && active?.token === next?.token) return;
         // Keep the live page for credential changes, never across endpoints.
-        if (route.name === "reader") {
-          const previousKey = active && contentKey(active, route.bookId);
-          if (!previousKey || !next || previousKey !== contentKey(next, route.bookId))
+        if (shown.name === "reader") {
+          const previousKey = active && contentKey(active, shown.bookId);
+          if (!previousKey || !next || previousKey !== contentKey(next, shown.bookId))
             page.current = undefined;
         }
         active = next;
@@ -65,8 +96,19 @@ function RoutedViews() {
     };
     addEventListener(serversChanged, refresh);
     return () => removeEventListener(serversChanged, refresh);
-  }, [route, page]);
-  return <App key={revision} route={route} page={page} />;
+  }, [shown, page, settings]);
+  return (
+    <>
+      {shown && (
+        <div style={{ display: settings ? "none" : "contents" }}>
+          <ActiveScreen.Provider value={!settings}>
+            <App key={revision} route={shown} page={page} />
+          </ActiveScreen.Provider>
+        </div>
+      )}
+      {settings && <Settings />}
+    </>
+  );
 }
 applyLayout();
 const root = document.getElementById("app");
@@ -75,6 +117,7 @@ if (root)
     <>
       <RoutedViews />
       <Dock />
+      <ShortcutHelp />
     </>,
     root,
   );

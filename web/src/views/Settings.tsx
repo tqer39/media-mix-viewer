@@ -12,8 +12,10 @@ import {
   serverState,
   serversChanged,
 } from "../servers";
+import { CHARACTER_KEYS, characterKeys, openShortcutHelp } from "../shortcuts";
 import { readPreference, writePreference } from "./playback";
 import { ScanPanel } from "./ScanPanel";
+import { ShortcutSummary } from "./ShortcutHelp";
 
 function tokenValue(raw: string) {
   return raw
@@ -187,6 +189,9 @@ export function Settings() {
       <header class="bar">
         <a href={href({ name: "home" })}>← 戻る</a>
         <h1>接続先</h1>
+        <button type="button" onClick={openShortcutHelp}>
+          ？ 操作ガイド
+        </button>
       </header>
       <label>
         <input
@@ -196,6 +201,15 @@ export function Settings() {
           onChange={(e) => writePreference("continue", e.currentTarget.checked)}
         />{" "}
         リーダーを閉じても再生を続ける
+      </label>
+      <label>
+        <input
+          style={{ width: "auto" }}
+          type="checkbox"
+          defaultChecked={characterKeys()}
+          onChange={(e) => writePreference(CHARACTER_KEYS, e.currentTarget.checked)}
+        />{" "}
+        1文字のショートカット（K で再生／一時停止）を使う
       </label>
       <p class="muted">
         トークンはこの端末にだけ保存されます。サーバーごとに別のトークンを設定できます。
@@ -283,6 +297,7 @@ export function Settings() {
           接続先を追加
         </button>
       )}
+      <ShortcutSummary />
     </main>
   );
 }

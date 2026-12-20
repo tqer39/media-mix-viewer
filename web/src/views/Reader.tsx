@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ApiClient, BookDetail } from "../api/types";
 import { pageCache } from "../images";
-import { type Action, keyAction, swipeAction, tapAction } from "../input";
+import { type Action, swipeAction, tapAction } from "../input";
 import { listHref } from "../listing";
 import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
 import { href } from "../router";
+import { useActiveScreen } from "../screen";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
 import { clientFor, type Endpoint, findServer } from "../servers";
+import { openShortcutHelp, useShortcut } from "../shortcuts";
 import { buildSpreads, neighbourPages, spreadIndexOf } from "../spread";
 import { ErrorNote, useAsync } from "./common";
 
@@ -15,7 +17,12 @@ function useLandscape(): boolean {
   useEffect(() => {
     const reader = document.querySelector(".reader");
     if (!reader) return;
-    const measure = () => setMatch(reader.clientWidth > reader.clientHeight);
+    const measure = () => {
+      // Hidden under settings the reader measures 0 × 0. Keep the layout, so the spread
+      // and the "finished" state of the last page do not change while nobody sees it.
+      if (!reader.clientWidth || !reader.clientHeight) return;
+      setMatch(reader.clientWidth > reader.clientHeight);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(reader);
@@ -83,31 +90,50 @@ function ReaderBody(props: {
   const nextSeg = nextSegment(book.segments, current[current.length - 1] ?? 0);
   const prevSeg = previousSegment(book.segments, current[0] ?? 0);
 
+  // Hidden under settings the reader is inert: nothing is preloaded or saved.
+  const active = useActiveScreen();
+
   // Preload the neighbouring spreads.
   useEffect(() => {
+    if (!active) return;
     for (const i of neighbourPages(spreads, at)) {
       pageCache.prefetch(client, serverId, book.id, "page", i);
     }
-  }, [client, serverId, book.id, spreads, at]);
+  }, [active, client, serverId, book.id, spreads, at]);
 
-  // Save the position on every page turn (debounced), and once more when leaving.
+  // Save the position on every page turn (debounced), and once more when leaving, as on
+  // main. Hidden under settings no save starts: opening settings counts as leaving (one
+  // save, as when the reader closes), and showing the reader again saves nothing.
   const latest = useRef({ page, last });
   latest.current = { page: current[0] ?? 0, last };
+  const shown = useRef(active);
+  shown.current = active;
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    const t = setTimeout(() => {
+    if (!shown.current) return;
+    pending.current = setTimeout(() => {
       void saveProgress(client, server, book.id, current[0] ?? 0, last);
     }, 300);
-    return () => clearTimeout(t);
+    return () => clearTimeout(pending.current);
   }, [client, server, book.id, current[0], last]);
+  const flush = useRef(() => {});
+  flush.current = () => {
+    const { page: p, last: l } = latest.current;
+    void saveProgress(client, server, book.id, p, l, { keepalive: true });
+  };
   useEffect(() => {
-    const flush = () => {
-      const { page: p, last: l } = latest.current;
-      void saveProgress(client, server, book.id, p, l, { keepalive: true });
+    if (active) return;
+    clearTimeout(pending.current);
+    flush.current();
+  }, [active]);
+  useEffect(() => {
+    const leave = () => {
+      if (shown.current) flush.current();
     };
-    addEventListener("pagehide", flush);
+    addEventListener("pagehide", leave);
     return () => {
-      removeEventListener("pagehide", flush);
-      flush();
+      removeEventListener("pagehide", leave);
+      leave();
     };
   }, [client, server, book.id]);
 
@@ -120,22 +146,16 @@ function ReaderBody(props: {
     [spreads, at, last, page],
   );
 
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && e.target.closest(".dock")) return;
-      if (e.key === "Escape") {
-        setMenu((m) => !m);
-        return;
-      }
-      const a = keyAction(e.key);
-      if (a) {
-        e.preventDefault();
-        act(a);
-      }
-    };
-    addEventListener("keydown", on);
-    return () => removeEventListener("keydown", on);
-  }, [act]);
+  // Keys aimed at the playback dock stay there.
+  const inDock = (e: KeyboardEvent) => e.target instanceof Element && !!e.target.closest(".dock");
+  const key = (a: Action) => (e: KeyboardEvent) => {
+    if (inDock(e)) return false;
+    act(a);
+  };
+  useShortcut("next", key("next"));
+  useShortcut("prev", key("prev"));
+  useShortcut("menu", key("menu"));
+  useShortcut("back", () => setMenu(false), { enabled: menu, priority: 10 });
 
   const touch = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
@@ -196,6 +216,14 @@ function ReaderBody(props: {
           <span>
             {current.map((i) => i + 1).join("-")} / {book.pageCount}
           </span>
+          <button
+            type="button"
+            onClick={openShortcutHelp}
+            aria-label="操作ガイド"
+            title="操作ガイド"
+          >
+            ？
+          </button>
           {landscape && (
             <button type="button" onClick={toggleShift} aria-pressed={shift}>
               ずらし {shift ? "オン" : "オフ"}
@@ -258,7 +286,11 @@ export function Reader(props: {
   startAt?: number;
   currentPage: { current: number | undefined };
 }) {
-  const server = findServer(props.serverId);
+  // One object for the life of the reader (it is remounted when the endpoint changes), so
+  // re-rendering it, for example under settings, does not trigger another save.
+  const server = useMemo(() => findServer(props.serverId), [props.serverId]);
+  // The start page as of opening; currentPage changes with every page turn.
+  const [startAt] = useState(props.startAt);
   const client = server ? clientFor(server) : null;
   const state = useAsync(
     () =>
@@ -273,14 +305,19 @@ export function Reader(props: {
       </main>
     );
   }
-  if (!state.data || !client || !server) return <div class="reader" />;
+  // A reader hidden under settings before its book was ever on screen waits: no page
+  // images, no saves, nothing marked as read until it is seen.
+  const active = useActiveScreen();
+  const seen = useRef(false);
+  if (active && state.data) seen.current = true;
+  if (!state.data || !client || !server || !seen.current) return <div class="reader" />;
   return (
     <ReaderBody
-      key={`${props.bookId}/${props.startAt ?? ""}`}
+      key={`${props.bookId}/${startAt ?? ""}`}
       server={server}
       client={client}
       book={state.data}
-      startAt={props.startAt}
+      startAt={startAt}
       currentPage={props.currentPage}
     />
   );
