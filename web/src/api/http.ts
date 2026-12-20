@@ -199,6 +199,29 @@ export class HttpClient implements ApiClient {
       await this.request("/api/v1/people", {}, {}, `?${new URLSearchParams({ role })}`)
     ).json();
   }
+  async suggestions(
+    workId: string,
+    segmentId: string,
+  ): Promise<components["schemas"]["Suggestions"]> {
+    const res = await this.request(
+      "/api/v1/admin/works/{workId}/suggestions",
+      { workId },
+      {},
+      segmentId ? `?segmentId=${encodeURIComponent(segmentId)}` : "",
+    );
+    return res.json();
+  }
+  async decideSuggestions(workId: string, decision: components["schemas"]["SuggestionDecision"]) {
+    await this.request(
+      "/api/v1/admin/works/{workId}/suggestions",
+      { workId },
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(decision),
+      },
+    );
+  }
   workMemberships(workId: string) {
     return this.json<components["schemas"]["Membership"][]>("/api/v1/works/{workId}/groups", {
       workId,

@@ -172,6 +172,51 @@ paths:
             video/mp4: { schema: { type: string, format: binary } }
             video/webm: { schema: { type: string, format: binary } }
         default: { description: Request failed }
+  /api/v1/admin/works/{workId}/suggestions:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: listSuggestions
+      summary: Suggested tags for a book, a segment or an audio or video work (administrator only)
+      description: |
+        Computed from what the library knows when asked (tags of works by the same author,
+        circle or series, tags that go together, tag names and aliases in the title, the
+        originals of attached characters) together with stored suggestions of any source
+        (file name rules today; classifiers and agents later). Attached and hidden tags
+        are left out; the strongest come first. Names no tag has yet are marked new.
+      parameters:
+        - name: segmentId
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Open, accepted and hidden candidates
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Suggestions" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: decideSuggestions
+      summary: Accept, undo, hide or show suggested tags (administrator only)
+      description: |
+        accept adds the tags (kept like manual tags, marked as suggested); a new term is
+        created as a tag, or with into added to that tag and kept as its alias when the
+        kinds match. undo takes an accepted tag off again. hide stops offering a candidate
+        for this work or segment whatever its source; show offers it again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SuggestionDecision" }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/tag-kinds:
     get:
       operationId: listTagKinds
@@ -1372,6 +1417,61 @@ components:
         tagKind:
           type: string
           description: Changes a tag's kind; its character and original links are dropped
+    SuggestionReason:
+      type: object
+      additionalProperties: false
+      required: [source, text, weight]
+      properties:
+        source:
+          type: string
+          description: people, series, cooccurrence, title, character, or a stored source such as filename
+        text: { type: string }
+        weight: { type: number }
+    Suggestion:
+      type: object
+      additionalProperties: false
+      required: [key, name, tagKind, new, strength, reasons]
+      properties:
+        key:
+          type: string
+          description: '"g:<tag ID>" for an existing tag, "n:<kind>/<name>" for a new term'
+        groupId: { type: string }
+        name: { type: string }
+        tagKind: { type: string }
+        new: { type: boolean, description: No tag has this name or alias yet }
+        strength: { type: number, minimum: 0, maximum: 1 }
+        reasons: { type: array, items: { $ref: "#/components/schemas/SuggestionReason" } }
+    Suggestions:
+      type: object
+      additionalProperties: false
+      required: [open, accepted, hidden]
+      properties:
+        open: { type: array, items: { $ref: "#/components/schemas/Suggestion" } }
+        accepted:
+          type: array
+          description: Accepted candidates whose tag is still on the work (undo is possible)
+          items: { $ref: "#/components/schemas/Suggestion" }
+        hidden: { type: array, items: { $ref: "#/components/schemas/Suggestion" } }
+    SuggestionDecision:
+      type: object
+      additionalProperties: false
+      required: [action, items]
+      properties:
+        action: { type: string, enum: [accept, undo, hide, show] }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [key]
+            properties:
+              key: { type: string }
+              segmentId: { type: string }
+              name: { type: string, description: The new term (keys starting with n:) }
+              tagKind: { type: string }
+              into: { type: string, description: Existing tag that takes a new term }
     TagKind:
       type: object
       additionalProperties: false
@@ -1410,6 +1510,9 @@ components:
         auto:
           type: boolean
           description: Attached by automatic metadata. Removing it by hand keeps it off on later rescans.
+        suggested:
+          type: boolean
+          description: Added from a suggestion; kept like a manual tag.
     MemberEdit:
       description: |
         Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down.
