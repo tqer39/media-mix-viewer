@@ -292,6 +292,35 @@ it("cancels a delayed track change on pause", async () => {
   await tick();
   expect(root.querySelector(".trackName")?.textContent).toBe("1.mp4");
 });
+it("reopens a conflicted work on the authoritative track before saving again", async () => {
+  await begin();
+  const el = video();
+  Object.defineProperty(el, "readyState", { value: 2 });
+  Object.defineProperty(el, "duration", { value: 120 });
+  const remote = { trackId: "two", seconds: 99, revision: `${"a".repeat(32)}:000000000001` };
+  fetchMock.mockResolvedValueOnce(reply(remote));
+  el.currentTime = 17;
+  el.dispatchEvent(new Event("seeked"));
+  await tick();
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("続きから再生");
+  button("再生リスト").click();
+  await tick();
+  fetchMock.mockResolvedValueOnce(reply(remote));
+  requests.length = 0;
+  button("続きから再生").click();
+  await tick();
+  el.dispatchEvent(new Event("loadedmetadata"));
+  expect(el.currentTime).toBe(99);
+  expect(requests.some((r) => r.method === "PUT")).toBe(false);
+  el.currentTime = 101;
+  el.dispatchEvent(new Event("seeked"));
+  await tick();
+  expect(JSON.parse(String(requests.at(-1)?.body))).toMatchObject({
+    trackId: "two",
+    seconds: 101,
+    base: remote.revision,
+  });
+});
 it("continues the live track without fetching an older position", async () => {
   await begin();
   video().currentTime = 37;

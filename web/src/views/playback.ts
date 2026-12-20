@@ -11,6 +11,10 @@ export type Item = { server: ServerConfig; work: Work; track: Track };
 // Keep one in-flight PUT per work. A later seek supersedes all pending values.
 export class PositionWriter {
   private pending = new Map<string, Update>();
+  private conflicts = new Set<string>();
+  hasConflict(id: string) {
+    return this.conflicts.has(id);
+  }
   private latestResume = new Map<string, symbol>();
   private sessions = new Map<string, { base: string; writer: string; sequence: number }>();
   constructor(
@@ -76,10 +80,12 @@ export class PositionWriter {
     const writer = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
       n.toString(16).padStart(2, "0"),
     ).join("");
+    this.conflicts.delete(id);
     this.sessions.set(id, { base: stored.revision, writer, sequence: 0 });
     return { trackId: stored.trackId, seconds: stored.seconds };
   }
   async save(id: string, value: Position) {
+    if (this.hasConflict(id)) throw Error("Playback position changed elsewhere");
     const session = this.sessions.get(id);
     if (!session) throw Error("Position not loaded");
     const revision = `${session.writer}:${String(++session.sequence).padStart(12, "0")}`;
@@ -92,7 +98,10 @@ export class PositionWriter {
         if (!next) return;
         try {
           const stored = await this.send(id, next);
-          if (stored.revision !== next.revision) throw Error("Playback position changed elsewhere");
+          if (stored.revision !== next.revision) {
+            this.conflicts.add(id);
+            throw Error("Playback position changed elsewhere");
+          }
         } catch (err) {
           if (this.pending.get(id) === next && !this.signal.aborted) throw err;
         }

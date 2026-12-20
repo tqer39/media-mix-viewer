@@ -180,14 +180,21 @@ export function Dock() {
   }, [panel, server?.id, server?.baseUrl, server?.token]);
   function save() {
     const el = player.current;
-    if (!item || !el?.readyState || el.error) return;
+    if (!item || !el?.readyState || !el.hasAttribute("src") || el.error) return;
     lastSave.current = Date.now();
-    connection(item.server)
-      ?.writer.save(item.work.id, {
+    const writer = connection(item.server)?.writer;
+    writer
+      ?.save(item.work.id, {
         trackId: item.track.id,
         seconds: el.currentTime,
       })
-      .catch(() => fail("再生位置を保存できません"));
+      .catch(() =>
+        fail(
+          writer.hasConflict(item.work.id)
+            ? "別の端末で再生位置が更新されました。再生リストで「続きから再生」を選んでください。"
+            : "再生位置を保存できません",
+        ),
+      );
   }
   useEffect(() => {
     const flush = () => {
@@ -233,11 +240,18 @@ export function Dock() {
     if (!entry) return;
     const signal = entry.controller.signal;
     if (item && same(s, item.server) && item.work.id === w.id && player.current) {
-      if (selectedTrack) return start({ server: s, work: w, track: selectedTrack });
-      sequence.current++;
-      open(null);
-      if (player.current.paused) toggle();
-      return;
+      if (!entry.writer.hasConflict(w.id)) {
+        if (selectedTrack) return start({ server: s, work: w, track: selectedTrack });
+        sequence.current++;
+        open(null);
+        if (player.current.paused) toggle();
+        return;
+      }
+      // Detach the stale media before a fresh base can authorize any saves.
+      player.current.removeAttribute("src");
+      player.current.load();
+      current(undefined);
+      playState(false);
     }
     const request = ++sequence.current;
     try {
