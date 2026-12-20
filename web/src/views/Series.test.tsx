@@ -1,0 +1,107 @@
+import { render } from "preact";
+import { afterEach, expect, it, vi } from "vitest";
+import { openList } from "../listing";
+import { DEFAULT_SERVER, saveServers } from "../servers";
+import { Book } from "./Book";
+import { Home } from "./Home";
+import { Series } from "./Series";
+
+const root = document.createElement("div");
+afterEach(() => {
+  render(null, root);
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  dispatchEvent(new StorageEvent("storage", { key: null }));
+});
+const book = (id: string, progress: unknown) => ({
+  id,
+  title: `Vol ${id}`,
+  seriesId: "s",
+  seriesTitle: "Series",
+  pageCount: 10,
+  progress,
+});
+const done = { page: 9, completed: true, updatedAt: "2026-01-01T00:00:00Z" };
+const reading = { page: 3, completed: false, updatedAt: "2026-01-02T00:00:00Z" };
+function serve(body: (url: string) => unknown) {
+  saveServers([DEFAULT_SERVER]);
+  vi.stubGlobal("fetch", async (url: string) => {
+    // Panels around the tested part only need valid empty answers.
+    if (url.endsWith("/links")) return Response.json({ works: [], admin: false });
+    if (url.endsWith("/scan")) return Response.json({ running: false, admin: false });
+    if (url.endsWith("/groups")) return Response.json([]);
+    return Response.json(body(url));
+  });
+}
+const texts = (selector: string) =>
+  Array.from(root.querySelectorAll(selector)).map((el) => el.textContent?.trim());
+
+it("offers the book to continue and marks each volume", async () => {
+  serve(() => ({
+    id: "s",
+    title: "Series",
+    books: [book("1", done), book("2", reading), book("3", null)],
+  }));
+  openList({ name: "manga", params: { size: "24", "page.self": "2", "group.self": "g" } });
+  render(<Series serverId="self" seriesId="s" />, root);
+  await vi.waitFor(() => expect(root.querySelector(".read-actions a")).toBeTruthy());
+  const next = root.querySelector(".read-actions a");
+  expect(next?.textContent).toBe("「Vol 2」の続きから読む（4 ページ）");
+  expect(next?.getAttribute("href")).toBe("#/s/self/read/2");
+  expect(texts(".state")).toEqual(["読了", "読書中", "未読"]);
+  // 漫画 leads back to the list as last seen: its page, size and filter.
+  expect(root.querySelector(".crumbs a")?.getAttribute("href")).toBe(
+    "#/manga?size=24&page.self=2&group.self=g",
+  );
+});
+
+it("offers to read again when every volume is finished", async () => {
+  serve(() => ({ id: "s", title: "Series", books: [book("1", done)] }));
+  render(<Series serverId="self" seriesId="s" />, root);
+  await vi.waitFor(() => expect(root.textContent).toContain("すべて読み終えました"));
+  expect(root.querySelector(".read-actions a")?.getAttribute("href")).toBe(
+    "#/s/self/read/1?page=0",
+  );
+});
+
+it("puts both reading buttons at the top of a book in progress", async () => {
+  serve(() => ({ ...book("2", reading), pages: [], segments: [] }));
+  render(<Book serverId="self" bookId="2" />, root);
+  await vi.waitFor(() => expect(root.querySelector(".read-actions")).toBeTruthy());
+  expect(texts(".read-actions a")).toEqual(["続きから読む（4 ページ）", "最初から読む"]);
+  expect(texts(".crumbs a")).toEqual(["漫画", "Series"]);
+});
+
+it("shows what to continue as a card with its page and a button", async () => {
+  serve((url) =>
+    url.includes("/continue") ? [{ book: book("2", reading), progress: reading }] : [],
+  );
+  render(<Home />, root);
+  await vi.waitFor(() => expect(root.querySelector(".resume")).toBeTruthy());
+  expect(root.querySelector(".resume")?.textContent).toContain("4 / 10 ページ");
+  expect(root.querySelector(".resume .button")?.getAttribute("href")).toBe("#/s/self/read/2");
+});
+
+it("shows a saved page past the end as the last page, as the reader opens it", async () => {
+  const beyond = { page: 11, completed: false, updatedAt: "2026-01-03T00:00:00Z" };
+  const short = (id: string) => ({ ...book(id, beyond), pageCount: 5 });
+  serve((url) =>
+    url.includes("/continue")
+      ? [{ book: short("1"), progress: beyond }]
+      : url.includes("/series/")
+        ? { id: "s", title: "Series", books: [short("1")] }
+        : { ...short("1"), pages: [], segments: [] },
+  );
+  render(<Series serverId="self" seriesId="s" />, root);
+  await vi.waitFor(() => expect(root.querySelector(".read-actions a")).toBeTruthy());
+  expect(root.querySelector(".read-actions a")?.textContent).toContain("（5 ページ）");
+  expect(root.querySelector(".card-sub")?.textContent).toContain("5/5");
+  render(null, root);
+  render(<Book serverId="self" bookId="1" />, root);
+  await vi.waitFor(() => expect(root.querySelector(".read-actions a")).toBeTruthy());
+  expect(root.querySelector(".read-actions a")?.textContent).toBe("続きから読む（5 ページ）");
+  render(null, root);
+  render(<Home />, root);
+  await vi.waitFor(() => expect(root.querySelector(".resume")).toBeTruthy());
+  expect(root.querySelector(".resume")?.textContent).toContain("5 / 5 ページ");
+});

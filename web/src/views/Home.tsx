@@ -12,7 +12,7 @@ import {
   withList,
   withPageSize,
 } from "../listing";
-import { localProgress, newestProgress } from "../progress";
+import { localProgress, newestProgress, startPage } from "../progress";
 import { href, parseRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { Connect } from "./Connect";
@@ -263,28 +263,48 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
       {cont.data && cont.data.length > 0 && (
         <section>
           <h2>続きから読む</h2>
-          <ul class="row">
-            {cont.data.map(({ server, item }) => (
-              <li key={`${server.id}/${item.book.id}`}>
-                <a
-                  href={href({ name: "reader", serverId: server.id, bookId: item.book.id })}
-                  class="card"
-                >
-                  <Thumb
-                    client={clientFor(server)}
-                    serverId={server.id}
-                    bookId={item.book.id}
-                    alt=""
-                  />
-                  <span class="card-title">{item.book.seriesTitle}</span>
-                  <span class="card-sub">
-                    {item.book.title}
-                    {item.book.linked && <LinkMark />} · {item.progress.page + 1}/
-                    {item.book.pageCount}
-                  </span>
-                </a>
-              </li>
-            ))}
+          <ul class="resume-list">
+            {cont.data.map(({ server, item }) => {
+              const read = href({ name: "reader", serverId: server.id, bookId: item.book.id });
+              // The page the reader will open at (a saved page past the end is clamped).
+              const at = startPage(item.progress, item.book.pageCount) + 1;
+              return (
+                <li key={`${server.id}/${item.book.id}`} class="resume">
+                  <div class="resume-cover">
+                    <Thumb
+                      client={clientFor(server)}
+                      serverId={server.id}
+                      bookId={item.book.id}
+                      alt=""
+                    />
+                  </div>
+                  <div class="resume-body">
+                    <a
+                      class="resume-title"
+                      href={href({ name: "book", serverId: server.id, bookId: item.book.id })}
+                    >
+                      {item.book.seriesTitle}
+                    </a>
+                    <span class="card-sub">
+                      {item.book.title}
+                      {item.book.linked && <LinkMark />}
+                      {servers.length > 1 && ` · ${server.name}`}
+                    </span>
+                    <progress
+                      max={Math.max(1, item.book.pageCount)}
+                      value={at}
+                      aria-label={`${item.book.pageCount} ページ中 ${at} ページ`}
+                    />
+                    <span class="card-sub">
+                      {at} / {item.book.pageCount} ページ
+                    </span>
+                    <a class="button primary" href={read}>
+                      続きから読む
+                    </a>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

@@ -549,16 +549,13 @@ export function Dock() {
       <div class="controls">
         <button
           type="button"
+          class="pick"
           onClick={() => open(panel ? null : "library")}
-          aria-label="再生物を選ぶ"
+          aria-label="音声・動画を選ぶ"
+          title="音声・動画を選ぶ"
         >
-          ＋
+          ＋ {item ? "選ぶ" : "音声・動画を選ぶ"}
         </button>
-        {!item && (
-          <button type="button" onClick={() => open("library")}>
-            音声・動画
-          </button>
-        )}
         {item && (
           <>
             <button type="button" aria-label="前へ" onClick={() => move(-1)}>
@@ -678,7 +675,7 @@ export function Dock() {
               onClick={() => (panel ? open(null) : tracks())}
               aria-label="再生リスト"
             >
-              ☷
+              <span aria-hidden="true">☷</span> 再生リスト
             </button>
           </>
         )}
@@ -702,7 +699,7 @@ export function Dock() {
             </button>
             {panel === "tracks" ? (
               <button type="button" onClick={() => open("library")}>
-                ← 音声・動画
+                ← 音声・動画の一覧
               </button>
             ) : (
               <select
@@ -785,6 +782,7 @@ export function Dock() {
                 >
                   続きから再生
                 </button>
+                <h3>トラック一覧（{selected.work.tracks.length} 件）</h3>
                 {selected.work.tracks.map((t) => (
                   <button
                     class="entry"

@@ -43,7 +43,7 @@ function video() {
   return root.querySelector("video") as HTMLVideoElement;
 }
 async function begin() {
-  button("再生物を選ぶ").click();
+  button("音声・動画を選ぶ").click();
   await vi.waitFor(() => expect(root.textContent).toContain("Mix"));
   button("再生").click();
   await tick();
@@ -486,7 +486,7 @@ it("keeps a page-specific reader route when playing its partner", async () => {
 
 it("names the linked-work marker in the catalog", async () => {
   fetchMock.mockResolvedValueOnce(reply([{ ...work, linked: true }]));
-  button("再生物を選ぶ").click();
+  button("音声・動画を選ぶ").click();
   await vi.waitFor(() =>
     expect(root.querySelector('.entry [role="img"]')?.getAttribute("aria-label")).toBe(
       "紐付いた作品あり",
@@ -508,7 +508,7 @@ it("names each unlink action and the picker dialog", async () => {
     configurable: true,
   });
   try {
-    button("再生物を選ぶ").click();
+    button("音声・動画を選ぶ").click();
     await vi.waitFor(() => expect(root.textContent).toContain("Mix"));
     button("動画 · Mix · 2 件").click();
     await vi.waitFor(() => expect(root.textContent).toContain("＋ 紐付ける"));
@@ -532,7 +532,7 @@ it("distinguishes same-title playback works in the full picker", async () => {
       ...["aaaaaa1", "aaaaaa2"].map((id) => ({ ...work, id, tracks: work.tracks.slice(1) })),
     ]),
   );
-  button("再生物を選ぶ").click();
+  button("音声・動画を選ぶ").click();
   await vi.waitFor(() => expect(root.querySelectorAll(".entry")).toHaveLength(3));
   const names = Array.from(
     root.querySelectorAll(".entry button:first-child"),
@@ -577,7 +577,7 @@ it("preserves the catalog and playback error on link refresh but resets on serve
   document.body.append(root);
   try {
     saveServers([DEFAULT_SERVER, { ...DEFAULT_SERVER, id: "other", baseUrl: "/other" }]);
-    button("再生物を選ぶ").click();
+    button("音声・動画を選ぶ").click();
     await vi.waitFor(() => expect(root.querySelector(".entry")).toBeTruthy());
     fetchMock.mockResolvedValueOnce(reply({ ...work, tracks: [] }));
     dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
@@ -633,7 +633,7 @@ it("moves focus into the list opened from the menu", async () => {
 it("tells an empty catalog apart from loading and failure", async () => {
   fetchMock.mockImplementationOnce(async () => reply([]));
   render(<Dock />, root);
-  button("再生物を選ぶ").click();
+  button("音声・動画を選ぶ").click();
   await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
   expect(root.querySelector(".catalog a")?.getAttribute("href")).toBe("#/admin");
   expect(root.querySelector('[role="alert"]')).toBeNull();
@@ -642,7 +642,7 @@ it("tells an empty catalog apart from loading and failure", async () => {
   fetchMock.mockImplementationOnce(async () => new Response(null, { status: 500 }));
   saveServers([{ ...DEFAULT_SERVER, baseUrl: "/changed" }]);
   await tick();
-  button("再生物を選ぶ").click();
+  button("音声・動画を選ぶ").click();
   await vi.waitFor(() => expect(root.textContent).toContain("再生物を取得できません"));
   expect(root.textContent).not.toContain("音声・動画がありません");
 });
@@ -658,14 +658,14 @@ it("shows loading, not an empty result, while a reopened list reloads", async ()
   });
   try {
     render(<Dock />, root);
-    button("再生物を選ぶ").click();
+    button("音声・動画を選ぶ").click();
     await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
     button("閉じる").click();
     await vi.waitFor(() => expect(root.querySelector(".catalog")).toBeNull());
     gate = new Promise((resolve) => {
       open = resolve;
     });
-    button("再生物を選ぶ").click();
+    button("音声・動画を選ぶ").click();
     await vi.waitFor(() => expect(root.textContent).toContain("読み込み中"));
     expect(root.textContent).not.toContain("音声・動画がありません");
     open();
@@ -674,4 +674,13 @@ it("shows loading, not an empty result, while a reopened list reloads", async ()
     open();
     if (original) fetchMock.mockImplementation(original);
   }
+});
+
+it("names the picker and the track list in words", async () => {
+  render(<Dock />, root);
+  expect(button("音声・動画を選ぶ").textContent).toBe("＋ 音声・動画を選ぶ");
+  await begin();
+  expect(button("音声・動画を選ぶ").textContent).toBe("＋ 選ぶ");
+  button("再生リスト").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("トラック一覧（2 件）"));
 });
