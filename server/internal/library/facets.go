@@ -133,9 +133,9 @@ func facetSource(field string) string {
  ) p JOIN visible_books b ON b.id=p.work_id WHERE b.root NOT IN (SELECT root FROM unavailable_roots)`
 	case "series":
 		return books + `SELECT a.work_id,COALESCE(NULLIF(NULLIF(COALESCE(NULLIF(sm.manual_title,''),NULLIF(sm.auto_title,''),public_name(s.title)),'/'),''),
- NULLIF(json_extract(a.info,'$.series'),''),f.name) AS name
+ CASE WHEN f.source='proposal' THEN f.name END,NULLIF(json_extract(a.info,'$.series'),''),f.name) AS name
  FROM available a JOIN visible_series s ON s.id=a.series_id LEFT JOIN work_meta sm ON sm.work_id=s.id
- LEFT JOIN tag_field_fallback f ON f.work_id=a.work_id AND f.role='series' AND f.source='comicinfo'`
+ LEFT JOIN tag_field_fallback f ON f.work_id=a.work_id AND f.role='series' AND f.source IN ('comicinfo','proposal')`
 	case "fanza":
 		return books + `SELECT work_id,number AS name FROM available JOIN work_fanza USING(work_id)`
 	default:

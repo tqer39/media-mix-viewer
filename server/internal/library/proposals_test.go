@@ -78,8 +78,15 @@ func TestProposalPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range []struct{ field, value string }{{"publisher", "Press"}, {"series", "Series"}, {"genre", "Drama"}, {"character", "Character"}, {"fanza", "d_000001"}} {
-		if err := decide(propose(f.field, f.value), ""); err != nil {
+		r := propose(f.field, f.value)
+		if values, err := s.Facets(ctx, f.field, f.value); err != nil || len(values) != 0 {
+			t.Fatal("pending value leaked into filters", f.field, values, err)
+		}
+		if err := decide(r, ""); err != nil {
 			t.Fatal(f.field, err)
+		}
+		if values, err := s.Facets(ctx, f.field, f.value); err != nil || len(values) != 1 || values[0].Books != 1 {
+			t.Fatal("accepted value missing from filters", f.field, values, err)
 		}
 	}
 	tx, err := s.DB.Begin()
