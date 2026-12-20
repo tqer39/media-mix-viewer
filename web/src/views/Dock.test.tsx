@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
-import { contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
+import { clientFor, contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
 import { dockRequests, OpenPair, preferred, remember } from "./pairs";
 import { readPreference, writePreference } from "./playback";
@@ -571,4 +571,49 @@ it("clears an unsupported work error when reusing live playback", async () => {
   fetchMock.mockResolvedValueOnce(reply(work));
   dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
   await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeNull());
+});
+
+it("preserves the catalog and playback error on link refresh but resets on server change", async () => {
+  document.body.append(root);
+  try {
+    saveServers([DEFAULT_SERVER, { ...DEFAULT_SERVER, id: "other", baseUrl: "/other" }]);
+    button("再生物を選ぶ").click();
+    await vi.waitFor(() => expect(root.querySelector(".entry")).toBeTruthy());
+    fetchMock.mockResolvedValueOnce(reply({ ...work, tracks: [] }));
+    dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+    const message = "再生できるファイルがありません";
+    await vi.waitFor(() => expect(root.textContent).toContain(message));
+    const catalog = root.querySelector(".catalog") as HTMLElement;
+    const focused = button("再生");
+    focused.focus();
+    catalog.scrollTop = 123;
+    delay = "/playback";
+    const calls = requests.length;
+    dockRequests.dispatchEvent(
+      new CustomEvent("linksChanged", { detail: clientFor(DEFAULT_SERVER) }),
+    );
+    await vi.waitFor(() => expect(requests.length).toBeGreaterThan(calls));
+    const retained = () => {
+      expect(root.querySelector(".entry")).toBeTruthy();
+      expect(document.activeElement).toBe(focused);
+      expect(catalog.scrollTop).toBe(123);
+      expect(root.textContent).toContain(message);
+    };
+    retained();
+    release();
+    await tick();
+    retained();
+    const select = root.querySelector(".catalog select") as HTMLSelectElement;
+    select.value = "other";
+    select.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(requests.length).toBeGreaterThan(calls + 1));
+    expect(root.querySelector(".entry")).toBeNull();
+    expect(root.textContent).not.toContain(message);
+    expect(document.activeElement).not.toBe(focused);
+    expect(root.querySelector(".catalog")?.scrollTop).toBe(0);
+    release();
+    await tick();
+  } finally {
+    root.remove();
+  }
 });

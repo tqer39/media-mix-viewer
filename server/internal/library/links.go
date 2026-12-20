@@ -15,10 +15,10 @@ CREATE TABLE IF NOT EXISTS work_links (
  a TEXT NOT NULL,b TEXT NOT NULL,CHECK(a<b),PRIMARY KEY(a,b)
 );
 CREATE INDEX IF NOT EXISTS links_reverse ON work_links(b,a);
-CREATE TRIGGER IF NOT EXISTS unlink_book AFTER DELETE ON books
-BEGIN DELETE FROM work_links WHERE a=OLD.id OR b=OLD.id; END;
-CREATE TRIGGER IF NOT EXISTS unlink_playback AFTER DELETE ON playback
-BEGIN DELETE FROM work_links WHERE a=OLD.id OR b=OLD.id; END;
+-- A successful scan can still miss individual works. Preserve links by
+-- ID like reading history and tags, including on databases from earlier builds.
+DROP TRIGGER IF EXISTS unlink_book;
+DROP TRIGGER IF EXISTS unlink_playback;
 CREATE TABLE IF NOT EXISTS media_kinds(root TEXT PRIMARY KEY,kind TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS unavailable_roots(root TEXT PRIMARY KEY);
 DROP VIEW IF EXISTS visible_links;

@@ -109,7 +109,7 @@ func TestLinkVisibility(t *testing.T) {
 	if err := refresh(); err != nil {
 		t.Fatal(err)
 	}
-	check(0)
+	check(1)
 }
 
 func TestReconnectedRootWithBrokenArchive(t *testing.T) {
@@ -322,5 +322,107 @@ func TestPlaybackPartialRecovery(t *testing.T) {
 	}
 	if all, err := s.Playback(ctx, ""); err != nil || len(all) != 2 {
 		t.Fatal("catalogue changed", err)
+	}
+}
+
+func TestRetainLinksAcrossScans(t *testing.T) {
+	for _, kind := range []string{"manga", "audio", "video"} {
+		t.Run(kind, func(t *testing.T) {
+			s, root := setup(t)
+			scan(t, s)
+			ctx := t.Context()
+			source := ID("book", RootLibrary, "series-a/vol 2.cbz")
+			from, to := "loose.cbz", "other.cbz"
+			target := ID("book", RootLibrary, from)
+			other := ID("book", RootLibrary, to)
+			refresh := func() { scan(t, s) }
+			if kind != "manga" {
+				root = t.TempDir()
+				from, to = "original", "other"
+				target, other = playbackID("fixture", from), playbackID("fixture", to)
+				ext := map[string]string{"audio": ".wav", "video": ".webm"}[kind]
+				for _, folder := range []string{from, "keep"} {
+					if err := os.Mkdir(filepath.Join(root, folder), 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(root, folder, "clip"+ext), nil, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				s.Extra = []config.Mount{{ID: "fixture", Name: "Fixture", Kind: kind, Path: root}}
+				if err := s.ConfigureMounts(); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Register(ctx, "fixture", true); err != nil {
+					t.Fatal(err)
+				}
+				refresh = func() {
+					if _, err := s.ScanRoots(ctx, "fixture", quiet, nil, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				refresh()
+			}
+			check := func(id, want string) {
+				t.Helper()
+				got, err := s.Links(ctx, id, false, "", "")
+				if err != nil || (want == "" && len(got) != 0) || (want != "" && (len(got) != 1 || got[0].ID != want)) {
+					t.Fatal(id, got, err)
+				}
+			}
+			move := func(a, b string) {
+				t.Helper()
+				if err := os.Rename(filepath.Join(root, a), filepath.Join(root, b)); err != nil {
+					t.Fatal(err)
+				}
+				refresh()
+			}
+			if err := s.EditLink(ctx, source, target, true); err != nil {
+				t.Fatal(err)
+			}
+			move(from, to)
+			check(source, "")
+			check(other, "")
+			move(to, from)
+			check(source, target)
+			check(target, source)
+			if err := s.EditLink(ctx, target, source, false); err != nil {
+				t.Fatal(err)
+			}
+			move(from, to)
+			move(to, from)
+			check(source, "")
+		})
+	}
+}
+
+func TestRetireLinkTriggers(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "links.db")
+	for pass := 0; pass < 3; pass++ {
+		db, err := Open(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var triggers, links int
+		err = db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN ('unlink_book','unlink_playback')").Scan(&triggers)
+		if err != nil || triggers != 0 {
+			t.Fatal(pass, triggers, err)
+		}
+		if pass == 0 {
+			_, err = db.Exec(`INSERT INTO work_links VALUES('a','b');
+ CREATE TRIGGER unlink_book AFTER DELETE ON books BEGIN DELETE FROM work_links WHERE a=OLD.id OR b=OLD.id; END;
+ CREATE TRIGGER unlink_playback AFTER DELETE ON playback BEGIN DELETE FROM work_links WHERE a=OLD.id OR b=OLD.id; END;`)
+		} else {
+			err = db.QueryRow("SELECT count(*) FROM work_links WHERE a='a' AND b='b'").Scan(&links)
+			if links != 1 {
+				t.Fatal(pass, links, err)
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = db.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

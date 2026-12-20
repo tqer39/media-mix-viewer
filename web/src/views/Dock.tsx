@@ -60,6 +60,8 @@ export function Dock() {
     dockRequests.addEventListener("linksChanged", changed);
     return () => dockRequests.removeEventListener("linksChanged", changed);
   });
+  const catalog = useRef<HTMLElement>(null);
+  const [catalogError, setCatalogError] = useState(false);
   const [works, list] = useState<Work[]>([]);
   const names = useMemo(() => workLabels(works), [works]);
   const [selected, select] = useState<{ server: ServerConfig; work: Work }>();
@@ -148,7 +150,6 @@ export function Dock() {
         select(undefined);
         open(null);
       }
-      if (server && removed(server)) list([]);
       if (readerServer && removed(readerServer)) open(null);
       setServers(next);
     };
@@ -176,20 +177,27 @@ export function Dock() {
   useEffect(() => {
     if (player.current) player.current.volume = volume;
   }, [volume]);
+  useLayoutEffect(() => {
+    list([]);
+    fail("");
+    setCatalogError(false);
+    if (catalog.current) catalog.current.scrollTop = 0;
+  }, [server?.id, server?.baseUrl, server?.token]);
   useEffect(() => {
     if (panel !== "library" || !server) return;
     let live = true;
-    list([]);
-    fail("");
     const signal = connection(server)?.controller.signal;
     if (!signal) return;
     clientFor(server)
       .listPlayback(signal)
       .then((data) => {
-        if (live && !signal.aborted) list(data);
+        if (live && !signal.aborted) {
+          list(data);
+          setCatalogError(false);
+        }
       })
       .catch(() => {
-        if (live && !signal.aborted) fail("再生物を取得できません。接続先を確認してください。");
+        if (live && !signal.aborted) setCatalogError(true);
       });
     return () => {
       live = false;
@@ -657,7 +665,7 @@ export function Dock() {
         </div>
       )}
       {panel && (
-        <section class="catalog">
+        <section class="catalog" ref={catalog}>
           <header>
             <button type="button" onClick={() => open(null)}>
               閉じる
@@ -692,6 +700,9 @@ export function Dock() {
                 />
               )}
               <h2>{reading ? "全体から選ぶ" : "音声・動画"}</h2>
+              {catalogError && (
+                <p role="alert">再生物を取得できません。接続先を確認してください。</p>
+              )}
               {!works.length && <p>表示できる作品がありません</p>}
               {works.map((w) => (
                 <div class="entry" key={w.id}>
