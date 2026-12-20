@@ -194,7 +194,10 @@ function ReaderBody(props: {
   const [page, setPage] = useState(() =>
     props.startAt !== undefined
       ? Math.min(props.startAt, Math.max(0, book.pageCount - 1))
-      : startPage(newestProgress(book.progress, localProgress(server, book.id)), book.pageCount),
+      : startPage(
+          newestProgress(book.progress, localProgress(server, book.id, book.pageRevision)),
+          book.pageCount,
+        ),
   );
   props.currentPage.current = page;
   const [menu, setMenu] = useState(false);

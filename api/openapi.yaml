@@ -781,6 +781,24 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/admin/books/{bookId}/pages:
+    post:
+      operationId: editBookPages
+      summary: Remove a range, undo the last change or empty this volume's trash
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PageAction"
+      responses:
+        "204": { description: Change committed }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator required }
+        "409": { $ref: "#/components/responses/Conflict" }
   /api/v1/books/{bookId}:
     get:
       operationId: getBook
@@ -875,6 +893,7 @@ paths:
       operationId: putProgress
       summary: Save the reading position
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
       requestBody:
         required: true
@@ -883,6 +902,7 @@ paths:
             schema:
               $ref: "#/components/schemas/ProgressInput"
       responses:
+        "409": { $ref: "#/components/responses/Conflict" }
         "204":
           description: Saved
         "400":
@@ -896,6 +916,7 @@ paths:
       operationId: putBookSettings
       summary: Save per-book reader settings
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
       requestBody:
         required: true
@@ -904,6 +925,7 @@ paths:
             schema:
               $ref: "#/components/schemas/BookSettings"
       responses:
+        "409": { $ref: "#/components/responses/Conflict" }
         "204":
           description: Saved
         "400":
@@ -1034,6 +1056,7 @@ paths:
       operationId: createSegment
       summary: Add a segment to a book
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
       requestBody:
         required: true
@@ -1061,6 +1084,7 @@ paths:
       operationId: splitSegment
       summary: Split a chapter atomically, retaining its ID and tags on the first part
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
         - $ref: "#/components/parameters/SegmentId"
       requestBody:
@@ -1097,6 +1121,7 @@ paths:
       operationId: updateSegment
       summary: Change the title or page range of a segment
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
         - $ref: "#/components/parameters/SegmentId"
       requestBody:
@@ -1124,9 +1149,11 @@ paths:
       operationId: deleteSegment
       summary: Remove a segment
       parameters:
+        - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
         - $ref: "#/components/parameters/SegmentId"
       responses:
+        "409": { $ref: "#/components/responses/Conflict" }
         "204":
           description: Removed
         "401":
@@ -1403,6 +1430,11 @@ components:
       required: true
       schema:
         type: string
+    PageRevision:
+      in: query
+      name: pageRevision
+      description: Required after a page edit, including after restore. Use the revision from the displayed book.
+      schema: { type: string }
     BookId:
       name: bookId
       in: path
@@ -2022,11 +2054,28 @@ components:
           minimum: 0
         completed:
           type: boolean
+    PageAction:
+      type: object
+      additionalProperties: false
+      required: [action, version, first, last]
+      properties:
+        action: { type: string, enum: [delete, restore, empty] }
+        version: { type: string }
+        first: { type: integer, minimum: 0 }
+        last: { type: integer, minimum: 0 }
     BookDetail:
       type: object
       additionalProperties: false
       required: [id, title, seriesId, seriesTitle, pageCount, pages, settings, progress, segments]
       properties:
+        pageRevision: { type: string }
+        pageEdit:
+          type: object
+          required: [version, depth, count]
+          properties:
+            version: { type: string }
+            depth: { type: integer }
+            count: { type: integer }
         linked: { type: boolean }
         id:
           type: string

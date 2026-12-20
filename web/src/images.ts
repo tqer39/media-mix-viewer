@@ -75,7 +75,7 @@ export class ImageCache {
       generation = this.nextGeneration++;
       this.generations.set(client, generation);
     }
-    return `${generation}/${serverId}/${bookId}/${kind}/${index}`;
+    return `${generation}/${serverId}/${bookId}/${client.imageRevision?.(bookId) ?? ""}/${kind}/${index}`;
   }
 
   constructor(

@@ -34,6 +34,7 @@ func (f ImageFormat) MediaType() string {
 
 // Mount is read-only unless explicitly configured for imports.
 type Mount struct {
+	PageEdit bool   `json:"pageEdit,omitempty"`
 	Writable bool   `json:"writable"`
 	Kind     string `json:"kind,omitempty"`
 	ID       string `json:"id"`
@@ -48,6 +49,7 @@ func (m Mount) CanImport() bool {
 
 // Settings holds every runtime setting.
 type Settings struct {
+	PageTrash      string
 	LibraryDir     string
 	Mounts         []Mount
 	AdminToken     string
@@ -98,6 +100,7 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 	}
 
 	s := Settings{
+		PageTrash:  get("MMV_PAGE_TRASH", ""),
 		LibraryDir: get("MMV_LIBRARY_DIR", "/data/comics"),
 		DBPath:     get("MMV_DB_PATH", "/var/lib/media-mix-viewer/library.db"),
 		CacheDir:   get("MMV_CACHE_DIR", "/var/cache/media-mix-viewer"),
@@ -137,6 +140,9 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 		}
 		paths := []string{first}
 		for _, m := range s.Mounts {
+			if m.PageEdit && (m.ID != "page-edit" || m.Writable || (m.Kind != "" && m.Kind != "manga") || s.APIToken == "" || s.PageTrash == "") {
+				return Settings{}, errors.New("page editing requires the dedicated page-edit manga mount without imports, MMV_API_TOKEN and MMV_PAGE_TRASH")
+			}
 			if m.Writable && !m.CanImport() {
 				return Settings{}, errors.New("only manga mounts can be writable")
 			}
@@ -160,6 +166,24 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 		for _, err := range ValidateMounts(context.Background(), mounts) {
 			if errors.Is(err, ErrOverlap) {
 				return Settings{}, err
+			}
+		}
+	}
+	if s.PageTrash != "" {
+		if !filepath.IsAbs(s.PageTrash) || filepath.Clean(s.PageTrash) != s.PageTrash {
+			return Settings{}, errors.New("invalid MMV_PAGE_TRASH")
+		}
+		protected := []string{s.LibraryDir, s.StaticDir, s.CacheDir}
+		for _, m := range s.Mounts {
+			protected = append(protected, m.Path)
+		}
+		for _, p := range protected {
+			if p == "" {
+				continue
+			}
+			resolved, err := resolveMount(p)
+			if err != nil || overlaps(resolved, s.PageTrash) {
+				return Settings{}, errors.New("MMV_PAGE_TRASH must be private")
 			}
 		}
 	}

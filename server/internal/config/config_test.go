@@ -78,8 +78,8 @@ func TestMountConfig(t *testing.T) {
 	}{
 		{[]Mount{{Writable: true, ID: "books", Name: "Books", Path: other}}, false},
 		{[]Mount{valid}, true}, {[]Mount{valid, valid}, false},
-		{[]Mount{{false, "", "library", "Main", other}}, false}, {[]Mount{{false, "", "../escape", "Other", other}}, false},
-		{[]Mount{{false, "", "other", "Other", "../relative"}}, false}, {[]Mount{{false, "", "other", "Other", filepath.Join(root, "sub")}}, false},
+		{[]Mount{{false, false, "", "library", "Main", other}}, false}, {[]Mount{{false, false, "", "../escape", "Other", other}}, false},
+		{[]Mount{{false, false, "", "other", "Other", "../relative"}}, false}, {[]Mount{{false, false, "", "other", "Other", filepath.Join(root, "sub")}}, false},
 	} {
 		raw, _ := json.Marshal(tc.mounts)
 		_, err := Load(lookup(map[string]string{"MMV_LIBRARY_DIR": root, "MMV_MOUNTS": string(raw), "MMV_ADMIN_TOKEN": "admin-test-0123456789"}))

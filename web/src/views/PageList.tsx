@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ApiClient, Segment } from "../api/types";
+import { HttpClient } from "../api/http";
+import type { ApiClient, BookDetail, Segment } from "../api/types";
 import { href } from "../router";
 import { endpointTagOf } from "../servers";
 import { Thumb } from "./common";
+import { PageActions, type Selection } from "./PageActions";
 import "./page-list.css";
 
 const size = 24;
@@ -25,13 +27,16 @@ export function PageList({
   bookId,
   count,
   segments,
+  edit,
 }: {
+  edit?: BookDetail["pageEdit"];
   client: ApiClient;
   serverId: string;
   bookId: string;
   count: number;
   segments: Segment[];
 }) {
+  const [range, setRange] = useState<Selection>();
   const at = endpointTagOf(serverId);
   const key = JSON.stringify([serverId, at, bookId]);
   const [position, setPosition] = useState<{ page: number; top?: number; focus?: boolean }>(() => {
@@ -43,7 +48,7 @@ export function PageList({
       ? saved
       : { page: 0 };
   });
-  const selected = useRef<HTMLAnchorElement>(null);
+  const selected = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const link = selected.current;
     if (!link) return;
@@ -85,15 +90,11 @@ export function PageList({
       cells.push(<hr key={`gap-${page}`} />);
     }
     const active = page === position.page;
-    cells.push(
-      <a
-        key={page}
-        ref={active ? selected : undefined}
-        aria-current={active ? "page" : undefined}
-        aria-label={`${page + 1} ページから読む`}
-        href={href({ name: "reader", serverId, bookId, page, at })}
-        onClick={(e) => remember(page, e.currentTarget.getBoundingClientRect().top)}
-      >
+    const end = range?.end ?? range?.anchor ?? -1;
+    const chosen =
+      range && page >= Math.min(range.anchor, end) && page <= Math.max(range.anchor, end);
+    const preview = (
+      <>
         <Thumb
           client={client}
           serverId={serverId}
@@ -103,6 +104,51 @@ export function PageList({
           margin="0px"
         />
         {page + 1}
+      </>
+    );
+    if (range) {
+      cells.push(
+        <button
+          type="button"
+          key={page}
+          aria-pressed={!!chosen}
+          ref={
+            active
+              ? (node) => {
+                  selected.current = node;
+                }
+              : undefined
+          }
+          aria-label={`${page + 1} ページを選択`}
+          onClick={(e) =>
+            setRange(
+              range.anchor < 0 || (!e.shiftKey && range.end !== undefined)
+                ? { anchor: page }
+                : { ...range, end: page },
+            )
+          }
+        >
+          {preview}
+        </button>,
+      );
+      continue;
+    }
+    cells.push(
+      <a
+        key={page}
+        ref={
+          active
+            ? (node) => {
+                selected.current = node;
+              }
+            : undefined
+        }
+        aria-current={active ? "page" : undefined}
+        aria-label={`${page + 1} ページから読む`}
+        href={href({ name: "reader", serverId, bookId, page, at })}
+        onClick={(e) => remember(page, e.currentTarget.getBoundingClientRect().top)}
+      >
+        {preview}
       </a>,
     );
   }
@@ -155,6 +201,9 @@ export function PageList({
       <p aria-live="polite">
         {start + 1}〜{end} ページ · 選ぶとそのページから読めます
       </p>
+      {edit && client instanceof HttpClient && (
+        <PageActions {...{ client, bookId, serverId, edit, range, setRange }} />
+      )}
       <div class="page-grid">{cells}</div>
     </section>
   );

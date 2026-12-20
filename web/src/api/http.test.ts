@@ -113,3 +113,28 @@ it("aborts uploads and playback together when a connection is replaced", async (
   await expect(client.listPlayback()).rejects.toMatchObject({ name: "AbortError" });
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it("sends the displayed page generation for every page-dependent save, including unload and undo", async () => {
+  const fetch = stubFetch(Response.json({ pageRevision: "edited" }));
+  const client = new HttpClient("", "test");
+  await client.getBook("b");
+  const input = { title: "chapter", startPage: 0, endPage: 1 };
+  for (const save of [
+    () => client.putProgress("b", { page: 1, completed: false }),
+    () => client.putProgress("b", { page: 1, completed: false }, { keepalive: true }),
+    () => client.putSettings("b", { singlePages: [], shift: true }),
+    () => client.createSegment("b", input),
+    () => client.updateSegment("b", "s", input),
+    () => client.splitSegment("b", "s", { expected: input, splitPage: 1, title: "second" }),
+    () => client.deleteSegment("b", "s"),
+  ]) {
+    fetch.mockResolvedValueOnce(Response.json({}));
+    await save();
+    expect(fetch.mock.calls.at(-1)?.[0]).toContain("?pageRevision=edited");
+  }
+  fetch.mockResolvedValueOnce(Response.json({ pageRevision: "restored" }));
+  await client.getBook("b");
+  fetch.mockResolvedValueOnce(Response.json({}));
+  await client.putProgress("b", { page: 0, completed: false });
+  expect(fetch.mock.calls.at(-1)?.[0]).toContain("?pageRevision=restored");
+});

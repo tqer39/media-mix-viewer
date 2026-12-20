@@ -8,13 +8,19 @@ import { contentKey, type Endpoint } from "./servers";
 
 const PREFIX = "mmv.progress.";
 
-export function localProgress(server: Endpoint, bookId: string): Progress | null {
+export function localProgress(
+  server: Endpoint,
+  bookId: string,
+  revision?: string,
+): Progress | null {
   // Leave unscoped records intact for a future user-confirmed migration.
   const key = contentKey(server, bookId);
   const raw = key && readDevice(`${PREFIX}v2.${key}`);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as Progress;
+    const item = JSON.parse(raw) as Progress & { revision?: string };
+    if (revision && item.revision !== revision) return null;
+    return item;
   } catch {
     return null;
   }
@@ -39,7 +45,12 @@ export function saveProgress(
   completed: boolean,
   opts: { keepalive?: boolean } = {},
 ): Promise<void> {
-  const p: Progress = { page, completed, updatedAt: new Date().toISOString() };
+  const p = {
+    page,
+    completed,
+    updatedAt: new Date().toISOString(),
+    revision: client.imageRevision?.(bookId) || undefined,
+  };
   const key = contentKey(server, bookId);
   if (key) writeDevice(`${PREFIX}v2.${key}`, JSON.stringify(p));
   return client.putProgress(bookId, { page, completed }, opts).catch((err: unknown) => {

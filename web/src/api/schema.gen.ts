@@ -603,6 +603,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/books/{bookId}/pages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Remove a range, undo the last change or empty this volume's trash */
+    post: operations["editBookPages"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/books/{bookId}": {
     parameters: {
       query?: never;
@@ -1286,7 +1303,20 @@ export interface components {
       page: number;
       completed: boolean;
     };
+    PageAction: {
+      /** @enum {string} */
+      action: "delete" | "restore" | "empty";
+      version: string;
+      first: number;
+      last: number;
+    };
     BookDetail: {
+      pageRevision?: string;
+      pageEdit?: {
+        version: string;
+        depth: number;
+        count: number;
+      };
       linked?: boolean;
       id: string;
       title: string;
@@ -1373,6 +1403,8 @@ export interface components {
     Sort: "title" | "author" | "circle" | "path";
     Order: "asc" | "desc";
     SeriesId: string;
+    /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+    PageRevision: string;
     BookId: string;
     SegmentId: string;
     PageIndex: number;
@@ -2701,6 +2733,40 @@ export interface operations {
       404: components["responses"]["NotFound"];
     };
   };
+  editBookPages: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bookId: components["parameters"]["BookId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PageAction"];
+      };
+    };
+    responses: {
+      /** @description Change committed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["Conflict"];
+    };
+  };
   getBook: {
     parameters: {
       query?: never;
@@ -2804,7 +2870,10 @@ export interface operations {
   };
   putProgress: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -2827,11 +2896,15 @@ export interface operations {
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
   putBookSettings: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -2854,6 +2927,7 @@ export interface operations {
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
   suggestChapter: {
@@ -3029,7 +3103,10 @@ export interface operations {
   };
   createSegment: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -3059,7 +3136,10 @@ export interface operations {
   };
   splitSegment: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -3098,7 +3178,10 @@ export interface operations {
   };
   updateSegment: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -3129,7 +3212,10 @@ export interface operations {
   };
   deleteSegment: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Required after a page edit, including after restore. Use the revision from the displayed book. */
+        pageRevision?: components["parameters"]["PageRevision"];
+      };
       header?: never;
       path: {
         bookId: components["parameters"]["BookId"];
@@ -3148,6 +3234,7 @@ export interface operations {
       };
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
   listContinue: {

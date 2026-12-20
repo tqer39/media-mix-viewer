@@ -51,6 +51,10 @@ export class HttpClient implements ApiClient {
     const url = path.replace(/\{(\w+)\}/g, (_, k: string) =>
       encodeURIComponent(String(params[k] ?? "")),
     );
+    const revision = typeof params.bookId === "string" && this.revisions.get(params.bookId);
+    if (revision && path.startsWith("/api/v1/books/{bookId}/") && init.method) {
+      query += `${query ? "&" : "?"}pageRevision=${encodeURIComponent(revision)}`;
+    }
     const lifetime = this.lifetime.signal;
     lifetime.throwIfAborted();
     const signal = init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime;
@@ -260,8 +264,26 @@ export class HttpClient implements ApiClient {
   getSeries(id: string) {
     return this.json<SeriesDetail>("/api/v1/series/{seriesId}", { seriesId: id });
   }
-  getBook(id: string) {
-    return this.json<BookDetail>("/api/v1/books/{bookId}", { bookId: id });
+  private readonly revisions = new Map<string, string>();
+  imageRevision(id: string) {
+    return this.revisions.get(id) ?? "";
+  }
+  async getBook(id: string) {
+    const book = await this.json<BookDetail>("/api/v1/books/{bookId}", { bookId: id });
+    if (book.pageRevision) this.revisions.set(id, book.pageRevision);
+    else this.revisions.delete(id);
+    return book;
+  }
+  async editPages(bookId: string, input: components["schemas"]["PageAction"]) {
+    await this.request(
+      "/api/v1/admin/books/{bookId}/pages",
+      { bookId },
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      },
+    );
   }
   listContinue() {
     return this.json<ContinueItem[]>("/api/v1/continue");
@@ -276,7 +298,7 @@ export class HttpClient implements ApiClient {
     const res = await this.request(
       "/api/v1/books/{bookId}/pages/{pageIndex}",
       { bookId, pageIndex: index },
-      { signal },
+      { signal, cache: "no-store" },
     );
     return res.blob();
   }
@@ -500,12 +522,16 @@ export class HttpClient implements ApiClient {
     const res = await this.request(
       "/api/v1/books/{bookId}/pages/{pageIndex}/thumbnail",
       { bookId, pageIndex: index },
-      { signal },
+      { signal, cache: "no-store" },
     );
     return res.blob();
   }
   async thumbnail(bookId: string, signal?: AbortSignal) {
-    const res = await this.request("/api/v1/books/{bookId}/thumbnail", { bookId }, { signal });
+    const res = await this.request(
+      "/api/v1/books/{bookId}/thumbnail",
+      { bookId },
+      { signal, cache: "no-store" },
+    );
     return res.blob();
   }
 }

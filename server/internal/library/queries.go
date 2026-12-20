@@ -65,6 +65,8 @@ type BookSettings struct {
 }
 
 type BookDetail struct {
+	PageEdit     *EditState `json:"pageEdit,omitempty"`
+	PageRevision string     `json:"pageRevision,omitempty"`
 	BookSummary
 	Pages    []Page       `json:"pages"`
 	Settings BookSettings `json:"settings"`
@@ -78,12 +80,14 @@ type ContinueItem struct {
 
 // Store answers catalogue queries.
 type Store struct {
-	DB    *sql.DB
-	Extra []config.Mount
-	Root  string // filesystem path of RootLibrary
+	PageTrash string
+	DB        *sql.DB
+	Extra     []config.Mount
+	Root      string // filesystem path of RootLibrary
 	// Layouts gives folder levels a meaning for automatic metadata.
 	Layouts metadata.Layouts
 
+	editMu sync.Mutex
 	metaMu sync.Mutex
 }
 

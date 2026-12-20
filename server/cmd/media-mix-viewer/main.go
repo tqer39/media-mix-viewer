@@ -27,6 +27,12 @@ var version = "dev"
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "adopt-book":
+			if err := adopt(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		case "version":
 			fmt.Println(version)
 			return
@@ -67,6 +73,26 @@ func healthcheck() int {
 	return 0
 }
 
+func adopt(args []string) error {
+	if len(args) != 3 {
+		return errors.New("usage: adopt-book BOOK_ID TARGET_MOUNT NEW_BACKUP_PATH")
+	}
+	settings, err := config.FromEnv()
+	if err != nil {
+		return err
+	}
+	if _, err = os.Stat(settings.DBPath); err != nil {
+		return err
+	}
+	db, err := library.Open(settings.DBPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	store := library.Store{DB: db, Root: settings.LibraryDir, Extra: settings.Mounts}
+	return store.AdoptBook(context.Background(), args[0], args[1], args[2])
+}
+
 func run(log *slog.Logger) error {
 	settings, err := config.FromEnv()
 	if err != nil {
@@ -94,7 +120,7 @@ func run(log *slog.Logger) error {
 	}
 	srv := &httpapi.Server{
 		Settings: settings,
-		Store:    &library.Store{DB: db, Root: settings.LibraryDir, Extra: settings.Mounts, Layouts: settings.FolderLayouts},
+		Store:    &library.Store{DB: db, Root: settings.LibraryDir, Extra: settings.Mounts, Layouts: settings.FolderLayouts, PageTrash: settings.PageTrash},
 		Renderer: imaging.NewRenderer(settings.CacheDir, settings.ImageFormat, settings.ImageQuality),
 		UI:       ui,
 		Log:      log,
@@ -103,6 +129,9 @@ func run(log *slog.Logger) error {
 
 	if err := srv.Store.ConfigureMounts(); err != nil {
 		return fmt.Errorf("configure mounts: %w", err)
+	}
+	if err := srv.Store.RecoverPageSwaps(context.Background()); err != nil {
+		return fmt.Errorf("recover page edit: %w", err)
 	}
 	if err := srv.Store.PrepareMetadata(context.Background()); err != nil {
 		return fmt.Errorf("prepare metadata: %w", err)

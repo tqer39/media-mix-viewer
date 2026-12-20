@@ -116,7 +116,7 @@ func (s *Store) Register(ctx context.Context, id string, enabled bool) error {
 		if err := config.ValidateMounts(ctx, s.Mounts())[id]; err != nil {
 			return fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
-		if m, _ := s.Mount(id); m.CanImport() {
+		if m, _ := s.Mount(id); m.CanImport() || m.PageEdit {
 			dir, err := os.OpenRoot(m.Path)
 			if err != nil {
 				return ErrUnavailable
