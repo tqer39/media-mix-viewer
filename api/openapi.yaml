@@ -20,6 +20,47 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /api/v1/admin/works/{workId}/sources:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    post:
+      operationId: addSource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SourceInput' }
+      responses:
+        "204": { description: Source saved or removed }
+        "400": { description: Invalid or duplicate source }
+        "403": { description: Administrator required }
+        "404": { description: Work or source unavailable }
+        default: { description: Request failed }
+  /api/v1/admin/works/{workId}/sources/{sourceId}:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+      - { in: path, name: sourceId, required: true, schema: { type: string } }
+    put:
+      operationId: updateSource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SourceInput' }
+      responses:
+        "204": { description: Source saved or removed }
+        "400": { description: Invalid or duplicate source }
+        "403": { description: Administrator required }
+        "404": { description: Work or source unavailable }
+        default: { description: Request failed }
+    delete:
+      operationId: deleteSource
+      responses:
+        "204": { description: Source saved or removed }
+        "400": { description: Invalid or duplicate source }
+        "403": { description: Administrator required }
+        "404": { description: Work or source unavailable }
+        default: { description: Request failed }
   /api/v1/works/{workId}/links:
     parameters:
       - { in: path, name: workId, required: true, schema: { type: string } }
@@ -828,10 +869,22 @@ components:
         kind: { type: string, enum: [manga, audio, video] }
         seriesTitle: { type: string, description: Manga series display name when available. }
         mountName: { type: string, description: Display name of the visible mount for administrators only. }
+    SourceInput:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, description: Absolute HTTP(S) URL without credentials (up to 2048 bytes) }
+    Source:
+      type: object
+      required: [id, url]
+      properties:
+        id: { type: string }
+        url: { type: string }
     WorkLinks:
       type: object
       required: [admin, works]
       properties:
+        sources: { type: array, items: { $ref: '#/components/schemas/Source' } }
         admin: { type: boolean }
         works: { type: array, items: { $ref: '#/components/schemas/LinkedWork' } }
     PlaybackTrack:

@@ -147,6 +147,9 @@ function Section({ server, id, media, reader, playing, client }: Props & { clien
           save={(ids) => change(ids, true)}
         />
       )}
+      {!reader && state.data.sources && (
+        <Sources client={client} workId={id} sources={state.data.sources} admin={admin} />
+      )}
     </section>
   );
 }
@@ -246,5 +249,131 @@ function Picker({
         </button>
       </div>
     </dialog>
+  );
+}
+
+function safeSource(raw: string) {
+  try {
+    const u = new URL(raw);
+    return (
+      /^https?:\/\//i.test(raw) &&
+      !u.username &&
+      !u.password &&
+      !/^https?:\/\/[^/?#]*@/i.test(raw) &&
+      !/[\s\\]/.test(raw)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function Sources({
+  client,
+  workId,
+  sources,
+  admin,
+}: {
+  client: HttpClient;
+  workId: string;
+  sources: components["schemas"]["Source"][];
+  admin: boolean;
+}) {
+  const [editing, setEditing] = useState("");
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  function reset(id = "", url = "") {
+    setEditing(id);
+    setValue(url);
+    setMessage("");
+  }
+  async function save(id: string, url?: string) {
+    if (url !== undefined && !safeSource(url)) {
+      setMessage("認証情報を含まない HTTP または HTTPS の URL を入力してください。");
+      return;
+    }
+    setBusy(true);
+    try {
+      await client.editSource(workId, id, url);
+      reset();
+      dockRequests.dispatchEvent(new CustomEvent("linksChanged", { detail: client }));
+    } catch (e) {
+      setMessage(
+        e instanceof ApiError && e.status === 400
+          ? "URL の形式、長さ、重複を確認してください。"
+          : e instanceof ApiError && e.status === 426
+            ? e.message
+            : "出典を更新できませんでした。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section>
+      <h2>出典 URL</h2>
+      {sources.length === 0 && <p class="muted">登録されていません</p>}
+      {sources
+        .filter((s) => safeSource(s.url))
+        .map((s) => (
+          <div class="linkRow" key={s.id}>
+            <span>
+              <a
+                href={s.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
+              >
+                {s.url}
+              </a>
+            </span>
+            {admin && (
+              <>
+                <button type="button" disabled={busy} onClick={() => reset(s.id, s.url)}>
+                  編集
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirm(`この出典を削除しますか？\n${s.url}`)) void save(s.id);
+                  }}
+                >
+                  削除
+                </button>
+              </>
+            )}
+          </div>
+        ))}
+      {admin && (
+        <form
+          class="linkRow"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save(editing, value);
+          }}
+        >
+          <input
+            type="url"
+            aria-label="出典 URL"
+            placeholder="https://example.org/"
+            required
+            maxLength={2048}
+            disabled={busy}
+            value={value}
+            onInput={(e) => setValue(e.currentTarget.value)}
+          />
+          <button disabled={busy} type="submit">
+            {editing ? "保存" : "追加"}
+          </button>
+          {editing && (
+            <button type="button" disabled={busy} onClick={() => reset()}>
+              キャンセル
+            </button>
+          )}
+        </form>
+      )}
+      {message && <p role="alert">{message}</p>}
+    </section>
   );
 }

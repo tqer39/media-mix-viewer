@@ -53,6 +53,9 @@ it("blocks remote HTTP before sending management credentials or upload bytes", a
   const fetch = stubFetch(Response.json({}));
   for (const base of ["http://192.0.2.1:8080", "http://localhost.example.test", "//example.test"]) {
     const client = new HttpClient(base, "test");
+    await expect(client.editSource("a", "", "https://example.org/")).rejects.toMatchObject({
+      status: 426,
+    });
     await expect(client.editLink("a", "b", true)).rejects.toMatchObject({ status: 426 });
     await expect(client.editLink("a", "b", false)).rejects.toMatchObject({ status: 426 });
     const api = client.uploads;
@@ -79,7 +82,13 @@ it("allows HTTPS and loopback without following redirects", async () => {
     await new HttpClient(base, "test").listMounts();
     await new HttpClient(base, "test").editLink("a", "b", true);
     await new HttpClient(base, "test").editLink("a", "b", false);
-    expect(fetch.mock.calls.map(([, init]) => init?.redirect)).toEqual(["error", "error", "error"]);
+    await new HttpClient(base, "test").editSource("a", "1");
+    expect(fetch.mock.calls.map(([, init]) => init?.redirect)).toEqual([
+      "error",
+      "error",
+      "error",
+      "error",
+    ]);
   }
 });
 

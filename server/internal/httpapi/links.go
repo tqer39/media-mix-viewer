@@ -3,6 +3,10 @@ package httpapi
 import "net/http"
 
 func (s *Server) linkRoutes(api *http.ServeMux) {
+	const sources = "/api/v1/admin/works/{workId}/sources"
+	api.HandleFunc("POST "+sources, s.editSource)
+	api.HandleFunc("PUT "+sources+"/{sourceId}", s.editSource)
+	api.HandleFunc("DELETE "+sources+"/{sourceId}", s.editSource)
 	const base = "/api/v1/works/{workId}/"
 	for _, path := range []string{"links", "candidates"} {
 		api.HandleFunc("GET "+base+path, func(w http.ResponseWriter, r *http.Request) {
@@ -31,7 +35,12 @@ func (s *Server) linkRoutes(api *http.ServeMux) {
 				writeJSON(w, works)
 				return
 			}
-			writeJSON(w, map[string]any{"works": works, "admin": admin})
+			sources, err := s.Store.Sources(r.Context(), r.PathValue("workId"))
+			if err != nil {
+				s.fail(w, err)
+				return
+			}
+			writeJSON(w, map[string]any{"works": works, "admin": admin, "sources": sources})
 		})
 	}
 	for _, method := range []string{"PUT", "DELETE"} {
@@ -47,4 +56,23 @@ func (s *Server) linkRoutes(api *http.ServeMux) {
 			w.WriteHeader(http.StatusNoContent)
 		})
 	}
+}
+
+func (s *Server) editSource(w http.ResponseWriter, r *http.Request) {
+	if !s.admin(r) {
+		writeError(w, 403, "forbidden")
+		return
+	}
+	var in struct {
+		URL string `json:"url"`
+	}
+	remove := r.Method == "DELETE"
+	if !remove && !decode(w, r, &in) {
+		return
+	}
+	if err := s.Store.EditSource(r.Context(), r.PathValue("workId"), r.PathValue("sourceId"), in.URL, remove); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -199,3 +199,25 @@ it("names pair actions with the selected or row-specific target", async () => {
   render(<Links id="book" reader server={server} />, root);
   expect(names()).toEqual(["音声 · A を再生", "音声 · B を再生"]);
 });
+
+it.each([true, false])("shows safe sources and scopes editing to admins (%s)", async (admin) => {
+  const fetch = vi.fn(async () =>
+    Response.json({
+      admin,
+      works: [],
+      sources: [
+        { id: "1", url: "https://example.org/a" },
+        { id: "2", url: "javascript:alert(1)" },
+        { id: "3", url: "https://user@example.org/" },
+      ],
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  render(<Links id="media" media server={server} />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll("a")).toHaveLength(1));
+  const link = root.querySelector("a");
+  expect(link?.rel).toBe("noopener noreferrer");
+  expect(link?.target).toBe("_blank");
+  expect(Boolean(root.querySelector('input[type="url"]'))).toBe(admin);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

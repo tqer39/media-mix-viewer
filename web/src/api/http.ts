@@ -244,6 +244,21 @@ export class HttpClient implements ApiClient {
       )
     ).json();
   }
+  async editSource(workId: string, sourceId: string, url?: string) {
+    await this.request(
+      sourceId
+        ? "/api/v1/admin/works/{workId}/sources/{sourceId}"
+        : "/api/v1/admin/works/{workId}/sources",
+      { workId, sourceId },
+      url === undefined
+        ? { method: "DELETE" }
+        : {
+            method: sourceId ? "PUT" : "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url } satisfies components["schemas"]["SourceInput"]),
+          },
+    );
+  }
   async editLink(workId: string, targetId: string, add: boolean) {
     await this.request(
       "/api/v1/works/{workId}/links/{targetId}",
