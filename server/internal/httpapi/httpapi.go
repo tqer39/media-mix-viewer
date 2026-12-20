@@ -367,15 +367,18 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Queueing the next volume changes Continue, but is not a reading event.
-	owner := s.reader(r)
+	id := r.PathValue("bookId")
+	var err error
 	if in.Guide {
 		if *in.Page != 0 || *in.Completed {
 			writeError(w, http.StatusBadRequest, "guide requires the first unread page")
 			return
 		}
-		owner = ""
+		err = s.Store.QueueGuide(r.Context(), id, s.Now())
+	} else {
+		err = s.Store.SaveReading(r.Context(), id, *in.Page, *in.Completed, s.Now(), s.reader(r))
 	}
-	if err := s.Store.SaveReading(r.Context(), r.PathValue("bookId"), *in.Page, *in.Completed, s.Now(), owner); err != nil {
+	if err != nil {
 		s.fail(w, err)
 		return
 	}

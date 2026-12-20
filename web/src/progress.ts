@@ -45,6 +45,13 @@ export function saveProgress(
   completed: boolean,
   opts: { keepalive?: boolean; guide?: boolean } = {},
 ): Promise<void> {
+  // A queued volume may already have progress on another device. A local
+  // timestamp here could mask the real position even if the server kept it.
+  if (opts.guide) {
+    return client.putProgress(bookId, { page, completed, guide: true }).catch((err: unknown) => {
+      console.warn("next volume could not be queued", err);
+    });
+  }
   const p = {
     page,
     completed,
@@ -53,9 +60,7 @@ export function saveProgress(
   };
   const key = contentKey(server, bookId);
   if (key) writeDevice(`${PREFIX}v2.${key}`, JSON.stringify(p));
-  const { guide, ...request } = opts;
-  const input = guide ? { page, completed, guide } : { page, completed };
-  return client.putProgress(bookId, input, request).catch((err: unknown) => {
+  return client.putProgress(bookId, { page, completed }, opts).catch((err: unknown) => {
     console.warn("progress not saved to server; kept on this device", err);
   });
 }

@@ -1359,7 +1359,7 @@ export interface components {
       updatedAt: string;
     };
     ProgressInput: {
-      /** @description Queue an unopened next volume in Continue without recording a reading session. Requires page zero and completed false. */
+      /** @description Queue an unopened next volume only if no progress exists. Never changes an existing position or reading frequency. Requires page zero and completed false. */
       guide?: boolean;
       page: number;
       completed: boolean;

@@ -264,6 +264,16 @@ func (s *Store) SaveProgress(ctx context.Context, id string, page int, completed
 }
 
 func (s *Store) SaveReading(ctx context.Context, id string, page int, completed bool, now time.Time, owner string) error {
+	return s.savePosition(ctx, id, page, completed, now, owner, false)
+}
+
+// QueueGuide may race a real read on another device. Let SQLite resolve
+// the conflict in the insert itself so the real position always wins.
+func (s *Store) QueueGuide(ctx context.Context, id string, now time.Time) error {
+	return s.savePosition(ctx, id, 0, false, now, "", true)
+}
+
+func (s *Store) savePosition(ctx context.Context, id string, page int, completed bool, now time.Time, owner string, guide bool) error {
 	var count int
 	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM visible_books WHERE id = ?`, id).Scan(&count)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -273,6 +283,11 @@ func (s *Store) SaveReading(ctx context.Context, id string, page int, completed 
 	}
 	if page < 0 || (count > 0 && page >= count) {
 		return ErrPageOutOfRange
+	}
+	if guide {
+		_, err = s.DB.ExecContext(ctx, `INSERT INTO progress(book_id,page,completed,updated_at)
+ VALUES (?,0,0,?) ON CONFLICT(book_id) DO NOTHING`, id, now.UTC().Format(time.RFC3339))
+		return err
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {

@@ -15,6 +15,14 @@ describe("progress", () => {
     expect(cont.map((c) => [c.book.id, c.progress.page])).toEqual([["b1", 5]]);
   });
 
+  it("does not shadow a shared position with a stale next-volume guide", async () => {
+    const client = new MockClient();
+    await client.putProgress("b1", { page: 5, completed: true });
+    await saveProgress(client, DEFAULT_SERVER, "b1", 0, false, { guide: true });
+    expect(localProgress(DEFAULT_SERVER, "b1")).toBeNull();
+    expect((await client.getBook("b1")).progress).toMatchObject({ page: 5, completed: true });
+  });
+
   it("still sends progress and shares the session copy when storage throws", async () => {
     const client = new MockClient();
     const blocked = () => {

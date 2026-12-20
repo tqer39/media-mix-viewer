@@ -63,3 +63,36 @@ func TestFrequency(t *testing.T) {
 	}
 	check("reader", "tag", "t", 0, 0, 0)
 }
+
+func TestGuideRacingWithReading(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "race.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := Store{DB: db}
+	_, err = db.Exec(`INSERT INTO series VALUES ('s','library','folder','Demo');
+ INSERT INTO books VALUES ('a','s','library','demo.cbz','demo',1,1,3)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	now := time.Unix(100, 0)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	go func() { <-start; results <- s.QueueGuide(ctx, "a", now.Add(time.Hour)) }()
+	go func() { <-start; results <- s.SaveReading(ctx, "a", 2, true, now, "reader") }()
+	close(start)
+	for range 2 {
+		if e := <-results; e != nil {
+			t.Fatal(e)
+		}
+	}
+	var p Progress
+	if err = db.QueryRow("SELECT page,completed,updated_at FROM progress WHERE book_id='a'").Scan(&p.Page, &p.Completed, &p.UpdatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if p.Page != 2 || !p.Completed || p.UpdatedAt != now.UTC().Format(time.RFC3339) {
+		t.Fatalf("lost completed position: %+v", p)
+	}
+}

@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
@@ -56,9 +58,27 @@ func TestFrequencyIsolation(t *testing.T) {
 		t.Fatal(r.Body.String())
 	}
 	checkSeries(2)
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	owner := h.srv.reader(req)
+	for _, field := range []string{"label", "original"} {
+		if _, err := h.srv.Store.DB.Exec("INSERT INTO reading_frequency VALUES(?,?,?,2,7,27,?)", owner, field, "Demo", h.srv.Now().Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, field := range []string{"label", "original"} {
 		if r := h.do("POST", "/api/v1/reading-frequency/forget", map[string]string{"field": field, "value": "Demo"}); r.Code != 204 {
 			t.Fatal(r.Body.String())
+		}
+		m, err := h.srv.Store.Frequencies(t.Context(), owner, field, h.srv.Now())
+		if err != nil || len(m) != 0 {
+			t.Fatalf("failed to forget %s: %v %v", field, m, err)
+		}
+		if field == "label" {
+			other, e := h.srv.Store.Frequencies(t.Context(), owner, "original", h.srv.Now())
+			if e != nil || other["Demo"].Pages != 7 {
+				t.Fatalf("unrelated original lost: %v %v", other, e)
+			}
 		}
 	}
 	h.auth = token
@@ -95,5 +115,45 @@ func TestFrequencyIsolation(t *testing.T) {
 	h.auth = admin
 	if groups()[0].Frequency == nil {
 		t.Fatal("other reader cleared")
+	}
+}
+
+func TestGuidePreservesSharedProgress(t *testing.T) {
+	const admin = "admin-fixture"
+	h := newHarness(t, func(s *config.Settings) { s.AdminToken = admin })
+	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
+	books := decodeJSON[library.SeriesDetail](t, h.do("GET", "/api/v1/series/"+series[0].ID, nil)).Books
+	path := "/api/v1/books/" + books[0].ID
+	read := func() library.Progress {
+		t.Helper()
+		p := decodeJSON[library.BookDetail](t, h.do("GET", path, nil)).Progress
+		if p == nil {
+			t.Fatal("missing progress")
+		}
+		return *p
+	}
+	guide := func() {
+		t.Helper()
+		h.auth = token
+		if r := h.do("PUT", path+"/progress", map[string]any{"page": 0, "completed": false, "guide": true}); r.Code != 204 {
+			t.Fatal(r.Body.String())
+		}
+	}
+	guide()
+	if got := read(); got.Page != 0 || got.Completed {
+		t.Fatalf("initial guide: %+v", got)
+	}
+	for _, completed := range []bool{false, true} {
+		h.auth = admin
+		if r := h.do("PUT", path+"/progress", map[string]any{"page": 1, "completed": completed}); r.Code != 204 {
+			t.Fatal(r.Body.String())
+		}
+		before := read()
+		later := h.srv.Now().Add(time.Hour)
+		h.srv.Now = func() time.Time { return later }
+		guide()
+		if got := read(); got != before {
+			t.Fatalf("guide changed shared progress from %+v to %+v", before, got)
+		}
 	}
 }
