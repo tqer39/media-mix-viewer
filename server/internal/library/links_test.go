@@ -270,3 +270,54 @@ func TestCandidateLimitAfterRanking(t *testing.T) {
 		t.Fatal(len(links), err)
 	}
 }
+
+func TestPlaybackPartialRecovery(t *testing.T) {
+	s, _ := setup(t)
+	scan(t, s)
+	root := t.TempDir()
+	m := config.Mount{ID: "test", Kind: "audio", Name: "Shelf", Path: root}
+	s.Extra = []config.Mount{m}
+	ctx := t.Context()
+	if err := s.ConfigureMounts(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Register(ctx, m.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "z"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name, "demo.wav"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.ScanRoots(ctx, m.ID, quiet, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	book := ID("book", RootLibrary, "loose.cbz")
+	if err := s.EditLink(ctx, book, playbackID(m.ID, "a"), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.setLinkAvailability(ctx, m.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "z", "demo.wav")); err != nil {
+		t.Fatal(err)
+	}
+	pulses := 0
+	_, err := s.scanPlayback(ctx, m, func(ScanResult) {
+		pulses++
+		if pulses == 4 {
+			if err := os.Remove(filepath.Join(root, "z")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}, ScanResult{}, false)
+	if !errors.Is(err, errIncompleteOnline) {
+		t.Fatalf("partial recovery: %v", err)
+	}
+	if all, err := s.Playback(ctx, ""); err != nil || len(all) != 2 {
+		t.Fatal("catalogue changed", err)
+	}
+}

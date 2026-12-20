@@ -1,7 +1,8 @@
-import { useLayoutEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 import type { ApiClient } from "../api/types";
 import { readDevice, writeDevice } from "../deviceStorage";
 import { contentKey, type Endpoint, type ServerConfig } from "../servers";
+import { useAsync } from "./common";
 
 export function remember(s: Endpoint, a: string, b: string) {
   for (const [source, target] of [
@@ -30,6 +31,16 @@ export function useLinkRevision(...clients: (ApiClient | undefined)[]) {
     return () => dockRequests.removeEventListener("linksChanged", changed);
   }, clients);
   return revision;
+}
+// Retain the mounted rows across edits, but never show data from another target.
+export function useLinkData<T>(load: () => Promise<T>, target: unknown[], ...revisions: number[]) {
+  const identity = useMemo(() => ({}), target);
+  const state = useAsync(
+    async () => ({ identity, value: await load() }),
+    [identity, ...revisions],
+    true,
+  );
+  return { ...state, data: state.data?.identity === identity ? state.data.value : undefined };
 }
 export class OpenPair extends Event {
   constructor(

@@ -24,7 +24,7 @@ var (
 	ErrUnavailable = errors.New("mount unavailable")
 	ErrReplacement = errors.New("mount or catalogue changed")
 	ErrIncomplete  = errors.New("incomplete mount scan")
-	// Only a verified, unchanged manga root may recover visibility on partial scans.
+	// Only a verified, unchanged root may recover visibility on partial scans.
 	errIncompleteOnline = fmt.Errorf("%w: verified root", ErrIncomplete)
 )
 

@@ -4,8 +4,8 @@ import type { components } from "../api/schema.gen";
 import { ApiError } from "../api/types";
 import { href } from "../router";
 import { clientFor, type ServerConfig } from "../servers";
-import { ErrorNote, Thumb, useAsync } from "./common";
-import { dockRequests, OpenPair, preferred, useLinkRevision } from "./pairs";
+import { ErrorNote, Thumb } from "./common";
+import { dockRequests, OpenPair, preferred, useLinkData, useLinkRevision } from "./pairs";
 import { labels, workLabels } from "./workLabels";
 import "./links.css";
 
@@ -30,7 +30,7 @@ function Section({ server, id, media, reader, playing, client }: Props & { clien
   const [editing, edit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState<unknown>();
-  const state = useAsync(() => client.links(id), [client, id, version]);
+  const state = useLinkData(() => client.links(id), [client, id], version);
   if (state.error instanceof ApiError && state.error.status === 404)
     return <p class="muted">作品または置き場を確認できないため、紐付けを表示できません。</p>;
   if (state.error) return <ErrorNote error={state.error} />;
@@ -76,7 +76,11 @@ function Section({ server, id, media, reader, playing, client }: Props & { clien
       {error && <ErrorNote error={error} />}
       {!reader && primary && (
         <div class="linkRow">
-          <button type="button" onClick={() => open(primary)}>
+          <button
+            type="button"
+            aria-label={`${names.get(primary.id)} と一緒に開く`}
+            onClick={() => open(primary)}
+          >
             一緒に開く
           </button>
           {pairs.length > 1 ? (
@@ -104,7 +108,11 @@ function Section({ server, id, media, reader, playing, client }: Props & { clien
             </span>
           )}
           <span>{names.get(w.id)}</span>
-          <button type="button" onClick={() => open(w)}>
+          <button
+            type="button"
+            aria-label={`${names.get(w.id)}${reader ? " を再生" : (w.kind === "manga") === !!media ? " と一緒に開く" : " を開く"}`}
+            onClick={() => open(w)}
+          >
             {reader ? "再生" : (w.kind === "manga") === !!media ? "一緒に開く" : "開く"}
           </button>
           {admin && !reader && (

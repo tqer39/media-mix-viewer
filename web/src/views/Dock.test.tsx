@@ -538,3 +538,33 @@ it("distinguishes same-title playback works in the full picker", async () => {
   expect(names[0]).toContain("動画");
   expect(names[1]).toContain("音声");
 });
+
+it("keeps a pending pair during automatic stream renewal", async () => {
+  await begin();
+  remember(DEFAULT_SERVER, "demo", "old");
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 550000);
+  fetchMock.mockResolvedValueOnce(reply(work));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await tick();
+  const el = video();
+  el.dispatchEvent(new Event("play"));
+  await tick();
+  const loads = vi.mocked(el.load).mock.calls.length;
+  el.dispatchEvent(new Event("error"));
+  await vi.waitFor(() => expect(el.load).toHaveBeenCalledTimes(loads + 1));
+  expect(preferred(DEFAULT_SERVER, "demo", [work.id, "old"])).toBe("old");
+  el.dispatchEvent(new Event("playing"));
+  expect(preferred(DEFAULT_SERVER, "demo", ["old", work.id])).toBe(work.id);
+});
+
+it("clears an unsupported work error when reusing live playback", async () => {
+  await begin();
+  Object.defineProperty(video(), "paused", { value: false });
+  Object.defineProperty(video(), "readyState", { value: 4 });
+  fetchMock.mockResolvedValueOnce(reply({ ...work, id: "other", tracks: [] }));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, "other", "demo"));
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeTruthy());
+  fetchMock.mockResolvedValueOnce(reply(work));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeNull());
+});

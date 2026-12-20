@@ -301,6 +301,7 @@ export function Dock() {
     async function handle(event: Event) {
       if (!(event instanceof OpenPair)) return;
       const { server: s, book, media } = event;
+      fail("");
       const origin = location.hash;
       const signal = connection(s)?.controller.signal;
       if (!signal) return;
@@ -473,9 +474,15 @@ export function Dock() {
           if (autoplay.current) move(1);
         }}
         onError={(e) => {
-          if (item && Date.now() - issued.current > 540000)
-            void start(item, e.currentTarget.currentTime, autoplay.current && playing);
-          else fail("未対応の形式、または読み込みエラー");
+          if (item && Date.now() - issued.current > 540000) {
+            const pending = pendingPair.current;
+            void start(
+              item,
+              e.currentTarget.currentTime,
+              autoplay.current && playing,
+              pending?.request === sequence.current ? pending.book : undefined,
+            );
+          } else fail("未対応の形式、または読み込みエラー");
         }}
         onPointerDown={(e) => {
           if (!floating || !box.current) return;

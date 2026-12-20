@@ -158,3 +158,44 @@ it("labels identical candidates from the search response alone", async () => {
     Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
   }
 });
+
+it("keeps focused targets on refresh but hides them when the source changes", async () => {
+  const data = { admin: false, works: [{ id: "partner", title: "Test", kind: "audio" }] };
+  const fetch = vi.fn(async () => Response.json(data));
+  vi.stubGlobal("fetch", fetch);
+  document.body.append(root);
+  try {
+    render(<Links id="book" server={server} />, root);
+    await vi.waitFor(() => expect(root.querySelector("button")).toBeTruthy());
+    const button = root.querySelector("button");
+    button?.focus();
+    fetch.mockImplementation(() => new Promise<Response>(() => {}));
+    dockRequests.dispatchEvent(new CustomEvent("linksChanged", { detail: clientFor(server) }));
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(document.activeElement === button).toBe(true);
+    render(<Links id="another" server={server} />, root);
+    await vi.waitFor(() => expect(root.querySelector("button")).toBeNull());
+  } finally {
+    root.remove();
+  }
+});
+
+it("names pair actions with the selected or row-specific target", async () => {
+  const works = ["A", "B"].map((title) => ({ id: title, title, kind: "audio" }));
+  vi.stubGlobal("fetch", async () => Response.json({ works, admin: false }));
+  render(<Links id="book" server={server} />, root);
+  await vi.waitFor(() => expect(root.querySelector("select")).toBeTruthy());
+  const select = root.querySelector("select") as HTMLSelectElement;
+  select.value = "B";
+  select.dispatchEvent(new Event("change"));
+  await Promise.resolve();
+  const names = () =>
+    Array.from(root.querySelectorAll("button"), (b) => b.getAttribute("aria-label"));
+  expect(names()).toEqual([
+    "音声 · B と一緒に開く",
+    "音声 · A と一緒に開く",
+    "音声 · B と一緒に開く",
+  ]);
+  render(<Links id="book" reader server={server} />, root);
+  expect(names()).toEqual(["音声 · A を再生", "音声 · B を再生"]);
+});

@@ -111,9 +111,6 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 	if err != nil || !os.SameFile(before, after) {
 		return res, ErrUnavailable
 	}
-	if walkErr != nil {
-		return res, ErrIncomplete
-	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return res, err
@@ -137,6 +134,13 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 	rows.Close()
 	if err = rows.Err(); err != nil {
 		return res, err
+	}
+	if walkErr != nil {
+		// A partial walk can confirm the mount but must never reconcile the catalogue.
+		if prior != "" && prior == identity && overlap {
+			return res, errIncompleteOnline
+		}
+		return res, ErrIncomplete
 	}
 	// Do not pin an empty placeholder or reconcile against one, even on reset.
 	if len(folders) == 0 {

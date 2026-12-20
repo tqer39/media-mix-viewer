@@ -1,18 +1,20 @@
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, findServer } from "../servers";
-import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
-import { useLinkRevision } from "./pairs";
+import { ErrorNote, LinkMark, Thumb } from "./common";
+import { useLinkData, useLinkRevision } from "./pairs";
 
 export function Series(props: { serverId: string; seriesId: string }) {
   const server = findServer(props.serverId);
-  const linkRevision = useLinkRevision(server && clientFor(server));
-  const state = useAsync(
+  const client = server && clientFor(server);
+  const linkRevision = useLinkRevision(client);
+  const state = useLinkData(
     () =>
       server
         ? clientFor(server).getSeries(props.seriesId)
         : Promise.reject(new Error("接続先が見つかりません")),
-    [props.serverId, props.seriesId, linkRevision],
+    [client, props.seriesId],
+    linkRevision,
   );
   return (
     <main class="page">
@@ -20,7 +22,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
         <a href={href({ name: "home" })}>← 戻る</a>
         <h1>{state.data?.title ?? ""}</h1>
       </header>
-      {state.loading && <p class="muted">読み込み中…</p>}
+      {state.loading && !state.data && <p class="muted">読み込み中…</p>}
       {state.error !== undefined && <ErrorNote error={state.error} />}
       {server && state.data && (
         <ul class="grid">
