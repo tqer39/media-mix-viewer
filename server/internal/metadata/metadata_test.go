@@ -162,3 +162,16 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("%#v %#v", r.Tags, r.Suggested)
 	}
 }
+
+func TestParseComicInfoBidiControls(t *testing.T) {
+	const doc = "<ComicInfo><Title>א!ב</Title><Publisher>A!B</Publisher><Imprint>C!D</Imprint><Writer>E!F</Writer><Characters>G!H</Characters><Genre>I!J</Genre><Tags>K!L</Tags><OriginalWork>M!N</OriginalWork><Parody>O!P</Parody></ComicInfo>"
+	const controls = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d&#x202E;\u2066\u2067\u2068\u2069"
+	want, err := ParseComicInfo([]byte(strings.ReplaceAll(doc, "!", "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseComicInfo([]byte(strings.ReplaceAll(doc, "!", controls)))
+	if err != nil || got.Title != "אב" || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, err %v, want %+v", got, err, want)
+	}
+}

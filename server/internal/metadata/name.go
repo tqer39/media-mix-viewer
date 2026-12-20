@@ -74,6 +74,10 @@ var spaces = regexp.MustCompile(`\s+`)
 func Clean(s string) string {
 	s = norm.NFKC.String(s)
 	s = strings.Map(func(r rune) rune {
+		// Strip directional overrides and isolates while preserving RTL text.
+		if unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
 		if unicode.IsControl(r) {
 			return ' '
 		}
