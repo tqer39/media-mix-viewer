@@ -1,13 +1,13 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HttpClient } from "../api/http";
-import type { WorkMeta } from "../api/types";
+import { filterQuery, type WorkMeta } from "../api/types";
 import { parseRoute } from "../router";
 import { saveServers, DEFAULT_SERVER as server } from "../servers";
 import { Book } from "./Book";
 import { Home } from "./Home";
 import { MetaEditor } from "./MetaPanel";
-import { Byline, FilterBar } from "./Search";
+import { Byline, FilterBar, filterFromParams, withFilter } from "./Search";
 
 // All names are invented.
 const root = document.createElement("div");
@@ -196,6 +196,7 @@ it("shows each book's own information after a correction elsewhere", async () =>
       title,
       authors: [],
       publicationSeries: id === "a" ? "架空シリーズ" : undefined,
+      labels: id === "a" ? ["Demo Label"] : [],
       publishers: id === "a" ? ["架空出版", "架空文庫"] : [],
       genres: id === "a" ? ["Mystery", "History"] : [],
       characters: id === "a" ? ["Iris"] : [],
@@ -216,13 +217,22 @@ it("shows each book's own information after a correction elsewhere", async () =>
   render(<Book serverId={server.id} bookId="a" />, root);
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("本A"));
   expect(root.textContent).toContain("FANZA商品番号 d_000012、d_123456");
-  expect(root.textContent).toContain("出版社・レーベル 架空出版、架空文庫");
+  expect(root.textContent).toContain("出版社 架空出版、架空文庫");
   expect(root.textContent).toContain("シリーズ 架空シリーズ");
   expect([...root.querySelectorAll(".facet-values a")].map((a) => a.textContent)).toEqual([
     "Mystery",
     "History",
     "Iris",
   ]);
+  for (const [field, name] of Object.entries({
+    publisher: "架空出版",
+    series: "架空シリーズ",
+    label: "Demo Label",
+    fanza: "d_000012",
+  })) {
+    const link = [...root.querySelectorAll("a")].find((a) => a.textContent === name);
+    expect(parseRoute(link?.hash ?? "")).toEqual({ name: "home", params: { [field]: name } });
+  }
   const edit = () =>
     [...root.querySelectorAll("button")].find((b) => b.textContent === "管理者用・作品情報を編集");
   await vi.waitFor(() => expect(edit()).toBeTruthy());
@@ -235,7 +245,24 @@ it("shows each book's own information after a correction elsewhere", async () =>
   render(<Book serverId={server.id} bookId="b" />, root);
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("本B"));
   expect(root.textContent).not.toContain("FANZA商品番号");
-  expect(root.textContent).not.toContain("出版社・レーベル");
+  expect(root.textContent).not.toContain("出版社");
   expect(root.querySelector(".facet-values")).toBeNull();
   expect(root.textContent).not.toContain("架空シリーズ");
+});
+
+it("round trips multiple values without splitting punctuation and keeps the tag", () => {
+  const filter = {
+    genre: ["A,B", "C & D"],
+    label: "Demo",
+    tag: "t",
+    publisher: "Press",
+    series: "Set",
+    fanza: "d_000012",
+  };
+  const params = withFilter({ "page.self": "3", "genre.2": "stale" }, filter);
+  expect(filterFromParams(params)).toEqual(filter);
+  expect(params["page.self"]).toBeUndefined();
+  expect(new URLSearchParams(filterQuery(filterFromParams(params))).getAll("genre")).toEqual(
+    filter.genre,
+  );
 });

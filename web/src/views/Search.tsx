@@ -21,17 +21,31 @@ const targets = [
 
 const sortLabels = { title: "タイトル", author: "作者", circle: "サークル", path: "フォルダー" };
 
-const FILTER_KEYS = [
-  "q",
-  "target",
-  "tag",
-  "author",
-  "circle",
-  "genre",
-  "character",
-  "sort",
-  "order",
-] as const;
+const labels = {
+  author: "作者",
+  circle: "サークル",
+  series: "シリーズ",
+  publisher: "出版社",
+  label: "レーベル",
+  original: "原作",
+  genre: "ジャンル",
+  character: "キャラクター",
+  fanza: "FANZA商品番号",
+} as const;
+type Facet = keyof typeof labels;
+const fields = Object.keys(labels) as Facet[];
+function selected(filter: ListFilter, field: Facet): string[] {
+  const v = filter[field];
+  return v ? [v].flat() : [];
+}
+function toggle(filter: ListFilter, field: Facet, name: string): ListFilter {
+  const values = selected(filter, field);
+  return {
+    ...filter,
+    [field]: values.includes(name) ? values.filter((v) => v !== name) : [...values, name],
+  };
+}
+const FILTER_KEYS = ["q", "target", "tag", ...fields, "sort", "order"] as const;
 
 /** The search and sort part of the home list parameters. */
 export function filterFromParams(params?: Record<string, string>): ListFilter {
@@ -41,10 +55,17 @@ export function filterFromParams(params?: Record<string, string>): ListFilter {
   // "tag" or a tag kind ID as well as the fixed targets.
   if (p.target && p.target !== "all" && /^[a-z]{1,32}$/.test(p.target)) f.target = p.target;
   if (p.tag) f.tag = p.tag;
-  if (p.author) f.author = p.author;
-  if (p.circle) f.circle = p.circle;
-  if (p.genre) f.genre = p.genre;
-  if (p.character) f.character = p.character;
+  for (const field of fields) {
+    const first = p[field];
+    if (!first) continue;
+    const values = [first];
+    for (let i = 1; i < 30; i++) {
+      const value = p[`${field}.${i}`];
+      if (!value) break;
+      values.push(value);
+    }
+    f[field] = values.length === 1 ? first : values;
+  }
   if (p.sort === "title" || p.sort === "author" || p.sort === "circle" || p.sort === "path")
     f.sort = p.sort;
   if (p.order === "desc") f.order = "desc";
@@ -57,6 +78,7 @@ export function withFilter(params: Record<string, string>, filter: ListFilter) {
   for (const [k, v] of Object.entries(params))
     if (
       !k.startsWith("page.") &&
+      !fields.some((field) => k.startsWith(`${field}.`)) &&
       k !== "browse" &&
       k !== "browseQ" &&
       !(FILTER_KEYS as readonly string[]).includes(k)
@@ -64,7 +86,10 @@ export function withFilter(params: Record<string, string>, filter: ListFilter) {
       next[k] = v;
   for (const k of FILTER_KEYS) {
     const v = filter[k];
-    if (v && !(k === "target" && v === "all")) next[k] = v;
+    if (v && !(k === "target" && v === "all"))
+      [v].flat().forEach((value, i) => {
+        next[i ? `${k}.${i}` : k] = value;
+      });
   }
   return next;
 }
@@ -83,13 +108,9 @@ export function homeHref(filter: ListFilter) {
 
 /** True when the filter narrows the list, so results are listed per book. */
 export function narrows(filter: ListFilter | undefined): boolean {
-  return !!(
-    filter?.q ||
-    filter?.author ||
-    filter?.circle ||
-    filter?.tag ||
-    filter?.genre ||
-    filter?.character
+  return (
+    !!filter &&
+    (!!filter.q || !!filter.tag || fields.some((field) => selected(filter, field).length > 0))
   );
 }
 
@@ -130,13 +151,12 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
     [props.servers.map((s) => s.id).join(), role],
   );
   const sort = `${current.sort ?? "title"}:${current.order ?? "asc"}`;
-  const chips: [keyof ListFilter, string][] = [];
-  if (current.q) chips.push(["q", `「${current.q}」`]);
-  if (current.author) chips.push(["author", `作者 ${current.author}`]);
-  if (current.circle) chips.push(["circle", `サークル ${current.circle}`]);
-  if (current.genre) chips.push(["genre", `ジャンル ${current.genre}`]);
-  if (current.character) chips.push(["character", `キャラクター ${current.character}`]);
-  if (current.tag) chips.push(["tag", "選んだタグ"]);
+  const chips: [string, ListFilter][] = [];
+  if (current.q) chips.push([`「${current.q}」`, { ...current, q: undefined, target: undefined }]);
+  for (const field of fields)
+    for (const value of selected(current, field))
+      chips.push([`${labels[field]} ${value}`, toggle(current, field, value)]);
+  if (current.tag) chips.push(["選んだタグ", { ...current, tag: undefined }]);
   return (
     <form
       class="filter-bar"
@@ -205,15 +225,13 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
       </div>
       {chips.length > 0 && (
         <p class="chips">
-          {chips.map(([key, label]) => (
+          {chips.map(([label, next]) => (
             <button
               type="button"
-              key={key}
+              key={label}
               class="chip"
               aria-label={`${label} の条件を外す`}
-              onClick={() =>
-                go({ ...current, [key]: undefined, ...(key === "q" && { target: undefined }) })
-              }
+              onClick={() => go(next)}
             >
               {label} ×
             </button>
@@ -224,9 +242,6 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
     </form>
   );
 }
-
-const labels = { genre: "ジャンル", character: "キャラクター" } as const;
-type Facet = keyof typeof labels;
 
 function browseHref(params: Record<string, string> = {}, field?: Facet, term = "") {
   const next = { ...params };
@@ -243,7 +258,7 @@ function browseHref(params: Record<string, string> = {}, field?: Facet, term = "
 function FacetLinks({ params }: { params?: Record<string, string> }) {
   return (
     <>
-      {(["genre", "character"] as const).map((field) => (
+      {fields.map((field) => (
         <a
           key={field}
           class="button"
@@ -265,8 +280,8 @@ export function FacetBrowser({
   params?: Record<string, string>;
 }) {
   const field = params?.browse;
-  if (field !== "genre" && field !== "character") return null;
-  return <FacetList key={field} field={field} servers={servers} params={params ?? {}} />;
+  if (!field || !Object.hasOwn(labels, field)) return null;
+  return <FacetList key={field} field={field as Facet} servers={servers} params={params ?? {}} />;
 }
 
 function FacetList({
@@ -280,7 +295,11 @@ function FacetList({
 }) {
   const state = useAsync(async () => {
     const clients = servers.map(clientFor).filter((c): c is HttpClient => c instanceof HttpClient);
-    const lists = await Promise.allSettled(clients.map((c) => c.listFacets(field)));
+    const lists = await Promise.allSettled(
+      clients.map((c) =>
+        field === "author" || field === "circle" ? c.listPeople(field) : c.listFacets(field),
+      ),
+    );
     const counts = new Map<string, number>();
     for (const list of lists)
       if (list.status === "fulfilled")
@@ -297,6 +316,8 @@ function FacetList({
     state.data?.items.filter(([name]) => name.toLowerCase().includes(term.trim().toLowerCase())) ??
     [];
   const label = labels[field];
+  const current = filterFromParams(params);
+  const active = selected(current, field);
   return (
     <section class="facet-list" aria-label={`${label}一覧`}>
       <div class="facet-head">
@@ -312,6 +333,7 @@ function FacetList({
         value={term}
         onInput={(e) => location.replace(browseHref(params, field, e.currentTarget.value))}
       />
+      <p>選んだ条件をすべて満たす作品を表示します（各項目30件まで）。</p>
       {state.loading ? (
         <p>読み込み中…</p>
       ) : (
@@ -319,14 +341,22 @@ function FacetList({
           {state.data?.partial && <p role="status">読み込めない接続先があります。</p>}
           {!matches.length && <p>該当する{label}はありません。</p>}
           <ul>
-            {matches.map(([name, n]) => (
-              <li key={name}>
-                <a href={homeHref({ ...filterFromParams(params), [field]: name })}>
-                  <span>{name}</span>
-                  <small>{n} 件</small>
-                </a>
-              </li>
-            ))}
+            {matches
+              .filter(([name]) => active.length < 30 || active.includes(name))
+              .map(([name, n]) => (
+                <li key={name}>
+                  <a
+                    aria-current={active.includes(name) ? "true" : undefined}
+                    href={browseHref(withFilter(params, toggle(current, field, name)), field, term)}
+                  >
+                    <span>
+                      {active.includes(name) ? "✓ " : ""}
+                      {name}
+                    </span>
+                    <small>{n} 件</small>
+                  </a>
+                </li>
+              ))}
           </ul>
         </>
       )}

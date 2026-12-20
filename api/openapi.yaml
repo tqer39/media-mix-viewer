@@ -462,6 +462,11 @@ paths:
         - $ref: "#/components/parameters/Circle"
         - $ref: "#/components/parameters/Genre"
         - $ref: "#/components/parameters/Character"
+        - $ref: "#/components/parameters/Series"
+        - $ref: "#/components/parameters/Publisher"
+        - $ref: "#/components/parameters/Label"
+        - $ref: "#/components/parameters/Original"
+        - $ref: "#/components/parameters/Fanza"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
       responses:
@@ -545,6 +550,11 @@ paths:
         - $ref: "#/components/parameters/Circle"
         - $ref: "#/components/parameters/Genre"
         - $ref: "#/components/parameters/Character"
+        - $ref: "#/components/parameters/Series"
+        - $ref: "#/components/parameters/Publisher"
+        - $ref: "#/components/parameters/Label"
+        - $ref: "#/components/parameters/Original"
+        - $ref: "#/components/parameters/Fanza"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
       responses:
@@ -566,12 +576,12 @@ paths:
   /api/v1/facets:
     get:
       operationId: listFacets
-      summary: Genres or characters with counts of visible books
+      summary: Metadata values with counts of visible books
       parameters:
         - name: field
           in: query
           required: true
-          schema: { type: string, enum: [genre, character] }
+          schema: { type: string, enum: [genre, character, series, publisher, label, original, fanza] }
         - $ref: "#/components/parameters/Q"
       responses:
         "200":
@@ -746,6 +756,11 @@ paths:
         - $ref: "#/components/parameters/Circle"
         - $ref: "#/components/parameters/Genre"
         - $ref: "#/components/parameters/Character"
+        - $ref: "#/components/parameters/Series"
+        - $ref: "#/components/parameters/Publisher"
+        - $ref: "#/components/parameters/Label"
+        - $ref: "#/components/parameters/Original"
+        - $ref: "#/components/parameters/Fanza"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
       responses:
@@ -1396,23 +1411,93 @@ components:
     Author:
       name: author
       in: query
-      description: Exact author name
-      schema: { type: string, maxLength: 200 }
+      description: Exact author value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
     Circle:
       name: circle
       in: query
-      description: Exact circle name
-      schema: { type: string, maxLength: 200 }
+      description: Exact circle value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
     Genre:
       name: genre
       in: query
-      description: Exact genre
-      schema: { type: string, maxLength: 200 }
+      description: Exact genre value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
     Character:
       name: character
       in: query
-      description: Exact character name from metadata
-      schema: { type: string, maxLength: 200 }
+      description: Exact character value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
+    Series:
+      name: series
+      in: query
+      description: Exact series value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
+    Publisher:
+      name: publisher
+      in: query
+      description: Exact publisher value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
+    Label:
+      name: label
+      in: query
+      description: Exact label value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
+    Original:
+      name: original
+      in: query
+      description: Exact original value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
+    Fanza:
+      name: fanza
+      in: query
+      description: Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 30
+        items: { type: string, minLength: 1, maxLength: 200 }
     Sort:
       name: sort
       in: query
@@ -1504,6 +1589,8 @@ components:
           type: string
           description: Display title. Never contains a mount name or a path outside the library.
         titleSource: { $ref: "#/components/schemas/MetaSource" }
+        originals: { type: array, uniqueItems: true, items: { type: string } }
+        labels: { type: array, uniqueItems: true, items: { type: string } }
         genres: { type: array, uniqueItems: true, items: { type: string } }
         characters: { type: array, uniqueItems: true, items: { type: string } }
         publicationSeries:

@@ -118,3 +118,13 @@ button.link {
 .facet-list a:focus-visible {
   background: #383838;
 }
+
+.facet-list a[aria-current="true"] {
+  background: #23486a;
+  box-shadow: inset 0 0 0 1px var(--accent, #6af);
+}
+.filter-bar .chip {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

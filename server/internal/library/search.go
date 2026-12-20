@@ -14,6 +14,11 @@ import (
 // SQL fragments that only use the aliases b (book), s (series) and m (the
 // work's work_meta row).
 
+// MetadataFields lists the repeatable exact filters shared by all catalogue endpoints.
+func MetadataFields() []string {
+	return []string{"author", "circle", "genre", "character", "label", "original", "series", "publisher", "fanza"}
+}
+
 // Filter narrows and orders a list. Zero values list everything by title.
 type Filter struct {
 	// Q matches the display title, the original name, authors and circles.
@@ -24,6 +29,7 @@ type Filter struct {
 	// Author and Circle match one name exactly.
 	Author, Circle   string
 	Genre, Character string
+	Exact            map[string][]string
 	// Group keeps the works in a tag or collection (a series through any of
 	// its books). A collection lists its books in the administrator's order;
 	// Sort and Desc do not apply to it.
@@ -44,6 +50,16 @@ var ErrFilter = errors.New("invalid search or sort")
 const MaxSearchResults = 500
 
 func (f Filter) validate() error {
+	for field, values := range f.Exact {
+		if (field != "author" && field != "circle" && facetSource(field) == "") || len(values) > 30 {
+			return ErrFilter
+		}
+		for _, v := range values {
+			if len([]rune(v)) > 200 || v == "" {
+				return ErrFilter
+			}
+		}
+	}
 	switch f.Sort {
 	case "", "title", "author", "circle", "path":
 	default:
@@ -80,7 +96,7 @@ func displayTitle(original string) string {
 func (f Filter) where(self, original string, books bool) (string, []any) {
 	// A facet belongs to a volume. Apply the complete book predicate before
 	// projecting to series, including partial matches and inherited metadata.
-	if books && (f.Genre != "" || f.Character != "") {
+	if books && (len(f.Exact) > 0 || f.Genre != "" || f.Character != "") {
 		cond, args := f.where("b.id", "b.title", false)
 		return self + ` IN (SELECT b.series_id FROM visible_books b LEFT JOIN work_meta m ON m.work_id=b.id WHERE ` + cond + ")", args
 	}
@@ -112,17 +128,22 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 		}
 		return self + " IN (" + sub + ")"
 	}
-	var exact []string
-	for _, field := range []struct{ role, name string }{{"genre", f.Genre}, {"character", f.Character}} {
-		if field.name != "" {
-			exact = append(exact, "SELECT work_id FROM visible_facets WHERE role=? AND name=?")
-			args = append(args, field.role, field.name)
+	for _, field := range MetadataFields() {
+		names := f.Exact[field]
+		if field == "genre" && f.Genre != "" {
+			names = append([]string{f.Genre}, names...)
 		}
-	}
-	// Intersect work IDs before projecting to series. Two different volumes
-	// cannot jointly satisfy a single filter.
-	if len(exact) > 0 {
-		conds = append(conds, facet(strings.Join(exact, " INTERSECT ")))
+		if field == "character" && f.Character != "" {
+			names = append([]string{f.Character}, names...)
+		}
+		for _, name := range names {
+			if field == "author" || field == "circle" {
+				people(field, name)
+				continue
+			}
+			conds = append(conds, facet("SELECT work_id FROM ("+facetSource(field)+") WHERE name=?"))
+			args = append(args, name)
+		}
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		p := likePattern(q)
