@@ -471,6 +471,15 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 	if u != nil {
 		remaining = u.Size - u.Offset
 	}
+	// A timed-out scan can still be removing an orphan. Share its worker
+	// slot for recovery and final publication even after scan status clears.
+	if u == nil || (method == "PUT" && int64(len(data)) == remaining) {
+		release, ok := fsid.TryReserve("scan:" + m.Path)
+		if !ok {
+			return uploadFailure(409, "scan busy")
+		}
+		defer release()
+	}
 	needed := remaining
 	if u != nil {
 		st, e := u.file.Stat()

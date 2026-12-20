@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 )
 
@@ -408,5 +411,41 @@ func TestRecoverBeforeCapacityCheck(t *testing.T) {
 	var count int
 	if err := db.QueryRow("SELECT count(*) FROM pending_publications").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("pending after capacity check: %d, %v", count, err)
+	}
+}
+
+func TestScanWorkerRetainsPublicationSlot(t *testing.T) {
+	for _, final := range []bool{false, true} {
+		t.Run(fmt.Sprintf("final=%v", final), func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			src := filepath.Join(t.TempDir(), "demo.zip")
+			testcbz.WriteEntries(t, src, []testcbz.Entry{{Name: "1.png", Data: testcbz.Image(t, "1.png", 20, 30)}})
+			data, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var u uploadResult
+			if final {
+				u = f.begin("demo.zip", data, 200)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			release := make(chan struct{})
+			defer close(release)
+			// The caller has left, but the scan worker is still inside a filesystem call.
+			_, err = fsid.Bounded(ctx, "scan:"+f.root, time.Minute, nil, func(context.Context, func(struct{})) (struct{}, error) {
+				cancel()
+				<-release
+				return struct{}{}, nil
+			})
+			if !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			if final {
+				f.put(u.ID, data, 409)
+			} else {
+				f.begin("demo.zip", data, 409)
+			}
+		})
 	}
 }
