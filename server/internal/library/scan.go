@@ -318,9 +318,12 @@ func readBook(dir *os.Root, rel string) (bookRead, error) {
 // error, not a missing or broken file). It stays pending for a retry.
 var unreadComic = &metadata.Extract{}
 
+// An invalid document is not evidence that a field was deliberately cleared.
+// Unlike transient I/O errors, retry it only after the archive changes.
+var invalidComic = &metadata.Extract{}
+
 // readComicInfo reads only ComicInfo.xml through the archive's directory.
-// A missing or unparsable file is not an error: the book simply has no
-// extract. Read errors are returned so that the book can be tried again.
+// A missing file is a successful empty result. Read errors are retriable.
 func readComicInfo(file *os.File) (*metadata.Extract, error) {
 	data, err := archive.ReadComicInfo(file, metadata.MaxComicInfo)
 	if err != nil {
@@ -331,7 +334,7 @@ func readComicInfo(file *os.File) (*metadata.Extract, error) {
 	}
 	e, err := metadata.ParseComicInfo(data)
 	if err != nil {
-		return nil, nil
+		return invalidComic, nil
 	}
 	return &e, nil
 }

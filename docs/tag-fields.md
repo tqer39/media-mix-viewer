@@ -12,6 +12,9 @@
   新たに読み取る Publisher と Imprint は「出版社・レーベル」に表示します。
   旧版の ComicInfo で Teams と Publisher が合流した値は、由来を区別できないため自動で振り分けません。
 - 根拠が足りない関連は保留し、再計算でも保持します。次回起動時に再判定します。
+  公開していたタグ階層を取り下げると、旧階層に由来する自動関連は閲覧対象から外し、確認用の記録だけを非公開で残します。
+- ComicInfo を正常に読み直した後は訂正・削除を反映し、移行履歴から旧値を戻しません。
+  読み込み失敗や不正な XML の場合は前回の取得内容を維持します。手直しは引き続き優先します。
 
 ## 件数を確認する
 
@@ -42,3 +45,4 @@ SELECT name, role, reason, links FROM private_tag_review ORDER BY role, reason, 
 | legacy_team_or_publisher | 旧版のサークルと出版社を区別できない |
 | series_conflict / manual_override | 既存シリーズや手直しと競合 |
 | alias / accepted | 別名がある、または利用者が承認済み |
+| layout_withdrawn | 以前公開されていたタグ階層を非公開に変更 |

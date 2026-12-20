@@ -19,16 +19,34 @@ CREATE TABLE IF NOT EXISTS work_tag_moves (
  work_id TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL, added INTEGER NOT NULL,
  PRIMARY KEY(work_id,role,name)
 );
+-- Moves are an audit record, not a higher priority source than a new read.
+CREATE TABLE IF NOT EXISTS superseded_tag_fields (
+ work_id TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL,
+ PRIMARY KEY(work_id,role,name)
+);
+CREATE VIEW IF NOT EXISTS tag_field_fallback AS
+ SELECT m.rowid AS position,m.* FROM work_tag_moves m
+ WHERE NOT EXISTS (SELECT 1 FROM superseded_tag_fields x
+ WHERE x.work_id=m.work_id AND x.role=m.role AND x.name=m.name);
 CREATE TABLE IF NOT EXISTS tag_field_review (
  group_id TEXT NOT NULL, book_id TEXT NOT NULL, segment_id TEXT NOT NULL DEFAULT '',
  role TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(group_id,book_id,segment_id),
  FOREIGN KEY(group_id,book_id,segment_id) REFERENCES group_members(group_id,book_id,segment_id) ON DELETE CASCADE
 );
-CREATE VIEW IF NOT EXISTS private_tag_review AS
- SELECT g.name,r.role,r.reason,count(*) AS links FROM tag_field_review r
+CREATE TABLE IF NOT EXISTS withdrawn_tag_review (
+ group_id TEXT NOT NULL, book_id TEXT NOT NULL, name TEXT NOT NULL,
+ role TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(group_id,book_id)
+);
+DROP VIEW IF EXISTS private_tag_review;
+CREATE VIEW private_tag_review AS
+ SELECT name,role,reason,count(*) AS links FROM (
+ SELECT g.name,r.role,r.reason FROM tag_field_review r
  JOIN group_members m USING(group_id,book_id,segment_id)
  JOIN library_groups g ON g.id=r.group_id WHERE m.origin='auto'
- GROUP BY g.name,r.role,r.reason;
+ UNION ALL SELECT name,role,reason FROM withdrawn_tag_review w
+ WHERE NOT EXISTS (SELECT 1 FROM group_members m WHERE m.group_id=w.group_id
+ AND m.book_id=w.book_id AND m.segment_id=''))
+ GROUP BY name,role,reason;
 CREATE VIEW IF NOT EXISTS private_tag_counts AS
  WITH roles(role) AS (VALUES ('author'),('circle'),('publisher'),('series'),('unknown')),
  moved AS (SELECT role,SUM(added) AS added,COUNT(*) AS detached FROM work_tag_moves GROUP BY role),
@@ -44,11 +62,75 @@ const excludeTagReview = ` AND NOT EXISTS (SELECT 1 FROM tag_field_review r
 // Effective manual overrides still win. Never restore an unpublished folder
 // level, or turn a manual value into an automatic one after a reset.
 const restoreTagPeople = `INSERT INTO work_people(work_id,role,manual,name,source,position)
- SELECT work_id,role,0,name,source,1000+rowid FROM work_tag_moves
+ SELECT work_id,role,0,name,source,1000+position FROM tag_field_fallback f
  WHERE work_id=? AND role IN ('author','circle') AND source IN ('comicinfo','filename')
+ AND NOT EXISTS (SELECT 1 FROM work_people p WHERE p.work_id=f.work_id AND p.role=f.role AND p.manual=0)
  ON CONFLICT DO NOTHING`
 
 type fieldCounts struct{ Added, Matched, Detached, Held int }
+
+func layoutTagNames(rel string, layouts metadata.Layouts) []string {
+	parts := strings.Split(path.Dir(rel), "/")
+	var tags []string
+	for i, role := range layouts[len(parts)] {
+		if role == metadata.RoleTag {
+			tags = append(tags, metadata.Clean(parts[i]))
+		}
+	}
+	return tags
+}
+
+// Move withdrawn folder evidence out of public membership storage before
+// resetting a layout. Neither work_meta nor an accessible mount is required.
+// The ordinary reset below still preserves manual and accepted memberships.
+func withdrawLayoutTags(ctx context.Context, tx *sql.Tx, stored string, next metadata.Layouts) error {
+	if !strings.Contains(stored, "tag") {
+		return nil
+	}
+	old, err := metadata.ParseLayouts(stored)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT m.group_id,m.book_id,b.rel_path,g.name,COALESCE(a.alias,''),
+ COALESCE(r.role,'unknown'),COALESCE(r.reason,'layout_withdrawn')
+ FROM group_members m JOIN books b ON b.id=m.book_id JOIN library_groups g ON g.id=m.group_id
+ LEFT JOIN tag_aliases a ON a.group_id=g.id AND a.tag_kind='content'
+ LEFT JOIN tag_field_review r USING(group_id,book_id,segment_id)
+ WHERE m.origin='auto' AND m.segment_id='' AND g.kind='tag'`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type item struct{ group, book, name, role, reason string }
+	var withdrawn []item
+	for rows.Next() {
+		var l item
+		var rel, alias string
+		if err := rows.Scan(&l.group, &l.book, &rel, &l.name, &alias, &l.role, &l.reason); err != nil {
+			return err
+		}
+		for _, name := range layoutTagNames(rel, old) {
+			if (strings.EqualFold(l.name, name) || strings.EqualFold(alias, name)) && !slices.Contains(layoutTagNames(rel, next), name) {
+				withdrawn = append(withdrawn, l)
+				break
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, l := range withdrawn {
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO withdrawn_tag_review(group_id,book_id,name,role,reason)
+ VALUES(?,?,?,?,?)`, l.group, l.book, l.name, l.role, l.reason); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM tag_field_review WHERE group_id=? AND book_id=? AND segment_id=''`, l.group, l.book); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type tagEvidence struct {
 	missing, invalid, manualAuthor, manualCircle bool
 	comic                                        metadata.Extract
@@ -62,15 +144,12 @@ func loadTagEvidence(ctx context.Context, tx *sql.Tx, work string) (*tagEvidence
 	e := &tagEvidence{people: map[string]map[string]string{"author": {}, "circle": {}}, moved: map[string]string{}}
 	var raw sql.NullString
 	var rel, layouts string
-	err := tx.QueryRowContext(ctx, `SELECT w.manual_authors,w.manual_circles,w.comicinfo,
+	err := tx.QueryRowContext(ctx, `SELECT w.work_id IS NULL,COALESCE(w.manual_authors,0),COALESCE(w.manual_circles,0),w.comicinfo,
  COALESCE(NULLIF(sm.manual_title,''),NULLIF(sm.auto_title,''),public_name(s.title),''),
  COALESCE(b.rel_path,''),COALESCE((SELECT value FROM meta_state WHERE key='layouts'),'')
- FROM work_meta w LEFT JOIN books b ON b.id=w.work_id LEFT JOIN series s ON s.id=b.series_id
- LEFT JOIN work_meta sm ON sm.work_id=s.id WHERE w.work_id=? AND w.kind IN ('book','playback')`, work).Scan(&e.manualAuthor, &e.manualCircle, &raw, &e.series, &rel, &layouts)
-	if errors.Is(err, sql.ErrNoRows) {
-		e.missing = true
-		return e, nil
-	}
+ FROM (SELECT ? AS id) x LEFT JOIN work_meta w ON w.work_id=x.id AND w.kind IN ('book','playback')
+ LEFT JOIN books b ON b.id=x.id LEFT JOIN series s ON s.id=b.series_id
+ LEFT JOIN work_meta sm ON sm.work_id=s.id`, work).Scan(&e.missing, &e.manualAuthor, &e.manualCircle, &raw, &e.series, &rel, &layouts)
 	if err != nil {
 		return nil, err
 	}
@@ -81,12 +160,10 @@ func loadTagEvidence(ctx context.Context, tx *sql.Tx, work string) (*tagEvidence
 	// follow the operator's layout, including immediate withdrawal.
 	if rel != "" && strings.Contains(layouts, "tag") {
 		levels, _ := metadata.ParseLayouts(layouts)
-		parts := strings.Split(path.Dir(rel), "/")
-		for i, r := range levels[len(parts)] {
-			if r == metadata.RoleTag {
-				e.layoutTags = append(e.layoutTags, metadata.Clean(parts[i]))
-			}
-		}
+		e.layoutTags = layoutTagNames(rel, levels)
+	}
+	if e.missing {
+		return e, nil
 	}
 	if v := comicFromJSON(raw); v != nil {
 		e.comic = *v

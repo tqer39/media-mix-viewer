@@ -97,24 +97,30 @@ func bookStamp(size, mtimeNs int64) string {
 	return string(b)
 }
 
-// storeComicInfo records what a book's archive said. A nil extract means the
-// archive has no usable ComicInfo.xml. Automatic values are recomputed by the
-// next refresh.
+// A successful read, including confirmed absence, supersedes migration
+// fallbacks. Failed reads keep the last known extract and its provenance.
 func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, size, mtimeNs int64, e *metadata.Extract) error {
 	var raw sql.NullString
 	stamp := bookStamp(size, mtimeNs)
 	if e == unreadComic {
 		stamp = "" // still pending
-	} else if e != nil {
+	} else if e != nil && e != invalidComic {
 		b, err := json.Marshal(e)
 		if err != nil {
 			return err
 		}
 		raw = sql.NullString{String: string(b), Valid: true}
 	}
+	failed := e == unreadComic || e == invalidComic
+	if !failed {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO superseded_tag_fields(work_id,role,name)
+ SELECT work_id,role,name FROM work_tag_moves WHERE work_id=? AND source IN ('comicinfo','filename')`, bookID); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO work_meta(work_id,kind,comicinfo,comic_stamp) VALUES (?,'book',?,?)
- ON CONFLICT(work_id) DO UPDATE SET comicinfo=excluded.comicinfo, comic_stamp=excluded.comic_stamp, version=''`,
-		bookID, raw, stamp); err != nil {
+ ON CONFLICT(work_id) DO UPDATE SET comicinfo=CASE WHEN ? THEN work_meta.comicinfo ELSE excluded.comicinfo END, comic_stamp=excluded.comic_stamp, version=''`,
+		bookID, raw, stamp, failed); err != nil {
 		return err
 	}
 	return markStale(ctx, tx, seriesID, "series")
@@ -339,6 +345,9 @@ func (s *Store) prepareLayouts(ctx context.Context) error {
 		return err
 	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := withdrawLayoutTags(ctx, tx, stored, s.Layouts); err != nil {
+			return err
+		}
 		for _, q := range []string{
 			`DELETE FROM work_people WHERE manual=0`,
 			`DELETE FROM work_fanza WHERE migrated=0`,
@@ -613,9 +622,9 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 	}
 	query = `WITH requested AS (SELECT work_id,CASE WHEN json_valid(comicinfo) THEN comicinfo END AS comicinfo FROM work_meta WHERE work_id IN (` + in + `))
  SELECT work_id, number, 'fanza' FROM work_fanza JOIN requested USING(work_id)
- UNION SELECT work_id, name, role FROM work_tag_moves JOIN requested USING(work_id) WHERE role='publisher'
+ UNION SELECT work_id, name, role FROM tag_field_fallback JOIN requested USING(work_id) WHERE role='publisher'
  UNION SELECT requested.work_id, COALESCE(NULLIF(json_extract(comicinfo,'$.series'),''),fallback.name), 'series'
- FROM requested LEFT JOIN work_tag_moves fallback ON fallback.work_id=requested.work_id
+ FROM requested LEFT JOIN tag_field_fallback fallback ON fallback.work_id=requested.work_id
  AND fallback.role='series' AND fallback.source='comicinfo'
  WHERE COALESCE(NULLIF(json_extract(comicinfo,'$.series'),''),fallback.name) IS NOT NULL AND NOT EXISTS (
  SELECT 1 FROM books b JOIN series s ON b.series_id=s.id LEFT JOIN work_meta sm ON sm.work_id=s.id
