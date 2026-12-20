@@ -37,7 +37,7 @@ function ServerSeries(props: { server: ServerConfig; showName: boolean }) {
   return (
     <section>
       <h2>{props.showName ? server.name : "ライブラリ"}</h2>
-      {client instanceof HttpClient && (
+      {state.data && client instanceof HttpClient && (
         <Groups client={client} serverId={server.id} onFilter={setFilter} />
       )}
       {!filter && (

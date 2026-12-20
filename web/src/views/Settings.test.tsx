@@ -231,3 +231,69 @@ it("preserves other upload panels when a connection changes or is removed", asyn
   await tick();
   expect(root.querySelector(".panel-test")).toBe(first);
 });
+
+function submitToken(value: string) {
+  const input = root.querySelector("input[type=password]") as HTMLInputElement;
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+it.each([" MMV_API_TOKEN= 'example' ", 'MMV_ADMIN_TOKEN="example"', "  example\n", " 'example' "])(
+  "checks and saves only the value from %s",
+  async (value) => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json([]));
+    vi.stubGlobal("fetch", fetch);
+    render(<Settings />, root);
+    submitToken(value);
+    await tick();
+    root
+      .querySelector("form")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(root.textContent).toContain("保存しました"));
+    expect(new Headers(fetch.mock.calls[0]?.[1].headers).get("Authorization")).toBe(
+      "Bearer example",
+    );
+    expect(loadServers()).toEqual([{ ...DEFAULT_SERVER, token: "example" }, other]);
+  },
+);
+it.each([401, 0])("keeps failed checks out of storage (%i)", async (status) => {
+  vi.stubGlobal("fetch", async () => {
+    if (!status) throw new TypeError();
+    return new Response(null, { status });
+  });
+  render(<Settings />, root);
+  submitToken("incorrect");
+  await tick();
+  root
+    .querySelector("form")
+    ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await vi.waitFor(() =>
+    expect(root.textContent).toContain(status ? "トークンが違います" : "サーバーに接続できません"),
+  );
+  expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(loadServers()).toEqual(initial);
+});
+it("does not announce success when storage denies a checked edit", async () => {
+  vi.stubGlobal("fetch", async () => Response.json([]));
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+  render(<Settings />, root);
+  submitToken("example");
+  await tick();
+  root
+    .querySelector("form")
+    ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(root.textContent).toContain("保存を再試行"));
+  expect(root.textContent).not.toContain("保存しました");
+});
+
+it("opens home even when a pasted assignment matches the stored value", async () => {
+  saveServers([{ ...DEFAULT_SERVER, token: "example" }, other]);
+  vi.stubGlobal("fetch", async () => Response.json([]));
+  history.replaceState(null, "", "#/settings");
+  render(<Settings />, root);
+  submitToken("MMV_API_TOKEN=example");
+  await tick();
+  root
+    .querySelector("form")
+    ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(location.hash).toBe("#/"), { timeout: 2500 });
+});
