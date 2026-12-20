@@ -41,13 +41,26 @@ func (s *Server) editPages(w http.ResponseWriter, r *http.Request) {
 		Version string `json:"version"`
 		First   *int   `json:"first"`
 		Last    *int   `json:"last"`
+		Pages   []*int `json:"pages"`
 	}
-	if !decode(w, r, &body) {
+	// A book can contain up to 2,000 entries.
+	if !decodeLimited(w, r, &body, 32<<10) {
 		return
 	}
 	if body.First == nil || body.Last == nil || body.Version == "" {
 		writeError(w, 400, "invalid range")
 		return
+	}
+	var pages []int
+	if body.Pages != nil {
+		pages = make([]int, len(body.Pages))
+		for i, p := range body.Pages {
+			if p == nil {
+				writeError(w, 400, "invalid page")
+				return
+			}
+			pages[i] = *p
+		}
 	}
 	if !s.scan.reservePublish() {
 		writeError(w, 409, "scan running")
@@ -56,7 +69,7 @@ func (s *Server) editPages(w http.ResponseWriter, r *http.Request) {
 	defer s.scan.releasePublish()
 	s.pageGate.Lock()
 	defer s.pageGate.Unlock()
-	in := library.PageAction{Action: body.Action, Version: body.Version, First: *body.First, Last: *body.Last}
+	in := library.PageAction{Action: body.Action, Version: body.Version, First: *body.First, Last: *body.Last, Pages: pages}
 	if err := s.Store.EditPages(r.Context(), r.PathValue("bookId"), s.Settings.PageTrash, in); err != nil {
 		s.Log.Warn("page edit failed", "err", err)
 		writeError(w, 409, "page edit unavailable")

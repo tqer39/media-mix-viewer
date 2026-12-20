@@ -109,7 +109,7 @@ func duplicate(f *os.File) func(*os.File) error {
 
 // Copy compressed records verbatim, including all non-image entries. Refuse
 // duplicate image names because the catalogue addresses entries by name.
-func omitPages(src, dst *os.File, names []string, first, last int) error {
+func omitPages(src, dst *os.File, names []string, action PageAction) error {
 	st, err := src.Stat()
 	if err != nil || !directoryAllowed(src, st.Size()) {
 		return ErrPageConflict
@@ -136,7 +136,7 @@ func omitPages(src, dst *os.File, names []string, first, last int) error {
 				return ErrPageConflict
 			}
 			delete(order, entry.Name)
-			if first <= i && i <= last {
+			if action.removes(i) {
 				continue
 			}
 		}

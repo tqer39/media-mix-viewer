@@ -50,6 +50,28 @@ func TestPageEdit(t *testing.T) {
 		return PageAction{Action: op, Version: state().Version, First: a, Last: b}
 	}
 	run := func(in PageAction) error { return s.EditPages(ctx, id, trash, in) }
+	selected := action("deleteSelected", 0, 4)
+	for _, pages := range [][]int{nil, {}, {0, 0, 4}, {0, 1, 2, 3, 4}, {0, 3, 2, 4}, {0, 5}} {
+		selected.Pages = pages
+		if run(selected) == nil {
+			t.Fatalf("accepted invalid selection %v", pages)
+		}
+	}
+	selected.Pages = []int{0, 2, 4}
+	check(run(selected))
+	sparse, err := s.GetBook(ctx, id)
+	check(err)
+	if sparse.PageCount != 2 || sparse.Progress.Page != 1 || len(sparse.Segments) != 1 || sparse.Segments[0].StartPage != 0 || sparse.Segments[0].EndPage != 0 || len(sparse.Settings.SinglePages) != 1 || sparse.Settings.SinglePages[0] != 0 {
+		t.Fatalf("sparse deletion %+v", sparse)
+	}
+	check(s.SaveProgress(ctx, id, 0, false, time.Now()))
+	check(run(action("restore", 0, 0)))
+	undone, err := s.GetBook(ctx, id)
+	check(err)
+	if undone.PageCount != 5 || undone.Progress.Page != 1 || state().Depth != 0 {
+		t.Fatalf("sparse restore %+v", undone)
+	}
+	check(s.SaveProgress(ctx, id, 3, false, time.Now()))
 	stale := action("delete", 1, 2)
 	if run(action("delete", 0, 4)) == nil {
 		t.Fatal("removed every page")

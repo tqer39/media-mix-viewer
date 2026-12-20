@@ -3,12 +3,14 @@ package library
 import (
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"time"
 )
 
 // Keep the original IDs, timestamps and chapter memberships. Whole-book
 // metadata, links and collections never move because the book ID is stable.
 type pageSnapshot struct {
+	Removed   []int `json:",omitempty"`
 	Pages     string
 	Chapters  string
 	Tags      string
@@ -31,8 +33,15 @@ func snapshotPages(tx *sql.Tx, id string) (pageSnapshot, error) {
 	return v, err
 }
 
-func applyPages(tx *sql.Tx, id string, v pageSnapshot, first, last, count int, restore *trashItem) error {
-	delta := last - first + 1
+func (a PageAction) removes(p int) bool {
+	if a.Pages == nil {
+		return a.First <= p && p <= a.Last
+	}
+	_, found := slices.BinarySearch(a.Pages, p)
+	return found
+}
+
+func applyPages(tx *sql.Tx, id string, v pageSnapshot, action PageAction, count int, restore *trashItem) error {
 	if restore != nil {
 		old, edited := restore.original, restore.edited
 		// A later chapter correction must not be silently overwritten.
@@ -41,8 +50,15 @@ func applyPages(tx *sql.Tx, id string, v pageSnapshot, first, last, count int, r
 		}
 		if v.Progress == edited.Progress && v.Completed == edited.Completed {
 			v.Progress = old.Progress
-		} else if v.Progress >= first {
-			v.Progress += delta
+		} else if len(edited.Removed) > 0 {
+			for _, p := range edited.Removed {
+				if p > v.Progress {
+					break
+				}
+				v.Progress++
+			}
+		} else if v.Progress >= action.First {
+			v.Progress += action.Last - action.First + 1
 		}
 		v.Singles = old.Singles
 		for _, q := range []struct{ sql, data string }{
@@ -61,22 +77,30 @@ func applyPages(tx *sql.Tx, id string, v pageSnapshot, first, last, count int, r
 			}
 		}
 	} else {
-		switch {
-		case v.Progress > last:
-			v.Progress -= delta
-		case v.Progress >= first:
-			v.Progress = min(first, count-delta-1)
+		// boundary[p] is the number of surviving pages before p. A chapter
+		// [a,b] survives as [boundary[a], boundary[b+1]-1] unless empty.
+		boundary := make([]int, count+1)
+		for i := range count {
+			boundary[i+1] = boundary[i]
+			if !action.removes(i) {
+				boundary[i+1]++
+			}
 		}
+		if v.Progress < 0 || v.Progress >= count {
+			return ErrPageConflict
+		}
+		v.Progress = min(boundary[v.Progress], boundary[count]-1)
 		var singles []int
 		if err := json.Unmarshal([]byte(v.Singles), &singles); err != nil {
 			return err
 		}
 		kept := []int{}
 		for _, p := range singles {
-			if p < first {
-				kept = append(kept, p)
-			} else if p > last {
-				kept = append(kept, p-delta)
+			if p < 0 || p >= count {
+				return ErrPageConflict
+			}
+			if !action.removes(p) {
+				kept = append(kept, boundary[p])
 			}
 		}
 		data, err := json.Marshal(kept)
@@ -84,17 +108,23 @@ func applyPages(tx *sql.Tx, id string, v pageSnapshot, first, last, count int, r
 			return err
 		}
 		v.Singles = string(data)
-		// Use negative temporary indices so updates cannot collide with existing keys.
+		mapping, err := json.Marshal(boundary)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec("DELETE FROM pages WHERE book_id=?", id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`INSERT INTO pages(book_id,idx,name,width,height)
+ SELECT ?1,?2->>key,value->>0,value->>1,value->>2 FROM json_each(?3)
+ WHERE (?2->>key) < (?2->>(key+1))`, id, string(mapping), v.Pages); err != nil {
+			return err
+		}
 		for _, q := range []string{
-			`DELETE FROM pages WHERE book_id=?1 AND idx BETWEEN ?2 AND ?3`,
-			`UPDATE pages SET idx=-idx WHERE book_id=?1 AND idx>?3`,
-			`UPDATE pages SET idx=-idx-(?3-?2+1) WHERE book_id=?1 AND idx<0`,
-			`DELETE FROM segments WHERE book_id=?1 AND start_page>=?2 AND end_page<=?3`,
-			`UPDATE segments SET
- start_page=CASE WHEN start_page>?3 THEN start_page-(?3-?2+1) ELSE min(start_page,?2) END,
- end_page=CASE WHEN end_page>?3 THEN end_page-(?3-?2+1) ELSE min(end_page,?2-1) END WHERE book_id=?1`,
+			`DELETE FROM segments WHERE book_id=?1 AND (?2->>start_page)=(?2->>(end_page+1))`,
+			`UPDATE segments SET start_page=?2->>start_page,end_page=(?2->>(end_page+1))-1 WHERE book_id=?1`,
 		} {
-			if _, err := tx.Exec(q, id, first, last); err != nil {
+			if _, err = tx.Exec(q, id, string(mapping)); err != nil {
 				return err
 			}
 		}

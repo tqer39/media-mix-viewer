@@ -165,7 +165,9 @@ it.each([0, 1, 10])("opens the available page controls for edit count %i", async
   const button = root.querySelector<HTMLButtonElement>(".read-actions button");
   expect(button?.textContent).toBe(enabled ? "ページを編集" : undefined);
   button?.click();
-  await vi.waitFor(() => expect(!!root.querySelector(".page-grid button")).toBe(count > 1));
+  await vi.waitFor(() =>
+    expect(!!root.querySelector(".page-grid input[type=checkbox]")).toBe(count > 1),
+  );
   if (count === 1)
     await vi.waitFor(() =>
       expect(root.textContent).toContain("1ページの巻はページを削除できません"),
@@ -202,7 +204,7 @@ it.each([true, false])(
     if (route.name !== "book") throw Error("missing book route");
     render(<Book {...route} />, root);
     await vi.waitFor(() => expect(root.querySelector(".page-grid")).toBeTruthy());
-    expect(!!root.querySelector(".page-grid button")).toBe(enabled);
+    expect(!!root.querySelector(".page-grid input[type=checkbox]")).toBe(enabled);
     expect(root.querySelector(".read-actions a")?.textContent).toBe("続きから読む（5 ページ）");
   },
 );

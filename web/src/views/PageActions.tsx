@@ -3,7 +3,7 @@ import type { HttpClient } from "../api/http";
 import type { BookDetail } from "../api/types";
 import { Thumb } from "./common";
 
-export type Selection = { anchor: number; end?: number };
+export type Selection = { pages: Set<number>; anchor?: number };
 type Operation = "delete" | "restore" | "empty";
 const labels = {
   delete: "選択ページを削除",
@@ -42,11 +42,8 @@ export function PageActions({
     if (op) dialog.current?.showModal();
     else dialog.current?.close();
   }, [op]);
-  const anchor = range?.anchor ?? 0;
-  const end = range?.end ?? anchor;
-  const first = Math.min(anchor, end);
-  const last = Math.max(anchor, end);
-  const n = last - first + 1;
+  const pages = Array.from(range?.pages ?? []).sort((a, b) => a - b);
+  const n = pages.length;
   function confirm(action: Operation) {
     setOffset(0);
     setError(false);
@@ -57,10 +54,11 @@ export function PageActions({
     setBusy(true);
     try {
       await client.editPages(bookId, {
-        action,
+        action: action === "delete" ? "deleteSelected" : action,
+        pages: action === "delete" ? pages : undefined,
         version: edit.version,
-        first: action === "delete" ? first : 0,
-        last: action === "delete" ? last : 0,
+        first: action === "delete" ? (pages[0] ?? 0) : 0,
+        last: action === "delete" ? (pages.at(-1) ?? 0) : 0,
       });
       if (live.current) location.reload();
     } catch {
@@ -77,16 +75,16 @@ export function PageActions({
           type="button"
           aria-pressed={!!range}
           disabled={edit.count < 2}
-          onClick={() => setRange(range ? undefined : { anchor: -1 })}
+          onClick={() => setRange(range ? undefined : { pages: new Set() })}
         >
           {range ? "選択をやめる" : "範囲を選択"}
         </button>
-        {range && anchor >= 0 && (
-          <button type="button" onClick={() => setRange({ anchor: -1 })}>
-            選び直す
+        {range && n > 0 && (
+          <button class="clear-pages" type="button" onClick={() => setRange({ pages: new Set() })}>
+            全解除
           </button>
         )}
-        {range && anchor >= 0 && (
+        {range && n > 0 && (
           <button type="button" disabled={n >= edit.count} onClick={() => confirm("delete")}>
             削除前に確認（{n}枚）
           </button>
@@ -107,9 +105,8 @@ export function PageActions({
       )}
       {range && (
         <p aria-live="polite">
-          {anchor < 0
-            ? "始点を選んでください。"
-            : `${first + 1}〜${last + 1} ページ（${n}枚） · 終点をタップ、または Shift＋クリックで変更できます。`}
+          {n}枚選択中 · Shift＋クリック、Shift＋Space
+          または各ページの範囲ボタンでまとめて選択・解除できます。
           {n >= edit.count && " 最低1ページを残してください。"}
         </p>
       )}
@@ -126,12 +123,9 @@ export function PageActions({
             <h3>{labels[op]}</h3>
             {op === "delete" ? (
               <>
-                <p>
-                  {first + 1}〜{last + 1} ページの計{n}枚を削除します。元の巻はゴミ箱に退避します。
-                </p>
+                <p>選択した計{n}枚を削除します。元の巻はゴミ箱に退避します。</p>
                 <div class="page-grid">
-                  {Array.from({ length: Math.min(12, n - offset) }, (_, i) => {
-                    const page = first + offset + i;
+                  {pages.slice(offset, offset + 12).map((page) => {
                     return (
                       <div key={page}>
                         <Thumb

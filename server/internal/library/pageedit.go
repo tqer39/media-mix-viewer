@@ -16,6 +16,7 @@ type PageAction struct {
 	Version string `json:"version"`
 	First   int    `json:"first"`
 	Last    int    `json:"last"`
+	Pages   []int  `json:"pages,omitempty"`
 }
 
 type EditState struct {
@@ -116,10 +117,22 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		s.PageTrash = trashPath
 	}
 	var restore *trashItem
+	if in.Action != "deleteSelected" && in.Pages != nil {
+		return ErrPageConflict
+	}
 	switch in.Action {
 	case "delete":
 		if in.First < 0 || in.Last < in.First || in.Last >= state.Count || in.Last-in.First+1 >= state.Count {
 			return ErrPageConflict
+		}
+	case "deleteSelected":
+		if len(in.Pages) == 0 || len(in.Pages) >= state.Count || in.Pages[0] != in.First || in.Pages[len(in.Pages)-1] != in.Last {
+			return ErrPageConflict
+		}
+		for i, p := range in.Pages {
+			if p < 0 || p >= state.Count || (i > 0 && p <= in.Pages[i-1]) {
+				return ErrPageConflict
+			}
 		}
 	case "restore", "empty":
 		restore, err = s.latestEdit(id)
@@ -193,7 +206,7 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		if err = json.Unmarshal([]byte(raw), &names); err != nil || len(names) != state.Count {
 			return ErrPageConflict
 		}
-		writer = func(dst *os.File) error { return omitPages(src, dst, names, in.First, in.Last) }
+		writer = func(dst *os.File) error { return omitPages(src, dst, names, in) }
 	} else {
 		if before != restore.after {
 			return ErrPageConflict
@@ -245,7 +258,7 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	if err != nil {
 		return err
 	}
-	if err = applyPages(tx, id, original, in.First, in.Last, state.Count, restore); err != nil {
+	if err = applyPages(tx, id, original, in, state.Count, restore); err != nil {
 		return err
 	}
 	if restore == nil {
@@ -260,6 +273,7 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		if e != nil {
 			return e
 		}
+		edited.Removed = in.Pages
 		b, e := json.Marshal(edited)
 		if e != nil {
 			return e

@@ -1513,7 +1513,9 @@ export interface components {
     };
     PageAction: {
       /** @enum {string} */
-      action: "delete" | "restore" | "empty";
+      action: "delete" | "deleteSelected" | "restore" | "empty";
+      /** @description Strictly increasing zero-based indices for deleteSelected only. First and last must match the endpoints. */
+      pages?: number[];
       version: string;
       first: number;
       last: number;
