@@ -62,7 +62,10 @@ func TestLinkVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	book := ID("book", RootLibrary, "loose.cbz")
-	candidates, err := s.Links(ctx, book, true, "amp", "audio")
+	if hidden, err := s.Links(ctx, book, true, "amp", "audio"); err != nil || len(hidden) != 0 {
+		t.Fatal(hidden, err)
+	}
+	candidates, err := s.Links(ctx, book, true, "直下", "audio")
 	if err != nil || len(candidates) != 1 {
 		t.Fatal(candidates, err)
 	}

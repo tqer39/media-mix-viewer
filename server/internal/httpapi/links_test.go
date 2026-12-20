@@ -125,3 +125,95 @@ func TestLinkedWorkDisplayNames(t *testing.T) {
 	check("/links", false)
 	check("/links", true)
 }
+
+func TestPublicMediaTitles(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{".", "PrivateParent/vol 1", "OtherParent/vol 1", "AAA"} {
+		folder := filepath.Join(root, dir)
+		if err := os.MkdirAll(folder, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "clip.wav"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin := strings.Repeat("x", 24)
+	h := newHarness(t, func(s *config.Settings) {
+		s.AdminToken = admin
+		s.Mounts = []config.Mount{{ID: "one", Name: "Shelf one", Kind: "audio", Path: root}}
+	})
+	store := h.srv.Store
+	if err := store.Register(t.Context(), "one", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ScanRoots(t.Context(), "one", h.srv.Log, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	search := "/api/v1/works/" + library.ID("book", library.RootLibrary, "series-a/vol 1.cbz") + "/candidates?kind=audio"
+	links := "/api/v1/works/" + library.ID("book", library.RootLibrary, "series-a/vol 2.cbz") + "/links"
+	h.auth = admin
+	original := decodeJSON[[]library.Work](t, h.do("GET", mediaPath, nil))
+	if len(original) != 4 {
+		t.Fatal(original)
+	}
+	for _, w := range original {
+		if h.do("PUT", links+"/"+w.ID, nil).Code != 204 {
+			t.Fatal("link")
+		}
+		h.do("PUT", mediaPath+"/"+w.ID+"/position", map[string]any{"trackId": w.Tracks[0].ID, "seconds": 7, "base": "", "revision": strings.Repeat("a", 32) + ":000000000001"})
+	}
+	check := func() {
+		t.Helper()
+		for _, auth := range []string{token, admin} {
+			h.auth = auth
+			works := decodeJSON[[]library.Work](t, h.do("GET", mediaPath, nil))
+			candidates := decodeJSON[[]library.LinkedWork](t, h.do("GET", search, nil))
+			linked := decodeJSON[struct{ Works []library.LinkedWork }](t, h.do("GET", links, nil)).Works
+			if len(works) != 4 || len(linked) != 4 || len(candidates) != 4 || candidates[0].Title != "vol 1" || candidates[1].Title != "vol 1" {
+				t.Fatal(works, linked, candidates)
+			}
+			for i, title := range []string{"AAA", "vol 1", "vol 1", "直下の作品"} {
+				id := original[i].ID
+				base := mediaPath + "/" + id
+				detail := decodeJSON[library.Work](t, h.do("GET", base, nil))
+				if works[i].ID != id || works[i].Title != title || detail.ID != id || detail.Title != title || linked[i].ID != id || linked[i].Title != title {
+					t.Fatal(works[i], detail, linked[i])
+				}
+				pos := decodeJSON[map[string]any](t, h.do("GET", base+"/position", nil))
+				if pos["trackId"] != original[i].Tracks[0].ID || pos["seconds"] != float64(7) {
+					t.Fatal(pos)
+				}
+			}
+			for _, route := range []string{search, links, mediaPath} {
+				body := h.do("GET", route, nil).Body.String()
+				if strings.Contains(body, "Parent") || strings.Contains(body, "Shelf one") != (auth == admin && route != mediaPath) {
+					t.Fatal(body)
+				}
+			}
+			for q, n := range map[string]int{"Shelf": 0, "Parent": 0, "vol": 2, "直下": 1} {
+				if got := decodeJSON[[]library.LinkedWork](t, h.do("GET", search+"&q="+q, nil)); len(got) != n {
+					t.Fatal(q, got)
+				}
+			}
+		}
+	}
+	check()
+	// Reopen pre-fix data without scanning or rewriting the stored titles.
+	var file string
+	if err := store.DB.QueryRow("SELECT file FROM pragma_database_list WHERE name='main'").Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE playback SET title=CASE WHEN folder='.' THEN 'Shelf one' ELSE folder END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := library.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h.srv.Store.DB = db
+	check()
+}

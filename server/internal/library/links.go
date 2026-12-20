@@ -24,8 +24,8 @@ CREATE TABLE IF NOT EXISTS unavailable_roots(root TEXT PRIMARY KEY);
 DROP VIEW IF EXISTS visible_links;
 DROP VIEW IF EXISTS visible_works;
 CREATE VIEW visible_works AS
- SELECT id,title,'manga' AS kind,NULL AS tracks FROM visible_books WHERE root NOT IN (SELECT root FROM unavailable_roots)
- UNION ALL SELECT p.id,p.title,k.kind,p.tracks FROM playback p JOIN media_kinds k ON k.root=p.root
+ SELECT id,title AS name_source,'manga' AS kind,NULL AS tracks FROM visible_books WHERE root NOT IN (SELECT root FROM unavailable_roots)
+ UNION ALL SELECT p.id,p.folder,k.kind,p.tracks FROM playback p JOIN media_kinds k ON k.root=p.root
  JOIN mounts m ON m.id=p.root JOIN mount_identity i ON i.id=p.root WHERE m.enabled AND m.configured AND p.root NOT IN (SELECT root FROM unavailable_roots);
 CREATE VIEW visible_links AS
  SELECT source,target FROM (
@@ -90,13 +90,16 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 	if kind != "" && kind != "audio" && kind != "video" && kind != "manga" {
 		return nil, ErrLink
 	}
-	var title string
-	err := s.DB.QueryRowContext(ctx, "SELECT title FROM visible_works WHERE id=?", id).Scan(&title)
+	var title, sourceKind string
+	err := s.DB.QueryRowContext(ctx, "SELECT name_source,kind FROM visible_works WHERE id=?", id).Scan(&title, &sourceKind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if sourceKind != "manga" {
+		title = publicPlaybackTitle(title)
 	}
 	title = strings.ToLower(title)
 	q = strings.ToLower(strings.TrimSpace(q))
@@ -107,7 +110,7 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
  WHEN value->>'mime' LIKE 'audio/%' THEN 'audio' END)
  FROM json_each(w.tracks) WHERE ?2='' OR value->>'mime' LIKE ?2||'/%'),
  CASE WHEN NOT EXISTS(SELECT 1 FROM json_each(w.tracks) WHERE value->>'mime' <> '') THEN w.kind ELSE '' END)`
-	const fields = `SELECT w.id,w.title,` + trackKind + `,coalesce(s.title,''),coalesce(b.root,p.root)`
+	const fields = `SELECT w.id,w.name_source,` + trackKind + `,coalesce(s.title,''),coalesce(b.root,p.root)`
 	const sources = ` FROM visible_works w
  LEFT JOIN visible_books b ON b.id=w.id
  LEFT JOIN visible_series s ON s.id=b.series_id
@@ -132,6 +135,9 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 		var tags string
 		if err = rows.Scan(&v.ID, &v.Title, &v.Kind, &v.SeriesTitle, &v.Root, &tags, &v.score); err != nil {
 			return nil, err
+		}
+		if v.Kind != "manga" {
+			v.Title = publicPlaybackTitle(v.Title)
 		}
 		// The catalogue title may contain parent directories. Only use the final display component.
 		if v.SeriesTitle == "/" {
