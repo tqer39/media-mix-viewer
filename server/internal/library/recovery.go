@@ -28,7 +28,14 @@ func (s *Store) recordPublication(ctx context.Context, dir *os.Root, id, part, t
 }
 
 // ClearPublication only acknowledges cleanup for the particular staging name.
-func (s *Store) ClearPublication(ctx context.Context, id, part string) error {
+func (s *Store) ClearPublication(ctx context.Context, dir *os.Root, id, part string) error {
+	if err := syncPublication(dir, part); err != nil {
+		return err
+	}
+	return s.clearIntent(ctx, id, part)
+}
+
+func (s *Store) clearIntent(ctx context.Context, id, part string) error {
 	_, err := s.DB.ExecContext(ctx, "DELETE FROM pending_publications WHERE root=? AND part=?", id, part)
 	return err
 }
@@ -106,9 +113,16 @@ func (s *Store) RecoverPublication(ctx context.Context, m config.Mount) error {
 		}
 	}
 	if stage != nil {
+		// Persist any target unlink before dropping its staging witness.
+		if err := syncPublication(dir, part); err != nil {
+			return err
+		}
 		if err := dir.Remove(part); err != nil {
 			return ErrUnavailable
 		}
 	}
-	return s.ClearPublication(ctx, m.ID, part)
+	if err := syncPublication(dir, ""); err != nil {
+		return err
+	}
+	return s.clearIntent(ctx, m.ID, part)
 }

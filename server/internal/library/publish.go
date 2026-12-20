@@ -206,7 +206,7 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 		return ErrInvalidArchive
 	}
 	m, ok := s.Mount(id)
-	if !ok || !m.Writable || ctx.Err() != nil {
+	if !ok || !m.CanImport() || ctx.Err() != nil {
 		return ErrUnavailable
 	}
 	if err := s.CheckImportTarget(ctx, id, target, dir, part); err != nil {
@@ -223,10 +223,18 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	if err != nil || !os.SameFile(pinned, currentRoot) {
 		return ErrUnavailable
 	}
+	// Persist the staging witness before recording intent and the new link
+	// before committing the catalogue transaction.
+	if err = syncPublication(dir, part); err != nil {
+		return err
+	}
 	if err = s.recordPublication(ctx, dir, id, part, target, file); err != nil {
 		return err
 	}
 	if err = dir.Link(part, target); err != nil {
+		return errors.Join(err, ErrRollbackPending)
+	}
+	if err = syncPublication(dir, part); err != nil {
 		return errors.Join(err, ErrRollbackPending)
 	}
 	if err = indexBook(ctx, s.DB, id, target, size, st.ModTime().UnixNano(), pages, false); err != nil {

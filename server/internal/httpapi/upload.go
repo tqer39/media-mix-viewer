@@ -183,7 +183,7 @@ func (u *transfer) retryRollback() error {
 	if err := library.UndoPublication(u.dir, u.target, u.original); err != nil {
 		return err
 	}
-	if err := u.store.ClearPublication(context.Background(), u.mountID, u.part); err != nil {
+	if err := u.store.ClearPublication(context.Background(), u.dir, u.mountID, u.part); err != nil {
 		return err
 	}
 	u.rollback.releasePublish()

@@ -402,3 +402,28 @@ func TestInterruptedPublicationBeforeScan(t *testing.T) {
 		})
 	}
 }
+
+func TestSyncFailureKeepsRecoveryIntent(t *testing.T) {
+	s, _ := setup(t)
+	var syncMode int
+	if err := s.DB.QueryRow("PRAGMA synchronous").Scan(&syncMode); err != nil || syncMode != 2 {
+		t.Fatal(syncMode, err)
+	}
+	if _, err := s.DB.Exec("INSERT INTO pending_publications VALUES ('extra','dir','file','.mmv-test.part','a.cbz')"); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearPublication(t.Context(), dir, "extra", ".mmv-test.part"); err == nil {
+		t.Fatal("acknowledged unsynced cleanup")
+	}
+	var pending int
+	if err := s.DB.QueryRow("SELECT count(*) FROM pending_publications").Scan(&pending); err != nil || pending != 1 {
+		t.Fatal(pending, err)
+	}
+}

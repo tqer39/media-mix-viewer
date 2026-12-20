@@ -73,3 +73,58 @@ it.each(["published", "unregistered"])(
     }
   },
 );
+
+it("resumes at the acknowledged byte and links the completed book", async () => {
+  const el = document.createElement("div");
+  const chunk = 4 * 1024 * 1024;
+  const bytes = new Uint8Array(chunk + 2);
+  bytes.set([42, 43], chunk);
+  const file = new File([bytes], "book.zip");
+  let offset = 0;
+  const sent: number[] = [];
+  const api = {
+    begin: async () => ({ id: "pending", offset }),
+    append: async (_mount: string, _id: string, start: number, blob: Blob) => {
+      sent.push(start);
+      const part = new Uint8Array(await blob.arrayBuffer());
+      if (start === 0) {
+        expect(part.length).toBe(chunk);
+        offset = chunk;
+        return { id: "pending", offset };
+      }
+      expect([...part]).toEqual([42, 43]);
+      if (sent.length === 2) throw new Error("interrupted");
+      return { id: "pending", offset: file.size, bookId: "done" };
+    },
+    cancel: async () => undefined,
+  };
+  vi.stubGlobal("crypto", { subtle: { digest: async () => new ArrayBuffer(32) } });
+  render(
+    <Upload
+      api={api}
+      serverId="self"
+      mounts={[{ id: "extra", name: "Books", enabled: true, writable: true, freeBytes: null }]}
+    />,
+    el,
+  );
+  try {
+    const select = el.querySelector("select");
+    const input = el.querySelector("input");
+    if (!select || !input) throw new Error("missing fields");
+    select.value = "extra";
+    select.dispatchEvent(new Event("change"));
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(el.querySelector("button")?.disabled).toBe(false));
+    el.querySelector("button")?.click();
+    await vi.waitFor(() => expect(el.querySelector("button")?.textContent).toBe("再開"));
+    el.querySelector("button")?.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("a")?.getAttribute("href")).toBe("#/s/self/book/done"),
+    );
+    expect(sent).toEqual([0, chunk, chunk]);
+    expect(el.querySelector("progress")?.value).toBe(100);
+  } finally {
+    render(null, el);
+  }
+});
