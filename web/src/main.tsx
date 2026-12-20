@@ -6,6 +6,7 @@ import { ActiveScreen } from "./screen";
 import { contentKey, findServer, loadServers, serversChanged } from "./servers";
 import { leaveSettings, openSettings, useShortcut } from "./shortcuts";
 import { Dock } from "./views/Dock";
+import { takeStart } from "./volumes";
 import "./style.css";
 import { applyLayout } from "./layout";
 import { Book } from "./views/Book";
@@ -33,6 +34,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
           serverId={route.serverId}
           bookId={route.bookId}
           startAt={page.current}
+          list={route.list}
           currentPage={page}
         />
       );
@@ -53,10 +55,13 @@ function RoutedViews() {
     content.current = route;
   if (settings && content.current?.name !== "reader") content.current = undefined;
   const shown = content.current;
-  const page = useMemo(
-    () => ({ current: shown?.name === "reader" ? shown.page : undefined }),
-    [shown],
-  );
+  const page = useMemo(() => {
+    if (shown?.name !== "reader") return { current: undefined };
+    // A volume change asks for its start page once (volumes.ts).
+    const server = findServer(shown.serverId);
+    const start = takeStart(server ? contentKey(server, shown.bookId) : null);
+    return { current: start ?? shown.page };
+  }, [shown]);
   const [revision, setRevision] = useState(0);
   useShortcut("settings", () => {
     if (route.name !== "settings") openSettings();

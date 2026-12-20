@@ -13,6 +13,7 @@ import {
   serversChanged,
 } from "../servers";
 import { CHARACTER_KEYS, characterKeys, openShortcutHelp } from "../shortcuts";
+import { DIRECT_KEY } from "../volumes";
 import { readPreference, writePreference } from "./playback";
 import { ScanPanel } from "./ScanPanel";
 import { ShortcutSummary } from "./ShortcutHelp";
@@ -210,6 +211,15 @@ export function Settings() {
           onChange={(e) => writePreference(CHARACTER_KEYS, e.currentTarget.checked)}
         />{" "}
         1文字のショートカット（K で再生／一時停止）を使う
+      </label>
+      <label>
+        <input
+          style={{ width: "auto" }}
+          type="checkbox"
+          defaultChecked={readPreference(DIRECT_KEY, false)}
+          onChange={(e) => writePreference(DIRECT_KEY, e.currentTarget.checked)}
+        />{" "}
+        巻の最後で案内を出さずに次の巻を開く
       </label>
       <p class="muted">
         トークンはこの端末にだけ保存されます。サーバーごとに別のトークンを設定できます。
