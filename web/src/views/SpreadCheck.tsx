@@ -1,7 +1,7 @@
 import { useMemo, useState } from "preact/hooks";
 import type { ApiClient, BookDetail } from "../api/types";
 import { href } from "../router";
-import { clientFor, findServer } from "../servers";
+import { clientFor, endpointTagOf, findServer } from "../servers";
 import { useShortcut } from "../shortcuts";
 import { buildSpreads, isWide } from "../spread";
 import { ErrorNote, Thumb, useAsync } from "./common";
@@ -121,7 +121,13 @@ function CheckBody(props: { serverId: string; client: ApiClient; book: BookDetai
             </div>
             <a
               class="check-read"
-              href={href({ name: "reader", serverId, bookId: book.id, page: spread[0] ?? 0 })}
+              href={href({
+                name: "reader",
+                serverId,
+                bookId: book.id,
+                page: spread[0] ?? 0,
+                at: endpointTagOf(serverId),
+              })}
             >
               ここから読む
             </a>
