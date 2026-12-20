@@ -20,7 +20,11 @@ func (s *Server) groupRoutes(api *http.ServeMux) {
 		if !ok {
 			return
 		}
-		v, total, err := s.Store.GroupBooks(r.Context(), r.PathValue("groupId"), win)
+		f, ok := s.filterOf(w, r)
+		if !ok {
+			return
+		}
+		v, total, err := s.Store.GroupBooks(r.Context(), r.PathValue("groupId"), f, win)
 		if err != nil {
 			s.fail(w, err)
 			return

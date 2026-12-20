@@ -12,7 +12,8 @@ info:
 
     Paging: long lists accept `offset` and `limit` (at most 500) and report the size
     of the whole list in the `X-Total-Count` header. The body stays a plain array, so
-    a request without `limit` still returns everything, exactly as before.
+    a request without `limit` still returns everything, exactly as before. The one
+    exception is searchBooks, which returns its first 500 matches without `limit`.
 
     Authentication: when the server has a token configured, every /api/v1 request except a short-lived ticketed stream
     must send `Authorization: Bearer <token>`. Tokens are never put in URLs; the UI
@@ -265,9 +266,21 @@ paths:
     get:
       operationId: listGroupBooks
       summary: Filter books by book or segment tag, or list a collection in reading order
+      description: |
+        The same search, filters and sort as searchBooks, applied to the books of the
+        group; the window and X-Total-Count cover the combined result. A tag follows sort
+        and order. A collection always lists its books in the administrator's order, so
+        sort and order do not apply to it. Viewers get 404 for a group that no visible
+        work carries, as for an unknown ID.
       parameters:
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Author"
+        - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Order"
       responses:
         '200':
           description: Success

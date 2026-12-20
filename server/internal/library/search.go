@@ -20,10 +20,18 @@ type Filter struct {
 	Target string
 	// Author and Circle match one name exactly.
 	Author, Circle string
+	// Group keeps the works in a tag or collection (a series through any of
+	// its books). A collection lists its books in the administrator's order;
+	// Sort and Desc do not apply to it.
+	Group string
 	// Sort is "title" (default), "author", "circle" or "path".
 	Sort string
 	// Desc reverses the order.
 	Desc bool
+	// Admin sees every group; viewers only groups a visible work carries.
+	Admin bool
+
+	collection bool
 }
 
 var ErrFilter = errors.New("invalid search or sort")
@@ -123,6 +131,16 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 		}
 		conds = append(conds, `(`+strings.Join(parts, " OR ")+`)`)
 	}
+	if f.Group != "" {
+		const members = `SELECT book_id FROM group_members WHERE group_id=?`
+		cond := self + ` IN (` + members + `)`
+		args = append(args, f.Group)
+		if books {
+			cond = `(` + cond + ` OR ` + self + ` IN (SELECT x.series_id FROM visible_books x WHERE x.id IN (` + members + `)))`
+			args = append(args, f.Group)
+		}
+		conds = append(conds, cond)
+	}
 	if f.Author != "" {
 		people("author", f.Author)
 	}
@@ -155,6 +173,10 @@ func (f Filter) orderBy(self, original string, path ...string) string {
 		// Works without the field go last in either direction.
 		return col + ` IS NULL, ` + col + ` COLLATE NOCASE` + dir + `, ` + title + `, ` + paths
 	}
+	if f.collection {
+		// The administrator's order, then public names.
+		return `(SELECT MIN(position) FROM group_members WHERE group_id=` + quoteLiteral(f.Group) + ` AND book_id=` + self + `), ` + title + `, ` + paths
+	}
 	switch f.Sort {
 	case "author":
 		return first("author")
@@ -167,12 +189,41 @@ func (f Filter) orderBy(self, original string, path ...string) string {
 	}
 }
 
+func quoteLiteral(v string) string {
+	return "'" + strings.ReplaceAll(v, "'", "''") + "'"
+}
+
+// resolveGroup checks the group of f. Viewers get ErrNotFound for a group no
+// visible work carries, the same rule as the group list, so a known ID does
+// not reveal that a hidden group exists.
+func (s *Store) resolveGroup(ctx context.Context, f *Filter) error {
+	if f.Group == "" {
+		return nil
+	}
+	var kind string
+	var visible bool
+	err := s.DB.QueryRowContext(ctx, `SELECT kind, EXISTS(SELECT 1 FROM group_members m JOIN visible_works w ON w.id=m.book_id WHERE m.group_id=g.id)
+ FROM library_groups g WHERE id=?`, f.Group).Scan(&kind, &visible)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !visible && !f.Admin {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	f.collection = kind == "collection"
+	return nil
+}
+
 // SearchSeries returns one window of the series matching f, in f's order,
 // and the number of matching series.
 func (s *Store) SearchSeries(ctx context.Context, f Filter, w Window) ([]SeriesSummary, int, error) {
 	if err := f.validate(); err != nil {
 		return nil, 0, err
 	}
+	if err := s.resolveGroup(ctx, &f); err != nil {
+		return nil, 0, err
+	}
+	f.collection = false // series follow the chosen sort
 	cond, args := f.where("s.id", "public_name(s.title)", true)
 	from := ` FROM visible_series s LEFT JOIN work_meta m ON m.work_id = s.id
 		WHERE EXISTS(SELECT 1 FROM visible_books b WHERE b.series_id = s.id) AND ` + cond
@@ -234,11 +285,27 @@ func (s *Store) SearchSeries(ctx context.Context, f Filter, w Window) ([]SeriesS
 // SearchBooks returns one window of the books matching f and the number of
 // matching books. Without a limit it returns the first MaxSearchResults.
 func (s *Store) SearchBooks(ctx context.Context, f Filter, w Window) ([]BookSummary, int, error) {
+	if w.Limit <= 0 {
+		w.Limit = MaxSearchResults
+	}
+	return s.searchBooks(ctx, f, w)
+}
+
+// GroupBooks returns one window of a tag or collection, filtered and sorted
+// by f like any book search; without a limit it returns every book.
+func (s *Store) GroupBooks(ctx context.Context, id string, f Filter, w Window) ([]BookSummary, int, error) {
+	f.Group = id
+	return s.searchBooks(ctx, f, w)
+}
+
+// searchBooks builds every book list: search, author, circle, group, sort
+// and window all go through the same query.
+func (s *Store) searchBooks(ctx context.Context, f Filter, w Window) ([]BookSummary, int, error) {
 	if err := f.validate(); err != nil {
 		return nil, 0, err
 	}
-	if w.Limit <= 0 {
-		w.Limit = MaxSearchResults
+	if err := s.resolveGroup(ctx, &f); err != nil {
+		return nil, 0, err
 	}
 	cond, args := f.where("b.id", "b.title", false)
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

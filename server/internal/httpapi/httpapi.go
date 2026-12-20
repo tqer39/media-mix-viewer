@@ -223,7 +223,7 @@ func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	f, ok := filterOf(w, r)
+	f, ok := s.filterOf(w, r)
 	if !ok {
 		return
 	}

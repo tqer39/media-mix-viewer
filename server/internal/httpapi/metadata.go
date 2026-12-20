@@ -16,7 +16,7 @@ func (s *Server) metadataRoutes(api *http.ServeMux) {
 		if !ok {
 			return
 		}
-		f, ok := filterOf(w, r)
+		f, ok := s.filterOf(w, r)
 		if !ok {
 			return
 		}
@@ -57,9 +57,9 @@ func (s *Server) metadataRoutes(api *http.ServeMux) {
 }
 
 // filterOf reads the search and sort parameters shared by the list endpoints.
-func filterOf(w http.ResponseWriter, r *http.Request) (library.Filter, bool) {
+func (s *Server) filterOf(w http.ResponseWriter, r *http.Request) (library.Filter, bool) {
 	q := r.URL.Query()
-	f := library.Filter{Q: q.Get("q"), Target: q.Get("target"), Author: q.Get("author"), Circle: q.Get("circle"), Sort: q.Get("sort")}
+	f := library.Filter{Admin: s.admin(r), Q: q.Get("q"), Target: q.Get("target"), Author: q.Get("author"), Circle: q.Get("circle"), Sort: q.Get("sort")}
 	switch q.Get("order") {
 	case "", "asc":
 	case "desc":

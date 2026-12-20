@@ -320,11 +320,13 @@ export class HttpClient implements ApiClient {
       bookId,
     });
   }
-  groupBooks(groupId: string, window?: ListWindow) {
+  /** The books of a tag or collection, searched and sorted like the library list. */
+  groupBooks(groupId: string, window?: ListWindow, filter?: ListFilter) {
     return this.page<components["schemas"]["BookSummary"]>(
       "/api/v1/groups/{groupId}/books",
       { groupId },
       window,
+      filter,
     );
   }
   async saveGroup(input: components["schemas"]["GroupInput"], groupId?: string) {
