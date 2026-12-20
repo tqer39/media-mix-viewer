@@ -101,6 +101,7 @@ export interface ApiClient {
   thumbnail(bookId: string, signal?: AbortSignal): Promise<Blob>;
   /** One page at thumbnail size. */
   pageThumbnail(bookId: string, index: number, signal?: AbortSignal): Promise<Blob>;
+  suggestChapter?(bookId: string, pageIndex: number, signal: AbortSignal): Promise<SegmentInput>;
   listSegments(bookId: string): Promise<Segment[]>;
   createSegment(bookId: string, input: SegmentInput): Promise<Segment>;
   updateSegment(bookId: string, segmentId: string, input: SegmentInput): Promise<Segment>;

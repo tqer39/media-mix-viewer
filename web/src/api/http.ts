@@ -275,6 +275,15 @@ export class HttpClient implements ApiClient {
     );
     return res.blob();
   }
+  async suggestChapter(bookId: string, pageIndex: number, signal: AbortSignal) {
+    return (
+      await this.request(
+        "/api/v1/books/{bookId}/chapter-suggestion/{pageIndex}",
+        { bookId, pageIndex },
+        { signal },
+      )
+    ).json() as Promise<SegmentInput>;
+  }
   listSegments(bookId: string) {
     return this.json<Segment[]>("/api/v1/books/{bookId}/segments", { bookId });
   }

@@ -60,7 +60,7 @@ describe("SegmentEditor", () => {
     el.querySelector<HTMLButtonElement>(".chapter-add")?.click();
     await flush();
     const form = el.querySelector("form") as HTMLFormElement;
-    const inputs = [...form.querySelectorAll("input")] as HTMLInputElement[];
+    const inputs = [...form.querySelectorAll('input:not([type="range"])')] as HTMLInputElement[];
     const submit = async (title: string, start: string, end: string) => {
       type(inputs[0] as HTMLInputElement, title);
       type(inputs[1] as HTMLInputElement, start);
@@ -109,7 +109,7 @@ it("uses the visible spread, adjusts either boundary and discards without writin
     button.click();
     await flush();
   };
-  await click(".chapter-add");
+  await flush();
   const selected = () =>
     [...root.querySelectorAll(".chapter-page.in-range")].map((el) => el.getAttribute("data-page"));
   expect(selected()).toEqual(["2", "3"]);
@@ -232,6 +232,89 @@ it("previews a split from an overlapping draft, supports both bindings and only 
     ["Story B", 4, 7],
   ]);
   expect(after.segments[0]?.id).toBe("g1");
+  render(null, root);
+  root.remove();
+});
+
+it("keeps manual corrections when suggestions arrive late and saves only on confirmation", async () => {
+  const client = new MockClient();
+  let resolve!: (v: { title: string; startPage: number; endPage: number }) => void;
+  const promise = new Promise<{ title: string; startPage: number; endPage: number }>((r) => {
+    resolve = r;
+  });
+  const book = await client.getBook("b5");
+  const root = document.createElement("div");
+  document.body.append(root);
+  const onChange = vi.fn();
+  const suggestChapter = vi.fn((_book: string, _page: number, _signal: AbortSignal) => promise);
+  Object.assign(client, { suggestChapter });
+  render(
+    <SegmentEditor
+      book={book}
+      serverId="mock"
+      client={client}
+      segments={[]}
+      current={[2]}
+      onChange={onChange}
+    />,
+    root,
+  );
+  await vi.waitFor(() => expect(suggestChapter).toHaveBeenCalledOnce());
+  const input = (label: string) =>
+    root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`) as HTMLInputElement;
+  type(input("チャプターの名前"), "手入力");
+  type(input("終了スライダー"), "5");
+  await flush();
+  expect(suggestChapter.mock.calls[0]?.[2].aborted).toBe(true);
+  resolve({ title: "目次", startPage: 0, endPage: 3 });
+  await flush();
+  expect(input("終了ページ").value).toBe("5");
+  expect(input("チャプターの名前").value).toBe("手入力");
+  expect(onChange).not.toHaveBeenCalled();
+  root.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+  await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce());
+  expect((await client.getBook("b5")).segments[0]).toMatchObject({
+    title: "手入力",
+    startPage: 2,
+    endPage: 4,
+  });
+  render(null, root);
+  root.remove();
+});
+
+it("prefills the free side of a spread and confirms the proposal without typing", async () => {
+  const client = new MockClient();
+  await client.deleteSegment("b4", "g2");
+  const book = await client.getBook("b4");
+  const root = document.createElement("div");
+  document.body.append(root);
+  const proposal = { title: "目次の話名", startPage: 4, endPage: 6 };
+  const suggestChapter = vi.fn(async () => proposal);
+  Object.assign(client, { suggestChapter });
+  const changed = vi.fn();
+  render(
+    <SegmentEditor
+      client={client}
+      book={book}
+      serverId="mock"
+      segments={book.segments}
+      current={[3, 4]}
+      onChange={changed}
+    />,
+    root,
+  );
+  await vi.waitFor(() =>
+    expect(root.querySelector<HTMLInputElement>('[aria-label="チャプターの名前"]')?.value).toBe(
+      proposal.title,
+    ),
+  );
+  expect(suggestChapter).toHaveBeenCalledWith("b4", 4, expect.any(AbortSignal));
+  expect(changed).not.toHaveBeenCalled();
+  root.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+  await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  const saved = (await client.getBook("b4")).segments;
+  expect(saved[0]).toEqual(book.segments[0]);
+  expect(saved[1]).toMatchObject(proposal);
   render(null, root);
   root.remove();
 });
