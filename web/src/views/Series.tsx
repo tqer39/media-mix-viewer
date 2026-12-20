@@ -5,6 +5,7 @@ import { listHref } from "../listing";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, findServer } from "../servers";
+import { useShortcut } from "../shortcuts";
 import { ErrorNote, LinkMark, Thumb } from "./common";
 import { MetaEditor } from "./MetaPanel";
 import { useLinkData, useLinkRevision } from "./pairs";
@@ -26,6 +27,9 @@ export function Series(props: { serverId: string; seriesId: string }) {
   const workKey = JSON.stringify([props.serverId, props.seriesId]);
   const [edited, setEdited] = useState<{ key: string; meta: WorkMeta }>();
   const shown = (edited?.key === workKey ? edited.meta : undefined) ?? state.data?.meta;
+  useShortcut("up", () => {
+    location.hash = listHref();
+  });
   return (
     <main class="page list-page">
       <header class="bar">
