@@ -338,7 +338,7 @@ func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[str
 			continue
 		}
 		role, source, reason := e.classifyLink(l)
-		if only != "" && role != "genre" && role != "character" {
+		if only != "" && role != "genre" && role != "character" && reason != "character_homonym" {
 			continue
 		}
 		if role == "unknown" && reason == "tags_or_genre" && e.comic.SeparateGenres && !l.alias && !l.accepted {

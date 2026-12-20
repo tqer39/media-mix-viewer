@@ -115,6 +115,9 @@ func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, si
 	}
 	failed := e == unreadComic || e == invalidComic
 	if !failed {
+		if err := reconcileFacetConflicts(ctx, tx, bookID, e); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO superseded_tag_fields(work_id,role,name)
  SELECT work_id,role,name FROM work_tag_moves WHERE work_id=? AND source IN ('comicinfo','filename')`, bookID); err != nil {
 			return err
@@ -127,14 +130,6 @@ func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, si
 	}
 	if !failed {
 		if err := syncFacets(ctx, tx, bookID); err != nil {
-			return err
-		}
-		// Release resolved content overlaps only. Ambiguous legacy links stay protected.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM tag_field_review WHERE book_id=?1
- AND reason='content_conflict' AND role IN ('genre','character')
- AND EXISTS (SELECT 1 FROM library_groups g WHERE g.id=tag_field_review.group_id AND g.tag_kind='content'
- AND (NOT EXISTS (SELECT 1 FROM work_facets f WHERE f.work_id=?1 AND f.name=g.name)
- OR (role='character' AND NOT EXISTS (SELECT 1 FROM json_each(?2,'$.tags') WHERE value=g.name))))`, bookID, raw); err != nil {
 			return err
 		}
 		if e != nil && (len(e.Genres) > 0 || len(e.Characters) > 0) {

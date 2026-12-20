@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
 )
@@ -90,4 +91,57 @@ func (s *Store) Facets(ctx context.Context, field, q string) ([]Person, error) {
 		list = append(list, p)
 	}
 	return list, rows.Err()
+}
+
+// Reconcile before replacing the cache. A restart between collection and
+// recomputation must not turn a withdrawn Tags entry into a new homonym.
+func reconcileFacetConflicts(ctx context.Context, tx *sql.Tx, book string, next *metadata.Extract) error {
+	rows, err := tx.QueryContext(ctx, `SELECT g.id,g.name,r.role,b.rel_path,COALESCE((SELECT value FROM meta_state WHERE key='layouts'),'')
+ FROM group_members JOIN tag_field_review r USING(group_id,book_id,segment_id)
+ JOIN library_groups g ON g.id=r.group_id JOIN books b ON b.id=r.book_id
+ JOIN work_meta w ON w.work_id=r.book_id
+ JOIN work_facets f ON f.work_id=r.book_id AND f.role=r.role AND f.name=g.name
+ WHERE r.book_id=? AND r.segment_id='' AND origin='auto' AND g.tag_kind='content'
+ AND r.reason='content_conflict' AND NOT EXISTS (SELECT 1 FROM tag_aliases WHERE group_id=g.id)
+ AND CASE WHEN json_valid(w.comicinfo) THEN json_extract(w.comicinfo,'$.separateGenres') END=1
+ AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(w.comicinfo) THEN w.comicinfo END,'$.tags') WHERE value=g.name)
+ AND NOT (1`+acceptedMembership+`)`, book)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type conflict struct{ group, name, role string }
+	var conflicts []conflict
+	var rel, layouts string
+	for rows.Next() {
+		var c conflict
+		if err := rows.Scan(&c.group, &c.name, &c.role, &rel, &layouts); err != nil {
+			return err
+		}
+		conflicts = append(conflicts, c)
+	}
+	if err := rows.Err(); err != nil || len(conflicts) == 0 {
+		return err
+	}
+	levels, err := metadata.ParseLayouts(layouts)
+	if err != nil {
+		return err
+	}
+	sources := (&Store{Layouts: levels}).resolveBook(rel, next).Tags
+	for _, c := range conflicts {
+		if next != nil && slices.Contains(next.Tags, c.name) && ((c.role == "genre" && slices.Contains(next.Genres, c.name)) || (c.role == "character" && slices.Contains(next.Characters, c.name))) {
+			continue
+		}
+		// A second origin still supplies content. Release only the outdated review.
+		query := "DELETE FROM group_members WHERE book_id=? AND group_id=? AND segment_id='' AND origin='auto'"
+		if slices.ContainsFunc(sources, func(v metadata.TagValue) bool {
+			return v.Kind == metadata.KindContent && strings.EqualFold(v.Name, c.name)
+		}) {
+			query = "DELETE FROM tag_field_review WHERE book_id=? AND group_id=? AND segment_id=''"
+		}
+		if _, err := tx.ExecContext(ctx, query, book, c.group); err != nil {
+			return err
+		}
+	}
+	return nil
 }

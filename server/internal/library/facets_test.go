@@ -147,11 +147,17 @@ func TestFacetSameVolume(t *testing.T) {
 			genre, character string
 			want             int
 		}{{"History", "Iris", 1}, {"Fantasy", "Leo", 1}, {"History", "Leo", 0}, {"Fantasy", "Iris", 0}} {
-			f := Filter{Genre: c.genre, Character: c.character, Admin: admin}
-			b, be := s.searchBooksAll(context.Background(), f)
-			series, se := s.searchSeriesAll(context.Background(), f)
-			if be != nil || se != nil || len(b) != c.want || len(series) != c.want {
-				t.Errorf("%+v books=%d series=%d errors=%v %v", f, len(b), len(series), be, se)
+			for _, f := range []Filter{
+				{Genre: c.genre, Character: c.character, Admin: admin},
+				{Genre: c.genre, Q: c.character[:2], Target: "character", Admin: admin},
+				{Character: c.character, Q: c.genre[:3], Target: "genre", Admin: admin},
+				{Genre: c.genre, Q: c.character, Target: "all", Admin: admin},
+			} {
+				b, be := s.searchBooksAll(context.Background(), f)
+				series, se := s.searchSeriesAll(context.Background(), f)
+				if be != nil || se != nil || len(b) != c.want || len(series) != c.want {
+					t.Errorf("%+v books=%d series=%d errors=%v %v", f, len(b), len(series), be, se)
+				}
 			}
 		}
 	}
@@ -209,5 +215,83 @@ func TestExplicitFacetContentConflict(t *testing.T) {
 	var tags, held int
 	if err := s.DB.QueryRow("SELECT (SELECT count(*) FROM group_members),(SELECT count(*) FROM private_tag_review)").Scan(&tags, &held); err != nil || tags != 2 || held != 0 {
 		t.Fatal(tags, held, err)
+	}
+}
+
+func TestFacetRoleCorrection(t *testing.T) {
+	for _, pair := range [][2]string{{"Genre", "Characters"}, {"Characters", "Genre"}} {
+		t.Run(pair[0], func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "db")
+			s := &Store{Root: filepath.Join(dir, "lib")}
+			reopenFieldDB(t, s, file)
+			const rel = "Demo/1.cbz"
+			path := filepath.Join(s.Root, filepath.FromSlash(rel))
+			write := func(role, tags string, d time.Duration) {
+				comicInfoCBZ(t, path, "<ComicInfo><"+role+">History</"+role+"><Tags>"+tags+"</Tags></ComicInfo>")
+				touch(t, path, d)
+				scan(t, s)
+				if d == 2*time.Hour {
+					reopenFieldDB(t, s, file)
+				}
+				refresh(t, s)
+			}
+			check := func(want int) {
+				t.Helper()
+				var tags, held, conflicts int
+				if err := s.DB.QueryRow(`SELECT (SELECT count(*) FROM group_members),(SELECT count(*) FROM private_tag_review),(SELECT count(*) FROM private_tag_review WHERE reason='content_conflict')`).Scan(&tags, &held, &conflicts); err != nil || tags != want || held != want || conflicts != want {
+					t.Errorf("tags=%d held=%d conflicts=%d want=%d err=%v", tags, held, conflicts, want, err)
+				}
+				m := bookByPath(t, s, rel).Meta
+				if want == 0 && ((pair[1] == "Genre" && !slices.Equal(m.Genres, []string{"History"})) || (pair[1] == "Characters" && !slices.Equal(m.Characters, []string{"History"}))) {
+					t.Fatal(m)
+				}
+			}
+			write(pair[0], "History", time.Hour)
+			check(1)
+			reopenFieldDB(t, s, file)
+			check(1)
+			write(pair[1], "", 2*time.Hour)
+			check(0)
+			reopenFieldDB(t, s, file)
+			check(0)
+			write(pair[1], "", 3*time.Hour)
+			check(0)
+			reopenFieldDB(t, s, file)
+			check(0)
+		})
+	}
+}
+
+func TestFacetCorrectionProtectsOtherSources(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "db")
+	s := &Store{Root: filepath.Join(dir, "lib")}
+	reopenFieldDB(t, s, file)
+	const rel = "Demo/1.cbz"
+	path := filepath.Join(s.Root, filepath.FromSlash(rel))
+	write := func(xml string, d time.Duration) {
+		comicInfoCBZ(t, path, "<ComicInfo>"+xml+"</ComicInfo>")
+		touch(t, path, d)
+		scan(t, s)
+		refresh(t, s)
+	}
+	write("<Genre>Manual, Accepted, History</Genre><Tags>Manual, Accepted, History</Tags>", time.Hour)
+	id := bookByPath(t, s, rel).ID
+	if _, err := s.DB.Exec(`UPDATE group_members SET origin='manual' WHERE group_id IN (SELECT id FROM library_groups WHERE name='Manual');
+ INSERT INTO suggestions(id,kind,target,value,value_key,source,created_at,state)
+ SELECT 'choice','add_tag',?1,json_object('groupId',id),'key','decision','','accepted' FROM library_groups WHERE name='Accepted';
+ INSERT INTO library_groups(id,kind,name,tag_kind) VALUES ('ambiguous','tag','Ambiguous','content');
+ INSERT INTO group_members(group_id,book_id,origin) VALUES ('ambiguous',?1,'auto')`, id); err != nil {
+		t.Fatal(err)
+	}
+	reopenFieldDB(t, s, file)
+	write("<Characters>Manual, Accepted, History, Ambiguous</Characters>", 2*time.Hour)
+	for range 2 {
+		var n, manual, held int
+		if err := s.DB.QueryRow(`SELECT count(*),sum(origin='manual'),(SELECT count(*) FROM private_tag_review WHERE name='Ambiguous' AND reason='character_homonym') FROM group_members WHERE group_id IN (SELECT id FROM library_groups WHERE name IN ('Manual','Accepted','Ambiguous'))`).Scan(&n, &manual, &held); err != nil || n != 3 || manual != 1 || held != 1 {
+			t.Fatal(n, manual, held, err)
+		}
+		reopenFieldDB(t, s, file)
 	}
 }

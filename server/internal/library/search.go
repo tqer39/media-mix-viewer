@@ -78,6 +78,12 @@ func displayTitle(original string) string {
 // works matches any of their authors. Subqueries are uncorrelated so that
 // SQLite evaluates each once per query, not once per row.
 func (f Filter) where(self, original string, books bool) (string, []any) {
+	// A facet belongs to a volume. Apply the complete book predicate before
+	// projecting to series, including partial matches and inherited metadata.
+	if books && (f.Genre != "" || f.Character != "") {
+		cond, args := f.where("b.id", "b.title", false)
+		return self + ` IN (SELECT b.series_id FROM visible_books b LEFT JOIN work_meta m ON m.work_id=b.id WHERE ` + cond + ")", args
+	}
 	var conds []string
 	var args []any
 	// A book also has the people set on its series by hand.
