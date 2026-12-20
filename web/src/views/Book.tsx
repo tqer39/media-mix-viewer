@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { Segment, WorkMeta } from "../api/types";
 import { listHref } from "../listing";
-import { localProgress, newestProgress } from "../progress";
+import { localProgress, newestProgress, startPage } from "../progress";
 import { href } from "../router";
 import { clientFor, endpointTagOf, findServer } from "../servers";
 import { useShortcut } from "../shortcuts";
@@ -41,19 +41,24 @@ export function Book(props: { serverId: string; bookId: string }) {
   const read = href({ name: "reader", serverId: props.serverId, bookId: props.bookId });
   const progress =
     book && server ? newestProgress(book.progress, localProgress(server, book.id)) : null;
+  const resume = progress && !progress.completed ? progress : null;
 
   return (
     <main class="page">
-      <header class="bar">
-        {book ? (
-          <a href={href({ name: "series", serverId: props.serverId, seriesId: book.seriesId })}>
-            ← {book.seriesTitle}
-          </a>
-        ) : (
-          <a href={listHref()}>← 戻る</a>
+      <nav class="crumbs" aria-label="現在地">
+        <a href={listHref()}>漫画</a>
+        {book && (
+          <>
+            <span aria-hidden="true"> › </span>
+            <a href={href({ name: "series", serverId: props.serverId, seriesId: book.seriesId })}>
+              {book.seriesTitle}
+            </a>
+          </>
         )}
-        <h1>{(meta ?? book?.meta)?.title ?? book?.title ?? ""}</h1>
-      </header>
+        <span aria-hidden="true"> › </span>
+        <span aria-current="page">{(meta ?? book?.meta)?.title ?? book?.title ?? ""}</span>
+      </nav>
+      <h1>{(meta ?? book?.meta)?.title ?? book?.title ?? ""}</h1>
       {book && (
         <p>
           <Byline meta={meta ?? book.meta} />
@@ -68,13 +73,31 @@ export function Book(props: { serverId: string; bookId: string }) {
               <Thumb client={client} serverId={props.serverId} bookId={book.id} alt="" />
             </div>
             <div>
-              <p>{book.pageCount} ページ</p>
-              <p>
-                <a class="button" href={read}>
-                  {progress && !progress.completed
-                    ? `続きから読む（${progress.page + 1} ページ）`
+              <div class="actions read-actions">
+                <a class="button primary" href={read}>
+                  {resume
+                    ? `続きから読む（${startPage(resume, book.pageCount) + 1} ページ）`
                     : "最初から読む"}
                 </a>
+                {resume && (
+                  <a
+                    class="button"
+                    href={href({
+                      name: "reader",
+                      serverId: props.serverId,
+                      bookId: props.bookId,
+                      page: 0,
+                      at: endpointTagOf(props.serverId),
+                    })}
+                  >
+                    最初から読む
+                  </a>
+                )}
+              </div>
+              <p class="muted">
+                {book.pageCount} ページ
+                {progress?.completed && " · 読了"}
+                {segments.length > 0 && ` · 区切り ${segments.length}`}
               </p>
               <p>
                 <a href={href({ name: "spreads", serverId: props.serverId, bookId: book.id })}>

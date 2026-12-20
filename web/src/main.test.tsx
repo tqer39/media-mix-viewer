@@ -3,7 +3,8 @@ import { expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
 import type { ApiClient } from "./api/types";
 import { pageCache } from "./images";
-import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
+import { href } from "./router";
+import { clientFor, DEFAULT_SERVER, endpointTag, saveServers } from "./servers";
 
 vi.mock("./views/Dock", () => ({ Dock: () => null }));
 vi.mock("./images", () => ({
@@ -249,6 +250,25 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await vi.waitFor(() => expect(img()).toBe("ページ 24"));
     await wait(400);
     expect(pages()).toEqual([[23, true]]);
+    // Reopen the same restart link after switching endpoints without changing IDs.
+    const a = { ...DEFAULT_SERVER, baseUrl: "/moved" };
+    const restart = href({
+      name: "reader",
+      serverId: a.id,
+      bookId: "b2",
+      page: 0,
+      at: endpointTag(a),
+    });
+    await slow.putProgress("b2", { page: 3, completed: false });
+    location.hash = restart;
+    await vi.waitFor(() => expect(img()).toBe("ページ 1"));
+    location.hash = "#/settings";
+    await vi.waitFor(() => expect(title()).toBe("設定"));
+    saveServers([{ ...a, baseUrl: "/second" }, other]);
+    await vi.waitFor(() => expect(root.querySelector(".reader")).toBeNull());
+    await slow.putProgress("b2", { page: 3, completed: false });
+    location.hash = restart;
+    await vi.waitFor(() => expect(img()).toBe("ページ 4"));
   } finally {
     render(null, root);
     // Let Preact finish its pending after-paint callback while jsdom still owns rAF.
