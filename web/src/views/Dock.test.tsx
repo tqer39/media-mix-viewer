@@ -617,3 +617,15 @@ it("preserves the catalog and playback error on link refresh but resets on serve
     root.remove();
   }
 });
+
+it("moves focus into the list opened from the menu", async () => {
+  document.body.append(root);
+  try {
+    render(<Dock />, root);
+    dockRequests.dispatchEvent(new Event("openCatalog"));
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe("media-list"));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("音声・動画の一覧");
+  } finally {
+    root.remove();
+  }
+});

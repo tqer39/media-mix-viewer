@@ -4,11 +4,11 @@ import { ApiError } from "../api/types";
 import { ErrorNote } from "./common";
 
 describe("ErrorNote", () => {
-  it("points to the settings screen on 401", () => {
+  it("points to the token form on the home screen on 401", () => {
     const el = document.createElement("div");
     render(<ErrorNote error={new ApiError(401, "GET /api/v1/series: 401")} />, el);
     expect(el.textContent).toContain("トークン");
-    expect(el.querySelector("a")?.getAttribute("href")).toBe("#/settings");
+    expect(el.querySelector("a")?.getAttribute("href")).toBe("#/");
   });
 
   it("shows other errors as they are", () => {

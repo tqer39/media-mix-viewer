@@ -86,7 +86,7 @@ export function listHref(): string {
 // Scroll positions per list URL, for this page session only.
 const positions = new Map<string, number>();
 
-export function openList(route: Extract<Route, { name: "home" }>): string {
+export function openList(route: Extract<Route, { name: "home" | "manga" }>): string {
   lastList = href(route);
   return lastList;
 }

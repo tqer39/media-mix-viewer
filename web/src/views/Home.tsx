@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ContinueItem } from "../api/types";
+import { isUnauthorized } from "../connection";
 import {
   listPosition,
   listState,
@@ -14,7 +15,8 @@ import {
 import { localProgress, newestProgress } from "../progress";
 import { href, parseRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
-import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
+import { Connect } from "./Connect";
+import { LinkMark, LoadFailure, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
 import { ListTools } from "./ListTools";
 import { Pager } from "./Pager";
@@ -45,11 +47,13 @@ type ListParams = Record<string, string>;
 
 // Apply a change to the list state in the current URL, not to the params this
 // render saw, so two lists correcting their pages at once do not undo each other.
+// Home and 漫画 share the list state; a change stays on the list it came from.
 function go(change: (params: ListParams) => ListParams, replace = false) {
   const route = parseRoute(location.hash);
+  const list = route.name === "manga" ? "manga" : "home";
   const url = href({
-    name: "home",
-    params: change(route.name === "home" ? (route.params ?? {}) : {}),
+    name: list,
+    params: change(route.name === list ? (route.params ?? {}) : {}),
   });
   if (replace) location.replace(url);
   else location.hash = url;
@@ -57,13 +61,16 @@ function go(change: (params: ListParams) => ListParams, replace = false) {
 
 function ServerSeries(props: {
   server: ServerConfig;
-  showName: boolean;
+  servers: ServerConfig[];
+  /** Also reloads what else failed with this list, such as the continue shelf. */
+  onRetry: () => void;
   params?: ListParams;
   /** The list URL; a section reports when it has loaded what that URL asks for. */
   listKey: string;
   onSettled: (id: string, listKey: string) => void;
 }) {
-  const { server, params } = props;
+  const { server, servers, params } = props;
+  const [attempt, retry] = useState(0);
   const client = clientFor(server);
   const { size, page, group } = listState(params, server.id);
   const section = useRef<HTMLElement>(null);
@@ -82,7 +89,7 @@ function ServerSeries(props: {
         return { want, page: undefined, error: error ?? new Error("failed") };
       }
     },
-    [server.id, want],
+    [server.id, want, attempt],
     true,
   );
   const data = state.data?.page;
@@ -112,10 +119,12 @@ function ServerSeries(props: {
   const tools = <ListTools size={size} onSize={(n) => go((p) => withPageSize(p, n))} />;
   // The heading shows how many works the current view holds (all, or the filter).
   const shown = group ? (groupTotal?.want === want ? groupTotal.total : undefined) : data?.total;
+  if (isUnauthorized(failure))
+    return <Connect server={server} servers={servers} alone={servers.length === 1} />;
   return (
     <section ref={section}>
       <h2>
-        {props.showName ? server.name : "ライブラリ"}
+        {servers.length > 1 ? `漫画 · ${server.name}` : "漫画"}
         {shown !== undefined && <span class="list-count">{shown.toLocaleString()} 件</span>}
       </h2>
       {!(client instanceof HttpClient) && tools}
@@ -137,7 +146,15 @@ function ServerSeries(props: {
       {!group && (
         <>
           {state.loading && !data && <p class="muted">読み込み中…</p>}
-          {failure !== undefined && <ErrorNote error={failure} />}
+          {failure !== undefined && (
+            <LoadFailure
+              error={failure}
+              onRetry={() => {
+                retry((n) => n + 1);
+                props.onRetry();
+              }}
+            />
+          )}
           {data && total === 0 && <p class="muted">作品がありません。</p>}
           {data && total > 0 && pager("ページ（上）", false)}
           <ul class="grid" aria-busy={state.loading}>
@@ -196,14 +213,16 @@ function useListScroll(hash: string, ready: boolean) {
   }, [hash, ready]);
 }
 
-export function Home(props: { params?: ListParams }) {
+/** `shelf` adds what to continue reading above the list (the home screen); 漫画 has none. */
+export function Home(props: { params?: ListParams; shelf?: boolean }) {
+  const shelf = props.shelf ?? true;
   const servers = loadServers();
   // The page size is part of the URL, so a list URL keeps meaning the same items
   // when the size stored on the device changes later.
   const params = props.params?.size
     ? props.params
     : { ...props.params, size: String(storedPageSize()) };
-  const hash = openList({ name: "home", params });
+  const hash = openList({ name: shelf ? "home" : "manga", params });
   useLayoutEffect(() => {
     if (params !== props.params)
       go((p) => ({ ...p, size: p.size ?? String(storedPageSize()) }), true);
@@ -216,14 +235,17 @@ export function Home(props: { params?: ListParams }) {
   );
   const clients = servers.map(clientFor);
   const linkRevision = useLinkRevision(...clients);
-  const cont = useLinkData(() => loadContinue(servers), clients, linkRevision);
+  const [attempt, retry] = useState(0);
+  const cont = useLinkData(
+    () => (shelf ? loadContinue(servers) : Promise.resolve([])),
+    clients,
+    linkRevision,
+    attempt,
+  );
   useListScroll(hash, !cont.loading && servers.every((s) => settled.get(s.id) === hash));
   return (
     <main class="page list-page">
-      <header class="bar">
-        <h1>media-mix-viewer</h1>
-        <a href={href({ name: "settings" })}>設定</a>
-      </header>
+      <h1 class="visually-hidden">{shelf ? "ホーム" : "漫画"}</h1>
       {servers.length === 0 && (
         <p role="alert">接続先を読み込めません。設定から再読み込みしてください。</p>
       )}
@@ -259,7 +281,8 @@ export function Home(props: { params?: ListParams }) {
         <ServerSeries
           key={s.id}
           server={s}
-          showName={servers.length > 1}
+          servers={servers}
+          onRetry={() => retry((n) => n + 1)}
           params={params}
           listKey={hash}
           onSettled={onSettled}

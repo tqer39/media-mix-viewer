@@ -6,17 +6,30 @@ import { contentKey, findServer, serversChanged } from "./servers";
 import { Dock } from "./views/Dock";
 import "./style.css";
 import { applyLayout } from "./layout";
+import { Admin } from "./views/Admin";
 import { Book } from "./views/Book";
 import { Home } from "./views/Home";
+import { More } from "./views/More";
+import { Nav } from "./views/Nav";
 import { Reader } from "./views/Reader";
 import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
 import { SpreadCheck } from "./views/SpreadCheck";
+import { StorageNotice } from "./views/StorageNotice";
+import { Tags } from "./views/Tags";
 
 function App({ route, page }: { route: Route; page: { current: number | undefined } }) {
   switch (route.name) {
     case "settings":
       return <Settings />;
+    case "manga":
+      return <Home key="manga" shelf={false} params={route.params} />;
+    case "tags":
+      return <Tags />;
+    case "admin":
+      return <Admin />;
+    case "more":
+      return <More />;
     case "series":
       return <Series serverId={route.serverId} seriesId={route.seriesId} />;
     case "book":
@@ -38,7 +51,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
   }
 }
 
-function RoutedViews() {
+export function RoutedViews() {
   const route = useRoute();
   const page = useMemo(
     () => ({ current: route.name === "reader" ? route.page : undefined }),
@@ -46,8 +59,9 @@ function RoutedViews() {
   );
   const [revision, setRevision] = useState(0);
   useLayoutEffect(() => {
-    // Settings refreshes its individual forms. Home shows all servers.
-    if (route.name === "settings") return;
+    // Settings and administration refresh each connection on their own, so an
+    // upload in progress on one connection survives edits to another.
+    if (route.name === "settings" || route.name === "admin") return;
     let active = "serverId" in route ? findServer(route.serverId) : undefined;
     const refresh = () => {
       if ("serverId" in route) {
@@ -66,7 +80,13 @@ function RoutedViews() {
     addEventListener(serversChanged, refresh);
     return () => removeEventListener(serversChanged, refresh);
   }, [route, page]);
-  return <App key={revision} route={route} page={page} />;
+  return (
+    <>
+      <Nav route={route} />
+      <StorageNotice route={route} />
+      <App key={revision} route={route} page={page} />
+    </>
+  );
 }
 applyLayout();
 const root = document.getElementById("app");

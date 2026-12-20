@@ -17,6 +17,7 @@ export function Groups({
   onSelect,
   tools,
   list,
+  prompt,
 }: {
   client: HttpClient;
   serverId: string;
@@ -36,6 +37,8 @@ export function Groups({
     /** Called with the group size when the page the props ask for is on screen. */
     onLoaded: (total: number) => void;
   };
+  /** No list sits below, so the empty choice asks for one instead of meaning "all". */
+  prompt?: boolean;
 }) {
   const [version, refresh] = useState(0);
   const [ownId, setId] = useState("");
@@ -159,7 +162,7 @@ export function Groups({
           value={id}
           onChange={(e) => choose(e.currentTarget.value)}
         >
-          <option value="">{bookId ? "選択してください" : "すべての作品"}</option>
+          <option value="">{bookId || prompt ? "選択してください" : "すべての作品"}</option>
           {data.data?.groups.map((g) => (
             <option key={g.id} value={g.id}>
               {g.kind === "tag" ? "タグ" : "コレクション"} · {g.name}

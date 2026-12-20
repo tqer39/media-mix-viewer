@@ -3,6 +3,7 @@ import { href, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { LinkMark } from "./common";
 import { Links } from "./Links";
+import { MEDIA_LIST_ID, reportMediaList } from "./Nav";
 import { dockRequests, OpenPair, remember } from "./pairs";
 import {
   clock,
@@ -60,6 +61,26 @@ export function Dock() {
     dockRequests.addEventListener("linksChanged", changed);
     return () => dockRequests.removeEventListener("linksChanged", changed);
   });
+  useLayoutEffect(() => {
+    const show = () => {
+      focusList.current = true;
+      open("library");
+    };
+    const hide = () => open(null);
+    dockRequests.addEventListener("openCatalog", show);
+    dockRequests.addEventListener("closeCatalog", hide);
+    return () => {
+      dockRequests.removeEventListener("openCatalog", show);
+      dockRequests.removeEventListener("closeCatalog", hide);
+    };
+  }, []);
+  // Opening the list from the menu moves focus into it.
+  const focusList = useRef(false);
+  useLayoutEffect(() => {
+    if (panel && focusList.current) catalog.current?.focus();
+    focusList.current = false;
+    reportMediaList(panel !== null);
+  }, [panel]);
   const catalog = useRef<HTMLElement>(null);
   const [catalogError, setCatalogError] = useState(false);
   const [works, list] = useState<Work[]>([]);
@@ -665,7 +686,13 @@ export function Dock() {
         </div>
       )}
       {panel && (
-        <section class="catalog" ref={catalog}>
+        <section
+          class="catalog"
+          ref={catalog}
+          id={MEDIA_LIST_ID}
+          aria-label="音声・動画の一覧"
+          tabIndex={-1}
+        >
           <header>
             <button type="button" onClick={() => open(null)}>
               閉じる

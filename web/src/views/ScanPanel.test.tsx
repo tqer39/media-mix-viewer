@@ -66,6 +66,7 @@ it("shows free space and registration only to administrators", async () => {
     }) as unknown as ApiClient;
   render(<ScanPanel serverId="self" client={client(false)} />, el);
   await vi.waitFor(() => expect(el.textContent).toContain("走査済み"));
+  expect(el.textContent).toContain("閲覧用トークンで接続しています");
   expect(listMounts).not.toHaveBeenCalled();
   expect(el.querySelector("button")).toBeNull();
   render(<ScanPanel serverId="self" client={client(true)} />, el);
@@ -118,7 +119,19 @@ it("leaves authentication errors to the connection form", async () => {
   } as unknown as ApiClient;
   const el = document.createElement("div");
   render(<ScanPanel serverId="self" client={client} />, el);
-  await vi.waitFor(() => expect(el.textContent).toContain("上の欄"));
+  await vi.waitFor(() => expect(el.textContent).toContain("ホームでトークンを入力"));
+  expect(el.querySelector("a")?.getAttribute("href")).toBe("#/");
   expect(el.querySelector(".error")).toBeNull();
+  render(null, el);
+});
+
+it("explains rights per connection when one token may scan", async () => {
+  const el = document.createElement("div");
+  const client = {
+    getScanStatus: async () => ({ ...base, running: false, admin: false, canScan: true }),
+  } as unknown as ApiClient;
+  render(<ScanPanel serverId="self" client={client} />, el);
+  await vi.waitFor(() => expect(el.textContent).toContain("この接続先では走査できます"));
+  expect(el.querySelector("button")?.textContent).toBe("ライブラリを走査し直す");
   render(null, el);
 });

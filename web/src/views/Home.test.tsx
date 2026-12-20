@@ -157,7 +157,7 @@ it("restores the scroll position even when the list fails to load", async () => 
   vi.stubGlobal("scrollTo", scroll);
   location.hash = "#/?size=48";
   render(<RoutedHome />, root);
-  await vi.waitFor(() => expect(root.querySelector(".error")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".notice")).toBeTruthy());
   await vi.waitFor(() => expect(scroll).toHaveBeenCalledWith(0, 500));
 });
 
