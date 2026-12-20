@@ -1,8 +1,9 @@
 import { render } from "preact";
 import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 
-import { type Route, useRoute } from "./router";
+import { href, type Route, useRoute } from "./router";
 import { contentKey, findServer, serversChanged } from "./servers";
+import { leaveSettings, openSettings, useShortcut } from "./shortcuts";
 import { Dock } from "./views/Dock";
 import "./style.css";
 import { applyLayout } from "./layout";
@@ -11,6 +12,7 @@ import { Home } from "./views/Home";
 import { Reader } from "./views/Reader";
 import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
+import { ShortcutHelp } from "./views/ShortcutHelp";
 import { SpreadCheck } from "./views/SpreadCheck";
 
 function App({ route, page }: { route: Route; page: { current: number | undefined } }) {
@@ -45,6 +47,11 @@ function RoutedViews() {
     [route],
   );
   const [revision, setRevision] = useState(0);
+  useShortcut("settings", () => {
+    if (route.name === "settings") return;
+    openSettings(route.name === "reader" ? href({ ...route, page: page.current }) : undefined);
+  });
+  useShortcut("back", leaveSettings, { enabled: route.name === "settings" });
   useLayoutEffect(() => {
     // Settings refreshes its individual forms. Home shows all servers.
     if (route.name === "settings") return;
@@ -75,6 +82,7 @@ if (root)
     <>
       <RoutedViews />
       <Dock />
+      <ShortcutHelp />
     </>,
     root,
   );

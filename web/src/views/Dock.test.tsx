@@ -617,3 +617,43 @@ it("preserves the catalog and playback error on link refresh but resets on serve
     root.remove();
   }
 });
+it("plays with K anywhere, leaves Space to the reader menu unless the dock has focus, and closes the catalog with Esc", async () => {
+  document.body.append(root);
+  try {
+    await begin();
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    const press = (init: KeyboardEventInit, target: EventTarget = window) => {
+      const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      target.dispatchEvent(e);
+      return e;
+    };
+    play.mockClear();
+    expect(press({ key: "k" }).defaultPrevented).toBe(true);
+    expect(play).toHaveBeenCalledTimes(1);
+    // In the reader, Space belongs to the reader menu.
+    expect(press({ key: " " }).defaultPrevented).toBe(false);
+    expect(play).toHaveBeenCalledTimes(1);
+    // Focus on a dock control that Space does not press: play/pause.
+    expect(press({ key: " " }, root.querySelector(".dock .seek") as Element).defaultPrevented).toBe(
+      true,
+    );
+    expect(play).toHaveBeenCalledTimes(2);
+    // A focused dock button keeps its own Space press.
+    expect(press({ key: " " }, button("次へ")).defaultPrevented).toBe(false);
+    expect(play).toHaveBeenCalledTimes(2);
+    // Outside the reader, Space plays and pauses.
+    location.hash = "#/";
+    await tick();
+    expect(press({ key: " " }).defaultPrevented).toBe(true);
+    expect(play).toHaveBeenCalledTimes(3);
+    button("再生リスト").click();
+    await tick();
+    expect(root.querySelector(".catalog")).not.toBeNull();
+    expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
+    await tick();
+    expect(root.querySelector(".catalog")).toBeNull();
+    expect(press({ key: "Escape" }).defaultPrevented).toBe(false);
+  } finally {
+    root.remove();
+  }
+});

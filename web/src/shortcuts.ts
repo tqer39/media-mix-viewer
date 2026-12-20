@@ -1,0 +1,285 @@
+// Keyboard shortcuts. One table describes every key the app reacts to: the help
+// screen renders it and the shared window listener dispatches with the same `match`
+// functions, so the list cannot drift from the behaviour. Screens register handlers
+// while they are active. Only standard DOM events are used, so this also works in
+// desktop and mobile web views.
+import { useLayoutEffect, useRef } from "preact/hooks";
+
+export type KeyLike = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
+
+export type ShortcutId =
+  | "help"
+  | "settings"
+  | "back"
+  | "playPause"
+  | "menu"
+  | "next"
+  | "prev"
+  | "splitResize"
+  | "splitReset"
+  | "floatMove"
+  | "dialogClose";
+
+export interface Shortcut {
+  id: ShortcutId;
+  /** Section in the shortcut list. */
+  group: string;
+  /** Key labels shown in the list. */
+  keys: string[];
+  label: string;
+  /**
+   * "window": dispatched by the shared listener to registered handlers.
+   * "focus": handled by the focused control itself.
+   * "native": provided by the browser.
+   */
+  via: "window" | "focus" | "native";
+  /** Auto-repeat runs the action again. Otherwise held keys only keep the default suppressed. */
+  repeat?: boolean;
+  match: (e: KeyLike) => boolean;
+}
+
+// Ctrl, or Cmd on a Mac. Alt combinations stay with the system and the browser.
+const command = (e: KeyLike) => (e.ctrlKey || e.metaKey) && !e.altKey;
+const plain = (e: KeyLike) => !e.ctrlKey && !e.metaKey && !e.altKey;
+const arrow = (e: KeyLike) => plain(e) && e.key.startsWith("Arrow");
+
+// Dispatch follows this order, so a key with several meanings tries the earlier entry first.
+export const SHORTCUTS: readonly Shortcut[] = [
+  {
+    id: "help",
+    group: "全体",
+    keys: ["Ctrl + ?", "Ctrl + /"],
+    label: "ショートカット一覧を開く・閉じる",
+    via: "window",
+    // "?" is Shift + "/" on both US and Japanese layouts.
+    match: (e) => command(e) && (e.key === "/" || e.key === "?"),
+  },
+  {
+    id: "settings",
+    group: "全体",
+    keys: ["Ctrl + ,"],
+    label: "設定を開く",
+    via: "window",
+    match: (e) => command(e) && !e.shiftKey && e.key === ",",
+  },
+  {
+    id: "back",
+    group: "全体",
+    keys: ["Esc"],
+    label:
+      "開いているものを内側から1つずつ閉じる（ダイアログ → ショートカット一覧 → 再生の一覧 → メニュー → 設定から元の画面へ）",
+    via: "window",
+    match: (e) => plain(e) && !e.shiftKey && e.key === "Escape",
+  },
+  {
+    id: "playPause",
+    group: "全体",
+    keys: ["K", "Space"],
+    label:
+      "再生／一時停止。Space はリーダーの外か、再生ドックにフォーカスがあるとき（リーダーではメニュー）",
+    via: "window",
+    match: (e) => plain(e) && !e.shiftKey && (e.key === "k" || e.key === "K" || e.key === " "),
+  },
+  {
+    id: "menu",
+    group: "リーダー",
+    keys: ["Space"],
+    label: "メニュー（ページ位置・見開きの設定など）を表示する・閉じる",
+    via: "window",
+    match: (e) => plain(e) && !e.shiftKey && e.key === " ",
+  },
+  {
+    id: "next",
+    group: "リーダー",
+    keys: ["←", "PageDown"],
+    label: "次のページ（右綴じ）",
+    via: "window",
+    repeat: true,
+    match: (e) => plain(e) && (e.key === "ArrowLeft" || e.key === "PageDown"),
+  },
+  {
+    id: "prev",
+    group: "リーダー",
+    keys: ["→", "PageUp"],
+    label: "前のページ",
+    via: "window",
+    repeat: true,
+    match: (e) => plain(e) && (e.key === "ArrowRight" || e.key === "PageUp"),
+  },
+  {
+    id: "splitResize",
+    group: "再生ドック（操作部品にフォーカスがあるとき）",
+    keys: ["← →", "↑ ↓"],
+    label: "並べる表示の境界線で、動画の割合を変える",
+    via: "focus",
+    match: arrow,
+  },
+  {
+    id: "splitReset",
+    group: "再生ドック（操作部品にフォーカスがあるとき）",
+    keys: ["Enter", "Space"],
+    label: "並べる表示の境界線で、割合を半々に戻す",
+    via: "focus",
+    match: (e) => plain(e) && (e.key === "Enter" || e.key === " "),
+  },
+  {
+    id: "floatMove",
+    group: "再生ドック（操作部品にフォーカスがあるとき）",
+    keys: ["← → ↑ ↓"],
+    label: "小窓の動画で、小窓を画面の隅へ動かす",
+    via: "focus",
+    match: arrow,
+  },
+  {
+    id: "dialogClose",
+    group: "ダイアログ",
+    keys: ["Esc"],
+    label: "ダイアログを閉じる",
+    via: "native",
+    match: (e) => e.key === "Escape",
+  },
+];
+
+export function matches(id: ShortcutId, e: KeyLike): boolean {
+  return SHORTCUTS.some((s) => s.id === id && s.match(e));
+}
+
+const nonText = new Set([
+  "range",
+  "checkbox",
+  "radio",
+  "button",
+  "submit",
+  "reset",
+  "image",
+  "file",
+  "color",
+]);
+
+/** Text fields keep every key: typing, Space, Ctrl + , and Esc behave as usual there. */
+export function isTextEntry(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('[contenteditable]:not([contenteditable="false"])')) return true;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  return target instanceof HTMLInputElement && !nonText.has(target.type);
+}
+
+const activatable =
+  'button, a[href], summary, video[controls], audio[controls], input, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"]';
+
+/** Controls that Space or Enter presses. */
+function pressesOnSpace(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  const control = target.closest(activatable);
+  return !!control && !(control instanceof HTMLInputElement && control.type === "range");
+}
+
+type Handler = (e: KeyboardEvent) => unknown;
+interface Entry {
+  id: ShortcutId;
+  handler: { current: Handler };
+  priority: number;
+  exclusive: boolean;
+}
+
+const entries = new Set<Entry>();
+let held: { key: string; id: ShortcutId } | undefined;
+
+export function handleShortcut(e: KeyboardEvent): void {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+  // Native modal dialogs and fullscreen keep their own keys, including Esc.
+  if (document.fullscreenElement || document.querySelector("dialog[open]")) return;
+  if (isTextEntry(e.target)) return;
+  if ((e.key === " " || e.key === "Enter") && pressesOnSpace(e.target)) return;
+  if (e.repeat && held?.key === e.key) {
+    const def = SHORTCUTS.find((s) => s.id === held?.id);
+    if (!def?.repeat) {
+      e.preventDefault();
+      return;
+    }
+  }
+  let pool = [...entries];
+  if (pool.some((x) => x.exclusive)) pool = pool.filter((x) => x.exclusive);
+  for (const def of SHORTCUTS) {
+    if (def.via !== "window" || !def.match(e)) continue;
+    const candidates = pool.filter((x) => x.id === def.id).sort((a, b) => b.priority - a.priority);
+    for (const c of candidates) {
+      if (c.handler.current(e) === false) continue;
+      e.preventDefault();
+      held = { key: e.key, id: def.id };
+      return;
+    }
+  }
+  held = undefined;
+}
+
+let installed = false;
+function install() {
+  if (installed || typeof window === "undefined") return;
+  installed = true;
+  window.addEventListener("keydown", handleShortcut);
+}
+
+/**
+ * Registers a handler while the calling screen is active. Return false to pass the
+ * key on to the next handler, or to the browser when none takes it. With several
+ * handlers for one shortcut, higher priority runs first. While an exclusive handler
+ * is registered (a modal overlay), only exclusive handlers run.
+ */
+export function useShortcut(
+  id: ShortcutId,
+  handler: Handler,
+  options: { enabled?: boolean; priority?: number; exclusive?: boolean } = {},
+): void {
+  const ref = useRef(handler);
+  ref.current = handler;
+  const { enabled = true, priority = 0, exclusive = false } = options;
+  // Layout effect: the keys work as soon as the screen is shown.
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    return registerShortcut(id, ref, { priority, exclusive });
+  }, [id, enabled, priority, exclusive]);
+}
+
+/** Non-hook form of useShortcut. Returns the function that unregisters it. */
+export function registerShortcut(
+  id: ShortcutId,
+  handler: { current: Handler },
+  options: { priority?: number; exclusive?: boolean } = {},
+): () => void {
+  const entry: Entry = {
+    id,
+    handler,
+    priority: options.priority ?? 0,
+    exclusive: options.exclusive ?? false,
+  };
+  entries.add(entry);
+  install();
+  return () => {
+    entries.delete(entry);
+  };
+}
+
+export const shortcutRequests = new EventTarget();
+export function openShortcutHelp(): void {
+  shortcutRequests.dispatchEvent(new Event("help"));
+}
+
+const RETURN = "mmvReturn";
+
+/**
+ * Opens settings so that Esc comes back to the same screen. `current` replaces the
+ * current entry first, so the reader returns to the live page rather than the one it
+ * was opened at.
+ */
+export function openSettings(current?: string): void {
+  if (current) history.replaceState(history.state, "", current);
+  location.hash = "#/settings";
+  history.replaceState({ [RETURN]: true }, "");
+}
+
+export function leaveSettings(): void {
+  const state: unknown = history.state;
+  if (state && typeof state === "object" && RETURN in state) history.back();
+  else location.hash = "#/";
+}

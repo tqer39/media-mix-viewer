@@ -12,6 +12,7 @@ import {
   serverState,
   serversChanged,
 } from "../servers";
+import { openShortcutHelp } from "../shortcuts";
 import { readPreference, writePreference } from "./playback";
 import { ScanPanel } from "./ScanPanel";
 
@@ -187,6 +188,9 @@ export function Settings() {
       <header class="bar">
         <a href={href({ name: "home" })}>← 戻る</a>
         <h1>接続先</h1>
+        <button type="button" onClick={openShortcutHelp}>
+          ショートカット
+        </button>
       </header>
       <label>
         <input

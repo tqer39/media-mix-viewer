@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { href, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
+import { matches, useShortcut } from "../shortcuts";
 import { LinkMark } from "./common";
 import { Links } from "./Links";
 import { dockRequests, OpenPair, remember } from "./pairs";
@@ -363,6 +364,14 @@ export function Dock() {
     if (book) pendingPair.current = { request: sequence.current, book };
     void el.play().catch(() => fail("再生できません"));
   }
+  // In the reader Space opens its menu, so play and pause there with K or from the dock.
+  useShortcut("playPause", (e) => {
+    if (!item) return false;
+    const fromDock = e.target instanceof Element && !!e.target.closest(".dock");
+    if (e.key === " " && reading && !fromDock) return false;
+    toggle();
+  });
+  useShortcut("back", () => open(null), { enabled: !!panel, priority: 20 });
   function tracks() {
     if (item) {
       select(item);
@@ -384,7 +393,7 @@ export function Dock() {
             const vertical = innerHeight >= innerWidth;
             const positive = vertical ? "ArrowDown" : "ArrowRight";
             const negative = vertical ? "ArrowUp" : "ArrowLeft";
-            if (e.key === "Enter" || e.key === " ") {
+            if (matches("splitReset", e)) {
               e.preventDefault();
               setRatio(50);
               return;

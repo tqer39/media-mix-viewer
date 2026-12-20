@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ApiClient, BookDetail } from "../api/types";
 import { pageCache } from "../images";
-import { type Action, keyAction, swipeAction, tapAction } from "../input";
+import { type Action, swipeAction, tapAction } from "../input";
 import { listHref } from "../listing";
 import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
 import { href } from "../router";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
 import { clientFor, type Endpoint, findServer } from "../servers";
+import { openShortcutHelp, useShortcut } from "../shortcuts";
 import { buildSpreads, neighbourPages, spreadIndexOf } from "../spread";
 import { ErrorNote, useAsync } from "./common";
 
@@ -120,22 +121,16 @@ function ReaderBody(props: {
     [spreads, at, last, page],
   );
 
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && e.target.closest(".dock")) return;
-      if (e.key === "Escape") {
-        setMenu((m) => !m);
-        return;
-      }
-      const a = keyAction(e.key);
-      if (a) {
-        e.preventDefault();
-        act(a);
-      }
-    };
-    addEventListener("keydown", on);
-    return () => removeEventListener("keydown", on);
-  }, [act]);
+  // Keys aimed at the playback dock stay there.
+  const inDock = (e: KeyboardEvent) => e.target instanceof Element && !!e.target.closest(".dock");
+  const key = (a: Action) => (e: KeyboardEvent) => {
+    if (inDock(e)) return false;
+    act(a);
+  };
+  useShortcut("next", key("next"));
+  useShortcut("prev", key("prev"));
+  useShortcut("menu", key("menu"));
+  useShortcut("back", () => setMenu(false), { enabled: menu, priority: 10 });
 
   const touch = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
@@ -196,6 +191,9 @@ function ReaderBody(props: {
           <span>
             {current.map((i) => i + 1).join("-")} / {book.pageCount}
           </span>
+          <button type="button" onClick={openShortcutHelp}>
+            ショートカット
+          </button>
           {landscape && (
             <button type="button" onClick={toggleShift} aria-pressed={shift}>
               ずらし {shift ? "オン" : "オフ"}

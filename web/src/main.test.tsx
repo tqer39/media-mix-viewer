@@ -66,6 +66,30 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await vi.waitFor(() => expect(get).toHaveBeenCalledWith("b2"));
     await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 7"));
     expect(acquired.mock.calls.map((args) => args[2])).not.toContain("b1");
+    const press = (init: KeyboardEventInit) => {
+      const e = new KeyboardEvent("keydown", { cancelable: true, ...init });
+      window.dispatchEvent(e);
+      return e;
+    };
+    // Space shows the menu instead of turning the page, and Esc returns to the page.
+    expect(press({ key: " " }).defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(root.querySelector(".menu")).not.toBeNull());
+    expect(root.querySelector("img")?.alt).toBe("ページ 7");
+    press({ key: " " });
+    await vi.waitFor(() => expect(root.querySelector(".menu")).toBeNull());
+    press({ key: " " });
+    await vi.waitFor(() => expect(root.querySelector(".menu")).not.toBeNull());
+    expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(root.querySelector(".menu")).toBeNull());
+    expect(press({ key: "Escape" }).defaultPrevented).toBe(false);
+    press({ key: "ArrowLeft" });
+    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 8"));
+    // Ctrl + , opens settings, and Esc returns to the live page.
+    press({ key: ",", ctrlKey: true });
+    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("接続先"));
+    press({ key: "Escape" });
+    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2?page=7"));
+    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 8"));
   } finally {
     render(null, root);
     root.remove();

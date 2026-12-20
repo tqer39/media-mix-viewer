@@ -1,0 +1,78 @@
+import { render } from "preact";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { openShortcutHelp, SHORTCUTS, useShortcut } from "../shortcuts";
+import { ShortcutHelp } from "./ShortcutHelp";
+
+const root = document.createElement("div");
+let menus = 0;
+function Menu() {
+  useShortcut("menu", () => {
+    menus++;
+  });
+  return <button type="button">外のボタン</button>;
+}
+const press = (init: KeyboardEventInit, target: EventTarget = window) => {
+  const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  target.dispatchEvent(e);
+  return e;
+};
+const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
+const list = () => root.querySelector(".shortcut-help");
+
+beforeEach(() => {
+  menus = 0;
+  document.body.append(root);
+  render(
+    <>
+      <Menu />
+      <ShortcutHelp />
+    </>,
+    root,
+  );
+});
+afterEach(() => {
+  render(null, root);
+  root.remove();
+});
+
+it("lists every shortcut from the shared table", async () => {
+  await tick();
+  press({ key: "/", ctrlKey: true });
+  await tick();
+  const shown = [...root.querySelectorAll("[data-shortcut]")].map((e) =>
+    e.getAttribute("data-shortcut"),
+  );
+  expect(shown).toEqual(SHORTCUTS.map((s) => s.id));
+  for (const s of SHORTCUTS)
+    expect(root.querySelector(`[data-shortcut="${s.id}"]`)?.textContent).toContain(s.label);
+});
+
+it("toggles with Ctrl + Shift + / and closes with Esc, restoring focus", async () => {
+  await tick();
+  const outside = root.querySelector("button") as HTMLButtonElement;
+  outside.focus();
+  press({ key: "?", ctrlKey: true, shiftKey: true }, outside);
+  await tick();
+  expect(list()).not.toBeNull();
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("閉じる"));
+  // Modal: the reader menu behind it does not react.
+  press({ key: " " });
+  expect(menus).toBe(0);
+  expect(press({ key: "Escape" }, document.activeElement as Element).defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(list()).toBeNull());
+  expect(document.activeElement).toBe(outside);
+  press({ key: " " });
+  expect(menus).toBe(1);
+  press({ key: "/", metaKey: true });
+  await tick();
+  press({ key: "/", metaKey: true });
+  await tick();
+  expect(list()).toBeNull();
+});
+
+it("opens from a menu or settings entry", async () => {
+  await tick();
+  openShortcutHelp();
+  await tick();
+  expect(list()?.textContent).toContain("キーボードショートカット");
+});

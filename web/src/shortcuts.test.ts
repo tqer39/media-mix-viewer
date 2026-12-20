@@ -1,0 +1,199 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type KeyLike,
+  leaveSettings,
+  matches,
+  openSettings,
+  registerShortcut,
+  SHORTCUTS,
+  type ShortcutId,
+} from "./shortcuts";
+
+const key = (init: Partial<KeyLike> & { key: string }): KeyLike => ({
+  ctrlKey: false,
+  metaKey: false,
+  altKey: false,
+  shiftKey: false,
+  ...init,
+});
+
+describe("shortcut table", () => {
+  it("opens the list with Ctrl + / and Ctrl + Shift + / on US and Japanese layouts", () => {
+    // Both layouts report "/" without Shift and "?" with Shift.
+    expect(matches("help", key({ key: "/", ctrlKey: true }))).toBe(true);
+    expect(matches("help", key({ key: "?", ctrlKey: true, shiftKey: true }))).toBe(true);
+    expect(matches("help", key({ key: "/", metaKey: true }))).toBe(true);
+    expect(matches("help", key({ key: "/", ctrlKey: true, altKey: true }))).toBe(false);
+    expect(matches("help", key({ key: "/" }))).toBe(false);
+  });
+  it("opens settings with Ctrl or Cmd + comma only", () => {
+    expect(matches("settings", key({ key: ",", ctrlKey: true }))).toBe(true);
+    expect(matches("settings", key({ key: ",", metaKey: true }))).toBe(true);
+    expect(matches("settings", key({ key: "<", ctrlKey: true, shiftKey: true }))).toBe(false);
+    expect(matches("settings", key({ key: "," }))).toBe(false);
+  });
+  it("keeps browser Alt + arrow navigation and maps plain arrows to pages", () => {
+    expect(matches("next", key({ key: "ArrowLeft" }))).toBe(true);
+    expect(matches("prev", key({ key: "ArrowRight" }))).toBe(true);
+    expect(matches("next", key({ key: "ArrowLeft", altKey: true }))).toBe(false);
+    expect(matches("menu", key({ key: " " }))).toBe(true);
+    expect(matches("next", key({ key: " " }))).toBe(false);
+  });
+  it("describes every entry", () => {
+    const ids = SHORTCUTS.map((s) => s.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const s of SHORTCUTS) {
+      expect(s.keys.length).toBeGreaterThan(0);
+      expect(s.label).not.toBe("");
+    }
+  });
+});
+
+describe("dispatch", () => {
+  const calls: string[] = [];
+  let registered: (() => void)[] = [];
+  function mount(
+    ...probes: {
+      id: ShortcutId;
+      name: string;
+      result?: boolean;
+      priority?: number;
+      exclusive?: boolean;
+    }[]
+  ) {
+    for (const p of probes)
+      registered.push(
+        registerShortcut(
+          p.id,
+          {
+            current: () => {
+              calls.push(p.name);
+              return p.result;
+            },
+          },
+          p,
+        ),
+      );
+  }
+  const unmount = () => {
+    for (const off of registered) off();
+    registered = [];
+  };
+  const press = (target: EventTarget, init: KeyboardEventInit) => {
+    const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(e);
+    return e;
+  };
+  beforeEach(() => {
+    calls.length = 0;
+  });
+  afterEach(() => {
+    unmount();
+    document.body.replaceChildren();
+  });
+
+  it("leaves text fields, selects and editable regions alone", async () => {
+    mount({ id: "menu", name: "menu" }, { id: "settings", name: "settings" });
+    const fields = [
+      Object.assign(document.createElement("input"), { type: "text" }),
+      document.createElement("textarea"),
+      document.createElement("select"),
+      Object.assign(document.createElement("div"), { innerHTML: "<p contenteditable>x</p>" })
+        .firstElementChild as Element,
+    ];
+    for (const field of fields) {
+      document.body.append(field);
+      expect(press(field, { key: " " }).defaultPrevented).toBe(false);
+      expect(press(field, { key: ",", ctrlKey: true }).defaultPrevented).toBe(false);
+    }
+    expect(calls).toEqual([]);
+    const slider = Object.assign(document.createElement("input"), { type: "range" });
+    document.body.append(slider);
+    expect(press(slider, { key: " " }).defaultPrevented).toBe(true);
+    expect(calls).toEqual(["menu"]);
+  });
+
+  it("ignores keys while an IME composes", async () => {
+    mount({ id: "menu", name: "menu" });
+    expect(press(window, { key: " ", isComposing: true }).defaultPrevented).toBe(false);
+    expect(press(window, { key: " ", keyCode: 229 }).defaultPrevented).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("lets Space press a focused button but still takes other keys there", async () => {
+    mount({ id: "menu", name: "menu" }, { id: "playPause", name: "play", result: false });
+    const b = document.createElement("button");
+    document.body.append(b);
+    expect(press(b, { key: " " }).defaultPrevented).toBe(false);
+    expect(calls).toEqual([]);
+    press(b, { key: "k" });
+    expect(calls).toEqual(["play"]);
+  });
+
+  it("leaves every key to an open native dialog", async () => {
+    mount({ id: "back", name: "back" });
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    document.body.append(dialog);
+    expect(press(dialog, { key: "Escape" }).defaultPrevented).toBe(false);
+    dialog.remove();
+    expect(press(window, { key: "Escape" }).defaultPrevented).toBe(true);
+    expect(calls).toEqual(["back"]);
+  });
+
+  it("closes the innermost layer first and falls through declined handlers", async () => {
+    mount(
+      { id: "back", name: "screen" },
+      { id: "back", name: "panel", priority: 20, result: false },
+      { id: "back", name: "menu", priority: 10 },
+    );
+    press(window, { key: "Escape" });
+    expect(calls).toEqual(["panel", "menu"]);
+  });
+
+  it("tries play/pause before the reader menu and lets the browser keep unhandled keys", async () => {
+    mount({ id: "playPause", name: "play", result: false }, { id: "menu", name: "menu" });
+    press(window, { key: " " });
+    expect(calls).toEqual(["play", "menu"]);
+    unmount();
+    expect(press(window, { key: " " }).defaultPrevented).toBe(false);
+  });
+
+  it("runs only exclusive handlers while a modal list is open", async () => {
+    mount({ id: "menu", name: "menu" }, { id: "back", name: "list", exclusive: true });
+    expect(press(window, { key: " " }).defaultPrevented).toBe(false);
+    press(window, { key: "Escape" });
+    expect(calls).toEqual(["list"]);
+  });
+
+  it("does not toggle again while Space is held but repeats page turns", async () => {
+    mount({ id: "menu", name: "menu" }, { id: "next", name: "next" });
+    press(window, { key: " " });
+    expect(press(window, { key: " ", repeat: true }).defaultPrevented).toBe(true);
+    press(window, { key: "ArrowLeft" });
+    press(window, { key: "ArrowLeft", repeat: true });
+    expect(calls).toEqual(["menu", "next", "next"]);
+  });
+});
+
+describe("settings return", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    history.replaceState(null, "", "#/");
+  });
+  it("records the live reader page and goes back to it", () => {
+    history.replaceState(null, "", "#/s/self/read/b1?page=1");
+    openSettings("#/s/self/read/b1?page=5");
+    expect(location.hash).toBe("#/settings");
+    const back = vi.spyOn(history, "back").mockImplementation(() => {});
+    leaveSettings();
+    expect(back).toHaveBeenCalled();
+  });
+  it("goes home when settings was opened directly", () => {
+    history.replaceState(null, "", "#/settings");
+    const back = vi.spyOn(history, "back");
+    leaveSettings();
+    expect(back).not.toHaveBeenCalled();
+    expect(location.hash).toBe("#/");
+  });
+});
