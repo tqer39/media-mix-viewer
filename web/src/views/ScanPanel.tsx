@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
-import type { ApiClient, ScanStatus } from "../api/types";
-import { ErrorNote, useAsync } from "./common";
+import { type ApiClient, ApiError, type ScanStatus } from "../api/types";
+import { ErrorNote, secureConnection, useAsync } from "./common";
 import { Upload } from "./Upload";
 
 export function formatDuration(ms: number | null): string {
@@ -17,7 +17,13 @@ function formatTime(iso: string | null): string {
 }
 
 /** Shows the library scan state of one server and lets the user start a rescan. */
-export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?: number }) {
+export function ScanPanel(props: {
+  serverId: string;
+  client: ApiClient;
+  pollMs?: number;
+  baseUrl?: string;
+}) {
+  const secure = secureConnection(props.baseUrl ?? "");
   const { client, pollMs = 2000 } = props;
   const [status, setStatus] = useState<ScanStatus | null>(null);
   const [error, setError] = useState<unknown>(undefined);
@@ -61,6 +67,17 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
         {status.running ? "走査中" : status.startedAt ? "走査済み" : "まだ走査していません"}
         {status.error && <span class="error">（失敗: {status.error}）</span>}
       </p>
+      {!status.running && !status.startedAt && status.canScan !== false && (
+        <p>漫画を置いたら走査を開始し、完了後にホームに戻ってください。</p>
+      )}
+      {!status.admin && (
+        <p>
+          {status.canScan === false ? "走査・" : ""}置き場の登録・取り込みには管理者権限が必要です。
+          {secure
+            ? "管理者はサーバーの .env で MMV_ADMIN_TOKEN を確認し、上のトークン欄に入力して保存してください。"
+            : "画面と接続先を HTTPS にしてから管理者トークンを設定してください。"}
+        </p>
+      )}
       {scanError !== undefined && <ErrorNote error={scanError} />}
       <dl class="scan-stats">
         <dt>見た冊数</dt>
@@ -82,7 +99,7 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
       </dl>
       {status.canScan !== false && (
         <button type="button" onClick={() => rescan()} disabled={status.running}>
-          ライブラリを走査し直す
+          {status.startedAt ? "ライブラリを走査し直す" : "走査を開始"}
         </button>
       )}
       {status.canScan && !status.admin && status.error && (
@@ -101,19 +118,28 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
           一覧を作り直す
         </button>
       )}
+
       {status.admin && (
-        <Mounts serverId={props.serverId} client={client} running={status.running} scan={rescan} />
+        <Mounts
+          secure={secure}
+          serverId={props.serverId}
+          client={client}
+          running={status.running}
+          scan={rescan}
+        />
       )}
     </div>
   );
 }
 
 function Mounts({
+  secure,
   serverId,
   client,
   running,
   scan,
 }: {
+  secure: boolean;
   serverId: string;
   client: ApiClient;
   running: boolean;
@@ -139,8 +165,24 @@ function Mounts({
     <section>
       <h3>置き場の管理</h3>
       <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
-      {state.error !== undefined && <ErrorNote error={state.error} />}
-      {error !== undefined && <ErrorNote error={error} />}
+      {state.error instanceof ApiError && state.error.status === 426 ? (
+        <p>置き場の登録・取り込みには接続先の HTTPS が必要です。</p>
+      ) : (
+        (state.error ?? error) !== undefined && <ErrorNote error={state.error ?? error} />
+      )}
+      {state.data && !secure && (
+        <p>取り込みには画面と接続先を HTTPS にしてください（ローカル環境を除く）。</p>
+      )}
+      {state.data && !globalThis.crypto?.subtle && secure && (
+        <p>この環境ではファイルの検証ができないため、取り込みを利用できません。</p>
+      )}
+      {state.data && !state.data.some((m) => m.enabled && m.writable) && (
+        <p>
+          取り込み先がありません。サーバーの MMV_MOUNTS
+          で書き込みを許可した漫画の置き場を用意し、「登録」を押してください。
+        </p>
+      )}
+      {state.data && !client.uploads && <p>この接続先は取り込みに対応していません。</p>}
       {client.uploads && (
         <Upload
           serverId={serverId}

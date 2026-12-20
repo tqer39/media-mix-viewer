@@ -61,7 +61,7 @@ export function Dock() {
     return () => dockRequests.removeEventListener("linksChanged", changed);
   });
   const catalog = useRef<HTMLElement>(null);
-  const [catalogError, setCatalogError] = useState(false);
+  const [catalogError, setCatalogError] = useState<boolean>();
   const [works, list] = useState<Work[]>([]);
   const names = useMemo(() => workLabels(works), [works]);
   const [selected, select] = useState<{ server: ServerConfig; work: Work }>();
@@ -180,7 +180,7 @@ export function Dock() {
   useLayoutEffect(() => {
     list([]);
     fail("");
-    setCatalogError(false);
+    setCatalogError(undefined);
     if (catalog.current) catalog.current.scrollTop = 0;
   }, [server?.id, server?.baseUrl, server?.token]);
   useEffect(() => {
@@ -188,6 +188,7 @@ export function Dock() {
     let live = true;
     const signal = connection(server)?.controller.signal;
     if (!signal) return;
+    setCatalogError(undefined);
     clientFor(server)
       .listPlayback(signal)
       .then((data) => {
@@ -703,7 +704,15 @@ export function Dock() {
               {catalogError && (
                 <p role="alert">再生物を取得できません。接続先を確認してください。</p>
               )}
-              {!works.length && <p>表示できる作品がありません</p>}
+              {catalogError === false && !works.length && (
+                <p>
+                  音声・動画がありません。管理者に、サーバーの MMV_MOUNTS
+                  で音声（audio）か動画（video）の置き場を指定し、登録・走査するよう依頼してください。
+                  <a href={href({ name: "settings", scan: server.id })} onClick={() => open(null)}>
+                    設定で走査・登録を確認
+                  </a>
+                </p>
+              )}
               {works.map((w) => (
                 <div class="entry" key={w.id}>
                   <button

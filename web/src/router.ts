@@ -4,7 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 
 export type Route =
   | { name: "home" }
-  | { name: "settings" }
+  | { name: "settings"; scan?: string }
   | { name: "series"; serverId: string; seriesId: string }
   | { name: "book"; serverId: string; bookId: string }
   | { name: "spreads"; serverId: string; bookId: string }
@@ -14,7 +14,10 @@ export type Route =
 export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
-  if (parts[0] === "settings") return { name: "settings" };
+  if (parts[0] === "settings") {
+    const scan = new URLSearchParams(query).get("scan");
+    return scan ? { name: "settings", scan } : { name: "settings" };
+  }
   if (parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
     if (parts[2] === "book") return { name: "book", serverId: parts[1], bookId: parts[3] };
@@ -36,7 +39,7 @@ export function href(route: Route): string {
     case "home":
       return "#/";
     case "settings":
-      return "#/settings";
+      return route.scan ? `#/settings?scan=${e(route.scan)}` : "#/settings";
     case "series":
       return `#/s/${e(route.serverId)}/series/${e(route.seriesId)}`;
     case "book":

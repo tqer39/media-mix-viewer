@@ -91,11 +91,15 @@ function ConnectionPanel({ server }: { server: ServerConfig }) {
     key = ++nextPanelKey;
     panelKeys.set(client, key);
   }
-  return <ScanPanel serverId={server.id} key={key} client={client} />;
+  return <ScanPanel serverId={server.id} key={key} client={client} baseUrl={server.baseUrl} />;
 }
 
-export function Settings() {
+export function Settings({ scan }: { scan?: string }) {
   const [{ servers, status }, setState] = useState(serverState);
+  const target = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => {
+    target.current?.scrollIntoView?.({ block: "start" });
+  }, [scan]);
   const update = (list: ServerConfig[]) => {
     setState(saveServers(list, servers));
   };
@@ -109,8 +113,8 @@ export function Settings() {
   return (
     <main class="page">
       <header class="bar">
-        <a href={href({ name: "home" })}>← 戻る</a>
-        <h1>接続先</h1>
+        <a href={href({ name: "home" })}>← ホーム</a>
+        <h1>設定 · 接続先</h1>
       </header>
       <label>
         <input
@@ -169,8 +173,8 @@ export function Settings() {
             initial={s}
             onSave={(next) => update(servers.map((x) => (x.id === s.id ? next : x)))}
           />
-          <details class="scan-box">
-            <summary>ライブラリの走査・取り込み</summary>
+          <details class="scan-box" open={scan === s.id} ref={scan === s.id ? target : undefined}>
+            <summary>ライブラリの走査・取り込み（{s.name}）</summary>
             <ConnectionPanel server={s} />
           </details>
           {servers.length > 1 && (

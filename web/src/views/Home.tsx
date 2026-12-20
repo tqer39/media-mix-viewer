@@ -1,10 +1,10 @@
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { ContinueItem, SeriesSummary } from "../api/types";
+import { ApiError, type ContinueItem, type SeriesSummary } from "../api/types";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
-import { clientFor, loadServers, type ServerConfig } from "../servers";
-import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
+import { clientFor, type ServerConfig, saveServers, serverState } from "../servers";
+import { ErrorNote, LinkMark, secureConnection, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
 import { useLinkData, useLinkRevision } from "./pairs";
 
@@ -29,22 +29,94 @@ async function loadContinue(servers: ServerConfig[]): Promise<ContinueEntry[]> {
     .sort((a, b) => b.item.progress.updatedAt.localeCompare(a.item.progress.updatedAt));
 }
 
-function ServerSeries(props: { server: ServerConfig; showName: boolean }) {
+function Connect({ server, servers }: { server: ServerConfig; servers: ServerConfig[] }) {
+  const [token, setToken] = useState("");
+  return (
+    <form
+      class="connect"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (token.trim())
+          saveServers(
+            servers.map((s) => (s === server ? { ...s, token: token.trim() } : s)),
+            servers,
+          );
+      }}
+    >
+      <h2>{server.name} に接続</h2>
+      {server.baseUrl && <p>{server.baseUrl}</p>}
+      {server.token && (
+        <p role="alert" class="error">
+          トークンが違います。もう一度入力してください。
+        </p>
+      )}
+      <p>
+        サーバーの設定ファイル <code>.env</code> にある閲覧用の <code>MMV_API_TOKEN</code>{" "}
+        を入力してください。分からない場合は管理者に確認してください。
+      </p>
+      <p>
+        {secureConnection(server.baseUrl) ? (
+          <>
+            管理者は <code>MMV_ADMIN_TOKEN</code> を使えます。
+          </>
+        ) : (
+          "管理者トークンは入力せず、画面と接続先を HTTPS にしてください。"
+        )}
+      </p>
+      <label>
+        トークン
+        <input
+          type="password"
+          autoComplete="off"
+          required
+          value={token}
+          onInput={(e) => setToken(e.currentTarget.value)}
+        />
+      </label>
+      <div class="actions">
+        <button type="submit" disabled={!token.trim()}>
+          保存
+        </button>
+        <small>この端末に保存します</small>
+      </div>
+    </form>
+  );
+}
+
+function ServerSeries(props: { server: ServerConfig; servers: ServerConfig[] }) {
   const [filter, setFilter] = useState(false);
   const { server } = props;
   const client = clientFor(server);
   const state = useAsync<SeriesSummary[]>(() => client.listSeries(), [server.id]);
+  if (state.error instanceof ApiError && state.error.status === 401) return <Connect {...props} />;
+  const scan = href({ name: "settings", scan: server.id });
   return (
     <section>
-      <h2>{props.showName ? server.name : "ライブラリ"}</h2>
-      {client instanceof HttpClient && (
-        <Groups client={client} serverId={server.id} onFilter={setFilter} />
+      <h2>{props.servers.length > 1 ? server.name : "ライブラリ"}</h2>
+      {state.data && client instanceof HttpClient && (
+        <>
+          <div class="actions">
+            <a href={scan}>走査・取り込み</a>
+            <span class="muted">音声・動画は画面下の「＋」から選べます。</span>
+          </div>
+          <Groups client={client} serverId={server.id} onFilter={setFilter} />
+        </>
       )}
       {!filter && (
         <>
           {state.loading && <p class="muted">読み込み中…</p>}
           {state.error !== undefined && <ErrorNote error={state.error} />}
-          {state.data?.length === 0 && <p class="muted">作品がありません。</p>}
+          {state.data?.length === 0 && (
+            <div class="empty">
+              <h3>まだ漫画がありません</h3>
+              <p>
+                漫画のファイルがある場合は、置き場を確認して走査してください。端末の ZIP・CBZ
+                は取り込みから追加できます。
+              </p>
+              <a href={scan}>置き場を登録・走査する／漫画を取り込む →</a>
+            </div>
+          )}
+          {!!state.data?.length && <p class="muted">作品を選び、読みたい巻を開いてください。</p>}
           <ul class="grid">
             {state.data?.map((s) => (
               <li key={s.id}>
@@ -69,16 +141,23 @@ function ServerSeries(props: { server: ServerConfig; showName: boolean }) {
 }
 
 export function Home() {
-  const servers = loadServers();
+  const { servers, status } = serverState();
   const clients = servers.map(clientFor);
   const linkRevision = useLinkRevision(...clients);
   const cont = useLinkData(() => loadContinue(servers), clients, linkRevision);
   return (
     <main class="page">
       <header class="bar">
-        <h1>media-mix-viewer</h1>
+        <h1>
+          ホーム <small>media-mix-viewer</small>
+        </h1>
         <a href={href({ name: "settings" })}>設定</a>
       </header>
+      {status === "unsaved" && (
+        <p role="alert">
+          端末に保存できませんでした。変更はこのタブだけで有効です。設定で保存を再試行してください。
+        </p>
+      )}
       {servers.length === 0 && (
         <p role="alert">接続先を読み込めません。設定から再読み込みしてください。</p>
       )}
@@ -111,7 +190,7 @@ export function Home() {
         </section>
       )}
       {servers.map((s) => (
-        <ServerSeries key={s.id} server={s} showName={servers.length > 1} />
+        <ServerSeries key={JSON.stringify([s.id, s.baseUrl])} server={s} servers={servers} />
       ))}
     </main>
   );

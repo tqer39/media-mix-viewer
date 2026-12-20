@@ -7,7 +7,7 @@ export function uploadProblem(e: unknown) {
   if (e instanceof ApiError) {
     switch (e.status) {
       case 401:
-        return "認証に失敗しました。設定で管理者トークンを保存し直してください。";
+        return "認証に失敗しました。画面と接続先が HTTPS であることを確認し、設定で管理者トークンを保存し直してください。";
       case 403:
         return "管理者権限と置き場の登録を確認してください。";
       case 404:

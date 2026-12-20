@@ -96,6 +96,17 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], keepPrevious 
   return state;
 }
 
+export function secureConnection(baseUrl: string) {
+  try {
+    return (
+      location.protocol === "https:" &&
+      new URL(baseUrl || "/", document.baseURI).protocol === "https:"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function ErrorNote(props: { error: unknown }) {
   if (props.error instanceof ApiError && props.error.status === 401) {
     return (

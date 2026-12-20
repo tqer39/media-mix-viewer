@@ -15,7 +15,7 @@ import { SpreadCheck } from "./views/SpreadCheck";
 function App({ route, page }: { route: Route; page: { current: number | undefined } }) {
   switch (route.name) {
     case "settings":
-      return <Settings />;
+      return <Settings scan={route.scan} />;
     case "series":
       return <Series serverId={route.serverId} seriesId={route.seriesId} />;
     case "book":

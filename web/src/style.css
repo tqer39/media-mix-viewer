@@ -396,3 +396,39 @@ h3 {
   min-width: 0;
   box-sizing: border-box;
 }
+
+.connect,
+.empty {
+  max-width: 34rem;
+  margin: 6vh auto 1rem;
+  padding: clamp(1rem, 4vw, 2rem);
+  border: 1px solid #41464d;
+  border-radius: 1rem;
+  background: var(--card);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.connect h2,
+.empty h3 {
+  margin: 0;
+  color: var(--fg);
+  font-size: 1.3rem;
+}
+.connect input {
+  margin: 0.3rem 0 1rem;
+}
+.connect .actions button {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: bold;
+  padding-inline: 2rem;
+}
+.connect button:disabled {
+  opacity: 0.6;
+}
+.bar small,
+.connect small {
+  color: #bbb;
+  font-weight: normal;
+  font-size: 0.85rem;
+}
