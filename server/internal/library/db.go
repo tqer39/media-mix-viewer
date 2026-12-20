@@ -55,6 +55,12 @@ CREATE TABLE IF NOT EXISTS page_trash (
  last_idx INTEGER NOT NULL, snapshot TEXT NOT NULL, edited TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS trash_book ON page_trash(book,seq);
+CREATE TABLE IF NOT EXISTS page_backup (
+ token TEXT PRIMARY KEY, directory_id TEXT NOT NULL, file_id TEXT NOT NULL, unlinking INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS page_empty (
+ book TEXT PRIMARY KEY, version TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS page_discard (
  token TEXT PRIMARY KEY, book TEXT NOT NULL, digest TEXT NOT NULL, directory_id TEXT NOT NULL
 );

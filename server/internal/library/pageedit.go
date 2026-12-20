@@ -90,6 +90,16 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	if s.PageTrash != "" && s.PageTrash != trashPath {
 		return ErrPageConflict
 	}
+	if in.Action == "empty" {
+		var pending, done bool
+		err = s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM page_empty WHERE book=?1 AND version=?2 AND NOT done),EXISTS(SELECT 1 FROM page_empty WHERE book=?1 AND version=?2 AND done)`, id, in.Version).Scan(&pending, &done)
+		if err != nil || done {
+			return err
+		}
+		if pending {
+			return s.recoverDiscards(ctx)
+		}
+	}
 	if err = s.RecoverPageSwaps(ctx); err != nil {
 		return err
 	}
@@ -138,10 +148,15 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		if restore == nil || before != restore.after {
 			return ErrPageConflict
 		}
-		return s.emptyTrash(trash, id)
+		return s.emptyTrash(trash, id, in.Version)
 	}
 	token := newSegmentID() + newSegmentID()
 	temp, witness := token+".part", token+".old"
+	directoryID, err := fsid.RootID(trash)
+	if err != nil {
+		return err
+	}
+	var fileID string
 	var writer func(*os.File) error
 	if restore == nil {
 		if state.Depth > 0 {
@@ -149,9 +164,14 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 			if err != nil || top.after != before {
 				return ErrPageConflict
 			}
+			var prior string
+			if err = s.DB.QueryRowContext(ctx, "SELECT directory_id FROM page_backup WHERE token=?", top.token).Scan(&prior); err != nil || prior != directoryID {
+				return ErrPageConflict
+			}
 		}
 		backup := token + ".original"
-		sum, _, err := stageFile(trash, backup, duplicate(src))
+		sum, savedID, err := stageFile(trash, backup, duplicate(src))
+		fileID = savedID
 		if err != nil || sum != before {
 			return ErrPageConflict
 		}
@@ -178,9 +198,17 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		if before != restore.after {
 			return ErrPageConflict
 		}
-		backup, _, err := pageFile(trash, restore.token+".original")
+		var expectedDir string
+		if err = s.DB.QueryRowContext(ctx, "SELECT directory_id,file_id FROM page_backup WHERE token=?", restore.token).Scan(&expectedDir, &fileID); err != nil || directoryID != expectedDir {
+			return ErrPageConflict
+		}
+		backup, actualID, err := pageFile(trash, restore.token+".original")
 		if err != nil {
 			return err
+		}
+		if actualID != fileID {
+			_ = backup.Close()
+			return ErrPageConflict
 		}
 		writer = func(out *os.File) error { return errors.Join(duplicate(backup)(out), backup.Close()) }
 		defer backup.Close()
@@ -221,6 +249,9 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		return err
 	}
 	if restore == nil {
+		if _, e := tx.Exec("INSERT INTO page_backup(token,directory_id,file_id) VALUES(?,?,?)", token, directoryID, fileID); e != nil {
+			return e
+		}
 		edited, e := snapshotPages(tx, id)
 		if e != nil {
 			return e
@@ -235,11 +266,7 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		}
 		_, err = tx.Exec(`INSERT INTO page_trash(book,token,before_hash,after_hash,first_idx,last_idx,snapshot,edited) VALUES(?,?,?,?,?,?,?,?)`, id, token, before, after, in.First, in.Last, string(a), string(b))
 	} else {
-		identity, e := fsid.RootID(trash)
-		if e != nil {
-			return e
-		}
-		if _, e = tx.Exec("INSERT INTO page_discard(token,book,digest,directory_id) VALUES(?,?,?,?)", restore.token, id, restore.before, identity); e != nil {
+		if _, e := tx.Exec("INSERT INTO page_discard(token,book,digest,directory_id) VALUES(?,?,?,?)", restore.token, id, restore.before, directoryID); e != nil {
 			return e
 		}
 		_, err = tx.Exec("DELETE FROM page_trash WHERE token=?", restore.token)

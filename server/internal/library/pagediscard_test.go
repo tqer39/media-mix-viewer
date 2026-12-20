@@ -30,10 +30,12 @@ func TestRestartPendingDiscard(t *testing.T) {
 			check(err)
 			identity, err := fsid.RootID(dir)
 			check(err)
-			sum, _, err := stageFile(dir, "old.original", func(f *os.File) error { _, err := f.WriteString("old"); return err })
+			sum, fileID, err := stageFile(dir, "old.original", func(f *os.File) error { _, err := f.WriteString("old"); return err })
 			check(err)
 			check(dir.WriteFile("keep.original", []byte("keep"), 0600))
 			_, err = db.Exec(`INSERT INTO page_trash(book,token,before_hash,after_hash,first_idx,last_idx,snapshot,edited) VALUES('book','old',?,'',0,0,'{}','{}'),('book','keep','','',0,0,'{}','{}')`, sum)
+			check(err)
+			_, err = db.Exec("INSERT INTO page_backup VALUES('old',?,?,?)", identity, fileID, phase == "after-remove")
 			check(err)
 			_, err = db.Exec("INSERT INTO page_discard VALUES('old','book',?,?)", sum, identity)
 			check(err)
@@ -55,6 +57,27 @@ func TestRestartPendingDiscard(t *testing.T) {
 				t.Fatal("wrong mount accepted")
 			}
 			s.PageTrash = trash
+			if phase != "after-remove" {
+				name := filepath.Join(trash, "old.original")
+				if phase == "after-rename" {
+					name += ".discard"
+				}
+				check(os.Rename(name, name+".held"))
+				if s.RecoverPageSwaps(ctx) == nil {
+					t.Fatal("missing pending file accepted")
+				}
+				check(os.WriteFile(name, []byte("old"), 0600))
+				if s.RecoverPageSwaps(ctx) == nil {
+					t.Fatal("same-hash replacement accepted")
+				}
+				check(os.Remove(name))
+				check(os.Rename(name+".held", name))
+				check(os.WriteFile(name, []byte("bad"), 0600))
+				if s.RecoverPageSwaps(ctx) == nil {
+					t.Fatal("changed pending file accepted")
+				}
+				check(os.WriteFile(name, []byte("old"), 0600))
+			}
 			check(s.RecoverPageSwaps(ctx))
 			check(s.RecoverPageSwaps(ctx))
 			entries, err := os.ReadDir(trash)

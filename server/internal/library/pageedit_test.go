@@ -87,17 +87,26 @@ func TestPageEdit(t *testing.T) {
 		check(err)
 		src := filepath.Join(trash, item.token+".original")
 		discard := src + ".discard"
-		check(os.Rename(src, discard))
-		lock, err := os.Open(discard)
+		req := action("empty", 0, 0)
+		lock, err := os.Open(src)
 		check(err)
-		if run(action("empty", 0, 0)) == nil {
+		if run(req) == nil {
 			t.Fatal("expected sharing violation")
 		}
 		check(lock.Close())
 		if state().Depth != 1 {
 			t.Error("lost pending purge")
 		}
+		check(os.Rename(src, discard))
+		lock, err = os.Open(discard)
+		check(err)
+		if run(req) == nil {
+			t.Fatal("locked discard reported success")
+		}
+		check(lock.Close())
+		check(run(req))
 		check(s.RecoverPageSwaps(ctx))
+		check(run(req))
 		if _, err = os.Stat(discard); !os.IsNotExist(err) {
 			t.Error("discard left after restart")
 		}
