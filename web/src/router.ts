@@ -20,7 +20,15 @@ export type Route =
    * `page` (zero-based) opens the reader at that page instead of the saved position.
    * `list` is the ordered collection the reader was opened from; otherwise the series.
    */
-  | { name: "reader"; serverId: string; bookId: string; page?: number; list?: string };
+  | {
+      name: "reader";
+      serverId: string;
+      bookId: string;
+      page?: number;
+      list?: string;
+      /** endpointTag() of the server the page was chosen on; the page applies only there. */
+      at?: string;
+    };
 
 export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
@@ -42,12 +50,14 @@ export function parseRoute(hash: string): Route {
       const params = new URLSearchParams(query);
       const page = Number(params.get("page"));
       const list = params.get("in");
+      const at = params.get("at");
       return {
         name: "reader",
         serverId: parts[1],
         bookId: parts[3],
         ...(Number.isInteger(page) && page >= 0 && params.has("page") ? { page } : {}),
         ...(list ? { list } : {}),
+        ...(at ? { at } : {}),
       };
     }
   }
@@ -78,6 +88,7 @@ export function href(route: Route): string {
       const query = new URLSearchParams();
       if (route.page !== undefined) query.set("page", String(route.page));
       if (route.list) query.set("in", route.list);
+      if (route.at) query.set("at", route.at);
       const q = query.toString();
       return `#/s/${e(route.serverId)}/read/${e(route.bookId)}${q ? `?${q}` : ""}`;
     }
