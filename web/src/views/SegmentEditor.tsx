@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import {
   type ApiClient,
@@ -7,7 +7,9 @@ import {
   type Segment,
   type SegmentInput,
 } from "../api/types";
+import { composing } from "../shortcuts";
 import { buildSpreads, spreadIndexOf } from "../spread";
+import { ChapterAxis } from "./ChapterAxis";
 import { Thumb, useAsync } from "./common";
 import "./chapters.css";
 import { pageRangeLabel } from "../segments";
@@ -245,6 +247,48 @@ function DraftForm(
     setD((prev) => ({ ...prev, [field]: value }));
     setMsg("");
   };
+  const occupied = segments.filter((g) => g.id !== editing && g.id !== split?.id);
+  let lower = split ? split.startPage + 2 : 1;
+  let upper = split ? split.endPage + 1 : book.pageCount;
+  for (const g of occupied) {
+    if (g.endPage + 1 < start) lower = Math.max(lower, g.endPage + 2);
+    if (g.startPage + 1 > end) upper = Math.min(upper, g.startPage);
+  }
+  function move(which: Boundary, page: number) {
+    if (!valid || busy || (split && which === "end")) return;
+    const min = which === "start" ? lower : start;
+    const max = which === "end" ? upper : end;
+    const next = Math.min(max, Math.max(min, page));
+    setBoundary(which);
+    change(which, String(next));
+  }
+  // The native reader dialog initially focuses its close button, outside this form.
+  useLayoutEffect(() => {
+    const host: HTMLElement | null = form.current?.closest("dialog") ?? form.current;
+    function key(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        composing(e) ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.metaKey ||
+        !["ArrowLeft", "ArrowRight"].includes(e.key)
+      )
+        return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest('input:not([type="range"]),textarea,select,[contenteditable]')
+      )
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+      const extendEnd = (e.key === "ArrowRight") === leftBound;
+      const delta = e.shiftKey ? -1 : 1;
+      move(extendEnd ? "end" : "start", extendEnd ? end + delta : start - delta);
+    }
+    host?.addEventListener("keydown", key);
+    return () => host?.removeEventListener("keydown", key);
+  });
   function select(which: Boundary) {
     setBoundary(which);
     const page = which === "start" ? start : end;
@@ -324,8 +368,8 @@ function DraftForm(
             if (split && which === "end") return null;
             const label = which === "start" ? "開始" : "終了";
             const n = which === "start" ? start : end;
-            const min = split ? split.startPage + 2 : which === "start" ? 1 : Math.max(1, start);
-            const max = split ? split.endPage + 1 : which === "end" ? book.pageCount : end;
+            const min = which === "start" ? lower : Math.max(1, start);
+            const max = which === "end" ? upper : end;
             return (
               <div class="chapter-bound" key={which}>
                 <button
@@ -368,23 +412,21 @@ function DraftForm(
                 >
                   ＋
                 </button>
-                <input
-                  type="range"
-                  min={min}
-                  max={Math.max(min, max)}
-                  step={1}
-                  value={n}
-                  aria-label={`${label}スライダー`}
-                  disabled={!valid || min === max}
-                  onInput={(e) => {
-                    setBoundary(which);
-                    change(which, e.currentTarget.value);
-                  }}
-                />
               </div>
             );
           })}
         </div>
+        <ChapterAxis
+          count={book.pageCount}
+          start={valid ? start : 1}
+          end={valid ? end : book.pageCount}
+          leftBound={leftBound}
+          occupied={occupied}
+          split={!!split}
+          disabled={!valid}
+          move={move}
+          onInteract={touch}
+        />
         <div class="chapter-binding">
           <button
             type="button"
