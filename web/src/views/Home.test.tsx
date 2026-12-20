@@ -400,3 +400,28 @@ it("sorts and searches inside a chosen tag", async () => {
   expect(urls.some((u) => u.startsWith("/api/v1/books?"))).toBe(false);
   expect((root.querySelector(".groups select") as HTMLSelectElement).value).toBe("g");
 });
+
+// Reordering a collection needs the whole list: up and down are off while
+// a search or an author or circle narrows it. All names are invented.
+it("does not reorder a collection while it is narrowed", async () => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    urls.push(url);
+    if (url === "/api/v1/groups")
+      return Response.json([{ id: "c", kind: "collection", name: "棚" }]);
+    if (url.startsWith("/api/v1/groups/c/books?")) {
+      const items = ["A1", "A2"].map((t) => ({ id: t, title: t, seriesTitle: "S", pageCount: 1 }));
+      return Response.json(items, { headers: { "X-Total-Count": "2" } });
+    }
+    if (url.endsWith("/scan")) return Response.json({ admin: true });
+    return Response.json([]);
+  });
+  location.hash = "#/?size=48&group.self=c&author=A";
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll(".groups ol li")).toHaveLength(2));
+  const buttons = (label: string) =>
+    [...root.querySelectorAll(".groups ol button")].filter((b) => b.textContent === label);
+  expect(buttons("上へ").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+  expect(buttons("下へ").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+  expect(buttons("外す").some((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
+  expect(root.textContent).toContain("絞り込みを解除してから並べ替えてください");
+});

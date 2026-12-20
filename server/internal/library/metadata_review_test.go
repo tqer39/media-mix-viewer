@@ -340,3 +340,33 @@ func TestTagOrderIgnoresParentFolders(t *testing.T) {
 		}
 	}
 }
+
+// Up and down always work on the whole collection: a request made from a
+// narrowed list swaps with the neighbour in the full order, never with a
+// book chosen by a filter the server does not know about.
+func TestCollectionMovesUseTheWholeOrder(t *testing.T) {
+	s, _ := metaSetup(t)
+	ctx := context.Background()
+	col, err := s.SaveGroup(ctx, Group{Kind: "collection", Name: "棚"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a1, b, a2 := ID("book", RootLibrary, "商業/山田花子/星の庭/第1巻.cbz"), ID("book", RootLibrary, "同人/info.cbz"), ID("book", RootLibrary, "商業/山田花子/星の庭/第2巻.cbz")
+	for _, id := range []string{a1, b, a2} {
+		if err := s.EditMember(ctx, col.ID, MemberEdit{Action: "add", BookID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.EditMember(ctx, col.ID, MemberEdit{Action: "up", BookID: a2}); err != nil {
+		t.Fatal(err)
+	}
+	books, _, err := s.GroupBooks(ctx, col.ID, Filter{Admin: true}, Window{})
+	if err != nil || len(books) != 3 || books[0].ID != a1 || books[1].ID != a2 || books[2].ID != b {
+		t.Fatalf("%+v %v", books, err)
+	}
+	// Narrowed to one author, the list still follows the collection order.
+	books, _, _ = s.GroupBooks(ctx, col.ID, Filter{Admin: true, Author: "山田花子"}, Window{})
+	if len(books) != 2 || books[0].ID != a1 || books[1].ID != a2 {
+		t.Fatalf("narrowed: %+v", books)
+	}
+}
