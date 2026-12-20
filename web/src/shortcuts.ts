@@ -87,7 +87,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: "全体",
     keys: ["Esc"],
     label:
-      "開いているものを閉じて、表示中のコンテンツへ戻る。内側から1つずつ（全画面の解除 → ダイアログ → 操作ガイド → 再生の一覧 → メニュー → 設定）。画面は移らない",
+      "全画面やダイアログ、操作ガイド、再生の一覧、メニュー、設定を1つずつ閉じる。リーダーでは開く前の画面へ戻る（直リンクなら作品詳細）",
     via: "window",
     match: (e) => plain(e) && !e.shiftKey && e.key === "Escape",
   },
@@ -260,6 +260,8 @@ export const OWN_DIALOG = "data-shortcuts";
 
 export function handleShortcut(e: KeyboardEvent): void {
   if (e.defaultPrevented || composing(e)) return;
+  // The first Esc may have been consumed by native fullscreen or a dialog.
+  if (e.key === "Escape" && e.repeat) return;
   // Native modal dialogs keep their own keys, including Esc.
   if (document.querySelector(`dialog[open]:not([${OWN_DIALOG}])`)) return;
   // Fullscreen: the browser leaves it on Esc, so Esc is never taken. A single fullscreen
