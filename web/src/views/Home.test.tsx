@@ -425,3 +425,10 @@ it.each(["author=A", "tag=t"])("does not reorder a collection narrowed by %s", a
   expect(buttons("外す").some((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
   expect(root.textContent).toContain("絞り込みを解除してから並べ替えてください");
 });
+
+it("does not normalize a stale list over a reader URL before hashchange arrives", () => {
+  const reader = "#/s/self/read/b1?page=5&at=demo";
+  history.replaceState(null, "", reader);
+  render(<Home />, root);
+  expect(location.hash).toBe(reader);
+});

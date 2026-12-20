@@ -48,9 +48,11 @@ type ListParams = Record<string, string>;
 // render saw, so two lists correcting their pages at once do not undo each other.
 function go(change: (params: ListParams) => ListParams, replace = false) {
   const route = parseRoute(location.hash);
+  // A pending list render can finish after navigation, before hashchange arrives.
+  if (route.name !== "home") return;
   const url = href({
     name: "home",
-    params: change(route.name === "home" ? (route.params ?? {}) : {}),
+    params: change(route.params ?? {}),
   });
   if (replace) location.replace(url);
   else location.hash = url;
