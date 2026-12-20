@@ -1768,7 +1768,10 @@ export interface operations {
         limit?: components["parameters"]["Limit"];
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
-        /** @description Limits q to the display and original titles, or to author or circle names */
+        /**
+         * @description Limits q to the display and original titles, to author or circle names, to tag
+         *     names and aliases of any kind (tag) or of one tag kind (for example character).
+         */
         target?: components["parameters"]["Target"];
         /** @description Exact author name */
         author?: components["parameters"]["Author"];
