@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openShortcutHelp, SHORTCUTS, useShortcut } from "../shortcuts";
-import { ShortcutHelp, ShortcutSummary } from "./ShortcutHelp";
+import { RETURN_FOCUS, ShortcutHelp, ShortcutSummary } from "./ShortcutHelp";
 
 const root = document.createElement("div");
 let menus = 0;
@@ -114,4 +114,15 @@ it("is a native modal dialog, so focus cannot leave it for the page behind", asy
       value: original,
     });
   }
+});
+
+it("keeps the control it returns focus to displayed while open", async () => {
+  await tick();
+  const outside = root.querySelector("button") as HTMLButtonElement;
+  outside.focus();
+  press({ key: "/", ctrlKey: true }, outside);
+  await vi.waitFor(() => expect(outside.hasAttribute(RETURN_FOCUS)).toBe(true));
+  press({ key: "Escape" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(outside));
+  expect(outside.hasAttribute(RETURN_FOCUS)).toBe(false);
 });

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  CHARACTER_KEYS,
+  characterKeys,
   focusKey,
   type KeyLike,
   leaveSettings,
@@ -239,5 +241,45 @@ describe("settings return", () => {
     leaveSettings();
     expect(back).not.toHaveBeenCalled();
     expect(location.hash).toBe("#/");
+  });
+});
+
+describe("held keys and single-character shortcuts", () => {
+  const calls: string[] = [];
+  const offs: (() => void)[] = [];
+  const press = (init: KeyboardEventInit) => {
+    const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    window.dispatchEvent(e);
+    return e;
+  };
+  afterEach(() => {
+    for (const off of offs.splice(0)) off();
+    calls.length = 0;
+    localStorage.clear();
+  });
+  const on = (id: ShortcutId) =>
+    offs.push(registerShortcut(id, { current: () => void calls.push(id) }));
+
+  it("keeps a held Space from toggling again after another key is pressed", () => {
+    on("menu");
+    on("next");
+    press({ key: " " });
+    press({ key: "ArrowLeft" });
+    expect(press({ key: " ", repeat: true }).defaultPrevented).toBe(true);
+    expect(calls).toEqual(["menu", "next"]);
+    // A fresh press works again.
+    press({ key: " " });
+    expect(calls).toEqual(["menu", "next", "menu"]);
+  });
+
+  it("lets K be turned off on this device", () => {
+    on("playPause");
+    press({ key: "k" });
+    localStorage.setItem(`mmv.${CHARACTER_KEYS}`, "false");
+    expect(characterKeys()).toBe(false);
+    expect(press({ key: "k" }).defaultPrevented).toBe(false);
+    // Space is not a character shortcut and keeps working.
+    press({ key: " " });
+    expect(calls).toEqual(["playPause", "playPause"]);
   });
 });

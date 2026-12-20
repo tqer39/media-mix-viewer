@@ -7,6 +7,9 @@ import {
   useShortcut,
 } from "../shortcuts";
 
+/** Marks the element focus returns to when the guide closes. */
+export const RETURN_FOCUS = "data-return-focus";
+
 const groups = [...new Set(SHORTCUTS.map((s) => s.group))];
 
 /** Short list for the settings page: the keys that work on every screen and in the reader menu. */
@@ -52,6 +55,9 @@ export function ShortcutHelp() {
     const d = dialog.current;
     if (!open || !d || d.open) return;
     returnFocus.current = document.activeElement;
+    // Keeps a control that is only shown while focused (the small window's buttons)
+    // displayed, so focus can go back to it.
+    returnFocus.current?.setAttribute(RETURN_FOCUS, "");
     // A native modal keeps focus inside and makes the rest of the page inert.
     if (typeof d.showModal === "function") d.showModal();
     else d.setAttribute("open", "");
@@ -62,6 +68,7 @@ export function ShortcutHelp() {
     return () => {
       const el = returnFocus.current;
       if (el instanceof HTMLElement && el.isConnected) el.focus();
+      el?.removeAttribute(RETURN_FOCUS);
     };
   }, [open]);
   // While open, the list is modal: only these two keys work.
@@ -108,7 +115,7 @@ export function ShortcutHelp() {
         ))}
         <p class="muted">
           Mac では Ctrl の代わりに ⌘ も使えます。文字の入力欄にフォーカスがあるとき、IME
-          で変換しているときは働きません。
+          で変換しているときは働きません。K などの1文字のショートカットは設定で止められます。
         </p>
       </section>
     </dialog>

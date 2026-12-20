@@ -4,6 +4,16 @@
 // while they are active. Only standard DOM events are used, so this also works in
 // desktop and mobile web views.
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { readDevice } from "./deviceStorage";
+
+/**
+ * Device preference (same storage as the other "mmv." preferences). Single-character
+ * shortcuts such as K can be turned off, for speech input and similar (WCAG 2.1.4).
+ */
+export const CHARACTER_KEYS = "characterKeys";
+export function characterKeys(): boolean {
+  return readDevice(`mmv.${CHARACTER_KEYS}`) !== "false";
+}
 
 export type KeyLike = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
 
@@ -78,7 +88,10 @@ export const SHORTCUTS: readonly Shortcut[] = [
     label:
       "再生／一時停止。Space はリーダーの外か、再生ドックにフォーカスがあるとき（リーダーではメニュー）",
     via: "window",
-    match: (e) => plain(e) && !e.shiftKey && (e.key === "k" || e.key === "K" || e.key === " "),
+    match: (e) =>
+      plain(e) &&
+      !e.shiftKey &&
+      (e.key === " " || ((e.key === "k" || e.key === "K") && characterKeys())),
   },
   {
     id: "menu",
@@ -184,7 +197,8 @@ interface Entry {
 }
 
 const entries = new Set<Entry>();
-let held: { key: string; id: ShortcutId } | undefined;
+// Keys held down after a handled press, each with the shortcut it ran.
+const held = new Map<string, ShortcutId>();
 
 /** True while an IME is composing text: the key belongs to the input method. */
 export function composing(e: KeyboardEvent): boolean {
@@ -206,13 +220,12 @@ export function handleShortcut(e: KeyboardEvent): void {
     return;
   if (isTextEntry(e.target)) return;
   if ((e.key === " " || e.key === "Enter") && pressesOnSpace(e.target)) return;
-  if (e.repeat && held?.key === e.key) {
-    const def = SHORTCUTS.find((s) => s.id === held?.id);
-    if (!def?.repeat) {
-      e.preventDefault();
-      return;
-    }
+  const holding = e.repeat ? held.get(e.key) : undefined;
+  if (holding && !SHORTCUTS.find((s) => s.id === holding)?.repeat) {
+    e.preventDefault();
+    return;
   }
+  if (!e.repeat) held.delete(e.key);
   let pool = [...entries];
   if (pool.some((x) => x.exclusive)) pool = pool.filter((x) => x.exclusive);
   for (const def of SHORTCUTS) {
@@ -221,11 +234,10 @@ export function handleShortcut(e: KeyboardEvent): void {
     for (const c of candidates) {
       if (c.handler.current(e) === false) continue;
       e.preventDefault();
-      held = { key: e.key, id: def.id };
+      if (!e.repeat) held.set(e.key, def.id);
       return;
     }
   }
-  held = undefined;
 }
 
 let installed = false;
