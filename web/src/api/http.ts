@@ -213,8 +213,10 @@ export class HttpClient implements ApiClient {
     q: string,
     offset: number,
     limit: number,
+    rank?: "recent" | "total",
   ): Promise<components["schemas"]["Person"][]> {
     const query = new URLSearchParams({ field, q, offset: String(offset), limit: String(limit) });
+    if (rank) query.set("rank", rank);
     return (await this.request("/api/v1/facets", {}, {}, `?${query}`)).json();
   }
   async listPeople(role: "author" | "circle"): Promise<components["schemas"]["Person"][]> {
@@ -411,6 +413,20 @@ export class HttpClient implements ApiClient {
       { workId, targetId },
       { method: add ? "PUT" : "DELETE" },
     );
+  }
+  async forgetFrequency(field: string, value: string) {
+    await this.request(
+      "/api/v1/reading-frequency/forget",
+      {},
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ field, value }),
+      },
+    );
+  }
+  async clearFrequency() {
+    await this.request("/api/v1/reading-frequency", {}, { method: "DELETE" });
   }
   listGroups() {
     return this.json<components["schemas"]["Group"][]>("/api/v1/groups");

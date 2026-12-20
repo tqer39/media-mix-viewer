@@ -166,7 +166,7 @@ func TestAutomaticMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	people, err := s.People(ctx, "author", "")
-	if err != nil || len(people) != 3 || people[0] != (Person{"山田花子", 3, 0}) {
+	if err != nil || len(people) != 3 || people[0] != (Person{Name: "山田花子", Books: 3}) {
 		t.Fatalf("people: %+v %v", people, err)
 	}
 }

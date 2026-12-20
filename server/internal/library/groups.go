@@ -26,9 +26,10 @@ BEGIN DELETE FROM group_members WHERE segment_id=OLD.id AND book_id=OLD.book_id;
 `
 
 type Group struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
-	Name string `json:"name"`
+	Frequency *Frequency `json:"frequency,omitempty"`
+	ID        string     `json:"id"`
+	Kind      string     `json:"kind"`
+	Name      string     `json:"name"`
 	// TagKind, Aliases and Originals only apply to tags; Originals only to
 	// character tags. Count is the number of visible works with the group.
 	TagKind   string   `json:"tagKind,omitempty"`

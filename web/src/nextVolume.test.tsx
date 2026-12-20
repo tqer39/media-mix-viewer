@@ -60,6 +60,9 @@ it("moves between volumes through the guide, keeping Back and the saved position
       put.mock.calls.some(([b, p]) => b === id && p.page === page && p.completed === completed);
     await vi.waitFor(() => expect(saved("b6", 4, true)).toBe(true));
     await vi.waitFor(() => expect(saved("b5", 0, false)).toBe(true));
+    expect(put.mock.calls.filter(([id]) => id === "b5").map(([, input]) => input)).toEqual([
+      { page: 0, completed: false, guide: true },
+    ]);
     expect((await mock.listContinue()).map((c) => c.book.id)).toContain("b5");
     // Back out of the guide, then forward twice to open the next volume at its first page.
     press({ key: "ArrowRight" });
@@ -69,6 +72,11 @@ it("moves between volumes through the guide, keeping Back and the saved position
     press({ key: "ArrowLeft" });
     await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b5"));
     await vi.waitFor(() => expect(img()).toBe("ページ 1"));
+    await vi.waitFor(() =>
+      expect(
+        put.mock.calls.some(([id, input]) => id === "b5" && input.page === 0 && !input.guide),
+      ).toBe(true),
+    );
     expect(history.length).toBe(depth);
     expect(localProgress(DEFAULT_SERVER, "b6")?.completed).toBe(true);
     // First page, going back: the previous volume opens at its last page.

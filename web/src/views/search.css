@@ -159,3 +159,21 @@ button.link {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.frequency-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1rem;
+  margin-block: 0.75rem;
+}
+.frequency-controls input[type="checkbox"] {
+  width: auto;
+}
+.reading-count,
+.facet-list .reading-count {
+  display: block;
+  white-space: normal;
+  font-size: 0.85rem;
+  font-weight: 400;
+}

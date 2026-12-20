@@ -227,7 +227,12 @@ export class MockClient implements ApiClient {
     const b = this.book(bookId);
     if (input.page < 0 || input.page >= b.pages.length)
       throw new ApiError(400, "page out of range");
-    this.progress.set(bookId, { ...input, updatedAt: new Date().toISOString() });
+    if (input.guide && this.progress.has(bookId)) return;
+    this.progress.set(bookId, {
+      page: input.page,
+      completed: input.completed,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   async putSettings(bookId: string, settings: BookSettings): Promise<void> {

@@ -45,7 +45,7 @@ func PublicName(p string) string {
 // RootLibrary is the read-only library folder.
 const RootLibrary = "library"
 
-const schema = `
+const schema = frequencySchema + `
 CREATE TABLE IF NOT EXISTS adopted_books (
  book TEXT PRIMARY KEY, root TEXT NOT NULL, rel TEXT NOT NULL, UNIQUE(root,rel)
 );

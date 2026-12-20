@@ -319,6 +319,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/reading-frequency/forget": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Forget one tag ID or metadata name for the current reader */
+    post: operations["forgetReadingFrequency"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/reading-frequency": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Clear this reader's filter counts and deduplication sessions, preserving progress */
+    delete: operations["clearReadingFrequency"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/groups": {
     parameters: {
       query?: never;
@@ -1010,7 +1044,16 @@ export interface components {
       authors?: string[] | null;
       circles?: string[] | null;
     };
+    Frequency: {
+      /** @description Sessions separated by 30 minutes of inactivity per book */
+      opens: number;
+      /** @description Distinct saved page positions per session summed over all sessions */
+      pages: number;
+      /** @description Opens plus one tenth per page with a 30-day exponential half-life */
+      recent: number;
+    };
     Person: {
+      frequency?: components["schemas"]["Frequency"];
       name: string;
       /** @description Visible manga books */
       books: number;
@@ -1085,6 +1128,7 @@ export interface components {
       url: string;
     };
     Group: {
+      frequency?: components["schemas"]["Frequency"];
       id: string;
       name: string;
       /** @enum {string} */
@@ -1315,6 +1359,8 @@ export interface components {
       updatedAt: string;
     };
     ProgressInput: {
+      /** @description Queue an unopened next volume only if no progress exists. Never changes an existing position or reading frequency. Requires page zero and completed false. */
+      guide?: boolean;
       page: number;
       completed: boolean;
     };
@@ -2145,6 +2191,69 @@ export interface operations {
       404: components["responses"]["NotFound"];
     };
   };
+  forgetReadingFrequency: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          field:
+            | "tag"
+            | "author"
+            | "circle"
+            | "genre"
+            | "character"
+            | "publisher"
+            | "series"
+            | "fanza"
+            | "label"
+            | "original";
+          value: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Cleared */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  clearReadingFrequency: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cleared */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listGroups: {
     parameters: {
       query?: {
@@ -2460,6 +2569,8 @@ export interface operations {
   listFacets: {
     parameters: {
       query: {
+        /** @description Rank by recent or lifetime reading score before pagination. Default is book count. */
+        rank?: "recent" | "total";
         /** @description Number of items to skip in the list order. Defaults to 0. */
         offset?: components["parameters"]["Offset"];
         /**
@@ -2486,7 +2597,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Most books first */
+      /** @description Most books first unless ranked by reading frequency */
       200: {
         headers: {
           [name: string]: unknown;

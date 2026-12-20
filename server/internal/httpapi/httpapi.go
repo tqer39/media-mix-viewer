@@ -357,6 +357,7 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Page      *int  `json:"page"`
 		Completed *bool `json:"completed"`
+		Guide     bool  `json:"guide"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -365,7 +366,19 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "page and completed are required")
 		return
 	}
-	if err := s.Store.SaveProgress(r.Context(), r.PathValue("bookId"), *in.Page, *in.Completed, s.Now()); err != nil {
+	// Queueing the next volume changes Continue, but is not a reading event.
+	id := r.PathValue("bookId")
+	var err error
+	if in.Guide {
+		if *in.Page != 0 || *in.Completed {
+			writeError(w, http.StatusBadRequest, "guide requires the first unread page")
+			return
+		}
+		err = s.Store.QueueGuide(r.Context(), id, s.Now())
+	} else {
+		err = s.Store.SaveReading(r.Context(), id, *in.Page, *in.Completed, s.Now(), s.reader(r))
+	}
+	if err != nil {
 		s.fail(w, err)
 		return
 	}

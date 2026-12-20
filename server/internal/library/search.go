@@ -490,9 +490,10 @@ func matchSegments(ctx context.Context, tx *sql.Tx, tag string, books []BookSumm
 
 // Person is one author or circle with the number of visible works.
 type Person struct {
-	Name     string `json:"name"`
-	Books    int    `json:"books"`
-	Playback int    `json:"playback"`
+	Frequency *Frequency `json:"frequency,omitempty"`
+	Name      string     `json:"name"`
+	Books     int        `json:"books"`
+	Playback  int        `json:"playback"`
 }
 
 // People lists the authors or circles of visible works, most works first.

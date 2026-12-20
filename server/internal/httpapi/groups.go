@@ -14,6 +14,17 @@ func (s *Server) groupRoutes(api *http.ServeMux) {
 			s.fail(w, err)
 			return
 		}
+		freq, err := s.Store.Frequencies(r.Context(), s.reader(r), "tag", s.Now())
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		for i, g := range v {
+			if f, ok := freq[g.ID]; ok && g.Kind == "tag" && g.Count > 0 {
+				v[i].Frequency = &f
+			}
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
 		writeJSON(w, v)
 	})
 	api.HandleFunc("GET /api/v1/groups/{groupId}/books", func(w http.ResponseWriter, r *http.Request) {
