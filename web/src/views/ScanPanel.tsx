@@ -163,10 +163,12 @@ function Mounts({
   const { blocked, problem } = importProblem(client, secure, state.data);
   const heading = useRef<HTMLHeadingElement>(null);
   const uploadArea = useRef<HTMLElement>(null);
-  const focused = useRef(false);
+  // Apply each requested part once, and again whenever the URL asks for another.
+  const focused = useRef<AdminFocus | undefined>(undefined);
   useEffect(() => {
-    if (!focus || focused.current || state.loading) return;
-    focused.current = true;
+    if (!focus) focused.current = undefined;
+    if (!focus || focused.current === focus || state.loading) return;
+    focused.current = focus;
     const target = focus === "upload" ? uploadArea.current : heading.current;
     target?.scrollIntoView?.({ block: "start" });
     target?.focus();

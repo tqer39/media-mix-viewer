@@ -147,3 +147,21 @@ it("links storage and import of this connection", async () => {
     Array.from(root.querySelectorAll(".actions a")).map((a) => a.getAttribute("href")),
   ).toEqual(["#/admin?server=a%2Fb&focus=mounts", "#/admin?server=a%2Fb&focus=upload"]);
 });
+
+it("keeps a refused scan start visible after the next status check", async () => {
+  const { ApiError } = await import("../api/types");
+  const c = {
+    getScanStatus: async () => ({ ...base, canScan: true, admin: false }),
+    startScan: vi.fn(async () => {
+      throw new ApiError(503, "POST /api/v1/scan: 503");
+    }),
+  } as unknown as ApiClient;
+  render(<EmptyLibrary client={c} serverId="self" baseUrl="" onScanned={() => {}} />, root);
+  await vi.waitFor(() => expect(root.querySelector("button.primary")).toBeTruthy());
+  (root.querySelector("button.primary") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(root.textContent).toContain("走査を開始できませんでした"));
+  // The status check that follows the attempt succeeds; the failure stays.
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(root.textContent).toContain("走査を開始できませんでした");
+  expect(root.textContent).toContain("まだ走査していません");
+});

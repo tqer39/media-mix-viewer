@@ -181,3 +181,31 @@ it("hides the import form when this environment cannot verify files", async () =
     vi.unstubAllGlobals();
   }
 });
+
+it("moves focus again when the URL asks for another part of the same panel", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const client = {
+    getScanStatus: async () => ({ ...base, running: false, admin: true, canScan: true }),
+    listMounts: async () => [],
+    uploads: {},
+  } as unknown as ApiClient;
+  try {
+    render(<ScanPanel serverId="self" client={client} focus="upload" />, el);
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("漫画の取り込み"),
+    );
+    render(<ScanPanel serverId="self" client={client} focus="mounts" />, el);
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("置き場の管理"));
+    render(<ScanPanel serverId="self" client={client} />, el);
+    render(<ScanPanel serverId="self" client={client} focus="mounts" />, el);
+    (document.activeElement as HTMLElement | null)?.blur();
+    render(<ScanPanel serverId="self" client={client} focus="upload" />, el);
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("漫画の取り込み"),
+    );
+  } finally {
+    render(null, el);
+    el.remove();
+  }
+});

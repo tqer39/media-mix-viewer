@@ -28,7 +28,10 @@ export function EmptyLibrary(props: {
 }) {
   const { client } = props;
   const [status, setStatus] = useState<ScanStatus>();
+  // Checking the state and starting a scan fail separately: a later successful
+  // check must not hide that the start was refused.
   const [error, setError] = useState<unknown>();
+  const [startError, setStartError] = useState<unknown>();
   const [tick, setTick] = useState(0);
   // Set once a scan is accepted, so its end reloads the list even when the
   // scan was already over by the time of the next status check.
@@ -57,12 +60,12 @@ export function EmptyLibrary(props: {
     };
   }, [client, tick]);
   const start = async () => {
-    setError(undefined);
+    setStartError(undefined);
     try {
       await client.startScan();
       waiting.current = true;
     } catch (err) {
-      setError(err);
+      setStartError(err);
     }
     setTick((n) => n + 1);
   };
@@ -80,6 +83,12 @@ export function EmptyLibrary(props: {
             状態を再読み込み
           </button>
         </>
+      )}
+      {startError !== undefined && (
+        <div role="alert">
+          <p class="error">走査を開始できませんでした。</p>
+          <ErrorNote error={startError} />
+        </div>
       )}
       {status?.running && <p>走査しています。終わると作品が並びます。</p>}
       {idle && status.error && (
