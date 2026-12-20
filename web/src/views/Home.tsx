@@ -69,7 +69,9 @@ function ServerSeries(props: {
   const { size, page, group } = listState(params, server.id);
   // Search and sort apply to every server; a search lists books instead of series.
   const filter = filterFromParams(params);
-  const byBook = narrows(filter) && client instanceof HttpClient;
+  // With a tag or collection chosen, the search and sort apply to its books
+  // (listed by Groups); otherwise a search lists matching books.
+  const byBook = narrows(filter) && !group && client instanceof HttpClient;
   const section = useRef<HTMLElement>(null);
   const want = JSON.stringify([page, size, group, filter]);
   // Keep the previous page on screen while the next one loads, so the layout
@@ -134,6 +136,7 @@ function ServerSeries(props: {
           selected={group}
           onSelect={(id, replace) => go((p) => withList(p, server.id, { group: id }), replace)}
           tools={tools}
+          filter={filter}
           list={{
             page,
             size,

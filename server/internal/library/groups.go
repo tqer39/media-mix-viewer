@@ -129,60 +129,6 @@ func (s *Store) Memberships(ctx context.Context, id string) ([]Membership, error
 	return out, rows.Err()
 }
 
-// GroupBooks returns one window of a tag or collection in reading order, and the
-// number of visible books in it.
-func (s *Store) GroupBooks(ctx context.Context, id string, w Window) ([]BookSummary, int, error) {
-	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var kind string
-	err = tx.QueryRowContext(ctx, "SELECT kind FROM library_groups WHERE id=?", id).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, 0, ErrNotFound
-	}
-	if err != nil {
-		return nil, 0, err
-	}
-	var total int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT m.book_id) FROM group_members m
- JOIN visible_books b ON b.id=m.book_id JOIN visible_series s ON s.id=b.series_id WHERE m.group_id=?`, id).Scan(&total)
-	if err != nil {
-		return nil, 0, err
-	}
-	limit, offset := w.sql()
-	// Collections keep the administrator's order. Tags are ordered by public
-	// names only: positions of automatic tags follow the scan, which walks
-	// private parent folders.
-	order := "public_name(s.title),b.title,b.id"
-	if kind == "collection" {
-		order = "m.pos," + order
-	}
-	rows, err := tx.QueryContext(ctx, bookSummarySelect+`
- JOIN (SELECT book_id,MIN(position) AS pos FROM group_members WHERE group_id=? GROUP BY book_id) m ON m.book_id=b.id
- ORDER BY `+order+` LIMIT ? OFFSET ?`, id, limit, offset)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	out := []BookSummary{}
-	for rows.Next() {
-		b, err := scanBookSummary(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		out = append(out, b)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	// The database has one connection: finish the read before loading metadata.
-	rows.Close()
-	_ = tx.Rollback()
-	return out, total, s.withMeta(ctx, out)
-}
-
 // SaveGroup creates a group or renames a group and changes a tag's kind.
 // A renamed tag keeps its old name as an alias, so automatic collection
 // keeps attaching it instead of creating the old name again.

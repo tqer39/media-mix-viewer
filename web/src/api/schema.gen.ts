@@ -300,7 +300,14 @@ export interface paths {
       };
       cookie?: never;
     };
-    /** Filter books by book or segment tag, or list a collection in reading order */
+    /**
+     * Filter books by book or segment tag, or list a collection in reading order
+     * @description The same search, filters and sort as searchBooks, applied to the books of the
+     *     group; the window and X-Total-Count cover the combined result. A tag follows sort
+     *     and order. A collection always lists its books in the administrator's order, so
+     *     sort and order do not apply to it. Viewers get 404 for a group that no visible
+     *     work carries, as for an unknown ID.
+     */
     get: operations["listGroupBooks"];
     /** Add or remove a book or segment, or move a collection book one place (administrator only) */
     put: operations["editMember"];
@@ -1759,6 +1766,20 @@ export interface operations {
          *     clients from before paging; new clients should always send it.
          */
         limit?: components["parameters"]["Limit"];
+        /** @description Part of the display title, original name, an author or a circle */
+        q?: components["parameters"]["Q"];
+        /** @description Limits q to the display and original titles, or to author or circle names */
+        target?: components["parameters"]["Target"];
+        /** @description Exact author name */
+        author?: components["parameters"]["Author"];
+        /** @description Exact circle name */
+        circle?: components["parameters"]["Circle"];
+        /**
+         * @description Works without an author or circle come last when sorting by it. path sorts by the
+         *     folder's own name and file name. Every key follows order; ties end with the ID.
+         */
+        sort?: components["parameters"]["Sort"];
+        order?: components["parameters"]["Order"];
       };
       header?: never;
       path: {

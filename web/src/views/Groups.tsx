@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
-import type { Segment } from "../api/types";
+import type { ListFilter, Segment } from "../api/types";
 import { pageCount } from "../listing";
 import { href } from "../router";
 import { findServer } from "../servers";
@@ -18,6 +18,7 @@ export function Groups({
   selected,
   onSelect,
   tools,
+  filter,
   list,
 }: {
   client: HttpClient;
@@ -30,6 +31,8 @@ export function Groups({
   onSelect?: (id: string, replace?: boolean) => void;
   /** Display options of the home list, shown below the filter. */
   tools?: JSX.Element;
+  /** Search and sort of the home list, applied to the chosen group's books. */
+  filter?: ListFilter;
   list?: {
     page: number;
     size: number;
@@ -40,6 +43,7 @@ export function Groups({
   };
 }) {
   const [version, refresh] = useState(0);
+  const filterKey = JSON.stringify(filter ?? {});
   const [ownId, setId] = useState("");
   const id = onSelect ? (selected ?? "") : ownId;
   const page = list?.page ?? 1;
@@ -70,9 +74,9 @@ export function Groups({
   const books = useLinkData(
     () =>
       id && !bookId
-        ? client.groupBooks(id, { offset: (page - 1) * size, limit: size })
+        ? client.groupBooks(id, { offset: (page - 1) * size, limit: size }, filter)
         : Promise.resolve({ items: [], total: 0 }),
-    [client, id, bookId, page, size],
+    [client, id, bookId, page, size, filterKey],
     version,
     linkRevision,
   );
@@ -80,7 +84,7 @@ export function Groups({
   const loaded = !books.loading && books.data !== undefined;
   useEffect(() => {
     if (loaded || books.error !== undefined) list?.onLoaded(total);
-  }, [loaded, books.error, id, page, size]);
+  }, [loaded, books.error, id, page, size, filterKey]);
   useEffect(() => {
     // A page past the end (books were removed): show the last page instead.
     if (list && id && !bookId && books.data && page > pageCount(total, size))
@@ -271,6 +275,9 @@ export function Groups({
       {failure !== undefined && <ErrorNote error={failure} />}
       {id && !bookId && (
         <>
+          {group?.kind === "collection" && (filter?.sort || filter?.order) && (
+            <p class="muted">コレクションは登録順で表示します（並び替えは使いません）。</p>
+          )}
           {books.data && total === 0 && playback.data?.length === 0 && (
             <p>作品はありません。作品詳細から追加できます。</p>
           )}

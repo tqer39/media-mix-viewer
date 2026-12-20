@@ -154,10 +154,10 @@ func TestAliasesRenameMergeAndDelete(t *testing.T) {
 	if books, _ := s.searchBooksAll(ctx, Filter{Q: "かくう", Target: "character"}); len(books) != 0 {
 		t.Fatalf("kind target: %d", len(books))
 	}
-	if books, _ := s.searchBooksAll(ctx, Filter{Tag: orig.ID}); len(books) != 3 {
+	if books, _ := s.searchBooksAll(ctx, Filter{Group: orig.ID, Admin: true}); len(books) != 3 {
 		t.Fatalf("tag filter: %d", len(books))
 	}
-	if series, _ := s.searchSeriesAll(ctx, Filter{Tag: orig.ID}); len(series) != 2 {
+	if series, _ := s.searchSeriesAll(ctx, Filter{Group: orig.ID, Admin: true}); len(series) != 2 {
 		t.Fatalf("series tag filter: %d", len(series))
 	}
 

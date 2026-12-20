@@ -118,3 +118,79 @@ func TestSearchWithPaging(t *testing.T) {
 		t.Fatal(rec.Body.String())
 	}
 }
+
+// A chosen tag combines with search, sort and paging in one query, a
+// collection keeps its order, and viewers cannot probe hidden groups. All
+// names are invented.
+func TestGroupWithSearchSortAndPaging(t *testing.T) {
+	extra := t.TempDir()
+	testcbz.Write(t, filepath.Join(extra, "隠し", "Hidden [Secret].cbz"), testcbz.Mixed()[:1])
+	admin := strings.Repeat("g", 24)
+	h := newHarnessWithLog(t, func(s *config.Settings) {
+		s.AdminToken = admin
+		s.Mounts = []config.Mount{{ID: "extra", Name: "Extra", Path: extra}}
+	}, io.Discard, func(root string) {
+		for _, name := range []string{"[作者A] 本1 [Common]", "[作者B] 本2 [Common]", "[作者A] 本3 [Common]", "[作者A] 本4"} {
+			testcbz.Write(t, filepath.Join(root, "棚", name+".cbz"), testcbz.Mixed()[:1])
+		}
+	})
+	ctx := t.Context()
+	if err := h.srv.Store.Register(ctx, "extra", true); err != nil {
+		t.Fatal(err)
+	}
+	h.srv.Scan(ctx)
+	h.auth = admin
+	ids := map[string]string{}
+	for _, g := range decodeJSON[[]library.Group](t, h.do("GET", "/api/v1/groups", nil)) {
+		ids[g.Name] = g.ID
+	}
+	titles := func(path string) (string, string) {
+		t.Helper()
+		rec := h.do("GET", path, nil)
+		var out []string
+		for _, b := range decodeJSON[[]library.BookSummary](t, rec) {
+			out = append(out, b.Meta.Title)
+		}
+		return strings.Join(out, ","), rec.Header().Get("X-Total-Count")
+	}
+	base := "/api/v1/groups/" + ids["Common"] + "/books"
+	if got, n := titles(base + "?sort=title&order=desc&limit=2"); got != "本3,本2" || n != "3" {
+		t.Fatalf("sorted page: %s %s", got, n)
+	}
+	if got, n := titles(base + "?sort=title&order=desc&limit=2&offset=2"); got != "本1" || n != "3" {
+		t.Fatalf("second page: %s %s", got, n)
+	}
+	// Searching inside the tag: the intersection only, counted as such.
+	if got, n := titles(base + "?author=" + url.QueryEscape("作者A") + "&sort=title"); got != "本1,本3" || n != "2" {
+		t.Fatalf("author in tag: %s %s", got, n)
+	}
+	if got, n := titles(base + "?q=" + url.QueryEscape("本4")); got != "" || n != "0" {
+		t.Fatalf("search outside the tag leaked: %s %s", got, n)
+	}
+	// A collection keeps the administrator's order whatever the sort.
+	col := decodeJSON[map[string]any](t, h.do("POST", "/api/v1/groups", map[string]string{"name": "棚順", "kind": "collection"}))["id"].(string)
+	all := decodeJSON[[]library.BookSummary](t, h.do("GET", "/api/v1/books?sort=title", nil))
+	for _, i := range []int{2, 0, 1} {
+		if h.do("PUT", "/api/v1/groups/"+col+"/books", map[string]string{"action": "add", "bookId": all[i].ID}).Code != 204 {
+			t.Fatal("add")
+		}
+	}
+	want := all[2].Meta.Title + "," + all[0].Meta.Title + "," + all[1].Meta.Title
+	if got, _ := titles("/api/v1/groups/" + col + "/books?sort=title&order=desc"); got != want {
+		t.Fatalf("collection order: %s want %s", got, want)
+	}
+	// Viewers get 404 for a group only hidden works carry, like an unknown ID.
+	if err := h.srv.Store.Register(ctx, "extra", false); err != nil {
+		t.Fatal(err)
+	}
+	h.auth = token
+	for _, id := range []string{ids["Secret"], "unknown"} {
+		if code := h.do("GET", "/api/v1/groups/"+id+"/books", nil).Code; code != http.StatusNotFound {
+			t.Fatalf("%s: %d", id, code)
+		}
+	}
+	h.auth = admin
+	if h.do("GET", "/api/v1/groups/"+ids["Secret"]+"/books", nil).Code != 200 {
+		t.Fatal("administrators still open hidden groups")
+	}
+}

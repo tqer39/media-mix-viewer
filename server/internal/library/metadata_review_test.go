@@ -335,7 +335,7 @@ func TestTagOrderIgnoresParentFolders(t *testing.T) {
 		testcbz.Write(t, filepath.Join(root, parents[1], "Alpha", "Alpha [Common].cbz"), testcbz.Mixed()[:1])
 		scan(t, s)
 		refresh(t, s)
-		books, _, err := s.GroupBooks(context.Background(), groupID(t, s, "Common"), Window{})
+		books, _, err := s.GroupBooks(context.Background(), groupID(t, s, "Common"), Filter{Admin: true}, Window{})
 		if err != nil || len(books) != 2 || books[0].Title != "Alpha [Common]" {
 			t.Fatalf("%v: %+v %v", parents, books, err)
 		}

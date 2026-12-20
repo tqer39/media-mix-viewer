@@ -52,7 +52,7 @@ func TestAddRootAndDisconnect(t *testing.T) {
 	if _, err := db.Exec(groupSchema); err != nil {
 		t.Fatal(err)
 	}
-	if books, _, err := s.GroupBooks(ctx, tag.ID, Window{}); err != nil || len(books) != 1 || books[0].ID != id {
+	if books, _, err := s.GroupBooks(ctx, tag.ID, Filter{Admin: true}, Window{}); err != nil || len(books) != 1 || books[0].ID != id {
 		t.Fatal(books, err)
 	}
 	other := t.TempDir()
