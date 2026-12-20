@@ -70,7 +70,7 @@ func TestSeriesPagesAreStableAndComplete(t *testing.T) {
 	if past, n := total(t, h, "/api/v1/series?offset=100&limit=10"); len(past) != 0 || n != 6 {
 		t.Fatalf("past the end: %d %d", len(past), n)
 	}
-	for _, q := range []string{"limit=0", "limit=501", "offset=-1", "limit=x", "offset=1.5"} {
+	for _, q := range []string{"limit=0", "limit=501", "offset=-1", "limit=x", "offset=1.5", "limit=", "offset=&limit=2"} {
 		if rec := raw(h, "/api/v1/series?"+q); rec.Code != 400 {
 			t.Errorf("%s: %d", q, rec.Code)
 		}

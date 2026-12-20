@@ -14,10 +14,10 @@ func window(w http.ResponseWriter, r *http.Request) (library.Window, bool) {
 	var win library.Window
 	q := r.URL.Query()
 	parse := func(name string, minimum, maximum int) (int, bool) {
-		raw := q.Get(name)
-		if raw == "" {
+		if !q.Has(name) {
 			return 0, true
 		}
+		raw := q.Get(name) // present but empty ("limit=") is invalid, not "everything"
 		n, err := strconv.Atoi(raw)
 		return n, err == nil && n >= minimum && n <= maximum
 	}

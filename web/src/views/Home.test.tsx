@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { listHref } from "../listing";
+import { listHref, saveListPosition } from "../listing";
 import { useRoute } from "../router";
 import { DEFAULT_SERVER, saveServers } from "../servers";
 import { Home } from "./Home";
@@ -54,10 +54,10 @@ it("loads one page at a time and keeps page and size in the URL", async () => {
 
   button("次のページ").click();
   await vi.waitFor(() => expect(root.textContent).toContain("2 / 3 ページ"));
-  expect(location.hash).toBe("#/?page.self=2");
+  expect(location.hash).toBe("#/?size=48&page.self=2");
   expect(urls).toContain("/api/v1/series?offset=48&limit=48");
   // Back links from a work return to this page.
-  expect(listHref()).toBe("#/?page.self=2");
+  expect(listHref()).toBe("#/?size=48&page.self=2");
 
   const size = root.querySelector('[aria-label="1 ページの件数"]') as HTMLSelectElement;
   size.value = "24";
@@ -84,10 +84,25 @@ it("opens at the page in the URL with the size stored on the device", async () =
   expect(urls).toContain("/api/v1/series?offset=96&limit=96");
 });
 
-it("moves a page past the end to the last page", async () => {
-  location.hash = "#/?page.self=9";
+it("pins the page size into the URL so the URL keeps its items", async () => {
+  location.hash = "#/?page.self=2";
   render(<RoutedHome />, root);
-  await vi.waitFor(() => expect(location.hash).toBe("#/?page.self=3"));
+  await vi.waitFor(() => expect(location.hash).toBe("#/?page.self=2&size=48"));
+  render(null, root);
+  // A later change of the stored size does not change what this URL shows.
+  localStorage.setItem("mmv.listPageSize", "96");
+  urls.length = 0;
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(cards()).toHaveLength(48));
+  expect(urls).toContain("/api/v1/series?offset=48&limit=48");
+});
+
+it("moves a page past the end to the last page without a history entry", async () => {
+  location.hash = "#/?page.self=9&size=48";
+  const entries = history.length;
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(location.hash).toBe("#/?page.self=3&size=48"));
+  expect(history.length).toBe(entries);
   await vi.waitFor(() => expect(cards()).toHaveLength(4));
 });
 
@@ -113,5 +128,34 @@ it("pages a group filter from the URL and restarts at page 1 when it is cleared"
   const select = root.querySelector(".groups select") as HTMLSelectElement;
   select.value = "";
   select.dispatchEvent(new Event("change"));
-  await vi.waitFor(() => expect(location.hash).toBe("#/"));
+  await vi.waitFor(() => expect(location.hash).toBe("#/?size=48"));
+});
+
+it("corrects a group page past the end without a history entry", async () => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/api/v1/groups") return Response.json([{ id: "g", kind: "tag", name: "T" }]);
+    if (url.startsWith("/api/v1/groups/g/books?")) {
+      const offset = Number(new URLSearchParams(url.split("?")[1]).get("offset"));
+      const items = offset < 60 ? [{ id: "b", title: "V", seriesTitle: "S", pageCount: 1 }] : [];
+      return Response.json(items, { headers: { "X-Total-Count": "60" } });
+    }
+    if (url.endsWith("/scan")) return Response.json({ admin: false });
+    return Response.json([]);
+  });
+  location.hash = "#/?size=48&group.self=g&page.self=9";
+  const entries = history.length;
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(location.hash).toBe("#/?size=48&group.self=g&page.self=2"));
+  expect(history.length).toBe(entries);
+});
+
+it("restores the scroll position even when the list fails to load", async () => {
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 500 }));
+  saveListPosition("#/?size=48", 500);
+  const scroll = vi.fn();
+  vi.stubGlobal("scrollTo", scroll);
+  location.hash = "#/?size=48";
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(root.querySelector(".error")).toBeTruthy());
+  await vi.waitFor(() => expect(scroll).toHaveBeenCalledWith(0, 500));
 });

@@ -30,7 +30,8 @@ export function Groups({
   list?: {
     page: number;
     size: number;
-    onPage: (page: number) => void;
+    /** `replace` corrects the URL without adding a history entry. */
+    onPage: (page: number, replace?: boolean) => void;
     /** Called with the group size when the page the props ask for is on screen. */
     onLoaded: (total: number) => void;
   };
@@ -70,7 +71,7 @@ export function Groups({
   useEffect(() => {
     // A page past the end (books were removed): show the last page instead.
     if (list && id && !bookId && books.data && page > pageCount(total, size))
-      list.onPage(pageCount(total, size));
+      list.onPage(pageCount(total, size), true);
   }, [books.data]);
   const group = data.data?.groups.find((g) => g.id === id);
   const admin = data.data?.admin;
@@ -215,7 +216,7 @@ export function Groups({
               page={page}
               size={size}
               total={total}
-              onPage={list.onPage}
+              onPage={(n) => list.onPage(n)}
             />
           )}
           <ol start={(page - 1) * size + 1}>
@@ -253,7 +254,7 @@ export function Groups({
               page={page}
               size={size}
               total={total}
-              onPage={list.onPage}
+              onPage={(n) => list.onPage(n)}
               jump
             />
           )}

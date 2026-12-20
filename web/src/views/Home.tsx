@@ -7,6 +7,7 @@ import {
   openList,
   pageCount,
   saveListPosition,
+  storedPageSize,
   withList,
   withPageSize,
 } from "../listing";
@@ -42,8 +43,10 @@ async function loadContinue(servers: ServerConfig[]): Promise<ContinueEntry[]> {
 
 type ListParams = Record<string, string>;
 
-function go(params: ListParams) {
-  location.hash = href({ name: "home", params });
+function go(params: ListParams, replace = false) {
+  const url = href({ name: "home", params });
+  if (replace) location.replace(url);
+  else location.hash = url;
 }
 
 function ServerSeries(props: {
@@ -62,15 +65,22 @@ function ServerSeries(props: {
   // Keep the previous page on screen while the next one loads, so the layout
   // does not collapse; this component never changes server. A filtered view
   // lists the group instead (in Groups), so the series are not fetched.
+  // A failure is tagged with its request too, so it settles this URL but an
+  // older failure never settles a newer one.
   const state = useAsync(
-    async () => ({
-      want,
-      page: group ? undefined : await client.listSeries({ offset: (page - 1) * size, limit: size }),
-    }),
+    async () => {
+      try {
+        const window = { offset: (page - 1) * size, limit: size };
+        return { want, page: group ? undefined : await client.listSeries(window) };
+      } catch (error) {
+        return { want, page: undefined, error: error ?? new Error("failed") };
+      }
+    },
     [server.id, want],
     true,
   );
   const data = state.data?.page;
+  const failure = state.data?.error;
   const total = data?.total ?? 0;
   const [groupTotal, setGroupTotal] = useState<{ want: string; total: number }>();
   const settled = group ? groupTotal?.want === want : !state.loading && state.data?.want === want;
@@ -79,21 +89,17 @@ function ServerSeries(props: {
   }, [settled, props.listKey]);
   useEffect(() => {
     // A page past the end (the library shrank): show the last page instead.
-    if (data && page > pageCount(total, size)) {
-      location.replace(
-        href({
-          name: "home",
-          params: withList(params, server.id, { page: pageCount(total, size) }),
-        }),
-      );
-    }
+    if (data && page > pageCount(total, size)) toPage(pageCount(total, size), true);
   }, [data]);
-  const toPage = (next: number) => {
-    go(withList(params, server.id, { page: next }));
+  // A correction (page past the end) replaces the history entry, so going back
+  // does not land on the bad URL again.
+  function toPage(next: number, replace = false) {
+    go(withList(params, server.id, { page: next }), replace);
+    if (replace) return;
     // From the lower pager, bring the top of this list back into view.
     const top = section.current?.getBoundingClientRect().top;
     if (top !== undefined && top < 0) section.current?.scrollIntoView();
-  };
+  }
   const pager = (label: string, jump: boolean) => (
     <Pager label={label} page={page} size={size} total={total} onPage={toPage} jump={jump} />
   );
@@ -107,7 +113,7 @@ function ServerSeries(props: {
         {shown !== undefined && <span class="list-count">{shown.toLocaleString()} 件</span>}
       </h2>
       {!(client instanceof HttpClient) && tools}
-      {state.data && client instanceof HttpClient && (
+      {state.data && !failure && client instanceof HttpClient && (
         <Groups
           client={client}
           serverId={server.id}
@@ -125,7 +131,7 @@ function ServerSeries(props: {
       {!group && (
         <>
           {state.loading && !data && <p class="muted">読み込み中…</p>}
-          {state.error !== undefined && <ErrorNote error={state.error} />}
+          {failure !== undefined && <ErrorNote error={failure} />}
           {data && total === 0 && <p class="muted">作品がありません。</p>}
           {data && total > 0 && pager("ページ（上）", false)}
           <ul class="grid" aria-busy={state.loading}>
@@ -180,7 +186,15 @@ function useListScroll(hash: string, ready: boolean) {
 
 export function Home(props: { params?: ListParams }) {
   const servers = loadServers();
-  const hash = openList({ name: "home", params: props.params });
+  // The page size is part of the URL, so a list URL keeps meaning the same items
+  // when the size stored on the device changes later.
+  const params = props.params?.size
+    ? props.params
+    : { ...props.params, size: String(storedPageSize()) };
+  const hash = openList({ name: "home", params });
+  useLayoutEffect(() => {
+    if (params !== props.params) go(params, true);
+  }, [params !== props.params]);
   const [settled, setSettled] = useState<ReadonlyMap<string, string>>(() => new Map());
   const onSettled = useCallback(
     (id: string, key: string) =>
@@ -233,7 +247,7 @@ export function Home(props: { params?: ListParams }) {
           key={s.id}
           server={s}
           showName={servers.length > 1}
-          params={props.params}
+          params={params}
           listKey={hash}
           onSettled={onSettled}
         />
