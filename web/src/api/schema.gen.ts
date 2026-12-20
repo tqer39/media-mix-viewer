@@ -952,6 +952,10 @@ export interface components {
       /** @description Display title. Never contains a mount name or a path outside the library. */
       title: string;
       titleSource: components["schemas"]["MetaSource"];
+      /** @description ComicInfo series when the work has no named library series. */
+      publicationSeries?: string;
+      /** @description Publishers and imprints explicitly identified in ComicInfo. */
+      publishers?: string[];
       fanzaNumbers?: string[];
       authors: components["schemas"]["MetaValue"][];
       circles: components["schemas"]["MetaValue"][];

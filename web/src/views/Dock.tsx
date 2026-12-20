@@ -5,7 +5,7 @@ import { clientFor, loadServers, type ServerConfig, serversChanged } from "../se
 import { focusKey, useShortcut } from "../shortcuts";
 import { LinkMark } from "./common";
 import { Links } from "./Links";
-import { FanzaNumbers } from "./MetaPanel";
+import { PublicationDetails } from "./MetaPanel";
 import { MEDIA_LIST_ID, reportMediaList } from "./Nav";
 import { dockRequests, OpenPair, remember } from "./pairs";
 import {
@@ -780,7 +780,7 @@ export function Dock() {
                     ? (names.get(selected.work.id) ?? selected.work.title)
                     : selected.work.title}
                 </h2>
-                <FanzaNumbers meta={selected.work.meta} />
+                <PublicationDetails meta={selected.work.meta} />
                 <Links
                   key={selected.work.id}
                   media

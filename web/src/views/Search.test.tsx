@@ -191,7 +191,14 @@ it("shows each book's own information after a correction elsewhere", async () =>
     pages: [{ index: 0, width: 1, height: 1 }],
     settings: { shift: false, singlePages: [] },
     segments: [],
-    meta: { ...meta, title, authors: [], fanzaNumbers: id === "a" ? ["d_000012", "d_123456"] : [] },
+    meta: {
+      ...meta,
+      title,
+      authors: [],
+      publicationSeries: id === "a" ? "架空シリーズ" : undefined,
+      publishers: id === "a" ? ["架空出版", "架空文庫"] : [],
+      fanzaNumbers: id === "a" ? ["d_000012", "d_123456"] : [],
+    },
   });
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/api/v1/scan")) return Response.json({ admin: true });
@@ -207,6 +214,8 @@ it("shows each book's own information after a correction elsewhere", async () =>
   render(<Book serverId={server.id} bookId="a" />, root);
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("本A"));
   expect(root.textContent).toContain("FANZA商品番号 d_000012、d_123456");
+  expect(root.textContent).toContain("出版社・レーベル 架空出版、架空文庫");
+  expect(root.textContent).toContain("シリーズ 架空シリーズ");
   const edit = () =>
     [...root.querySelectorAll("button")].find((b) => b.textContent === "管理者用・作品情報を編集");
   await vi.waitFor(() => expect(edit()).toBeTruthy());
@@ -219,4 +228,6 @@ it("shows each book's own information after a correction elsewhere", async () =>
   render(<Book serverId={server.id} bookId="b" />, root);
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("本B"));
   expect(root.textContent).not.toContain("FANZA商品番号");
+  expect(root.textContent).not.toContain("出版社・レーベル");
+  expect(root.textContent).not.toContain("架空シリーズ");
 });
