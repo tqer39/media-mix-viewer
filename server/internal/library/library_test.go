@@ -173,6 +173,9 @@ func TestRemovedBooksAndKeptProgress(t *testing.T) {
 func TestSeriesReadingBeyondContinueLimit(t *testing.T) {
 	s, root := setup(t)
 	ctx := context.Background()
+	if err := os.Remove(filepath.Join(root, "loose.cbz")); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 21; i++ {
 		testcbz.Write(t, filepath.Join(root, fmt.Sprintf("Demo%02d", i), "vol.cbz"), testcbz.Mixed()[:2])
 	}

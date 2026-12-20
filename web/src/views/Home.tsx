@@ -64,7 +64,11 @@ function go(change: (params: ListParams) => ListParams, replace = false) {
   else location.hash = url;
 }
 
-function readingPages(book: BookSummary, progress = book.progress, volume?: string) {
+function readingPages(
+  book: Pick<BookSummary, "pageCount" | "progress">,
+  progress = book.progress,
+  volume?: string,
+) {
   if (!progress || progress.completed) return undefined;
   return { at: startPage(progress, book.pageCount) + 1, total: book.pageCount, volume };
 }
@@ -225,6 +229,10 @@ function ServerSeries(props: {
             ))}
             {state.data?.page?.items.map((s) => {
               const recent = latest.get(s.id);
+              const reading = s.reading;
+              const progress = reading
+                ? newestProgress(reading.progress, localProgress(server, reading.id))
+                : null;
               return (
                 <li key={s.id}>
                   <CoverCard
@@ -233,12 +241,14 @@ function ServerSeries(props: {
                     meta={s.meta}
                     series={s.meta?.title ?? s.title}
                     progress={
-                      recent &&
-                      readingPages(
-                        recent.book,
-                        recent.progress,
-                        recent.book.meta?.title ?? recent.book.title,
-                      )
+                      reading
+                        ? readingPages(reading, progress, reading.title)
+                        : recent &&
+                          readingPages(
+                            recent.book,
+                            recent.progress,
+                            recent.book.meta?.title ?? recent.book.title,
+                          )
                     }
                     cover={
                       <Thumb client={client} serverId={server.id} bookId={s.coverBookId} alt="" />
@@ -376,7 +386,12 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                   <span class="card-sub">
                     {at} / {item.book.pageCount} ページ
                   </span>
-                  <a tabIndex={copy ? -1 : undefined} class="button primary" href={read}>
+                  <a
+                    tabIndex={copy ? -1 : undefined}
+                    class="button primary"
+                    href={read}
+                    aria-label={`続きから読む · ${item.book.seriesTitle} · ${item.book.meta?.title ?? item.book.title}`}
+                  >
                     続きから読む
                   </a>
                 </div>

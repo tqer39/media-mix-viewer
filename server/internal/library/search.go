@@ -330,6 +330,9 @@ func (s *Store) SearchSeries(ctx context.Context, f Filter, w Window) ([]SeriesS
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
+	if err := seriesReading(ctx, tx, out); err != nil {
+		return nil, 0, err
+	}
 	// The database has one connection: finish the read before loading metadata.
 	_ = tx.Rollback()
 	fallback := make(map[string]string, len(out))
@@ -344,6 +347,45 @@ func (s *Store) SearchSeries(ctx context.Context, f Filter, w Window) ([]SeriesS
 		out[i].Meta = meta[out[i].ID]
 	}
 	return out, total, nil
+}
+
+// Resolve one unfinished volume per series in this window, independent of the
+// continue shelf limit. The inner lookup uses books(series_id) and progress(book_id).
+func seriesReading(ctx context.Context, tx *sql.Tx, series []SeriesSummary) error {
+	if len(series) == 0 {
+		return nil
+	}
+	ids := make([]string, len(series))
+	for i := range series {
+		ids[i] = series[i].ID
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT page.key,b.id,COALESCE(m.manual_title,NULLIF(m.auto_title,''),b.title),
+ b.page_count,p.page,p.updated_at
+ FROM json_each(?) AS page
+ JOIN visible_books b ON b.id=(
+   SELECT v.id FROM visible_books v JOIN progress r ON r.book_id=v.id
+   WHERE v.series_id=page.value AND r.completed=0
+   ORDER BY r.updated_at DESC,v.id LIMIT 1
+ )
+ JOIN progress p ON p.book_id=b.id
+ LEFT JOIN work_meta m ON m.work_id=b.id`, string(raw))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var index int
+		var r SeriesReading
+		if err := rows.Scan(&index, &r.ID, &r.Title, &r.PageCount, &r.Progress.Page, &r.Progress.UpdatedAt); err != nil {
+			return err
+		}
+		series[index].Reading = &r
+	}
+	return rows.Err()
 }
 
 // SearchBooks returns one window of the books matching f and the number of

@@ -104,6 +104,7 @@ it("lists matching books with display titles when narrowed", async () => {
             ...meta,
             genres: ["Demo A", "Demo B", "Demo C"],
             publishers: ["Demo Press"],
+            characters: ["Demo X"],
             labels: ["Demo Label"],
             originals: ["Demo Original"],
             fanzaNumbers: ["DEMO-001"],
@@ -120,6 +121,8 @@ it("lists matching books with display titles when narrowed", async () => {
   for (const value of ["Demo Press", "Demo Label", "Demo Original", "DEMO-001"])
     expect(details?.textContent).toContain(value);
   expect(details?.querySelector("a a")).toBeNull();
+  for (const field of ["author", "circle", "series", "publisher", "genre", "character", "fanza"])
+    expect(details?.querySelector(`a[href*="${field}="]`), field).toBeTruthy();
   expect(details?.querySelector('a[href*="genre="]')?.getAttribute("href")).toMatch(
     /genre=Demo(%20|\+)A/,
   );

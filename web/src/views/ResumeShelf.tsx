@@ -104,7 +104,12 @@ export function ResumeShelf<T>({
               <button
                 type="button"
                 aria-label={paused ? "自動送りを再開" : "自動送りを一時停止"}
-                onClick={() => setPaused(!paused)}
+                onClick={(event) => {
+                  setPaused(!paused);
+                  // Touch activation can leave focus on the button in Chromium.
+                  if (event.detail > 0 && !event.currentTarget.matches(":focus-visible"))
+                    event.currentTarget.blur();
+                }}
               >
                 {paused ? "▶" : "Ⅱ"}
               </button>
