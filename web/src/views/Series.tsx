@@ -6,6 +6,7 @@ import { localProgress, newestProgress, startPage } from "../progress";
 import { nextToRead, readingState, stateLabel } from "../reading";
 import { href } from "../router";
 import { clientFor, endpointTagOf, findServer } from "../servers";
+import { useShortcut } from "../shortcuts";
 import { ErrorNote, LinkMark, Thumb } from "./common";
 import { MetaEditor } from "./MetaPanel";
 import { useLinkData, useLinkRevision } from "./pairs";
@@ -36,6 +37,9 @@ export function Series(props: { serverId: string; seriesId: string }) {
     [];
   const next = nextToRead(books, (b) => b.progress);
   const read = (bookId: string) => href({ name: "reader", serverId: props.serverId, bookId });
+  useShortcut("up", () => {
+    location.hash = listHref();
+  });
   return (
     <main class="page list-page">
       <nav class="crumbs" aria-label="現在地">

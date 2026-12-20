@@ -772,3 +772,30 @@ it("leaves Alt + arrows and IME keys alone on the split divider and the small wi
   await tick();
   expect(root.querySelector(".left-bottom")).toBeTruthy();
 });
+it("F shows only the video from the dock or outside the reader, and leaves the reader to the page", async () => {
+  document.body.append(root);
+  try {
+    await begin();
+    const request = vi.fn(async () => {});
+    Object.defineProperty(video(), "requestFullscreen", { configurable: true, value: request });
+    const press = (target: EventTarget = window) => {
+      const e = new KeyboardEvent("keydown", { key: "f", bubbles: true, cancelable: true });
+      target.dispatchEvent(e);
+      return e;
+    };
+    // In the reader the page handler (main.tsx) takes F; the dock passes it on.
+    expect(press().defaultPrevented).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    // From a dock control it is the video, with its native controls.
+    expect(press(root.querySelector(".dock .seek") as Element).defaultPrevented).toBe(true);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(video().controls).toBe(true);
+    // Playback only (no reader): the video too.
+    location.hash = "#/";
+    await tick();
+    press();
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    root.remove();
+  }
+});

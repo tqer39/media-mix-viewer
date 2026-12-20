@@ -29,7 +29,10 @@ export function ShortcutSummary() {
                 </span>
               ))}
             </dt>
-            <dd>{s.label}</dd>
+            <dd>
+              {s.label}
+              {s.available?.() === false && "（この環境では使えません）"}
+            </dd>
           </div>
         ))}
       </dl>
@@ -107,7 +110,10 @@ export function ShortcutHelp() {
                       </span>
                     ))}
                   </dt>
-                  <dd>{s.label}</dd>
+                  <dd>
+                    {s.label}
+                    {s.available?.() === false && "（この環境では使えません）"}
+                  </dd>
                 </div>
               ))}
             </dl>

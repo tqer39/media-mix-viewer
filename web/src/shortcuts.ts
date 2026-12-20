@@ -6,6 +6,7 @@
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { readDevice } from "./deviceStorage";
+import { fullscreenElement, pageFullscreenAvailable } from "./fullscreen";
 import { navigate } from "./router";
 import { useActiveScreen } from "./screen";
 
@@ -22,6 +23,8 @@ export type KeyLike = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKe
 
 export type ShortcutId =
   | "help"
+  | "up"
+  | "fullscreen"
   | "settings"
   | "back"
   | "playPause"
@@ -51,6 +54,8 @@ export interface Shortcut {
   /** Auto-repeat runs the action again. Otherwise held keys only keep the default suppressed. */
   repeat?: boolean;
   match: (e: KeyLike) => boolean;
+  /** False where the platform cannot do it; the list then says so. */
+  available?: () => boolean;
 }
 
 // Ctrl, or Cmd on a Mac. Alt combinations stay with the system and the browser.
@@ -82,9 +87,28 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: "全体",
     keys: ["Esc"],
     label:
-      "表示中のコンテンツへ戻る。開いているものを内側から1つずつ閉じる（ダイアログ → 操作ガイド → 再生の一覧 → メニュー → 設定）",
+      "開いているものを閉じて、表示中のコンテンツへ戻る。内側から1つずつ（全画面の解除 → ダイアログ → 操作ガイド → 再生の一覧 → メニュー → 設定）。画面は移らない",
     via: "window",
     match: (e) => plain(e) && !e.shiftKey && e.key === "Escape",
+  },
+  {
+    id: "up",
+    group: "全体",
+    keys: ["Backspace"],
+    label:
+      "画面の「← 戻る」と同じく、1つ上の画面へ移る（リーダー → 作品詳細 → シリーズ → ホーム）。文字の入力中は働かない",
+    via: "window",
+    match: (e) => plain(e) && !e.shiftKey && e.key === "Backspace",
+  },
+  {
+    id: "fullscreen",
+    group: "全体",
+    keys: ["F"],
+    label:
+      "全画面にする・戻す。リーダーでは画面全体（並べた動画も含む）、再生だけの画面や動画・再生ドックにフォーカスがあるときは動画だけ",
+    via: "window",
+    match: (e) => plain(e) && !e.shiftKey && (e.key === "f" || e.key === "F") && characterKeys(),
+    available: () => pageFullscreenAvailable(),
   },
   {
     id: "playPause",
@@ -236,8 +260,15 @@ export const OWN_DIALOG = "data-shortcuts";
 
 export function handleShortcut(e: KeyboardEvent): void {
   if (e.defaultPrevented || composing(e)) return;
-  // Native modal dialogs and fullscreen keep their own keys, including Esc.
-  if (document.fullscreenElement || document.querySelector(`dialog[open]:not([${OWN_DIALOG}])`))
+  // Native modal dialogs keep their own keys, including Esc.
+  if (document.querySelector(`dialog[open]:not([${OWN_DIALOG}])`)) return;
+  // Fullscreen: the browser leaves it on Esc, so Esc is never taken. A single fullscreen
+  // video keeps its native controls; only F (to leave) still works there.
+  const full = fullscreenElement();
+  if (
+    full &&
+    (e.key === "Escape" || (full !== document.documentElement && !matches("fullscreen", e)))
+  )
     return;
   if (isTextEntry(e.target)) return;
   if ((e.key === " " || e.key === "Enter") && pressesOnSpace(e.target)) return;
