@@ -20,6 +20,7 @@ describe("routes", () => {
     { name: "reader", serverId: "self", bookId: "b1", page: 23 },
     { name: "reader", serverId: "self", bookId: "b1", list: "c/1 2" },
     { name: "reader", serverId: "self", bookId: "b1", page: 0, list: "c1" },
+    { name: "reader", serverId: "self", bookId: "b1", page: 4, at: "x1y2" },
   ];
   it("round-trips", () => {
     for (const r of routes) expect(parseRoute(href(r))).toEqual(r);

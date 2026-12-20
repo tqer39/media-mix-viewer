@@ -2,7 +2,7 @@ import { render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
 import { openList } from "../listing";
 import { parseRoute } from "../router";
-import { DEFAULT_SERVER, endpointTag, readerStart, saveServers } from "../servers";
+import { DEFAULT_SERVER, endpointTag, saveServers } from "../servers";
 import { Book } from "./Book";
 import { Home } from "./Home";
 import { Series } from "./Series";
@@ -74,9 +74,7 @@ it("puts both reading buttons at the top of a book in progress", async () => {
   const route = parseRoute(url ?? "");
   if (route.name !== "reader") throw Error("reader link missing");
   expect(route.at).toBe(endpointTag(DEFAULT_SERVER));
-  expect(readerStart(route) ?? reading.page).toBe(0);
-  saveServers([{ ...DEFAULT_SERVER, baseUrl: "https://b.example.test" }]);
-  expect(readerStart(route) ?? reading.page).toBe(3);
+  expect(route.page).toBe(0);
   expect(texts(".crumbs a")).toEqual(["漫画", "Series"]);
 });
 

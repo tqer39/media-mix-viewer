@@ -142,7 +142,13 @@ export function Book(props: { serverId: string; bookId: string }) {
               segments={segments}
               onChange={setSegments}
               readHref={(page) =>
-                href({ name: "reader", serverId: props.serverId, bookId: props.bookId, page })
+                href({
+                  name: "reader",
+                  serverId: props.serverId,
+                  bookId: props.bookId,
+                  page,
+                  at: endpointTagOf(props.serverId),
+                })
               }
             />
           </section>

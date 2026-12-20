@@ -22,7 +22,15 @@ export type Route =
    * `page` (zero-based) opens the reader at that page instead of the saved position.
    * `list` is the ordered collection the reader was opened from; otherwise the series.
    */
-  | { name: "reader"; serverId: string; bookId: string; page?: number; list?: string; at?: string };
+  | {
+      name: "reader";
+      serverId: string;
+      bookId: string;
+      page?: number;
+      list?: string;
+      /** endpointTag() of the server the page was chosen on; the page applies only there. */
+      at?: string;
+    };
 
 export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?", 2);

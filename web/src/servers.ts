@@ -186,12 +186,6 @@ export function endpointTagOf(id: string): string | undefined {
   return server && endpointTag(server);
 }
 
-export function readerStart(route: { serverId: string; page?: number; at?: string }) {
-  return route.at !== undefined && route.at !== endpointTagOf(route.serverId)
-    ? undefined
-    : route.page;
-}
-
 export function findServer(id: string): ServerConfig | undefined {
   return loadServers().find((s) => s.id === id);
 }
