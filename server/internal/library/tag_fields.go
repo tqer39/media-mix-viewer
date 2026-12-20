@@ -256,7 +256,7 @@ func (e *tagEvidence) confirmed(name string) bool {
 	if slices.Contains(e.layoutTags, name) {
 		return false
 	}
-	if slices.Contains(e.comic.Genres, name) {
+	if slices.Contains(e.comic.Genres, name) && !slices.Contains(e.comic.Tags, name) {
 		return true
 	}
 	role, _, reason := e.classify(name)
@@ -339,6 +339,10 @@ func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[str
 		}
 		role, source, reason := e.classifyLink(l)
 		if only != "" && role != "genre" && role != "character" {
+			continue
+		}
+		if role == "unknown" && reason == "tags_or_genre" && e.comic.SeparateGenres && !l.alias && !l.accepted {
+			// The current extractor stores explicit content separately from Genre.
 			continue
 		}
 		if l.alias {

@@ -134,3 +134,80 @@ func TestVisibleFacets(t *testing.T) {
 		}
 	}
 }
+
+func TestFacetSameVolume(t *testing.T) {
+	s, root := metaSetup(t)
+	for i, xml := range []string{"<Genre>History</Genre><Characters>Iris</Characters>", "<Genre>Fantasy</Genre><Characters>Leo</Characters>"} {
+		comicInfoCBZ(t, filepath.Join(root, "Demo", []string{"1.cbz", "2.cbz"}[i]), "<ComicInfo>"+xml+"</ComicInfo>")
+	}
+	scan(t, s)
+	refresh(t, s)
+	for _, admin := range []bool{false, true} {
+		for _, c := range []struct {
+			genre, character string
+			want             int
+		}{{"History", "Iris", 1}, {"Fantasy", "Leo", 1}, {"History", "Leo", 0}, {"Fantasy", "Iris", 0}} {
+			f := Filter{Genre: c.genre, Character: c.character, Admin: admin}
+			b, be := s.searchBooksAll(context.Background(), f)
+			series, se := s.searchSeriesAll(context.Background(), f)
+			if be != nil || se != nil || len(b) != c.want || len(series) != c.want {
+				t.Errorf("%+v books=%d series=%d errors=%v %v", f, len(b), len(series), be, se)
+			}
+		}
+	}
+}
+
+func TestExplicitFacetContentConflict(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "db")
+	s := &Store{Root: filepath.Join(dir, "lib")}
+	reopenFieldDB(t, s, file)
+	const rel = "Demo/1.cbz"
+	path := filepath.Join(s.Root, filepath.FromSlash(rel))
+	write := func(tags string, d time.Duration) {
+		comicInfoCBZ(t, path, "<ComicInfo><Genre>History, Fantasy</Genre><Characters>Iris, Leo</Characters><Tags>"+tags+"</Tags></ComicInfo>")
+		touch(t, path, d)
+		scan(t, s)
+		refresh(t, s)
+	}
+	check := func(want int) {
+		t.Helper()
+		m := bookByPath(t, s, rel).Meta
+		if len(m.Genres) != 2 || len(m.Characters) != 2 {
+			t.Fatal(m)
+		}
+		for _, q := range []string{"SELECT count(*) FROM group_members JOIN library_groups ON group_id=id WHERE tag_kind='content' AND origin='auto'", "SELECT count(*) FROM private_tag_review WHERE reason='content_conflict' AND ((role='genre' AND name='History') OR (role='character' AND name='Iris'))", "SELECT count(*) FROM private_tag_review"} {
+			var got int
+			if err := s.DB.QueryRow(q).Scan(&got); err != nil || got != want {
+				t.Errorf("%s got=%d want=%d err=%v", q, got, want, err)
+			}
+		}
+	}
+	write("History, Iris", time.Hour)
+	check(2)
+	// Simulate existing content memberships without a review record.
+	if _, err := s.DB.Exec("DELETE FROM tag_field_review"); err != nil {
+		t.Fatal(err)
+	}
+	reopenFieldDB(t, s, file)
+	check(2)
+	write("History, Iris", 2*time.Hour)
+	check(2)
+	write("", 3*time.Hour)
+	check(0)
+	reopenFieldDB(t, s, file)
+	check(0)
+
+	// Correct the dedicated fields instead. Explicit tags remain, with no hold.
+	write("History, Iris", 4*time.Hour)
+	check(2)
+	comicInfoCBZ(t, path, "<ComicInfo><Tags>History, Iris</Tags></ComicInfo>")
+	touch(t, path, 5*time.Hour)
+	scan(t, s)
+	refresh(t, s)
+	reopenFieldDB(t, s, file)
+	var tags, held int
+	if err := s.DB.QueryRow("SELECT (SELECT count(*) FROM group_members),(SELECT count(*) FROM private_tag_review)").Scan(&tags, &held); err != nil || tags != 2 || held != 0 {
+		t.Fatal(tags, held, err)
+	}
+}

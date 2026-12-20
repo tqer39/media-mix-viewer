@@ -49,8 +49,9 @@ type Extract struct {
 	// bracket. They are only suggested, never attached automatically.
 	MaybeOriginals []string `json:"maybeOriginals,omitempty"`
 	// Never infer Genres from legacy Tags: they used to share one array.
-	Genres     []string `json:"genres,omitempty"`
-	Characters []string `json:"characters,omitempty"`
+	SeparateGenres bool     `json:"separateGenres,omitempty"`
+	Genres         []string `json:"genres,omitempty"`
+	Characters     []string `json:"characters,omitempty"`
 }
 
 // Limits keep odd names from producing unusable values.

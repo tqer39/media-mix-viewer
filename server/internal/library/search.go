@@ -106,11 +106,17 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 		}
 		return self + " IN (" + sub + ")"
 	}
+	var exact []string
 	for _, field := range []struct{ role, name string }{{"genre", f.Genre}, {"character", f.Character}} {
 		if field.name != "" {
-			conds = append(conds, facet("SELECT work_id FROM visible_facets WHERE role=? AND name=?"))
+			exact = append(exact, "SELECT work_id FROM visible_facets WHERE role=? AND name=?")
 			args = append(args, field.role, field.name)
 		}
+	}
+	// Intersect work IDs before projecting to series. Two different volumes
+	// cannot jointly satisfy a single filter.
+	if len(exact) > 0 {
+		conds = append(conds, facet(strings.Join(exact, " INTERSECT ")))
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		p := likePattern(q)

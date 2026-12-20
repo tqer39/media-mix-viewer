@@ -32,6 +32,12 @@ func (e *tagEvidence) classifyLink(l fieldLink) (string, string, string) {
 	character := l.kind == metadata.KindCharacter
 	genre := slices.Contains(e.comic.Genres, l.name)
 	named := slices.Contains(e.comic.Characters, l.name)
+	if !character && (genre || named) && slices.Contains(e.comic.Tags, l.name) {
+		if genre {
+			return "genre", "", "content_conflict"
+		}
+		return "character", "", "content_conflict"
+	}
 	if !character && !genre {
 		if named {
 			return "unknown", "", "character_homonym"

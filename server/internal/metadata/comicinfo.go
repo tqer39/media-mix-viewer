@@ -89,6 +89,7 @@ func ParseComicInfo(data []byte) (Extract, error) {
 		}
 	}
 	e.PublisherFields = true
+	e.SeparateGenres = true
 	for _, name := range SplitNames(x.Teams) {
 		e.Circles = appendUnique(e.Circles, name, MaxName)
 	}

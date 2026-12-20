@@ -129,6 +129,14 @@ func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, si
 		if err := syncFacets(ctx, tx, bookID); err != nil {
 			return err
 		}
+		// Release resolved content overlaps only. Ambiguous legacy links stay protected.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM tag_field_review WHERE book_id=?1
+ AND reason='content_conflict' AND role IN ('genre','character')
+ AND EXISTS (SELECT 1 FROM library_groups g WHERE g.id=tag_field_review.group_id AND g.tag_kind='content'
+ AND (NOT EXISTS (SELECT 1 FROM work_facets f WHERE f.work_id=?1 AND f.name=g.name)
+ OR (role='character' AND NOT EXISTS (SELECT 1 FROM json_each(?2,'$.tags') WHERE value=g.name))))`, bookID, raw); err != nil {
+			return err
+		}
 		if e != nil && (len(e.Genres) > 0 || len(e.Characters) > 0) {
 			if err := migrateTagLinks(ctx, tx, bookID, map[string]fieldCounts{}); err != nil {
 				return err
@@ -232,6 +240,7 @@ func writePeople(ctx context.Context, tx *sql.Tx, id string, manual bool, author
 func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.TagValue) error {
 	keep := []string{}
 	var evidence *tagEvidence
+	reviewFacets := false
 	var characters, originals []string
 	for _, t := range tags {
 		if t.Kind == metadata.KindContent {
@@ -241,6 +250,9 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 				if err != nil {
 					return err
 				}
+			}
+			if slices.Contains(evidence.comic.Tags, t.Name) && (slices.Contains(evidence.comic.Genres, t.Name) || slices.Contains(evidence.comic.Characters, t.Name)) {
+				reviewFacets = true
 			}
 			if evidence.confirmed(t.Name) {
 				continue
@@ -302,6 +314,12 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 			characters = append(characters, group)
 		case metadata.KindOriginal:
 			originals = append(originals, group)
+		}
+	}
+	// Newly inserted memberships did not exist during storeComicInfo.
+	if reviewFacets {
+		if err := migrateTagLinks(ctx, tx, id, map[string]fieldCounts{}); err != nil {
+			return err
 		}
 	}
 	for _, c := range characters {
