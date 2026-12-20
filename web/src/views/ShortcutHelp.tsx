@@ -1,7 +1,35 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { SHORTCUTS, shortcutRequests, useShortcut } from "../shortcuts";
+import { openShortcutHelp, SHORTCUTS, shortcutRequests, useShortcut } from "../shortcuts";
 
 const groups = [...new Set(SHORTCUTS.map((s) => s.group))];
+
+/** Short list for the settings page: the keys that work on every screen and in the reader menu. */
+export function ShortcutSummary() {
+  const shown = SHORTCUTS.filter((s) => ["settings", "help", "menu", "back"].includes(s.id));
+  return (
+    <section class="shortcut-summary" aria-labelledby="shortcut-summary-title">
+      <h2 id="shortcut-summary-title">キーボードショートカット</h2>
+      <dl>
+        {shown.map((s) => (
+          <div key={s.id} data-shortcut={s.id}>
+            <dt>
+              {s.keys.map((k, i) => (
+                <span key={k}>
+                  {i > 0 && " / "}
+                  <kbd>{k}</kbd>
+                </span>
+              ))}
+            </dt>
+            <dd>{s.label}</dd>
+          </div>
+        ))}
+      </dl>
+      <button type="button" onClick={openShortcutHelp}>
+        ？ すべての操作を見る
+      </button>
+    </section>
+  );
+}
 
 /** The shortcut list, rendered from the same table that drives the keys. */
 export function ShortcutHelp() {
@@ -30,7 +58,7 @@ export function ShortcutHelp() {
     <div class="shortcut-help">
       <section role="dialog" aria-modal="true" aria-labelledby="shortcut-help-title">
         <header>
-          <h2 id="shortcut-help-title">キーボードショートカット</h2>
+          <h2 id="shortcut-help-title">操作ガイド（キーボードショートカット）</h2>
           <button
             type="button"
             ref={close}

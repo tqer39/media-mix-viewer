@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openShortcutHelp, SHORTCUTS, useShortcut } from "../shortcuts";
-import { ShortcutHelp } from "./ShortcutHelp";
+import { ShortcutHelp, ShortcutSummary } from "./ShortcutHelp";
 
 const root = document.createElement("div");
 let menus = 0;
@@ -74,5 +74,15 @@ it("opens from a menu or settings entry", async () => {
   await tick();
   openShortcutHelp();
   await tick();
-  expect(list()?.textContent).toContain("キーボードショートカット");
+  expect(list()?.textContent).toContain("操作ガイド");
+});
+
+it("shows the main keys on the settings page from the same table", async () => {
+  const box = document.createElement("div");
+  render(<ShortcutSummary />, box);
+  for (const id of ["settings", "help", "menu", "back"]) {
+    const s = SHORTCUTS.find((x) => x.id === id);
+    expect(box.querySelector(`[data-shortcut="${id}"]`)?.textContent).toContain(s?.label);
+  }
+  render(null, box);
 });

@@ -15,6 +15,7 @@ import {
 import { openShortcutHelp } from "../shortcuts";
 import { readPreference, writePreference } from "./playback";
 import { ScanPanel } from "./ScanPanel";
+import { ShortcutSummary } from "./ShortcutHelp";
 
 function tokenValue(raw: string) {
   return raw
@@ -189,7 +190,7 @@ export function Settings() {
         <a href={href({ name: "home" })}>← 戻る</a>
         <h1>接続先</h1>
         <button type="button" onClick={openShortcutHelp}>
-          ショートカット
+          ？ 操作ガイド
         </button>
       </header>
       <label>
@@ -287,6 +288,7 @@ export function Settings() {
           接続先を追加
         </button>
       )}
+      <ShortcutSummary />
     </main>
   );
 }

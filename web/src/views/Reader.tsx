@@ -191,8 +191,13 @@ function ReaderBody(props: {
           <span>
             {current.map((i) => i + 1).join("-")} / {book.pageCount}
           </span>
-          <button type="button" onClick={openShortcutHelp}>
-            ショートカット
+          <button
+            type="button"
+            onClick={openShortcutHelp}
+            aria-label="操作ガイド"
+            title="操作ガイド"
+          >
+            ？
           </button>
           {landscape && (
             <button type="button" onClick={toggleShift} aria-pressed={shift}>

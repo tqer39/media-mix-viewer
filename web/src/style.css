@@ -525,22 +525,36 @@ h3 {
   font-size: 1rem;
   color: var(--muted);
 }
-.shortcut-help dl > div {
+.shortcut-summary {
+  margin-top: 2rem;
+}
+.shortcut-help dl > div,
+.shortcut-summary dl > div {
   display: grid;
   grid-template-columns: 11rem 1fr;
   gap: 1rem;
   margin: 0.4rem 0;
 }
-.shortcut-help dt {
+.shortcut-help dt,
+.shortcut-summary dt {
   white-space: nowrap;
 }
-.shortcut-help dd {
+.shortcut-help dd,
+.shortcut-summary dd {
   margin: 0;
 }
-.shortcut-help kbd {
+.shortcut-help kbd,
+.shortcut-summary kbd {
   padding: 0.1rem 0.4rem;
   border: 1px solid #555;
   border-radius: 4px;
   font: inherit;
   font-size: 0.9em;
+}
+@media (max-width: 30rem) {
+  .shortcut-help dl > div,
+  .shortcut-summary dl > div {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
 }

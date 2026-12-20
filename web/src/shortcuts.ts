@@ -49,7 +49,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "help",
     group: "全体",
     keys: ["Ctrl + ?", "Ctrl + /"],
-    label: "ショートカット一覧を開く・閉じる",
+    label: "操作一覧（このガイド）を開く・閉じる",
     via: "window",
     // "?" is Shift + "/" on both US and Japanese layouts.
     match: (e) => command(e) && (e.key === "/" || e.key === "?"),
@@ -67,7 +67,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: "全体",
     keys: ["Esc"],
     label:
-      "開いているものを内側から1つずつ閉じる（ダイアログ → ショートカット一覧 → 再生の一覧 → メニュー → 設定から元の画面へ）",
+      "表示中のコンテンツへ戻る。開いているものを内側から1つずつ閉じる（ダイアログ → 操作ガイド → 再生の一覧 → メニュー → 設定）",
     via: "window",
     match: (e) => plain(e) && !e.shiftKey && e.key === "Escape",
   },
@@ -84,7 +84,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "menu",
     group: "リーダー",
     keys: ["Space"],
-    label: "メニュー（ページ位置・見開きの設定など）を表示する・閉じる",
+    label: "リーダーメニュー（ページ位置・見開きの設定など）を表示する・閉じる。中央タップと同じ",
     via: "window",
     match: (e) => plain(e) && !e.shiftKey && e.key === " ",
   },
