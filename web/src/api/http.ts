@@ -8,11 +8,14 @@ import {
   type ContinueItem,
   filterQuery,
   type ListFilter,
+  type ListWindow,
   type Mount,
+  type Paged,
   type PlaybackPosition,
   type PlaybackUpdate,
   type PlaybackWork,
   type ProgressInput,
+  pageOf,
   type ScanStatus,
   type Segment,
   type SegmentInput,
@@ -72,6 +75,21 @@ export class HttpClient implements ApiClient {
 
   private async json<T>(path: Path, params: Record<string, string> = {}): Promise<T> {
     return (await this.request(path, params)).json() as Promise<T>;
+  }
+
+  private async page<T>(
+    path: Path,
+    params: Record<string, string>,
+    window?: ListWindow,
+    filter?: ListFilter,
+  ): Promise<Paged<T>> {
+    const query = new URLSearchParams(filterQuery(filter));
+    if (window) {
+      query.set("offset", String(window.offset));
+      query.set("limit", String(window.limit));
+    }
+    const res = await this.request(path, params, {}, query.size ? `?${query}` : "");
+    return pageOf((await res.json()) as T[], res.headers.get("X-Total-Count"), window);
   }
 
   private async put(path: Path, bookId: string, body: unknown, keepalive = false) {
@@ -169,11 +187,12 @@ export class HttpClient implements ApiClient {
     );
     return response.json();
   }
-  async listSeries(filter?: ListFilter): Promise<SeriesSummary[]> {
-    return (await this.request("/api/v1/series", {}, {}, filterQuery(filter))).json();
+  listSeries(window?: ListWindow, filter?: ListFilter) {
+    return this.page<SeriesSummary>("/api/v1/series", {}, window, filter);
   }
-  async searchBooks(filter: ListFilter): Promise<components["schemas"]["BookSummary"][]> {
-    return (await this.request("/api/v1/books", {}, {}, filterQuery(filter))).json();
+  /** Without a window the first 500 matching books are returned. */
+  searchBooks(filter: ListFilter, window?: ListWindow) {
+    return this.page<components["schemas"]["BookSummary"]>("/api/v1/books", {}, window, filter);
   }
   async listPeople(role: "author" | "circle"): Promise<components["schemas"]["Person"][]> {
     return (
@@ -301,10 +320,12 @@ export class HttpClient implements ApiClient {
       bookId,
     });
   }
-  groupBooks(groupId: string) {
-    return this.json<components["schemas"]["BookSummary"][]>("/api/v1/groups/{groupId}/books", {
-      groupId,
-    });
+  groupBooks(groupId: string, window?: ListWindow) {
+    return this.page<components["schemas"]["BookSummary"]>(
+      "/api/v1/groups/{groupId}/books",
+      { groupId },
+      window,
+    );
   }
   async saveGroup(input: components["schemas"]["GroupInput"], groupId?: string) {
     const res = await this.request(

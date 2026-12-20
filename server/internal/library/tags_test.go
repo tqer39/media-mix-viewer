@@ -148,16 +148,16 @@ func TestAliasesRenameMergeAndDelete(t *testing.T) {
 		t.Fatalf("manual membership must stay manual: %v", tags)
 	}
 	// Search finds works through an alias, limited to the kind.
-	if books, _ := s.SearchBooks(ctx, Filter{Q: "かくう", Target: "original"}); len(books) != 3 {
+	if books, _ := s.searchBooksAll(ctx, Filter{Q: "かくう", Target: "original"}); len(books) != 3 {
 		t.Fatalf("alias search: %d", len(books))
 	}
-	if books, _ := s.SearchBooks(ctx, Filter{Q: "かくう", Target: "character"}); len(books) != 0 {
+	if books, _ := s.searchBooksAll(ctx, Filter{Q: "かくう", Target: "character"}); len(books) != 0 {
 		t.Fatalf("kind target: %d", len(books))
 	}
-	if books, _ := s.SearchBooks(ctx, Filter{Tag: orig.ID}); len(books) != 3 {
+	if books, _ := s.searchBooksAll(ctx, Filter{Tag: orig.ID}); len(books) != 3 {
 		t.Fatalf("tag filter: %d", len(books))
 	}
-	if series, _ := s.SearchSeries(ctx, Filter{Tag: orig.ID}); len(series) != 2 {
+	if series, _ := s.searchSeriesAll(ctx, Filter{Tag: orig.ID}); len(series) != 2 {
 		t.Fatalf("series tag filter: %d", len(series))
 	}
 
@@ -238,7 +238,7 @@ func TestNaturalOrder(t *testing.T) {
 	}
 	scan(t, s)
 	refresh(t, s)
-	books, err := s.SearchBooks(ctx, Filter{Q: "自然順"})
+	books, err := s.searchBooksAll(ctx, Filter{Q: "自然順"})
 	if err != nil {
 		t.Fatal(err)
 	}

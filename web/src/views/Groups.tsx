@@ -1,9 +1,12 @@
-import { useState } from "preact/hooks";
+import type { JSX } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
 import type { Segment } from "../api/types";
+import { pageCount } from "../listing";
 import { href } from "../router";
 import { findServer } from "../servers";
 import { ErrorNote, LinkMark, useAsync } from "./common";
+import { Pager } from "./Pager";
 import { dockRequests, OpenPair, useLinkData, useLinkRevision } from "./pairs";
 import { TagAdmin } from "./TagAdmin";
 
@@ -12,21 +15,48 @@ export function Groups({
   serverId,
   bookId,
   segments,
-  onFilter,
+  selected,
+  onSelect,
+  tools,
+  list,
 }: {
   client: HttpClient;
   serverId: string;
   bookId?: string;
   segments?: Segment[];
-  onFilter?: (active: boolean) => void;
+  /** On the home screen the chosen filter lives in the URL. */
+  selected?: string;
+  /** `replace` corrects the URL (a filter that no longer exists) without a history entry. */
+  onSelect?: (id: string, replace?: boolean) => void;
+  /** Display options of the home list, shown below the filter. */
+  tools?: JSX.Element;
+  list?: {
+    page: number;
+    size: number;
+    /** `replace` corrects the URL without adding a history entry. */
+    onPage: (page: number, replace?: boolean) => void;
+    /** Called with the group size when the page the props ask for is on screen. */
+    onLoaded: (total: number) => void;
+  };
 }) {
   const [version, refresh] = useState(0);
-  const [id, setId] = useState("");
+  const [ownId, setId] = useState("");
+  const id = onSelect ? (selected ?? "") : ownId;
+  const page = list?.page ?? 1;
+  const size = list?.size ?? 500;
   const [name, setName] = useState("");
   const [tagKind, setTagKind] = useState("content");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [confirm, setConfirm] = useState(false);
+  // The pending deletion names its group: the selection can also change through
+  // the URL (browser back), and a confirmation must never carry over to another group.
+  const [confirmFor, setConfirm] = useState("");
+  const confirm = confirmFor !== "" && confirmFor === id;
+  useEffect(() => {
+    setConfirm("");
+    setError(undefined);
+    setName("");
+  }, [id]);
   const data = useAsync(async () => {
     const [groups, status, members, kinds] = await Promise.all([
       client.listGroups(),
@@ -38,29 +68,48 @@ export function Groups({
   }, [client, version, bookId]);
   const linkRevision = useLinkRevision(client);
   const books = useLinkData(
-    () => (id && !bookId ? client.groupBooks(id) : Promise.resolve([])),
-    [client, id, bookId],
+    () =>
+      id && !bookId
+        ? client.groupBooks(id, { offset: (page - 1) * size, limit: size })
+        : Promise.resolve({ items: [], total: 0 }),
+    [client, id, bookId, page, size],
     version,
     linkRevision,
   );
+  const total = books.data?.total ?? 0;
+  const loaded = !books.loading && books.data !== undefined;
+  useEffect(() => {
+    if (loaded || books.error !== undefined) list?.onLoaded(total);
+  }, [loaded, books.error, id, page, size]);
+  useEffect(() => {
+    // A page past the end (books were removed): show the last page instead.
+    if (list && id && !bookId && books.data && page > pageCount(total, size))
+      list.onPage(pageCount(total, size), true);
+  }, [books.data]);
+  const group = data.data?.groups.find((g) => g.id === id);
   // Audio and video works with the chosen tag, listed after the books.
   const playback = useLinkData(
-    () =>
-      id && !bookId && data.data?.groups.find((g) => g.id === id)?.kind === "tag"
-        ? client.groupPlayback(id)
-        : Promise.resolve([]),
-    [client, id, bookId, data.data],
+    () => (id && !bookId && group?.kind === "tag" ? client.groupPlayback(id) : Promise.resolve([])),
+    [client, id, bookId, group?.kind],
     version,
   );
   const kindLabel = (k?: string) => data.data?.kinds.find((x) => x.id === k)?.label ?? "タグ";
-  const group = data.data?.groups.find((g) => g.id === id);
+  useEffect(() => {
+    // A filter from history or a link may name a group that was deleted: drop it
+    // from the URL instead of leaving an error the selector cannot clear.
+    // A group chosen here (just created) may be missing only from the list
+    // loaded before it existed.
+    if (onSelect && id && data.data && !group && id !== chosen.current) onSelect("", true);
+  }, [data.data, id]);
   const admin = data.data?.admin;
+  const chosen = useRef("");
   function choose(value: string) {
-    setId(value);
-    setConfirm(false);
+    chosen.current = value;
+    if (onSelect) onSelect(value);
+    else setId(value);
+    setConfirm("");
     setError(undefined);
     setName("");
-    onFilter?.(!!value);
   }
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -86,8 +135,7 @@ export function Groups({
             if (!g || g.kind === "tag" || (m.segmentId && !segment)) return null;
             return (
               <button type="button" key={JSON.stringify(m)} onClick={() => choose(g.id)}>
-                {segment?.title ?? "コレクション"} · {m.auto && "自動 ・ "}
-                {g.name}
+                {segment?.title ?? "コレクション"} · {g.name}
               </button>
             );
           })}
@@ -164,13 +212,13 @@ export function Groups({
                           await client.deleteGroup(id);
                           choose("");
                         })
-                      : setConfirm(true)
+                      : setConfirm(id)
                   }
                 >
                   {confirm ? "全作品から削除する" : "削除"}
                 </button>
                 {confirm && (
-                  <button type="button" onClick={() => setConfirm(false)}>
+                  <button type="button" onClick={() => setConfirm("")}>
                     キャンセル
                   </button>
                 )}
@@ -219,14 +267,25 @@ export function Groups({
           }}
         />
       )}
+      {!bookId && tools}
       {failure !== undefined && <ErrorNote error={failure} />}
       {id && !bookId && (
         <>
-          {books.data?.length === 0 && playback.data?.length === 0 && (
+          {books.data && total === 0 && playback.data?.length === 0 && (
             <p>作品はありません。作品詳細から追加できます。</p>
           )}
-          <ol>
-            {books.data?.map((b, i) => {
+          {list && total > 0 && (
+            <Pager
+              label="ページ（上）"
+              page={page}
+              size={size}
+              total={total}
+              onPage={(n) => list.onPage(n)}
+            />
+          )}
+          <ol start={(page - 1) * size + 1}>
+            {books.data?.items.map((b, i) => {
+              const index = (page - 1) * size + i;
               const route = { serverId, bookId: b.id };
               return (
                 <li key={b.id}>
@@ -242,9 +301,7 @@ export function Groups({
                         type="button"
                         key={action}
                         disabled={
-                          busy ||
-                          (j === 0 && i === 0) ||
-                          (j === 1 && i === (books.data?.length ?? 0) - 1)
+                          busy || (j === 0 && index === 0) || (j === 1 && index === total - 1)
                         }
                         onClick={() => run(() => client.editMember(id, { bookId: b.id, action }))}
                       >
@@ -255,6 +312,16 @@ export function Groups({
               );
             })}
           </ol>
+          {list && total > size && (
+            <Pager
+              label="ページ（下）"
+              page={page}
+              size={size}
+              total={total}
+              onPage={(n) => list.onPage(n)}
+              jump
+            />
+          )}
           {(playback.data?.length ?? 0) > 0 && (
             <ul>
               {playback.data?.map((w) => {

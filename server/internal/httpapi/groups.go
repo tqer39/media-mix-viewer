@@ -17,12 +17,16 @@ func (s *Server) groupRoutes(api *http.ServeMux) {
 		writeJSON(w, v)
 	})
 	api.HandleFunc("GET /api/v1/groups/{groupId}/books", func(w http.ResponseWriter, r *http.Request) {
-		v, err := s.Store.GroupBooks(r.Context(), r.PathValue("groupId"))
+		win, ok := window(w, r)
+		if !ok {
+			return
+		}
+		v, total, err := s.Store.GroupBooks(r.Context(), r.PathValue("groupId"), win)
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
-		writeJSON(w, v)
+		writeList(w, v, total)
 	})
 	api.HandleFunc("GET /api/v1/books/{bookId}/groups", func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Store.Memberships(r.Context(), r.PathValue("bookId"))

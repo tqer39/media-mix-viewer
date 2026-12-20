@@ -1,11 +1,10 @@
 // Hash-based routes. They work from any static host, inside a desktop wrapper and
 // without server-side rewrites.
 import { useEffect, useState } from "preact/hooks";
-import { filterQuery, type ListFilter } from "./api/types";
 
 export type Route =
-  /** `filter` narrows or sorts the library list; it is shared through the URL. */
-  | { name: "home"; filter?: ListFilter }
+  /** `params` holds the list state (page, page size, filter) so that going back restores it. */
+  | { name: "home"; params?: Record<string, string> }
   | { name: "settings" }
   | { name: "series"; serverId: string; seriesId: string }
   | { name: "book"; serverId: string; bookId: string }
@@ -18,21 +17,8 @@ export function parseRoute(hash: string): Route {
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "settings") return { name: "settings" };
   if (parts.length === 0 && query) {
-    const params = new URLSearchParams(query);
-    const filter: ListFilter = {};
-    for (const key of ["q", "author", "circle"] as const) {
-      const v = params.get(key);
-      if (v) filter[key] = v;
-    }
-    const sort = params.get("sort");
-    if (sort === "title" || sort === "author" || sort === "circle" || sort === "path")
-      filter.sort = sort;
-    if (params.get("order") === "desc") filter.order = "desc";
-    const target = params.get("target");
-    if (target && target !== "all" && /^[a-z]{1,32}$/.test(target)) filter.target = target;
-    const tag = params.get("tag");
-    if (tag) filter.tag = tag;
-    return Object.keys(filter).length ? { name: "home", filter } : { name: "home" };
+    const params = Object.fromEntries(new URLSearchParams(query));
+    if (Object.keys(params).length > 0) return { name: "home", params };
   }
   if (parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
@@ -52,8 +38,10 @@ export function parseRoute(hash: string): Route {
 export function href(route: Route): string {
   const e = encodeURIComponent;
   switch (route.name) {
-    case "home":
-      return `#/${filterQuery(route.filter)}`;
+    case "home": {
+      const query = new URLSearchParams(route.params).toString();
+      return query ? `#/?${query}` : "#/";
+    }
     case "settings":
       return "#/settings";
     case "series":

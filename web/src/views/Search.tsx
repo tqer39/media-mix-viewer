@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ListFilter, Person, WorkMeta } from "../api/types";
-import { href } from "../router";
+import { href, parseRoute } from "../router";
 import type { ServerConfig } from "../servers";
 import { clientFor } from "../servers";
 import { useAsync } from "./common";
@@ -19,6 +19,45 @@ const targets = [
 ] as const;
 
 const sortLabels = { title: "タイトル", author: "作者", circle: "サークル", path: "フォルダー" };
+
+const FILTER_KEYS = ["q", "target", "tag", "author", "circle", "sort", "order"] as const;
+
+/** The search and sort part of the home list parameters. */
+export function filterFromParams(params?: Record<string, string>): ListFilter {
+  const p = params ?? {};
+  const f: ListFilter = {};
+  if (p.q) f.q = p.q;
+  // "tag" or a tag kind ID as well as the fixed targets.
+  if (p.target && p.target !== "all" && /^[a-z]{1,32}$/.test(p.target)) f.target = p.target;
+  if (p.tag) f.tag = p.tag;
+  if (p.author) f.author = p.author;
+  if (p.circle) f.circle = p.circle;
+  if (p.sort === "title" || p.sort === "author" || p.sort === "circle" || p.sort === "path")
+    f.sort = p.sort;
+  if (p.order === "desc") f.order = "desc";
+  return f;
+}
+
+/** Params with a new search and sort. Every list starts again at page 1. */
+export function withFilter(params: Record<string, string>, filter: ListFilter) {
+  const next: Record<string, string> = {};
+  for (const [k, v] of Object.entries(params))
+    if (!k.startsWith("page.") && !(FILTER_KEYS as readonly string[]).includes(k)) next[k] = v;
+  for (const k of FILTER_KEYS) {
+    const v = filter[k];
+    if (v && !(k === "target" && v === "all")) next[k] = v;
+  }
+  return next;
+}
+
+/** The home list with only this search (page size and other lists as they are). */
+export function homeHref(filter: ListFilter) {
+  const route = parseRoute(location.hash);
+  return href({
+    name: "home",
+    params: withFilter(route.name === "home" ? (route.params ?? {}) : {}, filter),
+  });
+}
 
 /** True when the filter narrows the list, so results are listed per book. */
 export function narrows(filter: ListFilter | undefined): boolean {
@@ -44,10 +83,7 @@ async function loadPeople(servers: ServerConfig[], role: "author" | "circle"): P
 }
 
 function go(filter: ListFilter) {
-  const clean: ListFilter = {};
-  for (const [k, v] of Object.entries(filter) as [keyof ListFilter, string | undefined][])
-    if (v && !(k === "target" && v === "all")) Object.assign(clean, { [k]: v });
-  location.hash = href({ name: "home", filter: clean });
+  location.hash = homeHref(filter);
 }
 
 /**
@@ -55,8 +91,8 @@ function go(filter: ListFilter) {
  * library list. Names of authors and circles are suggested with their number
  * of works when searching by author or circle.
  */
-export function FilterBar(props: { servers: ServerConfig[]; filter?: ListFilter }) {
-  const current = props.filter ?? {};
+export function FilterBar(props: { servers: ServerConfig[]; params?: Record<string, string> }) {
+  const current = filterFromParams(props.params);
   const [q, setQ] = useState(current.q ?? "");
   const [target, setTarget] = useState<NonNullable<ListFilter["target"]>>(current.target ?? "all");
   const role = target === "author" || target === "circle" ? target : null;
@@ -150,9 +186,7 @@ export function FilterBar(props: { servers: ServerConfig[]; filter?: ListFilter 
               {label} ×
             </button>
           ))}{" "}
-          <a href={href({ name: "home", filter: { sort: current.sort, order: current.order } })}>
-            解除
-          </a>
+          <a href={homeHref({ sort: current.sort, order: current.order })}>解除</a>
         </p>
       )}
     </form>
@@ -172,7 +206,7 @@ export function Byline(props: { meta?: WorkMeta; limit?: number; link?: boolean 
         {i > 0 && " ・ "}
         {link ? (
           <a
-            href={href({ name: "home", filter: { [role]: name } })}
+            href={homeHref({ [role]: name })}
             title={role === "author" ? "この作者の作品" : "このサークルの作品"}
           >
             {name}

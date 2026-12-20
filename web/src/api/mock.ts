@@ -6,7 +6,9 @@ import type {
   BookSettings,
   ContinueItem,
   ListFilter,
+  ListWindow,
   Page,
+  Paged,
   PlaybackPosition,
   PlaybackUpdate,
   PlaybackWork,
@@ -18,7 +20,7 @@ import type {
   SeriesDetail,
   SeriesSummary,
 } from "./types";
-import { ApiError } from "./types";
+import { ApiError, pageOf } from "./types";
 
 interface MockBook {
   id: string;
@@ -158,10 +160,10 @@ export class MockClient implements ApiClient {
     };
   }
 
-  async listSeries(filter: ListFilter = {}): Promise<SeriesSummary[]> {
+  async listSeries(window?: ListWindow, filter: ListFilter = {}): Promise<Paged<SeriesSummary>> {
     await this.wait();
     const q = filter.q?.toLowerCase() ?? "";
-    return this.lib.series
+    const all = this.lib.series
       .filter((s) => s.title.toLowerCase().includes(q))
       .map((s) => {
         const books = this.lib.books.filter((b) => b.seriesId === s.id);
@@ -172,6 +174,7 @@ export class MockClient implements ApiClient {
           coverBookId: books[0]?.id ?? "",
         };
       });
+    return pageOf(all, null, window);
   }
 
   async getSeries(id: string): Promise<SeriesDetail> {

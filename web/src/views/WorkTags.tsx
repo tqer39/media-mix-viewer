@@ -1,9 +1,9 @@
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { Group, Segment } from "../api/types";
-import { href } from "../router";
 import { clientFor, type ServerConfig } from "../servers";
 import { ErrorNote, useAsync } from "./common";
+import { homeHref } from "./Search";
 import "./tags.css";
 
 const sameName = (g: Group, name: string) =>
@@ -127,11 +127,7 @@ export function WorkTags(props: {
                       {group.name} ×
                     </button>
                   ) : (
-                    <a
-                      class="chip"
-                      key={group.id}
-                      href={href({ name: "home", filter: { tag: group.id } })}
-                    >
+                    <a class="chip" key={group.id} href={homeHref({ tag: group.id })}>
                       {member.auto && "自動 ・ "}
                       {group.name}
                     </a>

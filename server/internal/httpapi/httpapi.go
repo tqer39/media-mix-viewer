@@ -166,7 +166,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 			h := w.Header()
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Add("Vary", "Origin")
-			h.Set("Access-Control-Expose-Headers", "ETag")
+			h.Set("Access-Control-Expose-Headers", "ETag, X-Total-Count")
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 				h.Set("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE")
 				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
@@ -219,11 +219,15 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
+	win, ok := window(w, r)
+	if !ok {
+		return
+	}
 	f, ok := filterOf(w, r)
 	if !ok {
 		return
 	}
-	v, err := s.Store.SearchSeries(r.Context(), f)
+	v, total, err := s.Store.SearchSeries(r.Context(), f, win)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -234,7 +238,7 @@ func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
 			v[i].MountName = ""
 		}
 	}
-	writeJSON(w, v)
+	writeList(w, v, total)
 }
 
 func (s *Server) getSeries(w http.ResponseWriter, r *http.Request) {

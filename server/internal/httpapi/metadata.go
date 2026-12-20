@@ -12,16 +12,20 @@ import (
 
 func (s *Server) metadataRoutes(api *http.ServeMux) {
 	api.HandleFunc("GET /api/v1/books", func(w http.ResponseWriter, r *http.Request) {
+		win, ok := window(w, r)
+		if !ok {
+			return
+		}
 		f, ok := filterOf(w, r)
 		if !ok {
 			return
 		}
-		v, err := s.Store.SearchBooks(r.Context(), f)
+		v, total, err := s.Store.SearchBooks(r.Context(), f, win)
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
-		writeJSON(w, v)
+		writeList(w, v, total)
 	})
 	api.HandleFunc("GET /api/v1/people", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

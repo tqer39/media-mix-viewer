@@ -10,6 +10,10 @@ info:
     Versioning: every endpoint lives under /api/v1. Backwards-incompatible changes
     get a new prefix (/api/v2) so that a UI can talk to servers of different ages.
 
+    Paging: long lists accept `offset` and `limit` (at most 500) and report the size
+    of the whole list in the `X-Total-Count` header. The body stays a plain array, so
+    a request without `limit` still returns everything, exactly as before.
+
     Authentication: when the server has a token configured, every /api/v1 request except a short-lived ticketed stream
     must send `Authorization: Bearer <token>`. Tokens are never put in URLs; the UI
     fetches images with the header and displays them through blob URLs. /healthz
@@ -64,12 +68,20 @@ paths:
   /api/v1/playback:
     get:
       operationId: listPlayback
+      description: Sorted by title, then by ID.
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
           description: Success
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/TotalCount"
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/PlaybackWork' } }
+        "400": { $ref: "#/components/responses/BadRequest" }
         default: { description: Request failed }
   /api/v1/playback/{workId}:
     parameters:
@@ -348,9 +360,15 @@ paths:
     get:
       operationId: listGroupBooks
       summary: Filter books by book or segment tag, or list a collection in reading order
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
       responses:
         '200':
           description: Success
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/TotalCount"
           content:
             application/json:
               schema:
@@ -413,9 +431,12 @@ paths:
       operationId: searchBooks
       summary: Search books by title, author or circle
       description: |
-        Returns at most 500 books. Search and sort parameters are shared with
-        listSeries so that paging can be added to both without changing them.
+        One page of the matching books in the order of sort and order (ties end with
+        the ID). Without limit the first 500 are returned. The search and sort
+        parameters are the same as for listSeries.
       parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Q"
         - $ref: "#/components/parameters/Target"
         - $ref: "#/components/parameters/Tag"
@@ -426,6 +447,9 @@ paths:
       responses:
         "200":
           description: Matching books
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/TotalCount"
           content:
             application/json:
               schema:
@@ -580,8 +604,15 @@ paths:
       operationId: listSeries
       summary: List series (one per folder that directly contains books)
       description: |
-        A series matches an author or circle when it or any of its books has it.
+        Sorted by display title, then by ID, unless sort says otherwise. Every key
+        follows order and ties end with the ID, so pages taken with offset and limit
+        neither overlap nor skip items while the library does not change. A scan or an
+        upload between two requests can shift items across page boundaries
+        (one item shown twice or skipped). A series matches an author or circle when it
+        or any of its books has it.
       parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Q"
         - $ref: "#/components/parameters/Target"
         - $ref: "#/components/parameters/Tag"
@@ -590,16 +621,19 @@ paths:
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
       responses:
-        "400":
-          $ref: "#/components/responses/BadRequest"
         "200":
           description: Series sorted by display title unless sort says otherwise
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/TotalCount"
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: "#/components/schemas/SeriesSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
   /api/v1/series/{seriesId}:
@@ -1034,6 +1068,24 @@ components:
       type: http
       scheme: bearer
   parameters:
+    Offset:
+      name: offset
+      in: query
+      description: Number of items to skip in the list order. Defaults to 0.
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 2147483647
+    Limit:
+      name: limit
+      in: query
+      description: |
+        Page size, at most 500. Without it the whole list is returned, as for
+        clients from before paging; new clients should always send it.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
     Q:
       name: q
       in: query
@@ -1094,6 +1146,12 @@ components:
       name: pageIndex
       in: path
       required: true
+      schema:
+        type: integer
+        minimum: 0
+  headers:
+    TotalCount:
+      description: Number of items in the whole list, regardless of offset and limit.
       schema:
         type: integer
         minimum: 0

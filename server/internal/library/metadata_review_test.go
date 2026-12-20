@@ -158,7 +158,7 @@ func TestSeriesCorrectionsReachBooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range []Filter{{Author: authors[0]}, {Q: "手直しだけ"}, {Q: "手直しだけ", Target: "author"}} {
-		if books, err := s.SearchBooks(ctx, f); err != nil || len(books) != 2 {
+		if books, err := s.searchBooksAll(ctx, f); err != nil || len(books) != 2 {
 			t.Fatalf("%+v: %d %v", f, len(books), err)
 		}
 	}
@@ -166,7 +166,7 @@ func TestSeriesCorrectionsReachBooks(t *testing.T) {
 		t.Fatalf("people: %+v", p)
 	}
 	// Automatic series people come from the books and do not spread to siblings.
-	if books, _ := s.SearchBooks(ctx, Filter{Author: "佐藤次郎"}); len(books) != 1 {
+	if books, _ := s.searchBooksAll(ctx, Filter{Author: "佐藤次郎"}); len(books) != 1 {
 		t.Fatalf("sibling matched: %d", len(books))
 	}
 }
@@ -179,8 +179,8 @@ func TestSortDirectionAndTies(t *testing.T) {
 	testcbz.Write(t, filepath.Join(root, "b", "同名.cbz"), testcbz.Mixed()[:1])
 	scan(t, s)
 	refresh(t, s)
-	asc, _ := s.SearchBooks(ctx, Filter{Sort: "path"})
-	desc, _ := s.SearchBooks(ctx, Filter{Sort: "path", Desc: true})
+	asc, _ := s.searchBooksAll(ctx, Filter{Sort: "path"})
+	desc, _ := s.searchBooksAll(ctx, Filter{Sort: "path", Desc: true})
 	if len(asc) != len(desc) {
 		t.Fatal(len(asc), len(desc))
 	}
@@ -189,8 +189,8 @@ func TestSortDirectionAndTies(t *testing.T) {
 			t.Fatalf("descending is not the reverse at %d", i)
 		}
 	}
-	same, _ := s.SearchBooks(ctx, Filter{Q: "同名"})
-	again, _ := s.SearchBooks(ctx, Filter{Q: "同名"})
+	same, _ := s.searchBooksAll(ctx, Filter{Q: "同名"})
+	again, _ := s.searchBooksAll(ctx, Filter{Q: "同名"})
 	if len(same) != 2 || same[0].ID != again[0].ID || same[0].SeriesTitle != "a" {
 		t.Fatalf("ties: %+v", same)
 	}
@@ -320,7 +320,7 @@ func TestMembershipsOfUnavailableRoot(t *testing.T) {
 // Book results match the series title shown on Home.
 func TestBooksMatchSeriesTitle(t *testing.T) {
 	s, _ := metaSetup(t)
-	books, err := s.SearchBooks(context.Background(), Filter{Q: "星の庭"})
+	books, err := s.searchBooksAll(context.Background(), Filter{Q: "星の庭"})
 	if err != nil || len(books) != 2 {
 		t.Fatalf("%d %v", len(books), err)
 	}
@@ -335,7 +335,7 @@ func TestTagOrderIgnoresParentFolders(t *testing.T) {
 		testcbz.Write(t, filepath.Join(root, parents[1], "Alpha", "Alpha [Common].cbz"), testcbz.Mixed()[:1])
 		scan(t, s)
 		refresh(t, s)
-		books, err := s.GroupBooks(context.Background(), groupID(t, s, "Common"))
+		books, _, err := s.GroupBooks(context.Background(), groupID(t, s, "Common"), Window{})
 		if err != nil || len(books) != 2 || books[0].Title != "Alpha [Common]" {
 			t.Fatalf("%v: %+v %v", parents, books, err)
 		}

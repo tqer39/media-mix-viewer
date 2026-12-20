@@ -86,9 +86,10 @@ type Store struct {
 	metaMu sync.Mutex
 }
 
-// ListSeries lists every visible series by display title.
-func (s *Store) ListSeries(ctx context.Context) ([]SeriesSummary, error) {
-	return s.SearchSeries(ctx, Filter{})
+// ListSeries returns one window of the series that have visible books, by
+// display title and then ID, and the number of such series.
+func (s *Store) ListSeries(ctx context.Context, w Window) ([]SeriesSummary, int, error) {
+	return s.SearchSeries(ctx, Filter{}, w)
 }
 
 const bookSummarySelect = `

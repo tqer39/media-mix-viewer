@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -84,5 +86,35 @@ func TestMetadataAPI(t *testing.T) {
 	}
 	if strings.Contains(h.do("GET", "/api/v1/works/nope/metadata", nil).Body.String(), "nope") {
 		t.Fatal("echoed id")
+	}
+}
+
+// Search and sort combine with paging: the window applies to the filtered,
+// ordered list and the header counts all matches. All names are invented.
+func TestSearchWithPaging(t *testing.T) {
+	h := newHarnessWithLog(t, nil, io.Discard, func(root string) {
+		for _, name := range []string{"[山田花子] 星の庭 1", "[山田花子] 星の庭 2", "[山田花子] 星の庭 3"} {
+			testcbz.Write(t, filepath.Join(root, "庭", name+".cbz"), testcbz.Mixed()[:1])
+		}
+	})
+	author := url.QueryEscape("山田花子")
+	var ids []string
+	for offset := range 3 {
+		rec := h.do("GET", fmt.Sprintf("/api/v1/books?author=%s&sort=title&order=desc&limit=1&offset=%d", author, offset), nil)
+		if rec.Header().Get("X-Total-Count") != "3" {
+			t.Fatalf("total: %q", rec.Header().Get("X-Total-Count"))
+		}
+		page := decodeJSON[[]library.BookSummary](t, rec)
+		if len(page) != 1 {
+			t.Fatal(page)
+		}
+		ids = append(ids, page[0].Meta.Title)
+	}
+	if strings.Join(ids, ",") != "星の庭 3,星の庭 2,星の庭 1" {
+		t.Fatal(ids)
+	}
+	rec := h.do("GET", "/api/v1/series?q="+url.QueryEscape("星の庭")+"&limit=1", nil)
+	if rec.Header().Get("X-Total-Count") != "1" || len(decodeJSON[[]library.SeriesSummary](t, rec)) != 1 {
+		t.Fatal(rec.Body.String())
 	}
 }

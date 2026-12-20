@@ -38,7 +38,8 @@ const input = (el: Element | null, value: string) => {
 
 it("searches the chosen target and removes filters with chips", async () => {
   vi.stubGlobal("fetch", async () => Response.json([{ name: "山田花子", books: 3, playback: 1 }]));
-  render(<FilterBar servers={[server]} filter={{ author: "山田花子", sort: "author" }} />, root);
+  location.hash = "#/?size=24&page.self=3&author=%E5%B1%B1%E7%94%B0%E8%8A%B1%E5%AD%90&sort=author";
+  render(<FilterBar servers={[server]} params={{ author: "山田花子", sort: "author" }} />, root);
   const target = root.querySelector("select") as HTMLSelectElement;
   target.value = "author";
   target.dispatchEvent(new Event("change"));
@@ -48,14 +49,18 @@ it("searches the chosen target and removes filters with chips", async () => {
   input(root.querySelector("input[type=search]"), " 花子 ");
   await new Promise((r) => setTimeout(r));
   root.querySelector("form")?.dispatchEvent(new Event("submit"));
+  // A new search keeps the page size and starts every list at page 1.
   expect(parseRoute(location.hash)).toEqual({
     name: "home",
-    filter: { q: "花子", target: "author", author: "山田花子", sort: "author" },
+    params: { size: "24", q: "花子", target: "author", author: "山田花子", sort: "author" },
   });
 
   const chip = [...root.querySelectorAll(".chip")].find((c) => c.textContent?.includes("山田花子"));
   (chip as HTMLButtonElement).click();
-  expect(parseRoute(location.hash)).toEqual({ name: "home", filter: { sort: "author" } });
+  expect(parseRoute(location.hash)).toEqual({
+    name: "home",
+    params: { size: "24", sort: "author" },
+  });
 });
 
 it("sorts by each field in both directions", () => {
@@ -66,7 +71,7 @@ it("sorts by each field in both directions", () => {
   sort.dispatchEvent(new Event("change"));
   expect(parseRoute(location.hash)).toEqual({
     name: "home",
-    filter: { sort: "circle", order: "desc" },
+    params: { sort: "circle", order: "desc" },
   });
 });
 
@@ -76,7 +81,7 @@ it("links each author and circle to its works", () => {
   const link = root.querySelector("a") as HTMLAnchorElement;
   expect(parseRoute(link.getAttribute("href") ?? "")).toEqual({
     name: "home",
-    filter: { author: "山田花子" },
+    params: { author: "山田花子" },
   });
   render(<Byline meta={meta} limit={1} link={false} />, root);
   expect(root.textContent).toBe("山田花子 ほか");
@@ -100,9 +105,10 @@ it("lists matching books with display titles when narrowed", async () => {
       ]);
     return Response.json([]);
   });
-  render(<Home filter={{ circle: "架空サークル" }} />, root);
+  render(<Home params={{ size: "24", circle: "架空サークル" }} />, root);
   await vi.waitFor(() => expect(root.querySelector(".card-title")?.textContent).toBe("星の庭"));
   expect(urls.some((u) => u.includes("/api/v1/series"))).toBe(false);
+  expect(urls.find((u) => u.includes("/api/v1/books?"))).toContain("limit=24");
   expect(root.textContent).toContain("1 件");
 });
 
