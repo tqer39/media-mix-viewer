@@ -81,16 +81,27 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
   );
 }
 
+// A replacement client resets only that connection's transfer and scan state.
+const panelKeys = new WeakMap<object, number>();
+let nextPanelKey = 0;
+function ConnectionPanel({ server }: { server: ServerConfig }) {
+  const client = clientFor(server);
+  let key = panelKeys.get(client);
+  if (key === undefined) {
+    key = ++nextPanelKey;
+    panelKeys.set(client, key);
+  }
+  return <ScanPanel serverId={server.id} key={key} client={client} />;
+}
+
 export function Settings() {
   const [{ servers, status }, setState] = useState(serverState);
-  const [revision, setRevision] = useState(0);
   const update = (list: ServerConfig[]) => {
     setState(saveServers(list, servers));
   };
   useLayoutEffect(() => {
     const refresh = () => {
       setState(serverState());
-      setRevision((n) => n + 1);
     };
     addEventListener(serversChanged, refresh);
     return () => removeEventListener(serversChanged, refresh);
@@ -159,8 +170,8 @@ export function Settings() {
             onSave={(next) => update(servers.map((x) => (x.id === s.id ? next : x)))}
           />
           <details class="scan-box">
-            <summary>ライブラリの走査</summary>
-            <ScanPanel key={revision} client={clientFor(s)} />
+            <summary>ライブラリの走査・取り込み</summary>
+            <ConnectionPanel server={s} />
           </details>
           {servers.length > 1 && (
             <button

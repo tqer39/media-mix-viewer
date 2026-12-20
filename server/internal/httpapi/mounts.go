@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
+	"github.com/tqer39/media-mix-viewer/server/internal/library"
 )
 
 func (s *Server) admin(r *http.Request) bool {
@@ -25,6 +27,7 @@ func (s *Server) canScan(r *http.Request) bool {
 }
 
 type mountStatus struct {
+	Writable  bool    `json:"writable"`
 	Enabled   bool    `json:"enabled"`
 	ID        string  `json:"id"`
 	Name      string  `json:"name"`
@@ -51,7 +54,7 @@ func (s *Server) mounts(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-		status := mountStatus{Enabled: enabled, ID: m.ID, Name: m.Name}
+		status := mountStatus{Writable: m.CanImport(), Enabled: enabled, ID: m.ID, Name: m.Name}
 		if enabled {
 			count++
 			index := len(out)
@@ -112,7 +115,44 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "enabled is required")
 		return
 	}
-	if err := s.Store.Register(r.Context(), r.PathValue("mountId"), *in.Enabled); err != nil {
+	id := r.PathValue("mountId")
+	m, ok := s.Store.Mount(id)
+	if !ok {
+		writeError(w, 404, "not found")
+		return
+	}
+	enabled := *in.Enabled
+	busy, err := fsid.Bounded(r.Context(), "register:"+m.Path, 10*time.Second, nil, func(ctx context.Context, _ func(struct{})) (bool, error) {
+		a := s.uploads.mount(id)
+		if !a.mu.TryLock() {
+			return true, nil
+		}
+		defer a.mu.Unlock()
+		if s.uploads.closing.Load() {
+			return false, context.Canceled
+		}
+		if err := s.Store.Register(ctx, id, enabled); err != nil {
+			return false, err
+		}
+		if !enabled {
+			clear(a.completed)
+			if a.active != nil {
+				if err := a.discard(); err != nil {
+					return false, library.ErrUnavailable
+				}
+			}
+		}
+		return false, nil
+	})
+	if busy {
+		writeError(w, 409, "mount busy")
+		return
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		writeError(w, 503, "mount unavailable")
+		return
+	}
+	if err != nil {
 		s.fail(w, err)
 		return
 	}

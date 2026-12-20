@@ -14,6 +14,14 @@ export type BookSettings = S["BookSettings"];
 export type Progress = S["Progress"];
 export type ProgressInput = S["ProgressInput"];
 export type ContinueItem = S["ContinueItem"];
+export type UploadManifest = S["UploadManifest"];
+export type UploadResult = S["UploadResult"];
+export interface UploadApi {
+  begin(mountId: string, input: UploadManifest): Promise<UploadResult>;
+  append(mountId: string, uploadId: string, offset: number, chunk: Blob): Promise<UploadResult>;
+  /** Returns the book ID if publication already finished. */
+  cancel(mountId: string, uploadId: string): Promise<string | undefined>;
+}
 export type Mount = S["Mount"];
 export type ScanStatus = S["ScanStatus"];
 export type Segment = S["Segment"];
@@ -46,6 +54,7 @@ export interface ApiClient {
   updateSegment(bookId: string, segmentId: string, input: SegmentInput): Promise<Segment>;
   deleteSegment(bookId: string, segmentId: string): Promise<void>;
   getScanStatus(): Promise<ScanStatus>;
+  uploads?: UploadApi;
   listMounts(): Promise<Mount[]>;
   registerMount(id: string, enabled: boolean): Promise<void>;
   startScan(id?: string, confirmReplacement?: boolean): Promise<void>;

@@ -19,6 +19,10 @@ import (
 const RootLibrary = "library"
 
 const schema = `
+CREATE TABLE IF NOT EXISTS pending_publications (
+ root TEXT PRIMARY KEY, directory_id TEXT NOT NULL, file_id TEXT NOT NULL,
+ part TEXT NOT NULL, target TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mount_identity (id TEXT PRIMARY KEY, identity TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mounts (
   id TEXT PRIMARY KEY,
@@ -80,7 +84,7 @@ func Open(path string) (*sql.DB, error) {
 		}
 	}
 	dsn := "file:" + filepath.ToSlash(path) +
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)" +
+		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)" +
 		// Keep SQLite's temporary tables in memory so nothing is written to the OS
 		// temp folder; all server data stays under the configured folders.
 		"&_pragma=temp_store(MEMORY)"

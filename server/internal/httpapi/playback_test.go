@@ -10,10 +10,11 @@ import (
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
+	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 )
 
 func TestPlaybackRange(t *testing.T) {
-	root := t.TempDir()
+	root, books := t.TempDir(), t.TempDir()
 	silence := []byte("RIFF\xa4\x3e\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x80\x3e\x00\x00" + strings.Repeat("\x80", 16000))
 	if err := os.WriteFile(filepath.Join(root, "sample.wav"), silence, 0600); err != nil {
 		t.Fatal(err)
@@ -24,7 +25,7 @@ func TestPlaybackRange(t *testing.T) {
 	admin := strings.Repeat("a", 24)
 	h := newHarness(t, func(s *config.Settings) {
 		s.AdminToken = admin
-		s.Mounts = []config.Mount{{ID: "test", Kind: "audio", Name: "Test", Path: root}}
+		s.Mounts = []config.Mount{{ID: "test", Kind: "audio", Name: "Test", Path: root}, {ID: "extra", Kind: "manga", Writable: true, Name: "Books", Path: books}}
 	})
 	h.auth = admin
 	mount := "/api/v1/admin/mounts/test"
@@ -37,7 +38,7 @@ func TestPlaybackRange(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if h.server.mountSpace(t.Context(), "test", root) == nil {
+	if h.srv.mountSpace(t.Context(), "test", root) == nil {
 		t.Fatal("missing media capacity")
 	}
 	h.auth = token
@@ -73,10 +74,28 @@ func TestPlaybackRange(t *testing.T) {
 		t.Fatal(got)
 	}
 	url := decodeJSON[map[string]string](t, h.do("POST", base+"/"+track+"/ticket", nil))["url"]
-	now := h.server.Now()
+	// Register and import manga while a playback ticket is outstanding.
+	h.auth = admin
+	if r := h.do("PUT", recoveryMount, map[string]bool{"enabled": true}); r.Code != 204 {
+		t.Fatal(r.Code)
+	}
+	f := recoveryFixture{h, books}
+	src := filepath.Join(t.TempDir(), "demo.zip")
+	testcbz.WriteEntries(t, src, []testcbz.Entry{{Name: "1.png", Data: testcbz.Image(t, "1.png", 20, 30)}})
+	data, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := f.begin("demo.zip", data, 200)
+	done := f.put(u.ID, data, 200)
+	h.auth = token
+	if h.do("GET", "/api/v1/books/"+done.BookID, nil).Code != 200 || len(decodeJSON[[]library.Work](t, h.do("GET", mediaPath, nil))) != 1 {
+		t.Fatal("mixed catalogue")
+	}
+	now := h.srv.Now()
 	for i, u := range []string{url, url + "x", strings.Replace(url, track, "other", 1), url} {
 		if i == 3 {
-			h.server.Now = func() time.Time { return now.Add(10 * time.Minute) }
+			h.srv.Now = func() time.Time { return now.Add(10 * time.Minute) }
 		}
 		r := httptest.NewRequest("GET", u, nil)
 		r.Header.Set("Range", "bytes=8-11")
@@ -93,7 +112,7 @@ func TestPlaybackRange(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "sample.wav")); err != nil {
 		t.Fatal(err)
 	}
-	if h.server.mountSpace(t.Context(), "test", root) != nil {
+	if h.srv.mountSpace(t.Context(), "test", root) != nil {
 		t.Fatal("unverified capacity")
 	}
 }

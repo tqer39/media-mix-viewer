@@ -383,6 +383,44 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/mounts/{mountId}/uploads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Admin only. Start or resume the same file on a registered writable mount. */
+    post: operations["beginUpload"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/mounts/{mountId}/uploads/{uploadId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mountId: string;
+        uploadId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** Admin only. Append exactly 4 MiB or the final remainder and publish on completion. */
+    put: operations["uploadChunk"];
+    post?: never;
+    /** Admin only. Discard an unfinished upload. */
+    delete: operations["cancelUpload"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/mounts": {
     parameters: {
       query?: never;
@@ -550,7 +588,19 @@ export interface components {
       /** @description Why the last scan stopped, when it failed as a whole */
       error: string | null;
     };
+    UploadManifest: {
+      name: string;
+      size: number;
+      /** @description Lowercase SHA-256 per consecutive 4 MiB chunk, including the last remainder */
+      hashes: string[];
+    };
+    UploadResult: {
+      id: string;
+      offset: number;
+      bookId?: string;
+    };
     Mount: {
+      writable?: boolean;
       enabled: boolean;
       id: string;
       name: string;
@@ -1438,6 +1488,121 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
     };
   };
+  beginUpload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UploadManifest"];
+      };
+    };
+    responses: {
+      /** @description Next byte offset, or the completed book for an identical manifest within 24 hours */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UploadResult"];
+        };
+      };
+      /** @description Invalid manifest (400), forbidden (403), conflict (409), unavailable (503) or storage unavailable (507) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  uploadChunk: {
+    parameters: {
+      query: {
+        offset: number;
+      };
+      header?: never;
+      path: {
+        mountId: string;
+        uploadId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": string;
+      };
+    };
+    responses: {
+      /** @description Next offset and, once indexed, book ID */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UploadResult"];
+        };
+      };
+      /** @description No previously indexed book could be confirmed. Verify the mount and reconcile its catalogue before resuming. */
+      412: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bad chunk (400), forbidden (403), expired (404), conflict (409), invalid archive (422), unavailable (503) or storage unavailable (507) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  cancelUpload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mountId: string;
+        uploadId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unfinished transfer discarded */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Already published. The book remains registered even if staging cleanup is pending. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UploadResult"] & {
+            bookId: string;
+          };
+        };
+      };
+      /** @description Forbidden (403), expired or unknown (404), busy or cleanup pending (503). Retry cancellation after the file is released. */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listMounts: {
     parameters: {
       query?: never;
@@ -1512,7 +1677,14 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Mount cannot be validated */
+      /** @description Mount busy */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Mount cannot be validated or staging cleanup is pending. Unregistration disables access even if cleanup fails. */
       503: {
         headers: {
           [name: string]: unknown;

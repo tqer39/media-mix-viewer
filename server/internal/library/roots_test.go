@@ -243,3 +243,187 @@ func TestReplacedVolumeAndFailedConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWritableRegistrationBaseline(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	s.Extra = []config.Mount{{ID: "extra", Path: root, Name: "Books", Writable: true}}
+	if err := s.ConfigureMounts(); err != nil {
+		t.Fatal(err)
+	}
+	register := func() {
+		t.Helper()
+		if err := s.Register(ctx, "extra", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	register()
+	if _, err := s.DB.Exec("UPDATE mount_identity SET identity='old' WHERE id='extra'"); err != nil {
+		t.Fatal(err)
+	}
+	register()
+	var current string
+	if err := s.DB.QueryRow("SELECT identity FROM mount_identity WHERE id='extra'").Scan(&current); err != nil || current == "old" {
+		t.Fatal("empty mount not refreshed", err)
+	}
+	testcbz.Write(t, filepath.Join(root, "a.cbz"), testcbz.Mixed()[:1])
+	if _, err := s.ScanRoots(ctx, "extra", quiet, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("DELETE FROM mount_identity WHERE id='extra'"); err != nil {
+		t.Fatal(err)
+	}
+	register()
+	var n int
+	if err := s.DB.QueryRow("SELECT count(*) FROM mount_identity WHERE id='extra'").Scan(&n); err != nil || n != 0 {
+		t.Fatal("registration bypassed migration check", err)
+	}
+}
+
+func TestPublishChecksConfiguredRoot(t *testing.T) {
+	s, _ := setup(t)
+	old := t.TempDir()
+	s.Extra = []config.Mount{{ID: "extra", Name: "Books", Path: t.TempDir(), Writable: true}}
+	dir, err := os.OpenRoot(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }()
+	testcbz.WriteEntries(t, filepath.Join(old, "book.part"), []testcbz.Entry{{Name: "p.png", Data: testcbz.Image(t, "p.png", 5, 5)}})
+	file, err := dir.Open("book.part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	st, err := file.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Publish(context.Background(), dir, "extra", "book.part", "book.cbz", file, st.Size()); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err = dir.Stat("book.cbz"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("published on old root")
+	}
+}
+
+func TestInterruptedPublicationBeforeScan(t *testing.T) {
+	for _, mode := range []string{"linked", "beforeLink", "replacement", "replacementAfterCleanup", "readonly", "committed"} {
+		t.Run(mode, func(t *testing.T) {
+			s, _ := setup(t)
+			root := t.TempDir()
+			s.Extra = []config.Mount{{ID: "extra", Name: "Books", Path: root, Writable: true}}
+			if err := s.ConfigureMounts(); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Register(t.Context(), "extra", true); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := os.OpenRoot(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = dir.Close() }()
+			const part = ".mmv-test.part"
+			const target = "upload.cbz"
+			testcbz.WriteEntries(t, filepath.Join(root, part), []testcbz.Entry{{Name: "1.png", Data: testcbz.Image(t, "1.png", 2, 3)}})
+			file, err := dir.Open(part)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = s.recordPublication(t.Context(), dir, "extra", part, target, file); err != nil {
+				t.Fatal(err)
+			}
+			if err = file.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "replacement" || mode == "replacementAfterCleanup" {
+				testcbz.Write(t, filepath.Join(root, target), testcbz.Mixed()[:1])
+				if mode == "replacementAfterCleanup" {
+					if err := dir.Remove(part); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else if mode != "beforeLink" {
+				if err = dir.Link(part, target); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "readonly" {
+				s.Extra[0].Writable = false
+			}
+			if mode == "committed" {
+				st, err := dir.Stat(target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = indexBook(t.Context(), s.DB, "extra", target, st.Size(), st.ModTime().UnixNano(), []pageRow{{"1.png", 2, 3}}, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Drop all in-memory state before the startup scan.
+			if err := s.DB.Close(); err != nil {
+				t.Fatal(err)
+			}
+			db, err := Open(filepath.Join(filepath.Dir(s.Root), "state", "test.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			s = &Store{Root: s.Root, DB: db, Extra: s.Extra}
+			if err = s.ConfigureMounts(); err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.ScanRoots(t.Context(), "extra", quiet, nil, false)
+			if mode == "readonly" {
+				if !errors.Is(err, ErrUnavailable) {
+					t.Fatal("read-only mount allowed orphan", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var books, pending int
+			if err = s.DB.QueryRow("SELECT (SELECT count(*) FROM books WHERE root='extra'),(SELECT count(*) FROM pending_publications)").Scan(&books, &pending); err != nil {
+				t.Fatal(err)
+			}
+			if pending != 0 {
+				t.Fatal("pending record retained")
+			}
+			want := mode == "replacement" || mode == "replacementAfterCleanup" || mode == "committed"
+			if _, err = dir.Stat(target); (err == nil) != want || (books == 1) != want {
+				t.Fatal("wrong recovery", books, err)
+			}
+			if _, err = dir.Stat(part); !os.IsNotExist(err) {
+				t.Fatal("part remains", err)
+			}
+		})
+	}
+}
+
+func TestSyncFailureKeepsRecoveryIntent(t *testing.T) {
+	s, _ := setup(t)
+	var syncMode int
+	if err := s.DB.QueryRow("PRAGMA synchronous").Scan(&syncMode); err != nil || syncMode != 2 {
+		t.Fatal(syncMode, err)
+	}
+	if _, err := s.DB.Exec("INSERT INTO pending_publications VALUES ('extra','dir','file','.mmv-test.part','a.cbz')"); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearPublication(t.Context(), dir, "extra", ".mmv-test.part"); err == nil {
+		t.Fatal("acknowledged unsynced cleanup")
+	}
+	var pending int
+	if err := s.DB.QueryRow("SELECT count(*) FROM pending_publications").Scan(&pending); err != nil || pending != 1 {
+		t.Fatal(pending, err)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
@@ -53,6 +54,9 @@ func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, pr
 			if m.Kind == "audio" || m.Kind == "video" {
 				return s.scanPlayback(scanCtx, m, pulse, base, rebaseline && only == m.ID)
 			}
+			if err := s.RecoverPublication(scanCtx, m); err != nil {
+				return base, err
+			}
 			return scanRoot(scanCtx, s.DB, m.ID, m.Path, log.With("mount", m.ID), pulse, base, rebaseline && only == m.ID)
 		})
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
@@ -99,6 +103,21 @@ func (s *Store) Register(ctx context.Context, id string, enabled bool) error {
 	if enabled {
 		if err := config.ValidateMounts(ctx, s.Mounts())[id]; err != nil {
 			return fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		if m, _ := s.Mount(id); m.CanImport() {
+			dir, err := os.OpenRoot(m.Path)
+			if err != nil {
+				return ErrUnavailable
+			}
+			defer func() { _ = dir.Close() }()
+			identity, err := fsid.RootID(dir)
+			if err != nil {
+				return ErrUnavailable
+			}
+			if _, err = s.DB.ExecContext(ctx, `INSERT INTO mount_identity(id,identity) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM books WHERE root=?)
+ ON CONFLICT(id) DO UPDATE SET identity=excluded.identity`, id, identity, id); err != nil {
+				return err
+			}
 		}
 	}
 	_, err := s.DB.ExecContext(ctx, `UPDATE mounts SET enabled=? WHERE id=? AND configured`, enabled, id)

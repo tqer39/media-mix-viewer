@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clientFor, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Settings } from "./Settings";
 
-vi.mock("./ScanPanel", () => ({ ScanPanel: () => null }));
+vi.mock("./ScanPanel", () => ({ ScanPanel: () => <span class="panel-test" /> }));
 const root = document.createElement("div");
 const key = "mmv.servers";
 const other = { ...DEFAULT_SERVER, id: "extra", name: "Example", token: crypto.randomUUID() };
@@ -217,4 +217,17 @@ it("rejects a stale form even before its storage event arrives", async () => {
   await tick();
   expect(loadServers()).toEqual([DEFAULT_SERVER]);
   expect(root.querySelector('[role="alert"]')).toBeTruthy();
+});
+
+it("preserves other upload panels when a connection changes or is removed", async () => {
+  render(<Settings />, root);
+  const [first, second] = root.querySelectorAll(".panel-test");
+  expect(first).toBeDefined();
+  saveServers([DEFAULT_SERVER, { ...other, token: "changed" }]);
+  await tick();
+  expect(root.querySelectorAll(".panel-test")[0]).toBe(first);
+  expect(root.querySelectorAll(".panel-test")[1]).not.toBe(second);
+  saveServers([DEFAULT_SERVER]);
+  await tick();
+  expect(root.querySelector(".panel-test")).toBe(first);
 });

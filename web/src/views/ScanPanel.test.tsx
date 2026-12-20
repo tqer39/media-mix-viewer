@@ -1,7 +1,8 @@
 import { render } from "preact";
 import { describe, expect, it, vi } from "vitest";
-import type { ApiClient, ScanStatus } from "../api/types";
+import { type ApiClient, ApiError, type ScanStatus } from "../api/types";
 import { formatDuration, ScanPanel } from "./ScanPanel";
+import { uploadProblem } from "./Upload";
 
 const base: ScanStatus = {
   running: true,
@@ -27,7 +28,7 @@ describe("ScanPanel", () => {
     const getScanStatus = vi.fn(async () => states.shift() ?? { ...base, running: false });
     const client = { getScanStatus, startScan: vi.fn() } as unknown as ApiClient;
     const el = document.createElement("div");
-    render(<ScanPanel client={client} pollMs={1} />, el);
+    render(<ScanPanel serverId="self" client={client} pollMs={1} />, el);
     await vi.waitFor(() => expect(el.textContent).toContain("走査済み"), { timeout: 2000 });
     // Once the scan has ended it stops asking.
     await new Promise((r) => setTimeout(r, 50));
@@ -48,7 +49,7 @@ it("shows free space and registration only to administrators", async () => {
   const el = document.createElement("div");
   let enabled = false;
   const listMounts = vi.fn(async () => [
-    { id: "extra", name: "別冊", enabled, freeBytes: 2 ** 31 },
+    { id: "extra", name: "別冊", writable: true, enabled, freeBytes: 2 ** 31 },
     { id: "backup", name: "予備", enabled: false, freeBytes: null },
   ]);
   const registerMount = vi.fn(async (_id: string, next: boolean) => {
@@ -58,22 +59,31 @@ it("shows free space and registration only to administrators", async () => {
   const client = (admin: boolean) =>
     ({
       getScanStatus: async () => ({ ...base, running: false, admin, canScan: admin }),
+      uploads: {},
       listMounts,
       registerMount,
       startScan,
     }) as unknown as ApiClient;
-  render(<ScanPanel client={client(false)} />, el);
+  render(<ScanPanel serverId="self" client={client(false)} />, el);
   await vi.waitFor(() => expect(el.textContent).toContain("走査済み"));
   expect(listMounts).not.toHaveBeenCalled();
   expect(el.querySelector("button")).toBeNull();
-  render(<ScanPanel client={client(true)} />, el);
+  render(<ScanPanel serverId="self" client={client(true)} />, el);
   await vi.waitFor(() => expect(el.textContent).toContain("空き 2 GiB"));
   expect(el.textContent).toContain("空き容量を取得できません");
   const button = (text: string) =>
     Array.from(el.querySelectorAll("button")).find((b) => b.textContent === text);
   expect(button("登録")?.getAttribute("aria-label")).toContain("別冊（extra）");
+  expect(el.querySelector(".upload")).toBeNull();
   button("登録")?.click();
   await vi.waitFor(() => expect(button("登録を解除")).toBeDefined());
+  expect(el.querySelector(".upload select")?.textContent).toContain("別冊");
+  expect(el.querySelector(".upload select")?.textContent).not.toContain("予備");
+  const input = el.querySelector(".upload input");
+  const calls = listMounts.mock.calls.length;
+  button("空き容量を更新")?.click();
+  await vi.waitFor(() => expect(listMounts.mock.calls.length).toBeGreaterThan(calls));
+  expect(el.querySelector(".upload input")).toBe(input);
   expect(registerMount).toHaveBeenCalledWith("extra", true);
   expect(button("この置き場を走査")?.getAttribute("aria-label")).toContain("別冊（extra）");
   button("この置き場を走査")?.click();
@@ -88,4 +98,14 @@ it("shows free space and registration only to administrators", async () => {
     confirm.mockRestore();
   }
   render(null, el);
+});
+
+it("asks for catalogue verification before resuming on a changed mount", () => {
+  expect(uploadProblem(new ApiError(412, "catalogue"))).toContain("置き場の接続と内容を確認");
+});
+
+it("asks for updated admin credentials when upload authorization expires", () => {
+  expect(uploadProblem(new ApiError(401, "unauthorized"))).toContain(
+    "設定で管理者トークンを保存し直してください",
+  );
 });

@@ -548,6 +548,71 @@ paths:
                   $ref: "#/components/schemas/ContinueItem"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/admin/mounts/{mountId}/uploads:
+    post:
+      operationId: beginUpload
+      summary: Admin only. Start or resume the same file on a registered writable mount.
+      parameters:
+        - {in: path, name: mountId, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadManifest"
+      responses:
+        "200":
+          description: Next byte offset, or the completed book for an identical manifest within 24 hours
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadResult"
+        default:
+          description: Invalid manifest (400), forbidden (403), conflict (409), unavailable (503) or storage unavailable (507)
+  /api/v1/admin/mounts/{mountId}/uploads/{uploadId}:
+    parameters:
+      - {in: path, name: mountId, required: true, schema: {type: string}}
+      - {in: path, name: uploadId, required: true, schema: {type: string}}
+    put:
+      operationId: uploadChunk
+      summary: Admin only. Append exactly 4 MiB or the final remainder and publish on completion.
+      parameters:
+        - {in: query, name: offset, required: true, schema: {type: integer, minimum: 0}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: Next offset and, once indexed, book ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadResult"
+        "412":
+          description: No previously indexed book could be confirmed. Verify the mount and reconcile its catalogue before resuming.
+        default:
+          description: Bad chunk (400), forbidden (403), expired (404), conflict (409), invalid archive (422), unavailable (503) or storage unavailable (507)
+    delete:
+      operationId: cancelUpload
+      summary: Admin only. Discard an unfinished upload.
+      responses:
+        "204":
+          description: Unfinished transfer discarded
+        "409":
+          description: Already published. The book remains registered even if staging cleanup is pending.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/UploadResult"
+                  - type: object
+                    required: [bookId]
+                    properties:
+                      bookId: {type: string}
+        default:
+          description: Forbidden (403), expired or unknown (404), busy or cleanup pending (503). Retry cancellation after the file is released.
   /api/v1/admin/mounts:
     get:
       operationId: listMounts
@@ -597,8 +662,10 @@ paths:
           description: Administrator token required
         "404":
           description: Unknown or fixed mount
+        "409":
+          description: Mount busy
         "503":
-          description: Mount cannot be validated
+          description: Mount cannot be validated or staging cleanup is pending. Unregistration disables access even if cleanup fails.
   /api/v1/admin/mounts/{mountId}/scan:
     post:
       operationId: scanMount
@@ -896,11 +963,30 @@ components:
         error:
           type: [string, "null"]
           description: Why the last scan stopped, when it failed as a whole
+    UploadManifest:
+      type: object
+      required: [name, size, hashes]
+      properties:
+        name: {type: string}
+        size: {type: integer, minimum: 1, maximum: 234881024}
+        hashes:
+          type: array
+          description: Lowercase SHA-256 per consecutive 4 MiB chunk, including the last remainder
+          items: {type: string}
+    UploadResult:
+      type: object
+      required: [id, offset]
+      properties:
+        id: {type: string}
+        offset: {type: integer}
+        bookId: {type: string}
     Mount:
       type: object
       additionalProperties: false
       required: [id, name, enabled, freeBytes]
       properties:
+        writable:
+          type: boolean
         enabled:
           type: boolean
         id:

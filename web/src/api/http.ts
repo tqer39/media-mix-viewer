@@ -15,6 +15,7 @@ import {
   type SegmentInput,
   type SeriesDetail,
   type SeriesSummary,
+  type UploadApi,
 } from "./types";
 
 type Path = keyof paths;
@@ -36,6 +37,7 @@ export class HttpClient implements ApiClient {
     params: Record<string, string | number>,
     init: RequestInit = {},
     query = "",
+    acceptedStatus?: number,
   ): Promise<Response> {
     const url = path.replace(/\{(\w+)\}/g, (_, k: string) =>
       encodeURIComponent(String(params[k] ?? "")),
@@ -43,14 +45,23 @@ export class HttpClient implements ApiClient {
     const lifetime = this.lifetime.signal;
     lifetime.throwIfAborted();
     const signal = init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime;
+    let destination = this.baseUrl.replace(/\/$/, "") + url + query;
+    if (path.startsWith("/api/v1/admin/")) {
+      const endpoint = new URL(destination, document.baseURI);
+      const loopback =
+        ["localhost", "[::1]"].includes(endpoint.hostname) ||
+        /^127(?:\.\d{1,3}){3}$/.test(endpoint.hostname);
+      if (endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && loopback)) {
+        throw new ApiError(426, "管理用の接続先には HTTPS を指定してください。");
+      }
+      destination = endpoint.href;
+      init = { ...init, redirect: "error" };
+    }
     const headers = new Headers(init.headers);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
-    const res = await fetch(this.baseUrl.replace(/\/$/, "") + url + query, {
-      ...init,
-      headers,
-      signal,
-    });
-    if (!res.ok) throw new ApiError(res.status, `${init.method ?? "GET"} ${url}: ${res.status}`);
+    const res = await fetch(destination, { ...init, headers, signal });
+    if (!res.ok && res.status !== acceptedStatus)
+      throw new ApiError(res.status, `${init.method ?? "GET"} ${url}: ${res.status}`);
     return res;
   }
 
@@ -70,6 +81,50 @@ export class HttpClient implements ApiClient {
       },
     );
   }
+
+  uploads: UploadApi = {
+    begin: async (mountId, input) =>
+      (
+        await this.request(
+          "/api/v1/admin/mounts/{mountId}/uploads",
+          { mountId },
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(input),
+          },
+        )
+      ).json(),
+    append: async (mountId, uploadId, offset, chunk) =>
+      (
+        await this.request(
+          "/api/v1/admin/mounts/{mountId}/uploads/{uploadId}",
+          { mountId, uploadId },
+          { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: chunk },
+          `?offset=${offset}`,
+        )
+      ).json(),
+    cancel: async (mountId, uploadId) => {
+      const response = await this.request(
+        "/api/v1/admin/mounts/{mountId}/uploads/{uploadId}",
+        { mountId, uploadId },
+        { method: "DELETE" },
+        "",
+        409,
+      );
+      if (response.status === 204) return undefined;
+      const result = await response.json();
+      if (
+        response.status !== 409 ||
+        result?.id !== uploadId ||
+        typeof result.bookId !== "string" ||
+        !result.bookId
+      ) {
+        throw new ApiError(response.status, "Unexpected cancellation response");
+      }
+      return result.bookId;
+    },
+  };
 
   async listPlayback(signal?: AbortSignal): Promise<PlaybackWork[]> {
     return (await this.request("/api/v1/playback", {}, { signal })).json();
