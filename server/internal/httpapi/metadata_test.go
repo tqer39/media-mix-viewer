@@ -154,6 +154,24 @@ func TestGroupWithSearchSortAndPaging(t *testing.T) {
 		return strings.Join(out, ","), rec.Header().Get("X-Total-Count")
 	}
 	base := "/api/v1/groups/" + ids["Common"] + "/books"
+	a, b := url.QueryEscape("作者A"), url.QueryEscape("作者B")
+	for path, want := range map[string]string{
+		"/api/v1/books?tag=" + ids["Common"] + "&author=" + a + "&series=" + url.QueryEscape("棚"): "本1,本3",
+		base + "?author=" + a + "&author=" + b:                                                    "",
+		"/api/v1/books?author=" + a + "&author=" + b:                                              "",
+	} {
+		if got, _ := titles(path); got != want {
+			t.Errorf("%s: got %q, want %q", path, got, want)
+		}
+	}
+	for offset, want := range []string{"作者A", "作者B"} {
+		rec := h.do("GET", fmt.Sprintf("/api/v1/facets?field=author&q=%s&offset=%d&limit=1", url.QueryEscape("作者"), offset), nil)
+		page := decodeJSON[[]library.Person](t, rec)
+		if len(page) != 1 || page[0].Name != want {
+			t.Fatalf("author page: %+v", page)
+		}
+	}
+
 	if got, n := titles(base + "?sort=title&order=desc&limit=2"); got != "本3,本2" || n != "3" {
 		t.Fatalf("sorted page: %s %s", got, n)
 	}

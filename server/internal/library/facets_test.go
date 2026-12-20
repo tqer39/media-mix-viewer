@@ -93,14 +93,47 @@ func TestFacetMigrationAndRecollection(t *testing.T) {
 	}
 }
 
+func TestPublisherIndexUpgrade(t *testing.T) {
+	s, root := metaSetup(t)
+	comicInfoCBZ(t, filepath.Join(root, "Demo", "1.cbz"), "<ComicInfo><Publisher>Demo Press</Publisher></ComicInfo>")
+	scan(t, s)
+	refresh(t, s)
+	// Reproduce a database predating the index, without rereading the archive.
+	if _, err := s.DB.Exec(`DROP TRIGGER publisher_insert; DROP TRIGGER publisher_update;
+ DROP TABLE book_publishers; DROP INDEX tag_moves_by_field;`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := migrateTagFields(s.DB); err != nil {
+			t.Fatal(err)
+		}
+		page, err := s.FacetPage(t.Context(), "publisher", "Press", Window{Limit: 1})
+		if err != nil || len(page) != 1 || page[0].Books != 1 || page[0].Name != "Demo Press" {
+			t.Fatal(page, err)
+		}
+	}
+}
+
 func TestVisibleFacets(t *testing.T) {
 	ctx := context.Background()
 	s, root := metaSetup(t)
-	comicInfoCBZ(t, filepath.Join(root, "Demo", "1.cbz"), "<ComicInfo><Genre>Fantasy, History</Genre><Characters>Iris</Characters></ComicInfo>")
+	comicInfoCBZ(t, filepath.Join(root, "Demo", "[Writer] First (Source).cbz"), "<ComicInfo><Publisher>Demo Press</Publisher><Imprint>Line,Second</Imprint><Genre>Fantasy, History</Genre><Characters>Iris</Characters></ComicInfo>")
 	comicInfoCBZ(t, filepath.Join(root, "Demo", "2.cbz"), "<ComicInfo><Genre>Fantasy</Genre><Characters>Leo</Characters></ComicInfo>")
 	scan(t, s)
 	refresh(t, s)
-	for _, f := range []Filter{{Genre: "Fantasy", Character: "Iris"}, {Q: "ist", Target: "genre"}, {Q: "Iri", Target: "character"}, {Q: "Iris"}} {
+	id := bookByPath(t, s, "Demo/[Writer] First (Source).cbz").ID
+	if _, err := s.DB.Exec("INSERT INTO work_fanza(work_id,number) VALUES (?,?)", id, "d_000012"); err != nil {
+		t.Fatal(err)
+	}
+	for field, name := range map[string]string{"original": "Source", "label": "Line", "series": "Demo", "publisher": "Demo Press", "fanza": "d_000012"} {
+		list, err := s.Facets(ctx, field, name)
+		if err != nil || len(list) != 1 || list[0].Name != name {
+			t.Fatal(field, list, err)
+		}
+	}
+	for _, f := range []Filter{
+		{Exact: map[string][]string{"original": {"Source"}, "label": {"Line", "Second"}, "genre": {"Fantasy", "History"}, "publisher": {"Demo Press"}, "series": {"Demo"}, "fanza": {"d_000012"}}},
+		{Genre: "Fantasy", Character: "Iris"}, {Q: "ist", Target: "genre"}, {Q: "Iri", Target: "character"}, {Q: "Iris"}} {
 		books, err := s.searchBooksAll(ctx, f)
 		if err != nil || len(books) != 1 {
 			t.Fatal(f, books, err)
@@ -118,10 +151,28 @@ func TestVisibleFacets(t *testing.T) {
 	if err != nil || len(books) != 0 {
 		t.Fatal("expected exact filter", books, err)
 	}
+	for _, values := range [][]string{{"History", "Missing"}, {"Fantasy", "Missing"}} {
+		books, err = s.searchBooksAll(ctx, Filter{Exact: map[string][]string{"genre": values}})
+		if err != nil || len(books) != 0 {
+			t.Fatal(values, books, err)
+		}
+	}
+	if _, err = s.DB.Exec(`UPDATE work_meta SET comicinfo=json_set(comicinfo,'$.publishers',json('["New Press","Second Press"]')) WHERE work_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		names []string
+		want  int
+	}{{[]string{"Demo Press"}, 0}, {[]string{"New Press", "Second Press"}, 1}, {[]string{"New Press", "Unknown"}, 0}} {
+		books, err = s.searchBooksAll(ctx, Filter{Exact: map[string][]string{"publisher": tc.names}})
+		if err != nil || len(books) != tc.want {
+			t.Fatal(tc, books, err)
+		}
+	}
 	if _, err = s.DB.Exec("UPDATE mounts SET enabled=0"); err != nil {
 		t.Fatal(err)
 	}
-	for _, role := range []string{"genre", "character"} {
+	for _, role := range []string{"label", "original", "genre", "character", "series", "publisher", "fanza"} {
 		list, err = s.Facets(ctx, role, "")
 		if err != nil || len(list) != 0 {
 			t.Fatal(list, err)

@@ -55,7 +55,7 @@ func TestPublicationUpgrade(t *testing.T) {
 		count("SELECT sum(links) FROM private_tag_review WHERE reason='title_or_series'", 2)
 		count("SELECT sum(links) FROM private_tag_review WHERE reason='legacy_publisher_or_label'", 1)
 		count("SELECT sum(links) FROM private_tag_review WHERE reason='no_evidence'", 1)
-		got, err := s.searchBooksAll(t.Context(), Filter{Original: "Source", Label: "Line"})
+		got, err := s.searchBooksAll(t.Context(), Filter{Exact: map[string][]string{"original": {"Source"}, "label": {"Line"}}})
 		if err != nil || len(got) != 1 || !slices.Equal(got[0].Meta.Publishers, []string{"Press"}) {
 			t.Fatal(got, err)
 		}

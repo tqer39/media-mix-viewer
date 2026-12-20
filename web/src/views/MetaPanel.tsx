@@ -20,29 +20,27 @@ export function PublicationDetails({ meta }: { meta?: WorkMeta }) {
           </p>
         ) : null;
       })}
-      {meta?.publicationSeries && <p>シリーズ {meta.publicationSeries}</p>}
-      {!!meta?.publishers?.length && <p>出版社 {meta.publishers.join("、")}</p>}
-      {!!meta?.originals?.length && (
-        <p class="facet-values">
-          原作{" "}
-          {meta.originals.map((original) => (
-            <a key={original} href={homeHref({ original })}>
-              {original}
-            </a>
-          ))}
-        </p>
+      {(
+        [
+          ["series", "シリーズ", meta?.publicationSeries ? [meta.publicationSeries] : []],
+          ["publisher", "出版社", meta?.publishers],
+          ["label", "レーベル", meta?.labels],
+          ["original", "原作", meta?.originals],
+          ["fanza", "FANZA商品番号", meta?.fanzaNumbers],
+        ] as const
+      ).map(([field, label, names]) =>
+        names?.length ? (
+          <p key={field}>
+            {label}{" "}
+            {names.map((name, i) => (
+              <span key={name}>
+                {i > 0 ? "、" : ""}
+                <a href={homeHref({ [field]: name })}>{name}</a>
+              </span>
+            ))}
+          </p>
+        ) : null,
       )}
-      {!!meta?.labels?.length && (
-        <p class="facet-values">
-          レーベル{" "}
-          {meta.labels.map((label) => (
-            <a key={label} href={homeHref({ label })}>
-              {label}
-            </a>
-          ))}
-        </p>
-      )}
-      {!!meta?.fanzaNumbers?.length && <p>FANZA商品番号 {meta.fanzaNumbers.join("、")}</p>}
     </>
   );
 }

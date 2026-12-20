@@ -301,12 +301,16 @@ Genre と Characters は複数のジャンル・キャラクターとして作�
 ### 検索と並び替え
 
 ホームの検索欄で、対象（すべて・タイトル・作者・サークル・ジャンル・キャラクター）を選んで検索できます。作者・サークルを選ぶと名前の候補が件数つきで出ます。
-ジャンル・キャラクターは一覧で名前を検索でき、一覧や詳細の名前を押すと該当作品に絞り込めます。
-作者やサークルの名前を押すとその作品に絞り込みます。並び替えはタイトル・作者・サークル・フォルダーの昇順・降順です。
+漫画一覧では作者・サークル・シリーズ・出版社・レーベル・原作・ジャンル・キャラクター・FANZA商品番号の候補を検索し、各項目で最大30件選べます。
+候補名の一部を入力すると接続先で検索し、接続先ごとに24件ずつ表示します。
+同じ項目の複数の値も、異なる項目やタグ、検索語との組み合わせも AND 条件です。例えばジャンルを2つ選んでタグを指定すると、両方のジャンルとそのタグを持つ本だけが残ります。別の巻に分かれている場合は一致しません。
+候補をもう一度押すか条件の「×」で外せます。作品詳細の値からも絞り込めます。条件はURLに残り、同じ接続先と権限で開くと復元されます。
+API で複数指定するときは `genre=A&genre=B` のように項目名を繰り返します。
+並び替えはタイトル・作者・サークル・フォルダーの昇順・降順です。
 絞り込み中は本の単位で一覧し、最大 500 件まで表示します。
 
-API は `GET /api/v1/series` と `GET /api/v1/books`（`q` `target` `author` `circle` `genre` `character` `sort` `order`）、
-`GET /api/v1/facets?field=genre|character&q=...`、`GET /api/v1/people?role=author|circle`（件数つき。シリーズに手で付けた作者も本の件数に入る）、`GET /api/v1/works/{workId}/metadata`、
+API は `GET /api/v1/series` と `GET /api/v1/books`（`q` `target` `author` `circle` `series` `publisher` `label` `original` `genre` `character` `fanza` `sort` `order`）、
+`GET /api/v1/facets?field=author|circle|genre|character|series|publisher|label|original|fanza&q=...&offset=0&limit=25`、`GET /api/v1/people?role=author|circle`（件数つき。シリーズに手で付けた作者も本の件数に入る）、`GET /api/v1/works/{workId}/metadata`、
 `GET /api/v1/works/{workId}/groups`（音声・動画のタグも）、管理者だけの `PUT /api/v1/admin/works/{workId}/metadata`
 と `GET|POST|DELETE /api/v1/admin/metadata/comicinfo` です。
 音声・動画の作品にも漫画と同じタグを付けられます（`PUT /api/v1/groups/{groupId}/books` の `bookId` に作品 ID。コレクションは漫画だけ）。

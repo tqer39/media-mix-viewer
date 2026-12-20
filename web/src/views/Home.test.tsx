@@ -475,3 +475,43 @@ it("keeps manga pagination and history when page two takes 180 ms", async () => 
   expect(listHref()).toBe(second);
   expect(history.length).toBe(entries + 1);
 });
+
+it("pages server candidates and restores multiple pressed filters on back", async () => {
+  const request = fetch;
+  const queries: URLSearchParams[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (!url.includes("/facets?")) return request(url);
+    const q = new URLSearchParams(url.split("?")[1]);
+    queries.push(q);
+    return Response.json(
+      Array.from({ length: q.get("offset") === "0" ? 25 : 2 }, (_, i) => ({
+        name: `Demo ${Number(q.get("offset")) + i}`,
+        books: 1,
+        playback: 0,
+      })),
+    );
+  });
+  history.replaceState(null, "", "#/manga?browse=genre&browseQ=Demo&size=48");
+  render(<RoutedHome />, root);
+  const choices = () =>
+    root.querySelectorAll<HTMLButtonElement>(".facet-list button[aria-pressed]");
+  const pressed = () => [...choices()].filter((c) => c.getAttribute("aria-pressed") === "true");
+  await vi.waitFor(() => expect(choices()).toHaveLength(24));
+  expect(queries[0]?.get("q")).toBe("Demo");
+  expect(queries[0]?.get("limit")).toBe("25");
+  choices()[0]?.click();
+  await vi.waitFor(() => expect(pressed()).toHaveLength(1));
+  choices()[1]?.click();
+  await vi.waitFor(() => expect(pressed()).toHaveLength(2));
+  expect(root.querySelector(".facet-list [role=status]")?.textContent).toContain("2件選択中");
+  const both = location.hash;
+  root.querySelector<HTMLAnchorElement>(".facet-list a[rel=next]")?.click();
+  await vi.waitFor(() => expect(choices()).toHaveLength(2));
+  expect(queries.at(-1)?.get("offset")).toBe("24");
+  history.back();
+  await vi.waitFor(() => expect(pressed()).toHaveLength(2));
+  expect(location.hash).toBe(both);
+  history.back();
+  await vi.waitFor(() => expect(pressed()).toHaveLength(1));
+  expect(location.hash).not.toContain("genre.1");
+});

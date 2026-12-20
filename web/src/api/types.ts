@@ -43,12 +43,15 @@ export interface ListFilter {
   target?: string;
   /** A tag ID. */
   tag?: string;
-  author?: string;
-  circle?: string;
-  original?: string;
-  label?: string;
-  genre?: string;
-  character?: string;
+  author?: string | string[];
+  circle?: string | string[];
+  genre?: string | string[];
+  character?: string | string[];
+  series?: string | string[];
+  publisher?: string | string[];
+  original?: string | string[];
+  label?: string | string[];
+  fanza?: string | string[];
   sort?: "title" | "author" | "circle" | "path";
   order?: "asc" | "desc";
 }
@@ -56,7 +59,8 @@ export interface ListFilter {
 /** Query string for a ListFilter, with a leading "?" or empty. */
 export function filterQuery(filter: ListFilter = {}): string {
   const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(filter)) if (v) params.set(k, v);
+  for (const [k, v] of Object.entries(filter))
+    if (v) for (const value of [v].flat()) params.append(k, value);
   const q = params.toString();
   return q ? `?${q}` : "";
 }

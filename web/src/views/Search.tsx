@@ -22,19 +22,31 @@ const targets = [
 
 const sortLabels = { title: "タイトル", author: "作者", circle: "サークル", path: "フォルダー" };
 
-const FILTER_KEYS = [
-  "q",
-  "target",
-  "tag",
-  "author",
-  "circle",
-  "original",
-  "label",
-  "genre",
-  "character",
-  "sort",
-  "order",
-] as const;
+const labels = {
+  author: "作者",
+  circle: "サークル",
+  series: "シリーズ",
+  publisher: "出版社",
+  label: "レーベル",
+  original: "原作",
+  genre: "ジャンル",
+  character: "キャラクター",
+  fanza: "FANZA商品番号",
+} as const;
+type Facet = keyof typeof labels;
+const fields = Object.keys(labels) as Facet[];
+function selected(filter: ListFilter, field: Facet): string[] {
+  const v = filter[field];
+  return v ? [v].flat() : [];
+}
+function toggle(filter: ListFilter, field: Facet, name: string): ListFilter {
+  const values = selected(filter, field);
+  return {
+    ...filter,
+    [field]: values.includes(name) ? values.filter((v) => v !== name) : [...values, name],
+  };
+}
+const FILTER_KEYS = ["q", "target", "tag", ...fields, "sort", "order"] as const;
 
 /** The search and sort part of the home list parameters. */
 export function filterFromParams(params?: Record<string, string>): ListFilter {
@@ -44,12 +56,17 @@ export function filterFromParams(params?: Record<string, string>): ListFilter {
   // "tag" or a tag kind ID as well as the fixed targets.
   if (p.target && p.target !== "all" && /^[a-z]{1,32}$/.test(p.target)) f.target = p.target;
   if (p.tag) f.tag = p.tag;
-  if (p.author) f.author = p.author;
-  if (p.circle) f.circle = p.circle;
-  if (p.original) f.original = p.original;
-  if (p.label) f.label = p.label;
-  if (p.genre) f.genre = p.genre;
-  if (p.character) f.character = p.character;
+  for (const field of fields) {
+    const first = p[field];
+    if (!first) continue;
+    const values = [first];
+    for (let i = 1; i < 30; i++) {
+      const value = p[`${field}.${i}`];
+      if (!value) break;
+      values.push(value);
+    }
+    f[field] = values.length === 1 ? first : values;
+  }
   if (p.sort === "title" || p.sort === "author" || p.sort === "circle" || p.sort === "path")
     f.sort = p.sort;
   if (p.order === "desc") f.order = "desc";
@@ -62,14 +79,19 @@ export function withFilter(params: Record<string, string>, filter: ListFilter) {
   for (const [k, v] of Object.entries(params))
     if (
       !k.startsWith("page.") &&
+      !fields.some((field) => k.startsWith(`${field}.`)) &&
       k !== "browse" &&
       k !== "browseQ" &&
+      k !== "browsePage" &&
       !(FILTER_KEYS as readonly string[]).includes(k)
     )
       next[k] = v;
   for (const k of FILTER_KEYS) {
     const v = filter[k];
-    if (v && !(k === "target" && v === "all")) next[k] = v;
+    if (v && !(k === "target" && v === "all"))
+      [v].flat().forEach((value, i) => {
+        next[i ? `${k}.${i}` : k] = value;
+      });
   }
   return next;
 }
@@ -88,23 +110,21 @@ export function homeHref(filter: ListFilter) {
 
 /** True when the filter narrows the list, so results are listed per book. */
 export function narrows(filter: ListFilter | undefined): boolean {
-  return !!(
-    filter?.q ||
-    filter?.author ||
-    filter?.circle ||
-    filter?.tag ||
-    filter?.original ||
-    filter?.label ||
-    filter?.genre ||
-    filter?.character
+  return (
+    !!filter &&
+    (!!filter.q || !!filter.tag || fields.some((field) => selected(filter, field).length > 0))
   );
 }
 
-async function loadPeople(servers: ServerConfig[], role: "author" | "circle"): Promise<Person[]> {
+async function loadPeople(
+  servers: ServerConfig[],
+  role: "author" | "circle",
+  q: string,
+): Promise<Person[]> {
   const lists = await Promise.allSettled(
     servers
       .map((s) => clientFor(s))
-      .map((c) => (c instanceof HttpClient ? c.listPeople(role) : Promise.resolve([]))),
+      .map((c) => (c instanceof HttpClient ? c.listFacets(role, q, 0, 24) : Promise.resolve([]))),
   );
   const merged = new Map<string, number>();
   for (const r of lists) {
@@ -133,19 +153,16 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
   const [target, setTarget] = useState<NonNullable<ListFilter["target"]>>(current.target ?? "all");
   const role = target === "author" || target === "circle" ? target : null;
   const people = useAsync(
-    () => (role ? loadPeople(props.servers, role) : Promise.resolve([])),
-    [props.servers.map((s) => s.id).join(), role],
+    () => (role ? loadPeople(props.servers, role, q) : Promise.resolve([])),
+    [props.servers.map((s) => s.id).join(), role, q],
   );
   const sort = `${current.sort ?? "title"}:${current.order ?? "asc"}`;
-  const chips: [keyof ListFilter, string][] = [];
-  if (current.q) chips.push(["q", `「${current.q}」`]);
-  if (current.author) chips.push(["author", `作者 ${current.author}`]);
-  if (current.circle) chips.push(["circle", `サークル ${current.circle}`]);
-  if (current.original) chips.push(["original", `原作 ${current.original}`]);
-  if (current.label) chips.push(["label", `レーベル ${current.label}`]);
-  if (current.genre) chips.push(["genre", `ジャンル ${current.genre}`]);
-  if (current.character) chips.push(["character", `キャラクター ${current.character}`]);
-  if (current.tag) chips.push(["tag", "選んだタグ"]);
+  const chips: [string, ListFilter][] = [];
+  if (current.q) chips.push([`「${current.q}」`, { ...current, q: undefined, target: undefined }]);
+  for (const field of fields)
+    for (const value of selected(current, field))
+      chips.push([`${labels[field]} ${value}`, toggle(current, field, value)]);
+  if (current.tag) chips.push(["選んだタグ", { ...current, tag: undefined }]);
   return (
     <form
       class="filter-bar"
@@ -214,15 +231,13 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
       </div>
       {chips.length > 0 && (
         <p class="chips">
-          {chips.map(([key, label]) => (
+          {chips.map(([label, next]) => (
             <button
               type="button"
-              key={key}
+              key={label}
               class="chip"
               aria-label={`${label} の条件を外す`}
-              onClick={() =>
-                go({ ...current, [key]: undefined, ...(key === "q" && { target: undefined }) })
-              }
+              onClick={() => go(next)}
             >
               {label} ×
             </button>
@@ -234,18 +249,12 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
   );
 }
 
-const labels = {
-  original: "原作",
-  label: "レーベル",
-  genre: "ジャンル",
-  character: "キャラクター",
-} as const;
-type Facet = keyof typeof labels;
-
-function browseHref(params: Record<string, string> = {}, field?: Facet, term = "") {
+function browseHref(params: Record<string, string> = {}, field?: Facet, term = "", page = 1) {
   const next = { ...params };
   delete next.browse;
   delete next.browseQ;
+  delete next.browsePage;
+  if (page > 1) next.browsePage = String(page);
   if (field) next.browse = field;
   if (term) next.browseQ = term;
   return href({
@@ -257,7 +266,7 @@ function browseHref(params: Record<string, string> = {}, field?: Facet, term = "
 function FacetLinks({ params }: { params?: Record<string, string> }) {
   return (
     <>
-      {(["genre", "character", "label", "original"] as const).map((field) => (
+      {fields.map((field) => (
         <a
           key={field}
           class="button"
@@ -279,9 +288,8 @@ export function FacetBrowser({
   params?: Record<string, string>;
 }) {
   const field = params?.browse;
-  if (field !== "original" && field !== "label" && field !== "genre" && field !== "character")
-    return null;
-  return <FacetList key={field} field={field} servers={servers} params={params ?? {}} />;
+  if (!field || !Object.hasOwn(labels, field)) return null;
+  return <FacetList key={field} field={field as Facet} servers={servers} params={params ?? {}} />;
 }
 
 function FacetList({
@@ -293,56 +301,111 @@ function FacetList({
   servers: ServerConfig[];
   params: Record<string, string>;
 }) {
-  const state = useAsync(async () => {
-    const clients = servers.map(clientFor).filter((c): c is HttpClient => c instanceof HttpClient);
-    const lists = await Promise.allSettled(clients.map((c) => c.listFacets(field)));
-    const counts = new Map<string, number>();
-    for (const list of lists)
-      if (list.status === "fulfilled")
-        for (const item of list.value) {
-          if (item.books > 0) counts.set(item.name, (counts.get(item.name) ?? 0) + item.books);
-        }
-    return {
-      partial: lists.some((l) => l.status === "rejected"),
-      items: [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja")),
-    };
-  }, [field, ...servers.map(clientFor)]);
   const term = params.browseQ ?? "";
-  const matches =
-    state.data?.items.filter(([name]) => name.toLowerCase().includes(term.trim().toLowerCase())) ??
-    [];
+  const size = 24;
+  const requested = Number(params.browsePage);
+  const page =
+    Number.isSafeInteger(requested) && requested > 0 && requested <= Math.floor(2147483647 / size)
+      ? requested
+      : 1;
+  const state = useAsync(async () => {
+    const clients = servers.flatMap((server) => {
+      const client = clientFor(server);
+      return client instanceof HttpClient ? [{ client, server }] : [];
+    });
+    const lists = await Promise.allSettled(
+      clients.map(async ({ client, server }) => {
+        const items = await client.listFacets(field, term.trim(), (page - 1) * size, size + 1);
+        return { server, items: items.slice(0, size), more: items.length > size };
+      }),
+    );
+    const groups = lists.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    return {
+      partial: groups.length !== clients.length,
+      groups,
+      hasNext: groups.some((g) => g.more),
+      empty: groups.every((g) => !g.items.length),
+    };
+  }, [field, term, page, ...servers.map(clientFor)]);
   const label = labels[field];
+  const current = filterFromParams(params);
+  const active = selected(current, field);
   return (
     <section class="facet-list" aria-label={`${label}一覧`}>
       <div class="facet-head">
-        <h2>
-          {label}一覧 <small>{matches.length} 件</small>
-        </h2>
+        <h2>{label}一覧</h2>
         <a href={browseHref(params)}>閉じる</a>
       </div>
       <input
         type="search"
+        maxLength={200}
         aria-label={`${label}名で検索`}
         placeholder={`${label}名で検索`}
         value={term}
         onInput={(e) => location.replace(browseHref(params, field, e.currentTarget.value))}
       />
+      <p>選んだ条件をすべて満たす作品を表示します（各項目30件まで）。</p>
+      <p role="status">
+        {label}を{active.length}件選択中
+        {active.length >= 30 ? "（上限です。追加するには条件を外してください）" : ""}
+      </p>
       {state.loading ? (
         <p>読み込み中…</p>
       ) : (
         <>
-          {state.data?.partial && <p role="status">読み込めない接続先があります。</p>}
-          {!matches.length && <p>該当する{label}はありません。</p>}
-          <ul>
-            {matches.map(([name, n]) => (
-              <li key={name}>
-                <a href={homeHref({ ...filterFromParams(params), [field]: name })}>
-                  <span>{name}</span>
-                  <small>{n} 件</small>
+          {state.data?.partial && <p role="alert">読み込めない接続先があります。</p>}
+          {state.data?.empty && <p>該当する{label}はありません。</p>}
+          {state.data?.groups.map(
+            ({ server, items }) =>
+              items.length > 0 && (
+                <div key={server.id}>
+                  {servers.length > 1 && <h3>{server.name}</h3>}
+                  <ul aria-label={`${server.name}の${label}候補`}>
+                    {items.map(({ name, books }) => {
+                      const pressed = active.includes(name);
+                      return (
+                        <li key={name}>
+                          <button
+                            type="button"
+                            aria-pressed={pressed}
+                            disabled={!pressed && active.length >= 30}
+                            onClick={() => {
+                              location.hash = browseHref(
+                                withFilter(params, toggle(current, field, name)),
+                                field,
+                                term,
+                                page,
+                              );
+                            }}
+                          >
+                            <span>
+                              {pressed && <span aria-hidden="true">✓ </span>}
+                              {name}
+                            </span>
+                            <small>{books} 件</small>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ),
+          )}
+          {(page > 1 || state.data?.hasNext) && (
+            <nav class="facet-head" aria-label="候補のページ">
+              {page > 1 && (
+                <a rel="prev" href={browseHref(params, field, term, page - 1)}>
+                  前の候補
                 </a>
-              </li>
-            ))}
-          </ul>
+              )}
+              <span>{page}ページ目</span>
+              {state.data?.hasNext && (
+                <a rel="next" href={browseHref(params, field, term, page + 1)}>
+                  次の候補
+                </a>
+              )}
+            </nav>
+          )}
         </>
       )}
     </section>

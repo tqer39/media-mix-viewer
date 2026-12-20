@@ -13,7 +13,11 @@ import (
 func (s *Server) metadataRoutes(api *http.ServeMux) {
 	api.HandleFunc("GET /api/v1/facets", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		values, err := s.Store.Facets(r.Context(), q.Get("field"), q.Get("q"))
+		win, ok := window(w, r)
+		if !ok {
+			return
+		}
+		values, err := s.Store.FacetPage(r.Context(), q.Get("field"), q.Get("q"), win)
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -69,10 +73,12 @@ func (s *Server) metadataRoutes(api *http.ServeMux) {
 func (s *Server) filterOf(w http.ResponseWriter, r *http.Request) (library.Filter, bool) {
 	q := r.URL.Query()
 	// tag names a tag (or collection) like the group lists do; one builder serves both.
-	f := library.Filter{Admin: s.admin(r), Q: q.Get("q"), Target: q.Get("target"), Group: q.Get("tag"), Author: q.Get("author"), Circle: q.Get("circle"), Sort: q.Get("sort")}
-	f.Original = q.Get("original")
-	f.Label = q.Get("label")
-	f.Genre, f.Character = q.Get("genre"), q.Get("character")
+	f := library.Filter{Admin: s.admin(r), Q: q.Get("q"), Target: q.Get("target"), Group: q.Get("tag"), Sort: q.Get("sort"), Exact: map[string][]string{}}
+	for _, field := range library.MetadataFields() {
+		if values := q[field]; len(values) > 0 {
+			f.Exact[field] = values
+		}
+	}
 	switch q.Get("order") {
 	case "", "asc":
 	case "desc":

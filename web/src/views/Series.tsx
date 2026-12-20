@@ -10,7 +10,7 @@ import { useShortcut } from "../shortcuts";
 import { ErrorNote, LinkMark, Thumb } from "./common";
 import { MetaEditor } from "./MetaPanel";
 import { useLinkData, useLinkRevision } from "./pairs";
-import { Byline } from "./Search";
+import { Byline, homeHref } from "./Search";
 
 export function Series(props: { serverId: string; seriesId: string }) {
   const server = findServer(props.serverId);
@@ -35,6 +35,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
         progress: newestProgress(b.progress, localProgress(server, b.id)),
       }))) ||
     [];
+  const title = shown?.title ?? state.data?.title;
   const next = nextToRead(books, (b) => b.progress);
   const read = (bookId: string) => href({ name: "reader", serverId: props.serverId, bookId });
   useShortcut("up", () => {
@@ -47,7 +48,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
         <span aria-hidden="true"> › </span>
         <span aria-current="page">{shown?.title ?? state.data?.title ?? ""}</span>
       </nav>
-      <h1>{shown?.title ?? state.data?.title ?? ""}</h1>
+      <h1>{title && title !== "/" ? <a href={homeHref({ series: title })}>{title}</a> : title}</h1>
       {state.data && (
         <p>
           <Byline meta={shown} />{" "}

@@ -71,7 +71,7 @@ func TestMigrateFromEarlierBuilds(t *testing.T) {
 					t.Fatalf("renamed tag: %v", tags)
 				}
 			}
-			if got, err := s.searchBooksAll(ctx, Filter{Original: "架空原作"}); err != nil || len(got) != 2 {
+			if got, err := s.searchBooksAll(ctx, Filter{Exact: map[string][]string{"original": {"架空原作"}}}); err != nil || len(got) != 2 {
 				t.Fatalf("original: %v %v", got, err)
 			}
 			orig := addManualOriginal(t, s, b1, b2)

@@ -1,13 +1,13 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HttpClient } from "../api/http";
-import type { WorkMeta } from "../api/types";
+import { filterQuery, type WorkMeta } from "../api/types";
 import { parseRoute } from "../router";
 import { saveServers, DEFAULT_SERVER as server } from "../servers";
 import { Book } from "./Book";
 import { Home } from "./Home";
 import { MetaEditor } from "./MetaPanel";
-import { Byline, FilterBar } from "./Search";
+import { Byline, FilterBar, filterFromParams, withFilter } from "./Search";
 
 // All names are invented.
 const root = document.createElement("div");
@@ -225,9 +225,17 @@ it("shows each book's own information after a correction elsewhere", async () =>
     "Mystery",
     "History",
     "Iris",
-    "架空原作",
-    "架空文庫",
   ]);
+  for (const [field, name] of Object.entries({
+    publisher: "架空出版",
+    label: "架空文庫",
+    original: "架空原作",
+    series: "架空シリーズ",
+    fanza: "d_000012",
+  })) {
+    const link = [...root.querySelectorAll("a")].find((a) => a.textContent === name);
+    expect(parseRoute(link?.hash ?? "")).toEqual({ name: "home", params: { [field]: name } });
+  }
   const edit = () =>
     [...root.querySelectorAll("button")].find((b) => b.textContent === "管理者用・作品情報を編集");
   await vi.waitFor(() => expect(edit()).toBeTruthy());
@@ -240,7 +248,25 @@ it("shows each book's own information after a correction elsewhere", async () =>
   render(<Book serverId={server.id} bookId="b" />, root);
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("本B"));
   expect(root.textContent).not.toContain("FANZA商品番号");
-  expect(root.textContent).not.toContain("レーベル");
+  expect(root.textContent).not.toContain("出版社");
   expect(root.querySelector(".facet-values")).toBeNull();
   expect(root.textContent).not.toContain("架空シリーズ");
+});
+
+it("round trips multiple values without splitting punctuation and keeps the tag", () => {
+  const filter = {
+    genre: ["A,B", "C & D"],
+    tag: "t",
+    publisher: "Press",
+    label: ["Line", "Second"],
+    original: ["One", "Two"],
+    series: "Set",
+    fanza: "d_000012",
+  };
+  const params = withFilter({ "page.self": "3", "genre.2": "stale" }, filter);
+  expect(filterFromParams(params)).toEqual(filter);
+  expect(params["page.self"]).toBeUndefined();
+  expect(new URLSearchParams(filterQuery(filterFromParams(params))).getAll("genre")).toEqual(
+    filter.genre,
+  );
 });

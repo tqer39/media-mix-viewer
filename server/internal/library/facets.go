@@ -75,15 +75,85 @@ func (e *tagEvidence) classifyLink(l fieldLink) (string, string, string) {
 	return field, "comicinfo", reason
 }
 
+// Build the reverse lookup once for existing ComicInfo. Both triggers run in
+// the metadata writer's transaction, including corrections and removals.
+// Migrated values stay in tag_field_fallback so supersession remains immediate.
+func ensurePublisherIndex(ctx context.Context, tx *sql.Tx) error {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='book_publishers')`).Scan(&exists); err != nil || exists {
+		return err
+	}
+	const insert = `INSERT OR IGNORE INTO book_publishers(name,work_id)
+ SELECT DISTINCT j.value,w.work_id FROM work_meta w
+ JOIN json_each(CASE WHEN json_valid(w.comicinfo) THEN w.comicinfo END,'$.publishers') j
+ WHERE w.kind='book' AND j.type='text' AND typeof(j.key)='integer' AND j.value<>''`
+	const schema = `CREATE TABLE book_publishers(
+ name TEXT NOT NULL,work_id TEXT NOT NULL REFERENCES work_meta(work_id) ON DELETE CASCADE,
+ PRIMARY KEY(name,work_id));
+ CREATE INDEX book_publishers_by_work ON book_publishers(work_id);
+ CREATE INDEX IF NOT EXISTS tag_moves_by_field ON work_tag_moves(role,name,work_id);
+ CREATE TRIGGER publisher_insert AFTER INSERT ON work_meta WHEN NEW.kind='book' BEGIN
+ ` + insert + ` AND w.work_id=NEW.work_id;
+ END;
+ CREATE TRIGGER publisher_update AFTER UPDATE OF comicinfo ON work_meta WHEN OLD.comicinfo IS NOT NEW.comicinfo BEGIN
+ DELETE FROM book_publishers WHERE work_id=NEW.work_id;
+ ` + insert + ` AND w.work_id=NEW.work_id;
+ END;
+ ` + insert
+	_, err := tx.ExecContext(ctx, schema)
+	return err
+}
+
+// facetSource returns only fixed SQL. Publication fields follow the same
+// precedence as the detail view, including ComicInfo for unfiled books.
+func facetSource(field string) string {
+	const books = `WITH available AS (
+ SELECT b.id AS work_id,b.series_id,CASE WHEN json_valid(m.comicinfo) THEN m.comicinfo END AS info
+ FROM visible_books b JOIN work_meta m ON m.work_id=b.id
+ WHERE b.root NOT IN (SELECT root FROM unavailable_roots)) `
+	switch field {
+	case "author", "circle":
+		return `SELECT e.work_id,e.name FROM effective_people e JOIN visible_books b ON b.id=e.work_id
+ WHERE b.root NOT IN (SELECT root FROM unavailable_roots) AND e.role='` + field + `'
+ UNION ALL SELECT b.id,e.name FROM effective_people e JOIN visible_series s ON s.id=e.work_id
+ JOIN visible_books b ON b.series_id=s.id WHERE b.root NOT IN (SELECT root FROM unavailable_roots)
+ AND e.source='manual' AND e.role='` + field + `'`
+	case "genre", "character", "label", "original":
+		return "SELECT work_id,name FROM visible_facets WHERE role='" + field + "'"
+	case "publisher":
+		return `SELECT p.work_id,p.name FROM (
+ SELECT work_id,name FROM book_publishers
+ UNION ALL SELECT work_id,name FROM tag_field_fallback WHERE role='publisher'
+ ) p JOIN visible_books b ON b.id=p.work_id WHERE b.root NOT IN (SELECT root FROM unavailable_roots)`
+	case "series":
+		return books + `SELECT a.work_id,COALESCE(NULLIF(NULLIF(COALESCE(NULLIF(sm.manual_title,''),NULLIF(sm.auto_title,''),public_name(s.title)),'/'),''),
+ NULLIF(json_extract(a.info,'$.series'),''),f.name) AS name
+ FROM available a JOIN visible_series s ON s.id=a.series_id LEFT JOIN work_meta sm ON sm.work_id=s.id
+ LEFT JOIN tag_field_fallback f ON f.work_id=a.work_id AND f.role='series' AND f.source='comicinfo'`
+	case "fanza":
+		return books + `SELECT work_id,number AS name FROM available JOIN work_fanza USING(work_id)`
+	default:
+		return ""
+	}
+}
+
 // Facets only counts books accessible to the requesting catalogue. Tag
 // definitions, review records and unavailable mounts never feed this list.
 func (s *Store) Facets(ctx context.Context, field, q string) ([]Person, error) {
-	if (field != "original" && field != "label" && field != "genre" && field != "character") || len([]rune(q)) > 200 {
+	return s.FacetPage(ctx, field, q, Window{})
+}
+
+// FacetPage applies the requested window after counting distinct visible books.
+func (s *Store) FacetPage(ctx context.Context, field, q string, win Window) ([]Person, error) {
+	limit, offset := win.sql()
+	source := facetSource(field)
+	if source == "" || len([]rune(q)) > 200 {
 		return nil, ErrFilter
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT f.name,count(*) FROM visible_facets f
- WHERE f.role=? AND f.name LIKE ? ESCAPE '\' GROUP BY f.name
- ORDER BY count(*) DESC,f.name COLLATE NATSORT,f.name`, field, likePattern(q))
+	//nolint:gosec // G202: facetSource selects fixed SQL from an allowlist, and q is bound.
+	rows, err := s.DB.QueryContext(ctx, `SELECT f.name,count(DISTINCT work_id) FROM (`+source+`) f
+ WHERE f.name NOT IN ('','/') AND f.name LIKE ? ESCAPE '\' GROUP BY f.name
+ ORDER BY 2 DESC,f.name COLLATE NATSORT,f.name LIMIT ? OFFSET ?`, likePattern(q), limit, offset)
 	if err != nil {
 		return nil, err
 	}
