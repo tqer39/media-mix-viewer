@@ -44,6 +44,9 @@ export function Groups({
 }) {
   const [version, refresh] = useState(0);
   const filterKey = JSON.stringify(filter ?? {});
+  // Up and down swap neighbours in the whole collection, so they only make
+  // sense while every book of it is listed.
+  const narrowed = !!(filter?.q || filter?.author || filter?.circle);
   const [ownId, setId] = useState("");
   const id = onSelect ? (selected ?? "") : ownId;
   const page = list?.page ?? 1;
@@ -325,6 +328,11 @@ export function Groups({
           {group?.kind === "collection" && (filter?.sort || filter?.order) && (
             <p class="muted">コレクションは登録順で表示します（並び替えは使いません）。</p>
           )}
+          {admin && group?.kind === "collection" && narrowed && (
+            <p class="muted">
+              検索や作者・サークルで絞り込んでいる間は順番を入れ替えられません。絞り込みを解除してから並べ替えてください。
+            </p>
+          )}
           {books.data && total === 0 && playback.data?.length === 0 && (
             <p>作品はありません。作品詳細から追加できます。</p>
           )}
@@ -355,7 +363,10 @@ export function Groups({
                         type="button"
                         key={action}
                         disabled={
-                          busy || (j === 0 && index === 0) || (j === 1 && index === total - 1)
+                          busy ||
+                          (j < 2 && narrowed) ||
+                          (j === 0 && index === 0) ||
+                          (j === 1 && index === total - 1)
                         }
                         onClick={() => run(() => client.editMember(id, { bookId: b.id, action }))}
                       >
