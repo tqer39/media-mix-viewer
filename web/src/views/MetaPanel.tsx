@@ -20,9 +20,25 @@ export function PublicationDetails({ meta }: { meta?: WorkMeta }) {
           </p>
         ) : null;
       })}
-      {meta?.publicationSeries && <p>シリーズ {meta.publicationSeries}</p>}
-      {!!meta?.publishers?.length && <p>出版社・レーベル {meta.publishers.join("、")}</p>}
-      {!!meta?.fanzaNumbers?.length && <p>FANZA商品番号 {meta.fanzaNumbers.join("、")}</p>}
+      {(
+        [
+          ["series", "シリーズ", meta?.publicationSeries ? [meta.publicationSeries] : []],
+          ["publisher", "出版社", meta?.publishers],
+          ["fanza", "FANZA商品番号", meta?.fanzaNumbers],
+        ] as const
+      ).map(([field, label, names]) =>
+        names?.length ? (
+          <p key={field}>
+            {label}{" "}
+            {names.map((name, i) => (
+              <span key={name}>
+                {i > 0 ? "、" : ""}
+                <a href={homeHref({ [field]: name })}>{name}</a>
+              </span>
+            ))}
+          </p>
+        ) : null,
+      )}
     </>
   );
 }

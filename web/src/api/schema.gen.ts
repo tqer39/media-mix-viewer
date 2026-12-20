@@ -436,7 +436,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Genres or characters with counts of visible books */
+    /**
+     * Metadata values with counts of visible books
+     * @description Search names by substring with q. Use offset and limit to page each server independently.
+     */
     get: operations["listFacets"];
     put?: never;
     post?: never;
@@ -1388,14 +1391,20 @@ export interface components {
     Target: string;
     /** @description Works with this tag (a series through any of its books) */
     Tag: string;
-    /** @description Exact author name */
-    Author: string;
-    /** @description Exact circle name */
-    Circle: string;
-    /** @description Exact genre */
-    Genre: string;
-    /** @description Exact character name from metadata */
-    Character: string;
+    /** @description Exact author value. Repeat to require all values on the same book, AND with other fields and tag. */
+    Author: string[];
+    /** @description Exact circle value. Repeat to require all values on the same book, AND with other fields and tag. */
+    Circle: string[];
+    /** @description Exact genre value. Repeat to require all values on the same book, AND with other fields and tag. */
+    Genre: string[];
+    /** @description Exact character value. Repeat to require all values on the same book, AND with other fields and tag. */
+    Character: string[];
+    /** @description Exact series value. Repeat to require all values on the same book, AND with other fields and tag. */
+    Series: string[];
+    /** @description Exact publisher value. Repeat to require all values on the same book, AND with other fields and tag. */
+    Publisher: string[];
+    /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
+    Fanza: string[];
     /**
      * @description Works without an author or circle come last when sorting by it. path sorts by the
      *     folder's own name and file name. Every key follows order; ties end with the ID.
@@ -2261,14 +2270,20 @@ export interface operations {
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
-        /** @description Exact author name */
+        /** @description Exact author value. Repeat to require all values on the same book, AND with other fields and tag. */
         author?: components["parameters"]["Author"];
-        /** @description Exact circle name */
+        /** @description Exact circle value. Repeat to require all values on the same book, AND with other fields and tag. */
         circle?: components["parameters"]["Circle"];
-        /** @description Exact genre */
+        /** @description Exact genre value. Repeat to require all values on the same book, AND with other fields and tag. */
         genre?: components["parameters"]["Genre"];
-        /** @description Exact character name from metadata */
+        /** @description Exact character value. Repeat to require all values on the same book, AND with other fields and tag. */
         character?: components["parameters"]["Character"];
+        /** @description Exact series value. Repeat to require all values on the same book, AND with other fields and tag. */
+        series?: components["parameters"]["Series"];
+        /** @description Exact publisher value. Repeat to require all values on the same book, AND with other fields and tag. */
+        publisher?: components["parameters"]["Publisher"];
+        /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
+        fanza?: components["parameters"]["Fanza"];
         /**
          * @description Works without an author or circle come last when sorting by it. path sorts by the
          *     folder's own name and file name. Every key follows order; ties end with the ID.
@@ -2377,14 +2392,20 @@ export interface operations {
         target?: components["parameters"]["Target"];
         /** @description Works with this tag (a series through any of its books) */
         tag?: components["parameters"]["Tag"];
-        /** @description Exact author name */
+        /** @description Exact author value. Repeat to require all values on the same book, AND with other fields and tag. */
         author?: components["parameters"]["Author"];
-        /** @description Exact circle name */
+        /** @description Exact circle value. Repeat to require all values on the same book, AND with other fields and tag. */
         circle?: components["parameters"]["Circle"];
-        /** @description Exact genre */
+        /** @description Exact genre value. Repeat to require all values on the same book, AND with other fields and tag. */
         genre?: components["parameters"]["Genre"];
-        /** @description Exact character name from metadata */
+        /** @description Exact character value. Repeat to require all values on the same book, AND with other fields and tag. */
         character?: components["parameters"]["Character"];
+        /** @description Exact series value. Repeat to require all values on the same book, AND with other fields and tag. */
+        series?: components["parameters"]["Series"];
+        /** @description Exact publisher value. Repeat to require all values on the same book, AND with other fields and tag. */
+        publisher?: components["parameters"]["Publisher"];
+        /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
+        fanza?: components["parameters"]["Fanza"];
         /**
          * @description Works without an author or circle come last when sorting by it. path sorts by the
          *     folder's own name and file name. Every key follows order; ties end with the ID.
@@ -2415,7 +2436,14 @@ export interface operations {
   listFacets: {
     parameters: {
       query: {
-        field: "genre" | "character";
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+        field: "author" | "circle" | "genre" | "character" | "series" | "publisher" | "fanza";
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
       };
@@ -2674,14 +2702,20 @@ export interface operations {
         target?: components["parameters"]["Target"];
         /** @description Works with this tag (a series through any of its books) */
         tag?: components["parameters"]["Tag"];
-        /** @description Exact author name */
+        /** @description Exact author value. Repeat to require all values on the same book, AND with other fields and tag. */
         author?: components["parameters"]["Author"];
-        /** @description Exact circle name */
+        /** @description Exact circle value. Repeat to require all values on the same book, AND with other fields and tag. */
         circle?: components["parameters"]["Circle"];
-        /** @description Exact genre */
+        /** @description Exact genre value. Repeat to require all values on the same book, AND with other fields and tag. */
         genre?: components["parameters"]["Genre"];
-        /** @description Exact character name from metadata */
+        /** @description Exact character value. Repeat to require all values on the same book, AND with other fields and tag. */
         character?: components["parameters"]["Character"];
+        /** @description Exact series value. Repeat to require all values on the same book, AND with other fields and tag. */
+        series?: components["parameters"]["Series"];
+        /** @description Exact publisher value. Repeat to require all values on the same book, AND with other fields and tag. */
+        publisher?: components["parameters"]["Publisher"];
+        /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
+        fanza?: components["parameters"]["Fanza"];
         /**
          * @description Works without an author or circle come last when sorting by it. path sorts by the
          *     folder's own name and file name. Every key follows order; ties end with the ID.
