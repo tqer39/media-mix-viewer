@@ -43,7 +43,7 @@ export function saveProgress(
   bookId: string,
   page: number,
   completed: boolean,
-  opts: { keepalive?: boolean } = {},
+  opts: { keepalive?: boolean; guide?: boolean } = {},
 ): Promise<void> {
   const p = {
     page,
@@ -53,7 +53,9 @@ export function saveProgress(
   };
   const key = contentKey(server, bookId);
   if (key) writeDevice(`${PREFIX}v2.${key}`, JSON.stringify(p));
-  return client.putProgress(bookId, { page, completed }, opts).catch((err: unknown) => {
+  const { guide, ...request } = opts;
+  const input = guide ? { page, completed, guide } : { page, completed };
+  return client.putProgress(bookId, input, request).catch((err: unknown) => {
     console.warn("progress not saved to server; kept on this device", err);
   });
 }

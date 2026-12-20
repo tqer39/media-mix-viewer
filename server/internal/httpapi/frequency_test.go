@@ -30,7 +30,37 @@ func TestFrequencyIsolation(t *testing.T) {
 		}
 	}
 	groups := func() []library.Group { return decodeJSON[[]library.Group](t, h.do("GET", base, nil)) }
+	// Queue a continuation without opening the next book. It must not consume
+	// the first page of a later real session or inflate the shared series.
+	next := books[1].ID
 	save()
+	checkSeries := func(opens int) {
+		t.Helper()
+		values := decodeJSON[[]library.Person](t, h.do("GET", "/api/v1/facets?field=series", nil))
+		if len(values) != 1 || values[0].Frequency == nil || values[0].Frequency.Opens != opens || values[0].Frequency.Pages != opens {
+			t.Fatalf("series after guide: %+v", values)
+		}
+	}
+	checkSeries(1)
+	nextPath := "/api/v1/books/" + next
+	if r := h.do("PUT", nextPath+"/progress", map[string]any{"page": 0, "completed": false, "guide": true}); r.Code != 204 {
+		t.Fatal(r.Body.String())
+	}
+	for _, path := range []string{nextPath, nextPath + "/pages/0", nextPath + "/thumbnail", nextPath + "/pages/0/thumbnail", "/api/v1/continue"} {
+		if r := h.do("GET", path, nil); r.Code != 200 {
+			t.Fatalf("preview %s: %d", path, r.Code)
+		}
+	}
+	checkSeries(1)
+	if r := h.do("PUT", nextPath+"/progress", map[string]any{"page": 0, "completed": false}); r.Code != 204 {
+		t.Fatal(r.Body.String())
+	}
+	checkSeries(2)
+	for _, field := range []string{"label", "original"} {
+		if r := h.do("POST", "/api/v1/reading-frequency/forget", map[string]string{"field": field, "value": "Demo"}); r.Code != 204 {
+			t.Fatal(r.Body.String())
+		}
+	}
 	h.auth = token
 	if groups()[0].Frequency != nil {
 		t.Fatal("admin history exposed")

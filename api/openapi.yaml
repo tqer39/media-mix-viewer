@@ -358,7 +358,7 @@ paths:
               additionalProperties: false
               required: [field, value]
               properties:
-                field: { type: string, enum: [tag, author, circle, genre, character, publisher, series, fanza] }
+                field: { type: string, enum: [tag, author, circle, genre, character, publisher, series, fanza, label, original] }
                 value: { type: string, minLength: 1 }
       responses:
         "204":
@@ -2208,6 +2208,9 @@ components:
       additionalProperties: false
       required: [page, completed]
       properties:
+        guide:
+          type: boolean
+          description: Queue an unopened next volume in Continue without recording a reading session. Requires page zero and completed false.
         page:
           type: integer
           minimum: 0

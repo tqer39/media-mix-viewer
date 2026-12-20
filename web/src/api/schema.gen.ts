@@ -1359,6 +1359,8 @@ export interface components {
       updatedAt: string;
     };
     ProgressInput: {
+      /** @description Queue an unopened next volume in Continue without recording a reading session. Requires page zero and completed false. */
+      guide?: boolean;
       page: number;
       completed: boolean;
     };
@@ -2208,7 +2210,9 @@ export interface operations {
             | "character"
             | "publisher"
             | "series"
-            | "fanza";
+            | "fanza"
+            | "label"
+            | "original";
           value: string;
         };
       };

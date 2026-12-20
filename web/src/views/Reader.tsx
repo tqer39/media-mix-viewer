@@ -290,7 +290,7 @@ function ReaderBody(props: {
     const target = neighbours.next?.target;
     if (!active || edge !== "next" || !target) return;
     if (!newestProgress(target.progress, localProgress(server, target.id)))
-      void saveProgress(client, server, target.id, 0, false);
+      void saveProgress(client, server, target.id, 0, false, { guide: true });
   }, [active, edge, neighbours.next, client, server]);
   // A segment starting anywhere on screen counts as the current one. "Next" looks past
   // the last page shown, "previous" from the first.

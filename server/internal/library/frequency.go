@@ -123,7 +123,7 @@ func (s *Store) ClearFrequency(ctx context.Context, owner string) error {
 
 // Leave session deduplication intact so a pending flush cannot restore the value.
 func (s *Store) ForgetFrequency(ctx context.Context, owner, field, value string) error {
-	if value == "" || (field != "tag" && facetSource(field) == "") {
+	if value == "" || (field != "tag" && field != "label" && field != "original" && facetSource(field) == "") {
 		return ErrFilter
 	}
 	_, err := s.DB.ExecContext(ctx, "DELETE FROM reading_frequency WHERE owner=? AND field=? AND value=?", owner, field, value)
