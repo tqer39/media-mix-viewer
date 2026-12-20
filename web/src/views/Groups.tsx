@@ -356,7 +356,16 @@ export function Groups({
                     {b.seriesTitle} · {b.meta?.title ?? b.title}
                     {b.linked && <LinkMark />}
                   </a>{" "}
-                  <a href={href({ ...route, name: "reader" })}>読む</a>
+                  <a
+                    href={href({
+                      ...route,
+                      name: "reader",
+                      // An ordered collection is read in its own order, book after book.
+                      ...(group?.kind === "collection" ? { list: id } : {}),
+                    })}
+                  >
+                    読む
+                  </a>
                   {admin &&
                     group?.kind === "collection" &&
                     (["up", "down", "remove"] as const).map((action, j) => (

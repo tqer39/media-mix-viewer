@@ -26,6 +26,8 @@ export type ShortcutId =
   | "menu"
   | "next"
   | "prev"
+  | "nextVolume"
+  | "prevVolume"
   | "splitResize"
   | "splitReset"
   | "floatMove"
@@ -106,19 +108,35 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "next",
     group: "リーダー",
     keys: ["←", "PageDown"],
-    label: "次のページ（右綴じ）",
+    label: "次のページ（右綴じ）。最後のページでは次の巻の案内を出し、もう一度で次の巻へ",
     via: "window",
     repeat: true,
-    match: (e) => plain(e) && (e.key === "ArrowLeft" || e.key === "PageDown"),
+    match: (e) => plain(e) && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "PageDown"),
   },
   {
     id: "prev",
     group: "リーダー",
     keys: ["→", "PageUp"],
-    label: "前のページ",
+    label: "前のページ。1ページ目では前の巻の案内を出し、もう一度で前の巻の最後へ",
     via: "window",
     repeat: true,
-    match: (e) => plain(e) && (e.key === "ArrowRight" || e.key === "PageUp"),
+    match: (e) => plain(e) && !e.shiftKey && (e.key === "ArrowRight" || e.key === "PageUp"),
+  },
+  {
+    id: "nextVolume",
+    group: "リーダー",
+    keys: ["Shift + ←"],
+    label: "次の巻（コレクションから開いたときは次の作品）を1ページ目から開く",
+    via: "window",
+    match: (e) => plain(e) && e.shiftKey && e.key === "ArrowLeft",
+  },
+  {
+    id: "prevVolume",
+    group: "リーダー",
+    keys: ["Shift + →"],
+    label: "前の巻を最後のページから開く",
+    via: "window",
+    match: (e) => plain(e) && e.shiftKey && e.key === "ArrowRight",
   },
   {
     id: "splitResize",

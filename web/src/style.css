@@ -559,3 +559,28 @@ h3 {
     gap: 0.2rem;
   }
 }
+.volume-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 100%;
+  padding: 1rem;
+  text-align: center;
+}
+.volume-guide h2 {
+  margin: 0;
+}
+.volume-guide p {
+  margin: 0.2rem 0;
+}
+.volume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+.volume-cover {
+  width: min(12rem, 40vw);
+}
