@@ -116,6 +116,15 @@ func TestLinkedWorkDisplayNames(t *testing.T) {
 		}
 		return works
 	}
+	for _, auth := range []string{token, admin} {
+		h.auth = auth
+		for q, n := range map[string]int{"SERIES-B": 1, "parent": 0} {
+			matches := decodeJSON[[]library.LinkedWork](t, h.do("GET", base+"/candidates?q="+q, nil))
+			if len(matches) != n || n == 1 && matches[0].SeriesTitle != "series-b" {
+				t.Fatal(q, matches)
+			}
+		}
+	}
 	check("/candidates", false)
 	for _, w := range check("/candidates", true) {
 		if h.do("PUT", base+"/links/"+w["id"], nil).Code != 204 {

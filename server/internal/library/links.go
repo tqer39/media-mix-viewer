@@ -146,7 +146,8 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 			v.SeriesTitle = path.Base(strings.ReplaceAll(v.SeriesTitle, "\\", "/"))
 		}
 		name := strings.ToLower(v.Title)
-		if kind != "" && v.Kind != kind || !strings.Contains(name, q) && !strings.Contains(strings.ToLower(tags), q) {
+		if kind != "" && v.Kind != kind || !strings.Contains(name, q) &&
+			!strings.Contains(strings.ToLower(v.SeriesTitle), q) && !strings.Contains(strings.ToLower(tags), q) {
 			continue
 		}
 		if search {
