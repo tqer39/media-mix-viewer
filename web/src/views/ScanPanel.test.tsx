@@ -34,6 +34,8 @@ describe("ScanPanel", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(getScanStatus).toHaveBeenCalledTimes(3);
     expect(el.textContent).toContain("2分0秒");
+    // Unmount before the environment is torn down, so no effect runs afterwards.
+    render(null, el);
   });
 
   it("formats durations", () => {

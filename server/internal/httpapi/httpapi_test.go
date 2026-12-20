@@ -71,7 +71,7 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 	t.Cleanup(func() { db.Close() })
 	srv := &Server{
 		Settings: settings,
-		Store:    &library.Store{DB: db, Root: root, Extra: settings.Mounts},
+		Store:    &library.Store{DB: db, Root: root, Extra: settings.Mounts, Layouts: settings.FolderLayouts},
 		Renderer: imaging.NewRenderer(filepath.Join(dir, "cache"), settings.ImageFormat, 60),
 		UI: fstest.MapFS{
 			"index.html":    {Data: []byte("<!doctype html><title>ui</title>")},

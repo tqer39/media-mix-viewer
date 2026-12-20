@@ -12,7 +12,8 @@ info:
 
     Paging: long lists accept `offset` and `limit` (at most 500) and report the size
     of the whole list in the `X-Total-Count` header. The body stays a plain array, so
-    a request without `limit` still returns everything, exactly as before.
+    a request without `limit` still returns everything, exactly as before. The one
+    exception is searchBooks, which returns its first 500 matches without `limit`.
 
     Authentication: when the server has a token configured, every /api/v1 request except a short-lived ticketed stream
     must send `Authorization: Bearer <token>`. Tokens are never put in URLs; the UI
@@ -265,9 +266,21 @@ paths:
     get:
       operationId: listGroupBooks
       summary: Filter books by book or segment tag, or list a collection in reading order
+      description: |
+        The same search, filters and sort as searchBooks, applied to the books of the
+        group; the window and X-Total-Count cover the combined result. A tag follows sort
+        and order. A collection always lists its books in the administrator's order, so
+        sort and order do not apply to it. Viewers get 404 for a group that no visible
+        work carries, as for an unknown ID.
       parameters:
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Author"
+        - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Order"
       responses:
         '200':
           description: Success
@@ -331,6 +344,166 @@ paths:
           $ref: '#/components/responses/NotFound'
         '400':
           $ref: '#/components/responses/BadRequest'
+  /api/v1/books:
+    get:
+      operationId: searchBooks
+      summary: Search books by title, author or circle
+      description: |
+        One page of the matching books in the order of sort and order (ties end with
+        the ID). Without limit the first 500 are returned. The search and sort
+        parameters are the same as for listSeries.
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Author"
+        - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Order"
+      responses:
+        "200":
+          description: Matching books
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/TotalCount"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BookSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/people:
+    get:
+      operationId: listPeople
+      summary: Authors or circles of visible works with the number of works
+      parameters:
+        - name: role
+          in: query
+          required: true
+          schema: { type: string, enum: [author, circle] }
+        - $ref: "#/components/parameters/Q"
+      responses:
+        "200":
+          description: Most works first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Person"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/works/{workId}/metadata:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: getWorkMetadata
+      summary: Display title, authors and circles of a book, series or audio or video work
+      responses:
+        "200":
+          description: Effective values with their sources
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/works/{workId}/groups:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: listWorkMemberships
+      summary: Tags of a book or audio or video work
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Membership"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/works/{workId}/metadata:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    put:
+      operationId: editWorkMetadata
+      summary: Correct or reset the title, authors or circles (administrator only)
+      description: |
+        A field set to a value is stored as a manual value that wins over every
+        automatic source and survives rescans. A field set to null returns to the
+        automatic value. Omitted fields are unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkMetaEdit"
+      responses:
+        "200":
+          description: Updated values
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/metadata/comicinfo:
+    get:
+      operationId: getComicInfoJob
+      summary: Progress of reading ComicInfo.xml for books catalogued earlier (administrator only)
+      responses:
+        "200":
+          description: Job state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComicInfoJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+    post:
+      operationId: startComicInfoJob
+      summary: Start or resume reading ComicInfo.xml of pending books (administrator only)
+      responses:
+        "202":
+          description: Started
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+        "409":
+          description: Already running
+    delete:
+      operationId: stopComicInfoJob
+      summary: Stop after the current batch; a later start resumes (administrator only)
+      responses:
+        "204":
+          description: Stopping or not running
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
   /healthz:
     get:
       operationId: healthz
@@ -348,17 +521,24 @@ paths:
       operationId: listSeries
       summary: List series (one per folder that directly contains books)
       description: |
-        Sorted by title, then by ID, so pages taken with offset and limit neither
-        overlap nor skip items while the library does not change. A scan or an
+        Sorted by display title, then by ID, unless sort says otherwise. Every key
+        follows order and ties end with the ID, so pages taken with offset and limit
+        neither overlap nor skip items while the library does not change. A scan or an
         upload between two requests can shift items across page boundaries
-        (one item shown twice or skipped). Search terms and sort keys will be added as further query
-        parameters that combine with the window.
+        (one item shown twice or skipped). A series matches an author or circle when it
+        or any of its books has it.
       parameters:
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Author"
+        - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Order"
       responses:
         "200":
-          description: Series sorted by title
+          description: Series sorted by display title unless sort says otherwise
           headers:
             X-Total-Count:
               $ref: "#/components/headers/TotalCount"
@@ -822,6 +1002,37 @@ components:
         type: integer
         minimum: 1
         maximum: 500
+    Q:
+      name: q
+      in: query
+      description: Part of the display title, original name, an author or a circle
+      schema: { type: string, maxLength: 200 }
+    Target:
+      name: target
+      in: query
+      description: Limits q to the display and original titles, or to author or circle names
+      schema: { type: string, enum: [all, title, author, circle], default: all }
+    Author:
+      name: author
+      in: query
+      description: Exact author name
+      schema: { type: string, maxLength: 200 }
+    Circle:
+      name: circle
+      in: query
+      description: Exact circle name
+      schema: { type: string, maxLength: 200 }
+    Sort:
+      name: sort
+      in: query
+      description: |
+        Works without an author or circle come last when sorting by it. path sorts by the
+        folder's own name and file name. Every key follows order; ties end with the ID.
+      schema: { type: string, enum: [title, author, circle, path], default: title }
+    Order:
+      name: order
+      in: query
+      schema: { type: string, enum: [asc, desc], default: asc }
     SeriesId:
       name: seriesId
       in: path
@@ -875,6 +1086,71 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    MetaSource:
+      type: string
+      enum: [manual, comicinfo, filename, folder, path]
+      description: |
+        manual: corrected by an administrator. comicinfo: ComicInfo.xml in the archive.
+        filename: the archive or folder name. folder: parent folder levels. path: the unparsed original name.
+    MetaValue:
+      type: object
+      additionalProperties: false
+      required: [name, source]
+      properties:
+        name: { type: string }
+        source: { $ref: "#/components/schemas/MetaSource" }
+    WorkMeta:
+      type: object
+      additionalProperties: false
+      required: [title, titleSource, authors, circles, overrides]
+      properties:
+        title:
+          type: string
+          description: Display title. Never contains a mount name or a path outside the library.
+        titleSource: { $ref: "#/components/schemas/MetaSource" }
+        authors: { type: array, items: { $ref: "#/components/schemas/MetaValue" } }
+        circles: { type: array, items: { $ref: "#/components/schemas/MetaValue" } }
+        overrides:
+          type: array
+          description: Fields an administrator corrected by hand
+          items: { type: string, enum: [title, authors, circles] }
+    WorkMetaEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          oneOf:
+            - { type: string, minLength: 1, maxLength: 200 }
+            - { type: "null" }
+        authors:
+          oneOf:
+            - { type: array, maxItems: 30, items: { type: string, minLength: 1, maxLength: 200 } }
+            - { type: "null" }
+        circles:
+          oneOf:
+            - { type: array, maxItems: 30, items: { type: string, minLength: 1, maxLength: 200 } }
+            - { type: "null" }
+    Person:
+      type: object
+      additionalProperties: false
+      required: [name, books, playback]
+      properties:
+        name: { type: string }
+        books: { type: integer, description: Visible manga books }
+        playback: { type: integer, description: Visible audio and video works }
+    ComicInfoJob:
+      type: object
+      additionalProperties: false
+      required: [running, total, pending, done, failed, startedAt, finishedAt, error]
+      properties:
+        running: { type: boolean }
+        total: { type: integer, description: Visible books }
+        pending: { type: integer, description: Visible books whose ComicInfo.xml has not been read for the current file }
+        done: { type: integer, description: Books read in the current or last run }
+        failed: { type: integer, description: Books skipped in the current or last run; a later run retries them }
+        startedAt: { oneOf: [{ type: string, format: date-time }, { type: "null" }] }
+        finishedAt: { oneOf: [{ type: string, format: date-time }, { type: "null" }] }
+        error: { oneOf: [{ type: string }, { type: "null" }] }
     LinkedWork:
       type: object
       required: [id, title, kind]
@@ -905,6 +1181,9 @@ components:
         id: { type: string }
         title: { type: string }
         tracks: { type: array, items: { $ref: '#/components/schemas/PlaybackTrack' } }
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
+          description: Taken from the work folder's own name and administrator corrections only
     PlaybackPosition:
       type: object
       required: [trackId, seconds, revision]
@@ -978,8 +1257,13 @@ components:
           type: string
         segmentId:
           type: string
+        auto:
+          type: boolean
+          description: Attached by automatic metadata. Removing it by hand keeps it off on later rescans.
     MemberEdit:
-      description: Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down.
+      description: |
+        Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down.
+        For tags, bookId may also name an audio or video work.
       type: object
       required:
       - bookId
@@ -1117,16 +1401,19 @@ components:
       properties:
         mountName:
           type: string
+          description: Display name of the mount, for administrators only
         id:
           type: string
         title:
           type: string
-          description: Folder name relative to the library root
+          description: The folder's own name; parent folders and mounts are never shown
         bookCount:
           type: integer
         coverBookId:
           type: string
           description: Book whose thumbnail represents the series
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
     BookSummary:
       type: object
       additionalProperties: false
@@ -1141,12 +1428,15 @@ components:
           type: string
         seriesTitle:
           type: string
+          description: The series folder's own name
         pageCount:
           type: integer
         progress:
           oneOf:
             - $ref: "#/components/schemas/Progress"
             - type: "null"
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
     SeriesDetail:
       type: object
       additionalProperties: false
@@ -1156,6 +1446,8 @@ components:
           type: string
         title:
           type: string
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
         books:
           type: array
           items:
@@ -1230,6 +1522,7 @@ components:
           type: string
         seriesTitle:
           type: string
+          description: The series folder's own name
         pageCount:
           type: integer
         pages:
@@ -1246,6 +1539,8 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Progress"
             - type: "null"
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
     ContinueItem:
       type: object
       additionalProperties: false

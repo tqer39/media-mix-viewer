@@ -32,6 +32,8 @@ type Group struct {
 type Membership struct {
 	GroupID   string `json:"groupId"`
 	SegmentID string `json:"segmentId"`
+	// Auto is set for tags attached by automatic metadata.
+	Auto bool `json:"auto"`
 }
 type MemberEdit struct {
 	Action    string `json:"action"`
@@ -41,8 +43,14 @@ type MemberEdit struct {
 
 var ErrGroup = errors.New("invalid group, duplicate name or invalid membership")
 
-func (s *Store) Groups(ctx context.Context) ([]Group, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT id,kind,name FROM library_groups ORDER BY kind,name")
+// Groups lists tags and collections. Viewers see a group only while a work
+// they can see carries it: this one rule covers names taken from folders,
+// ComicInfo.xml or disabled mounts, however the group was created or edited.
+// Administrators see every group.
+func (s *Store) Groups(ctx context.Context, admin bool) ([]Group, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,kind,name FROM library_groups g WHERE ?
+ OR EXISTS(SELECT 1 FROM group_members m JOIN visible_works w ON w.id=m.book_id WHERE m.group_id=g.id)
+ ORDER BY kind,name`, admin)
 	if err != nil {
 		return nil, err
 	}
@@ -58,11 +66,17 @@ func (s *Store) Groups(ctx context.Context) ([]Group, error) {
 	return out, rows.Err()
 }
 
+// Memberships lists the groups of a book or of an audio or video work.
 func (s *Store) Memberships(ctx context.Context, id string) ([]Membership, error) {
-	if err := s.bookExists(ctx, id); err != nil {
+	var ok bool
+	// Books of a mount whose last scan failed are still listed and readable.
+	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM visible_books WHERE id=?1) OR EXISTS(SELECT 1 FROM visible_works WHERE id=?1)", id).Scan(&ok); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT group_id,segment_id FROM group_members WHERE book_id=?", id)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	rows, err := s.DB.QueryContext(ctx, "SELECT group_id,segment_id,origin='auto' FROM group_members WHERE book_id=?", id)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +84,7 @@ func (s *Store) Memberships(ctx context.Context, id string) ([]Membership, error
 	out := []Membership{}
 	for rows.Next() {
 		var m Membership
-		if err := rows.Scan(&m.GroupID, &m.SegmentID); err != nil {
+		if err := rows.Scan(&m.GroupID, &m.SegmentID, &m.Auto); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -78,45 +92,18 @@ func (s *Store) Memberships(ctx context.Context, id string) ([]Membership, error
 	return out, rows.Err()
 }
 
-// GroupBooks returns one window of a tag or collection in reading order, and the
-// number of visible books in it.
-func (s *Store) GroupBooks(ctx context.Context, id string, w Window) ([]BookSummary, int, error) {
-	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, 0, err
+// keepTagEdits runs before a tag is renamed or deleted. Automatic
+// collection finds tags by name, so the old name is suppressed on every
+// work that carries the tag, and the remaining memberships become manual.
+// Otherwise the next recalculation would move them back to the old name.
+func keepTagEdits(ctx context.Context, tx *sql.Tx, id string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO auto_tag_suppressions(work_id,name)
+ SELECT m.book_id, g.name FROM group_members m JOIN library_groups g ON g.id=m.group_id
+ WHERE m.group_id=? AND g.kind='tag' AND m.segment_id=''`, id); err != nil {
+		return err
 	}
-	defer func() { _ = tx.Rollback() }()
-	var kind string
-	err = tx.QueryRowContext(ctx, "SELECT kind FROM library_groups WHERE id=?", id).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, 0, ErrNotFound
-	}
-	if err != nil {
-		return nil, 0, err
-	}
-	var total int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT m.book_id) FROM group_members m
- JOIN visible_books b ON b.id=m.book_id JOIN visible_series s ON s.id=b.series_id WHERE m.group_id=?`, id).Scan(&total)
-	if err != nil {
-		return nil, 0, err
-	}
-	limit, offset := w.sql()
-	rows, err := tx.QueryContext(ctx, bookSummarySelect+`
- JOIN (SELECT book_id,MIN(position) AS pos FROM group_members WHERE group_id=? GROUP BY book_id) m ON m.book_id=b.id
- ORDER BY m.pos,s.title,b.rel_path,b.id LIMIT ? OFFSET ?`, id, limit, offset)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	out := []BookSummary{}
-	for rows.Next() {
-		b, err := scanBookSummary(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		out = append(out, b)
-	}
-	return out, total, rows.Err()
+	_, err := tx.ExecContext(ctx, `UPDATE group_members SET origin='manual' WHERE group_id=?`, id)
+	return err
 }
 
 func (s *Store) SaveGroup(ctx context.Context, g Group) (Group, error) {
@@ -124,37 +111,54 @@ func (s *Store) SaveGroup(ctx context.Context, g Group) (Group, error) {
 	if g.Name == "" || utf8.RuneCountInString(g.Name) > 200 {
 		return g, ErrGroup
 	}
-	var res sql.Result
-	var err error
-	if g.ID == "" {
-		if g.Kind != "tag" && g.Kind != "collection" {
-			return g, ErrGroup
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		var res sql.Result
+		var err error
+		if g.ID == "" {
+			if g.Kind != "tag" && g.Kind != "collection" {
+				return ErrGroup
+			}
+			g.ID = newSegmentID()
+			res, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO library_groups(id,kind,name) VALUES (?,?,?)", g.ID, g.Kind, g.Name)
+		} else {
+			var old string
+			if err := tx.QueryRowContext(ctx, "SELECT name FROM library_groups WHERE id=?", g.ID).Scan(&old); err != nil {
+				return errors.Join(err, ErrGroup)
+			}
+			if old != g.Name {
+				if err := keepTagEdits(ctx, tx, g.ID); err != nil {
+					return err
+				}
+			}
+			res, err = tx.ExecContext(ctx, "UPDATE OR IGNORE library_groups SET name=? WHERE id=?", g.Name, g.ID)
 		}
-		g.ID = newSegmentID()
-		res, err = s.DB.ExecContext(ctx, "INSERT OR IGNORE INTO library_groups(id,kind,name) VALUES (?,?,?)", g.ID, g.Kind, g.Name)
-	} else {
-		res, err = s.DB.ExecContext(ctx, "UPDATE OR IGNORE library_groups SET name=? WHERE id=?", g.Name, g.ID)
-	}
-	if err != nil {
-		return g, err
-	}
-	n, err := res.RowsAffected()
-	if n == 0 {
-		return g, ErrGroup
-	}
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return errors.Join(err, ErrGroup)
+		}
+		return nil
+	})
 	return g, err
 }
 
+// DeleteGroup deletes a group and its memberships. A deleted tag is not
+// attached again to the works that had it.
 func (s *Store) DeleteGroup(ctx context.Context, id string) error {
-	res, err := s.DB.ExecContext(ctx, "DELETE FROM library_groups WHERE id=?", id)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
-	}
-	return err
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := keepTagEdits(ctx, tx, id); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, "DELETE FROM library_groups WHERE id=?", id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 func (s *Store) EditMember(ctx context.Context, id string, m MemberEdit) error {
@@ -163,10 +167,12 @@ func (s *Store) EditMember(ctx context.Context, id string, m MemberEdit) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// Acquire the writer lock before reading the current order.
-	var kind string
-	err = tx.QueryRowContext(ctx, `UPDATE library_groups SET name=name WHERE id=?
- AND EXISTS(SELECT 1 FROM visible_books WHERE id=?) RETURNING kind`, id, m.BookID).Scan(&kind)
+	// Acquire the writer lock before reading the current order. Tags also
+	// apply to audio and video works; collections only hold books.
+	var kind, name string
+	err = tx.QueryRowContext(ctx, `UPDATE library_groups SET name=name WHERE id=?1
+ AND (EXISTS(SELECT 1 FROM visible_books WHERE id=?2)
+  OR kind='tag' AND ?3='' AND EXISTS(SELECT 1 FROM visible_works WHERE id=?2)) RETURNING kind,name`, id, m.BookID, m.SegmentID).Scan(&kind, &name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -185,12 +191,22 @@ func (s *Store) EditMember(ctx context.Context, id string, m MemberEdit) error {
 			return ErrNotFound
 		}
 	}
+	// Automatic tags removed by hand stay removed on later rescans; adding
+	// the tag by hand makes it manual.
+	whole := kind == "tag" && m.SegmentID == ""
 	switch m.Action {
 	case "add":
-		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO group_members(group_id,book_id,segment_id,position)
- SELECT ?,?,?,COALESCE(MAX(position),0)+1 FROM group_members WHERE group_id=?`, id, m.BookID, m.SegmentID, id)
+		_, err = tx.ExecContext(ctx, `INSERT INTO group_members(group_id,book_id,segment_id,position,origin)
+ SELECT ?1,?2,?3,COALESCE(MAX(position),0)+1,'manual' FROM group_members WHERE group_id=?1
+ ON CONFLICT(group_id,book_id,segment_id) DO UPDATE SET origin='manual'`, id, m.BookID, m.SegmentID)
+		if err == nil && whole {
+			_, err = tx.ExecContext(ctx, "DELETE FROM auto_tag_suppressions WHERE work_id=? AND name=?", m.BookID, name)
+		}
 	case "remove":
 		_, err = tx.ExecContext(ctx, "DELETE FROM group_members WHERE group_id=? AND book_id=? AND segment_id=?", id, m.BookID, m.SegmentID)
+		if err == nil && whole {
+			_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO auto_tag_suppressions(work_id,name) VALUES (?,?)", m.BookID, name)
+		}
 	case "up", "down":
 		if kind != "collection" {
 			return ErrGroup

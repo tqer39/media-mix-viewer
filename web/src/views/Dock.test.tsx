@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { guardLeaving } from "../router";
 import { clientFor, contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
 import { dockRequests, OpenPair, preferred, remember } from "./pairs";
@@ -627,5 +628,19 @@ it("moves focus into the list opened from the menu", async () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("音声・動画の一覧");
   } finally {
     root.remove();
+  }
+});
+
+it("keeps the current screen and skips playback when leaving is declined", async () => {
+  const guard = vi.fn(() => false);
+  const release = guardLeaving(guard);
+  try {
+    fetchMock.mockResolvedValueOnce(reply(work));
+    dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "next"));
+    await vi.waitFor(() => expect(guard).toHaveBeenCalledOnce());
+    expect(location.hash).toBe("#/s/self/read/demo");
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  } finally {
+    release();
   }
 });

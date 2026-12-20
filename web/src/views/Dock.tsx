@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { href, useRoute } from "../router";
+import { navigate, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { LinkMark } from "./common";
 import { Links } from "./Links";
@@ -345,7 +345,7 @@ export function Dock() {
         }
         if (book) {
           if (route.name !== "reader" || route.serverId !== s.id || route.bookId !== book) {
-            location.hash = href({ name: "reader", serverId: s.id, bookId: book });
+            if (!navigate({ name: "reader", serverId: s.id, bookId: book })) return;
           }
         }
         await continueWork(s, w, undefined, book);
