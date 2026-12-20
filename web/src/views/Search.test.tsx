@@ -100,13 +100,29 @@ it("lists matching books with display titles when narrowed", async () => {
           seriesTitle: "s",
           pageCount: 1,
           progress: null,
-          meta,
+          meta: {
+            ...meta,
+            genres: ["Demo A", "Demo B", "Demo C"],
+            publishers: ["Demo Press"],
+            labels: ["Demo Label"],
+            originals: ["Demo Original"],
+            fanzaNumbers: ["DEMO-001"],
+          },
         },
       ]);
     return Response.json([]);
   });
   render(<Home params={{ size: "24", circle: "架空サークル" }} />, root);
   await vi.waitFor(() => expect(root.querySelector(".card-title")?.textContent).toBe("星の庭"));
+  const details = root.querySelector(".cover-details");
+  expect(details?.textContent).toContain("ほか 1 件");
+  expect(details?.textContent).not.toContain("Demo C");
+  for (const value of ["Demo Press", "Demo Label", "Demo Original", "DEMO-001"])
+    expect(details?.textContent).toContain(value);
+  expect(details?.querySelector("a a")).toBeNull();
+  expect(details?.querySelector('a[href*="genre="]')?.getAttribute("href")).toMatch(
+    /genre=Demo(%20|\+)A/,
+  );
   expect(urls.some((u) => u.includes("/api/v1/series"))).toBe(false);
   expect(urls.find((u) => u.includes("/api/v1/books?"))).toContain("limit=24");
   expect(root.textContent).toContain("1 件");

@@ -92,6 +92,8 @@ it("shows what to continue as a card with its page and a button", async () => {
     expect(root.querySelector(".grid progress")?.getAttribute("value")).toBe("4"),
   );
   expect(root.querySelector(".grid .cover-details")?.textContent).toContain("Vol 2");
+  expect(root.querySelectorAll(".resume")).toHaveLength(1);
+  expect(root.querySelector(".resume-head button")).toBeNull();
   expect(root.querySelector(".resume-cover progress")?.getAttribute("value")).toBe("4");
   expect(root.querySelector(".resume")?.textContent).toContain("4 / 10 ページ");
   expect(root.querySelector(".resume .button")?.getAttribute("href")).toBe("#/s/self/read/2");

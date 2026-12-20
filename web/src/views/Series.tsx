@@ -104,6 +104,8 @@ export function Series(props: { serverId: string; seriesId: string }) {
                   <CoverCard
                     href={href({ name: "book", serverId: server.id, bookId: b.id })}
                     title={b.meta?.title ?? b.title}
+                    meta={b.meta}
+                    series={b.seriesTitle}
                     cover={
                       <Thumb client={clientFor(server)} serverId={server.id} bookId={b.id} alt="" />
                     }
@@ -118,7 +120,6 @@ export function Series(props: { serverId: string; seriesId: string }) {
                       {b.linked && <LinkMark />}
                     </span>
                     <span class="card-sub">
-                      <Byline meta={b.meta} limit={2} link={false} />{" "}
                       <span class={`state state-${kind}`}>{stateLabel[kind]}</span>{" "}
                       {kind !== "reading" && `${b.pageCount} ページ`}
                     </span>

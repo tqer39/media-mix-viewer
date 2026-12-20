@@ -23,7 +23,8 @@ import { Groups } from "./Groups";
 import { ListTools } from "./ListTools";
 import { Pager } from "./Pager";
 import { useLinkData, useLinkRevision } from "./pairs";
-import { Byline, FacetBrowser, FilterBar, filterFromParams, narrows } from "./Search";
+import { ResumeShelf } from "./ResumeShelf";
+import { FacetBrowser, FilterBar, filterFromParams, narrows } from "./Search";
 
 interface ContinueEntry {
   server: ServerConfig;
@@ -207,6 +208,8 @@ function ServerSeries(props: {
                 <CoverCard
                   href={href({ name: "book", serverId: server.id, bookId: b.id })}
                   title={b.meta?.title ?? b.title}
+                  meta={b.meta}
+                  series={b.seriesTitle}
                   progress={readingPages(
                     b,
                     newestProgress(b.progress, localProgress(server, b.id)),
@@ -216,9 +219,6 @@ function ServerSeries(props: {
                   <span class="card-title">
                     {b.meta?.title ?? b.title}
                     {b.linked && <LinkMark />}
-                  </span>
-                  <span class="card-sub">
-                    <Byline meta={b.meta} limit={2} link={false} />
                   </span>
                 </CoverCard>
               </li>
@@ -230,6 +230,8 @@ function ServerSeries(props: {
                   <CoverCard
                     href={href({ name: "series", serverId: server.id, seriesId: s.id })}
                     title={s.meta?.title ?? s.title}
+                    meta={s.meta}
+                    series={s.meta?.title ?? s.title}
                     progress={
                       recent &&
                       readingPages(
@@ -244,8 +246,6 @@ function ServerSeries(props: {
                   >
                     <span class="card-title">{s.meta?.title ?? s.title}</span>
                     <span class="card-sub">
-                      <Byline meta={s.meta} limit={2} link={false} />
-                      {s.meta && s.meta.authors.length + s.meta.circles.length > 0 && " · "}
                       {s.mountName && `${s.mountName} · `}
                       {s.bookCount} 冊
                     </span>
@@ -340,48 +340,50 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
         <p role="alert">接続先を読み込めません。設定から再読み込みしてください。</p>
       )}
       {cont.data && cont.data.length > 0 && (
-        <section>
-          <h2>続きから読む</h2>
-          <ul class="resume-list">
-            {cont.data.map(({ server, item }) => {
-              const read = href({ name: "reader", serverId: server.id, bookId: item.book.id });
-              // The page the reader will open at (a saved page past the end is clamped).
-              const at = startPage(item.progress, item.book.pageCount) + 1;
-              return (
-                <li key={`${server.id}/${item.book.id}`} class="resume">
-                  <div class="resume-cover">
-                    <Thumb
-                      client={clientFor(server)}
-                      serverId={server.id}
-                      bookId={item.book.id}
-                      alt=""
-                    />
-                    <PageProgress at={at} total={item.book.pageCount} />
-                  </div>
-                  <div class="resume-body">
-                    <a
-                      class="resume-title"
-                      href={href({ name: "book", serverId: server.id, bookId: item.book.id })}
-                    >
-                      {item.book.seriesTitle}
-                    </a>
-                    <span class="card-sub">
-                      {item.book.meta?.title ?? item.book.title}
-                      {item.book.linked && <LinkMark />}
-                      {servers.length > 1 && ` · ${server.name}`}
-                    </span>
-                    <span class="card-sub">
-                      {at} / {item.book.pageCount} ページ
-                    </span>
-                    <a class="button primary" href={read}>
-                      続きから読む
-                    </a>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        <ResumeShelf items={cont.data}>
+          {({ server, item }, copy) => {
+            const read = href({ name: "reader", serverId: server.id, bookId: item.book.id });
+            // The page the reader will open at (a saved page past the end is clamped).
+            const at = startPage(item.progress, item.book.pageCount) + 1;
+            return (
+              <li
+                aria-hidden={copy || undefined}
+                key={`${copy}/${server.id}/${item.book.id}`}
+                class="resume"
+              >
+                <div class="resume-cover">
+                  <Thumb
+                    client={clientFor(server)}
+                    serverId={server.id}
+                    bookId={item.book.id}
+                    alt=""
+                  />
+                  <PageProgress at={at} total={item.book.pageCount} />
+                </div>
+                <div class="resume-body">
+                  <a
+                    tabIndex={copy ? -1 : undefined}
+                    class="resume-title"
+                    href={href({ name: "book", serverId: server.id, bookId: item.book.id })}
+                  >
+                    {item.book.seriesTitle}
+                  </a>
+                  <span class="card-sub">
+                    {item.book.meta?.title ?? item.book.title}
+                    {item.book.linked && <LinkMark />}
+                    {servers.length > 1 && ` · ${server.name}`}
+                  </span>
+                  <span class="card-sub">
+                    {at} / {item.book.pageCount} ページ
+                  </span>
+                  <a tabIndex={copy ? -1 : undefined} class="button primary" href={read}>
+                    続きから読む
+                  </a>
+                </div>
+              </li>
+            );
+          }}
+        </ResumeShelf>
       )}
       {servers.some((server) => !refused.has(server.id)) && (
         <FilterBar

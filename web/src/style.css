@@ -124,13 +124,34 @@ h2 {
   inset: 0;
   display: flex;
   flex-direction: column;
-  padding: 0.5rem;
+  padding: 0;
   gap: 0.25rem;
   overflow: auto;
   overflow-wrap: anywhere;
-  background: linear-gradient(#0009, #000f);
+  background: linear-gradient(#000c, #000f);
   opacity: 0;
-  pointer-events: none;
+  scrollbar-width: thin;
+}
+.cover-open {
+  flex: 1 0 auto;
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  color: white;
+  gap: 0.2rem;
+}
+.cover-field {
+  padding-inline: 0.4rem;
+  display: none;
+  color: #eee;
+  font-size: 0.75rem;
+}
+.cover-field:last-child {
+  padding-bottom: 0.5rem;
+}
+.cover-field a {
+  text-decoration: underline;
+  color: #b2d8ff;
 }
 .card-title {
   margin-top: auto;
@@ -140,11 +161,11 @@ h2 {
 .cover-details .card-sub {
   color: #eee;
 }
-.card:focus-visible {
+.cover-open:focus-visible {
   outline: 3px solid white;
   outline-offset: -4px;
 }
-.card:focus-visible .cover-details {
+:where(.card:has(.cover-open:focus-visible)) .cover-details {
   box-shadow: inset 0 0 0 3px var(--accent);
 }
 .cover-info {
@@ -164,21 +185,26 @@ h2 {
   .cover-info {
     display: block;
   }
-  .cover-details {
-    padding-top: 38px;
+  .card:has(.cover-info[aria-expanded="true"]) .cover-details {
+    top: 38px;
+    box-shadow: 0 -38px #000c;
   }
 }
 @media (hover: hover) {
   .card:hover .cover-details {
     opacity: 1;
-    pointer-events: auto;
+    & .cover-field {
+      display: block;
+    }
   }
 }
-.card:focus-visible .cover-details,
 .card:has(.thumb-missing) .cover-details,
-.cover-tile:has(.cover-info[aria-expanded="true"]) .cover-details {
+.card .cover-details:focus-within,
+.card:has(.cover-info[aria-expanded="true"]) .cover-details {
   opacity: 1;
-  pointer-events: auto;
+  & .cover-field {
+    display: block;
+  }
 }
 .thumb-box {
   width: 100%;
@@ -724,13 +750,29 @@ a.button.primary {
   background: #1f3a2c;
   color: #b4f0cc;
 }
+.resume-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  margin-bottom: 0.25rem;
+}
+.resume-head h2 {
+  margin-right: auto;
+}
+.resume-shelf .resume-head button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0.15rem;
+}
 .resume-list {
+  scrollbar-width: none;
   list-style: none;
   padding: 0 0 0.5rem;
   margin: 0;
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(260px, 340px);
+  grid-auto-columns: min(100%, 340px);
   gap: 0.8rem;
   overflow-x: auto;
 }
