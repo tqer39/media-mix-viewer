@@ -252,6 +252,11 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 		t.Fatalf("book after updates: %+v", book)
 	}
 
+	parts := decodeJSON[[]library.Segment](t, h.do("POST", "/api/v1/books/"+bookID+"/segments/"+book.Segments[0].ID+"/split",
+		map[string]any{"title": "Last", "splitPage": 4, "expected": map[string]any{"title": "Kept", "startPage": 3, "endPage": 4}}))
+	if len(parts) != 2 || parts[1].StartPage != 4 || parts[1].EndPage != 4 {
+		t.Fatal("last page split")
+	}
 	st := decodeJSON[ScanStatus](t, h.do("GET", "/api/v1/scan", nil))
 	if st.Running || st.Seen != 2 || st.Added != 2 || st.StartedAt == nil || st.FinishedAt == nil || st.DurationMs == nil {
 		t.Fatalf("scan status: %+v", st)
@@ -267,7 +272,7 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 	for _, op := range []string{
 		"listLinks", "searchCandidates", "healthz", "listSeries", "getSeries", "getBook", "getPage", "getThumbnail",
 		"putProgress", "putBookSettings", "listContinue", "startScan", "getScanStatus",
-		"listSegments", "createSegment", "updateSegment", "deleteSegment", "getPageThumbnail",
+		"listSegments", "splitSegment", "createSegment", "updateSegment", "deleteSegment", "getPageThumbnail",
 	} {
 		if !h.seen[op] {
 			t.Errorf("operation %s not covered", op)

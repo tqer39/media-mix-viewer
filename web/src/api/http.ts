@@ -19,6 +19,7 @@ import {
   type ScanStatus,
   type Segment,
   type SegmentInput,
+  type SegmentSplit,
   type SeriesDetail,
   type SeriesSummary,
   type UploadApi,
@@ -300,6 +301,18 @@ export class HttpClient implements ApiClient {
       },
     );
     return (await res.json()) as Segment;
+  }
+  async splitSegment(bookId: string, segmentId: string, input: SegmentSplit) {
+    const res = await this.request(
+      "/api/v1/books/{bookId}/segments/{segmentId}/split",
+      { bookId, segmentId },
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+    return (await res.json()) as Segment[];
   }
   async deleteSegment(bookId: string, segmentId: string) {
     await this.request(

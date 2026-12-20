@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "preact/hooks";
+import { HttpClient } from "../api/http";
 import {
   type ApiClient,
   ApiError,
@@ -7,7 +8,7 @@ import {
   type SegmentInput,
 } from "../api/types";
 import { buildSpreads, spreadIndexOf } from "../spread";
-import { Thumb } from "./common";
+import { Thumb, useAsync } from "./common";
 import "./chapters.css";
 import { pageRangeLabel } from "../segments";
 
@@ -59,11 +60,15 @@ function Preview({
   end,
   boundary,
   choose,
+  leftBound,
+  split,
 }: Pick<ChapterProps, "book" | "client" | "serverId" | "shift"> & {
   start: number;
   end: number;
   boundary: Boundary;
   choose: (page: number) => void;
+  leftBound: boolean;
+  split?: Segment;
 }) {
   const spreads = useMemo(
     () =>
@@ -78,7 +83,7 @@ function Preview({
   const first = spreadIndexOf(spreads, Math.max(0, start - 2));
   const last = spreadIndexOf(spreads, Math.min(book.pageCount - 1, end));
   return (
-    <section class="chapter-preview" aria-label="チャプターの範囲">
+    <section dir={leftBound ? "ltr" : "rtl"} class="chapter-preview" aria-label="チャプターの範囲">
       {spreads.slice(first, last + 1).map((pair) => (
         <div class="chapter-pair" key={pair.join("-")}>
           {pair.map((index) => {
@@ -98,6 +103,7 @@ function Preview({
                 type="button"
                 key={index}
                 data-page={n}
+                disabled={!!split && (index <= split.startPage || index > split.endPage)}
                 class={`chapter-page ${included ? "in-range" : "outside"}`}
                 aria-label={`p.${n}（${label}）を${boundary === "start" ? "開始" : "終了"}にする`}
                 onClick={() => choose(n)}
@@ -115,12 +121,58 @@ function Preview({
   );
 }
 
+function SplitReview({
+  source,
+  client,
+  bookId,
+  start,
+  title,
+}: {
+  source: Segment;
+  client: ApiClient;
+  bookId: string;
+  start: number;
+  title: string;
+}) {
+  const tags = useAsync(async () => {
+    if (!(client instanceof HttpClient)) return [];
+    const [groups, members] = await Promise.all([
+      client.listGroups(),
+      client.workMemberships(bookId),
+    ]);
+    const ids = new Set(members.filter((m) => m.segmentId === source.id).map((m) => m.groupId));
+    return groups.filter((g) => g.kind === "tag" && ids.has(g.id)).map((g) => g.name);
+  }, [client, bookId, source.id]);
+  return (
+    <div class="split-review" aria-live="polite">
+      <strong>分割後の範囲とタグ</strong>
+      <p>
+        前半　{source.title}（{pageRangeLabel({ ...source, endPage: start - 2 })}）
+      </p>
+      <small>
+        元のタグをすべて保持します。
+        {tags.loading
+          ? "確認中…"
+          : tags.error
+            ? "タグ名を取得できませんでした。"
+            : tags.data?.join("、") || "タグなし"}
+      </small>
+      <p>
+        後半　{title.trim() || "新しい話"}（{pageRangeLabel({ ...source, startPage: start - 1 })}）
+      </p>
+      <small>タグなし。後半にはコピーしません。</small>
+    </div>
+  );
+}
+
 function DraftForm(
-  props: ChapterProps & { initial: Draft; editing?: string; onClose: () => void },
+  props: ChapterProps & { initial: Draft; editing?: string; source?: Segment; onClose: () => void },
 ) {
   const { client, book, segments, editing, onChange, onClose } = props;
   const [d, setD] = useState(props.initial);
-  const [boundary, setBoundary] = useState<Boundary>("end");
+  const [split, setSplit] = useState(props.source);
+  const [leftBound, setLeftBound] = useState(false);
+  const [boundary, setBoundary] = useState<Boundary>(props.source ? "start" : "end");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -131,9 +183,13 @@ function DraftForm(
     Number.isInteger(end) &&
     start >= 1 &&
     end >= start &&
-    end <= book.pageCount;
+    end <= book.pageCount &&
+    (!split || (start > split.startPage + 1 && end === split.endPage + 1));
   const overlap =
-    valid && segments.find((g) => g.id !== editing && g.startPage < end && g.endPage >= start - 1);
+    valid &&
+    segments.find(
+      (g) => g.id !== editing && g.id !== split?.id && g.startPage < end && g.endPage >= start - 1,
+    );
   const change = (field: keyof Draft, value: string) => {
     setD((prev) => ({ ...prev, [field]: value }));
     setMsg("");
@@ -144,6 +200,7 @@ function DraftForm(
     form.current?.querySelector(`[data-page="${page}"]`)?.scrollIntoView?.({ block: "nearest" });
   }
   function pick(n: number) {
+    if (split && (n <= split.startPage + 1 || n > split.endPage + 1)) return;
     // When a new boundary crosses the other, start a one-page selection there.
     if ((boundary === "start" && n > end) || (boundary === "end" && n < start)) {
       setD((prev) => ({ ...prev, start: String(n), end: String(n) }));
@@ -156,7 +213,7 @@ function DraftForm(
       class="chapter-form"
       onSubmit={async (e) => {
         e.preventDefault();
-        if (busy || overlap) return;
+        if (busy || overlap || !valid) return;
         const input = toInput(d, book.pageCount);
         if (typeof input === "string") {
           setMsg(input);
@@ -164,25 +221,43 @@ function DraftForm(
         }
         setBusy(true);
         try {
-          const saved = editing
-            ? await client.updateSegment(book.id, editing, input)
-            : await client.createSegment(book.id, input);
+          let saved: Segment[];
+          if (split) {
+            const { title, startPage, endPage } = split;
+            saved = await client.splitSegment(book.id, split.id, {
+              expected: { title, startPage, endPage },
+              splitPage: input.startPage,
+              title: input.title,
+            });
+          } else {
+            saved = [
+              editing
+                ? await client.updateSegment(book.id, editing, input)
+                : await client.createSegment(book.id, input),
+            ];
+          }
           onChange(
-            [...segments.filter((g) => g.id !== editing), saved].sort(
+            [...segments.filter((g) => g.id !== (split?.id ?? editing)), ...saved].sort(
               (a, b) => a.startPage - b.startPage,
             ),
           );
           onClose();
         } catch (err) {
-          setMsg(describeError(err));
+          setMsg(
+            split && err instanceof ApiError && err.status === 409
+              ? "元のチャプターが変更されました。再読み込みして範囲を確認してください。"
+              : describeError(err),
+          );
           setBusy(false);
         }
       }}
     >
       <fieldset disabled={busy}>
-        <legend>{editing ? "チャプターを編集" : "チャプターを追加"}</legend>
+        <legend>
+          {split ? "チャプターを分割" : editing ? "チャプターを編集" : "チャプターを追加"}
+        </legend>
         <label>
-          名前
+          {split ? "後半の名前" : "名前"}
           <input
             aria-label="チャプターの名前"
             placeholder="例：第1話"
@@ -192,10 +267,11 @@ function DraftForm(
         </label>
         <div class="chapter-bounds">
           {(["start", "end"] as const).map((which) => {
+            if (split && which === "end") return null;
             const label = which === "start" ? "開始" : "終了";
             const n = which === "start" ? start : end;
-            const min = which === "start" ? 1 : Math.max(1, start);
-            const max = which === "end" ? book.pageCount : end;
+            const min = split ? split.startPage + 2 : which === "start" ? 1 : Math.max(1, start);
+            const max = split ? split.endPage + 1 : which === "end" ? book.pageCount : end;
             return (
               <div class="chapter-bound" key={which}>
                 <button
@@ -220,8 +296,8 @@ function DraftForm(
                 <input
                   type="number"
                   inputMode="numeric"
-                  min={1}
-                  max={book.pageCount}
+                  min={split ? min : 1}
+                  max={split ? max : book.pageCount}
                   aria-label={`${label}ページ`}
                   value={d[which]}
                   onFocus={() => setBoundary(which)}
@@ -242,13 +318,37 @@ function DraftForm(
             );
           })}
         </div>
+        <div class="chapter-binding">
+          <button
+            type="button"
+            aria-label="右綴じ"
+            aria-pressed={!leftBound}
+            onClick={() => setLeftBound(false)}
+          >
+            右綴じ
+          </button>
+          <button
+            type="button"
+            aria-label="左綴じ"
+            aria-pressed={leftBound}
+            onClick={() => setLeftBound(true)}
+          >
+            左綴じ
+          </button>
+          <small>このプレビューのみ</small>
+        </div>
         {props.current && (
           <div class="chapter-current">
             表示中のページ
             {props.current.map((i, k) => (
-              <button key={i} type="button" onClick={() => pick(i + 1)}>
-                {props.current?.length === 2 ? (k === 0 ? "右 " : "左 ") : ""}p.{i + 1} を
-                {boundary === "start" ? "開始" : "終了"}に
+              <button
+                key={i}
+                type="button"
+                disabled={!!split && (i <= split.startPage || i > split.endPage)}
+                onClick={() => pick(i + 1)}
+              >
+                {props.current?.length === 2 ? ((k === 0) !== leftBound ? "右 " : "左 ") : ""}p.
+                {i + 1} を{boundary === "start" ? "開始" : "終了"}に
               </button>
             ))}
           </div>
@@ -269,14 +369,53 @@ function DraftForm(
           <>
             <p class="chapter-help">
               ページを押すと{boundary === "start" ? "開始" : "終了"}
-              位置が変わります。見開きは右から左に読みます。
+              位置が変わります。見開きは{leftBound ? "左から右" : "右から左"}に読みます。
             </p>
-            <Preview {...props} start={start} end={end} boundary={boundary} choose={pick} />
+            <Preview
+              leftBound={leftBound}
+              split={split}
+              {...props}
+              start={start}
+              end={end}
+              boundary={boundary}
+              choose={pick}
+            />
           </>
+        )}
+        {split && valid && (
+          <SplitReview
+            source={split}
+            client={client}
+            bookId={book.id}
+            start={start}
+            title={d.title}
+          />
         )}
         {overlap && (
           <p role="alert" class="error">
             「{overlap.title}」（{pageRangeLabel(overlap)}）と重なっています。
+            {!editing &&
+              !split &&
+              (overlap.startPage < overlap.endPage ? (
+                <button
+                  type="button"
+                  class="chapter-split-offer"
+                  onClick={() => {
+                    setSplit(overlap);
+                    setBoundary("start");
+                    setMsg("");
+                    setD({
+                      ...d,
+                      start: String(Math.max(overlap.startPage + 2, start)),
+                      end: String(overlap.endPage + 1),
+                    });
+                  }}
+                >
+                  「{overlap.title}」を分割する
+                </button>
+              ) : (
+                "1ページのチャプターは分割できません。"
+              ))}
           </p>
         )}
         {msg && (
@@ -286,7 +425,7 @@ function DraftForm(
         )}
         <div class="chapter-actions">
           <button type="submit" class="primary" disabled={!valid || !!overlap}>
-            {busy ? "保存中…" : "確定して保存"}
+            {busy ? "保存中…" : split ? "分割を確定して保存" : "確定して保存"}
           </button>
           <button type="button" class="chapter-reject" onClick={onClose}>
             却下
@@ -299,7 +438,7 @@ function DraftForm(
 
 export function SegmentEditor(props: ChapterProps) {
   const { client, book, segments, onChange, current } = props;
-  const [draft, setDraft] = useState<{ initial: Draft; editing?: string }>();
+  const [draft, setDraft] = useState<{ initial: Draft; editing?: string; source?: Segment }>();
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
   if (draft) return <DraftForm {...props} {...draft} onClose={() => setDraft(undefined)} />;
@@ -335,6 +474,23 @@ export function SegmentEditor(props: ChapterProps) {
               }}
             >
               編集
+            </button>
+            <button
+              type="button"
+              class="chapter-split"
+              disabled={deleting || g.startPage === g.endPage}
+              title={g.startPage === g.endPage ? "1ページのチャプターは分割できません" : undefined}
+              onClick={() => {
+                setError("");
+                const at =
+                  current?.find((i) => i > g.startPage && i <= g.endPage) ?? g.startPage + 1;
+                setDraft({
+                  source: g,
+                  initial: { title: "", start: String(at + 1), end: String(g.endPage + 1) },
+                });
+              }}
+            >
+              分割
             </button>
             <button
               type="button"

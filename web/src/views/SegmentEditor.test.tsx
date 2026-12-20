@@ -182,3 +182,56 @@ it("preserves the chapter ID and single-page layout when editing and retrying a 
   render(null, root);
   root.remove();
 });
+
+it("previews a split from an overlapping draft, supports both bindings and only writes on confirmation", async () => {
+  const client = new MockClient();
+  const book = await client.getBook("b4");
+  const root = document.createElement("div");
+  document.body.append(root);
+  const changed = vi.fn();
+  render(
+    <SegmentEditor
+      client={client}
+      serverId="self"
+      book={book}
+      segments={book.segments}
+      current={[1, 2]}
+      onChange={changed}
+      onJump={vi.fn()}
+    />,
+    root,
+  );
+  const click = async (selector: string) => {
+    const b = root.querySelector<HTMLButtonElement>(selector);
+    if (!b) throw Error(selector);
+    b.click();
+    await flush();
+  };
+  await click(".chapter-add");
+  expect(root.querySelector(".chapter-preview")?.getAttribute("dir")).toBe("rtl");
+  await click('[aria-label="左綴じ"]');
+  expect(root.querySelector(".chapter-preview")?.getAttribute("dir")).toBe("ltr");
+  expect(root.querySelector(".chapter-current button")?.textContent).toContain("左 p.2");
+  await click(".chapter-split-offer");
+  expect(root.querySelector(".split-review")?.textContent).toContain("p1");
+  expect(root.querySelector(".split-review")?.textContent).toContain("p2-4");
+  expect(root.querySelector(".split-review")?.textContent).toContain("タグなし");
+  await click(".chapter-reject");
+  expect((await client.getBook("b4")).segments).toEqual(book.segments);
+  await click(".segment-row .chapter-split");
+  const name = root.querySelector<HTMLInputElement>('[aria-label="チャプターの名前"]');
+  if (!name) throw Error("name");
+  type(name, "Part two");
+  await flush();
+  await click('button[type="submit"]');
+  await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  const after = await client.getBook("b4");
+  expect(after.segments.map((g) => [g.title, g.startPage, g.endPage])).toEqual([
+    ["Story A", 0, 0],
+    ["Part two", 1, 3],
+    ["Story B", 4, 7],
+  ]);
+  expect(after.segments[0]?.id).toBe("g1");
+  render(null, root);
+  root.remove();
+});

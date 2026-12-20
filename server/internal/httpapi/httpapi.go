@@ -108,6 +108,7 @@ func (s *Server) Handler() http.Handler {
 	s.playbackRoutes(api, mux)
 	api.HandleFunc("GET /api/v1/books/{bookId}/segments", s.listSegments)
 	api.HandleFunc("POST /api/v1/books/{bookId}/segments", s.createSegment)
+	api.HandleFunc("POST /api/v1/books/{bookId}/segments/{segmentId}/split", s.splitSegment)
 	api.HandleFunc("PUT /api/v1/books/{bookId}/segments/{segmentId}", s.updateSegment)
 	api.HandleFunc("DELETE /api/v1/books/{bookId}/segments/{segmentId}", s.deleteSegment)
 	api.HandleFunc("GET /api/v1/continue", s.listContinue)
@@ -211,6 +212,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "singlePages must list pages of the book")
 	case errors.Is(err, library.ErrInvalidSegment):
 		writeError(w, http.StatusBadRequest, "title must not be empty and pages must lie within the book")
+	case errors.Is(err, library.ErrSegmentChanged):
+		writeError(w, http.StatusConflict, "segment changed; reload before splitting")
 	case errors.Is(err, library.ErrSegmentOverlap):
 		writeError(w, http.StatusConflict, "the page range overlaps another segment")
 	default:
