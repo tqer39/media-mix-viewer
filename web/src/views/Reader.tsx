@@ -477,7 +477,10 @@ function ReaderBody(props: {
         <div class="menu">
           <a href={href({ name: "book", serverId, bookId: book.id })}>← {book.seriesTitle}</a>
           {client instanceof HttpClient && book.pageEdit && book.pageCount > 0 && (
-            <a href={href({ name: "book", serverId, bookId: book.id, editPages: true })}>
+            <a
+              class="edit-pages"
+              href={href({ name: "book", serverId, bookId: book.id, editPages: true })}
+            >
               ページを編集
             </a>
           )}

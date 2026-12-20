@@ -102,6 +102,9 @@ export function PageActions({
           </>
         )}
       </div>
+      {edit.count === 1 && (
+        <p role="status">1ページの巻はページを削除できません。最低1ページを残す必要があります。</p>
+      )}
       {range && (
         <p aria-live="polite">
           {anchor < 0
