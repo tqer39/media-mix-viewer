@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -17,6 +18,9 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 	h := newHarness(t, func(s *config.Settings) {
 		s.AdminToken = admin
 		s.PageTrash = t.TempDir()
+		if err := os.Chmod(s.PageTrash, 0700); err != nil {
+			t.Fatal(err)
+		}
 		s.Mounts = []config.Mount{{ID: "page-edit", Name: "Dummy", PageEdit: true, Path: root}}
 	})
 	if err := h.srv.Store.Register(t.Context(), "page-edit", true); err != nil {

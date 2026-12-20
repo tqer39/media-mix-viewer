@@ -15,6 +15,9 @@ func TestPageEdit(t *testing.T) {
 	s, _ := setup(t)
 	ctx := t.Context()
 	root, trash := t.TempDir(), t.TempDir()
+	if err := os.Chmod(trash, 0700); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(root, "test.cbz")
 	testcbz.Write(t, path, testcbz.Mixed())
 	original, err := os.ReadFile(path)

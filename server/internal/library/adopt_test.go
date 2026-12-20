@@ -36,6 +36,7 @@ func TestAdoptBook(t *testing.T) {
 	src := filepath.Join(root, rel)
 	dst := filepath.Join(target, rel)
 	backup := filepath.Join(t.TempDir(), "before.db")
+	check(os.Chmod(filepath.Dir(backup), 0700))
 	check(os.MkdirAll(filepath.Dir(dst), 0700))
 	raw, err := os.ReadFile(src)
 	check(err)
