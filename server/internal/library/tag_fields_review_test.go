@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 )
 
 func reopenFieldDB(t *testing.T, s *Store, file string) {
@@ -102,6 +104,12 @@ func TestTagFieldsRespectNewComicInfo(t *testing.T) {
 	check([]string{"Writer:comicinfo"}, []string{"Team:comicinfo"}, []string{"Press"})
 	write("<ComicInfo><Writer>", 90*time.Minute)
 	check([]string{"Writer:comicinfo"}, []string{"Team:comicinfo"}, []string{"Press"})
+	for i, broken := range []string{"<ComicInfo><Writer></ComicInfo>", "<unrelated/>", "<ComicInfo/><extra/>"} {
+		write(broken, time.Duration(95+i)*time.Minute)
+		reopenFieldDB(t, s, file)
+		refresh(t, s)
+		check([]string{"Writer:comicinfo"}, []string{"Team:comicinfo"}, []string{"Press"})
+	}
 	write("<ComicInfo><Writer>Corrected</Writer></ComicInfo>", 2*time.Hour)
 	check([]string{"Corrected:comicinfo"}, nil, nil)
 	reopenFieldDB(t, s, file)
@@ -121,4 +129,9 @@ func TestTagFieldsRespectNewComicInfo(t *testing.T) {
 	reopenFieldDB(t, s, file)
 	refresh(t, s)
 	check([]string{"New:comicinfo"}, []string{"Current:comicinfo"}, nil)
+	testcbz.Write(t, archive, testcbz.Mixed()[:1])
+	touch(t, archive, 5*time.Hour)
+	scan(t, s)
+	refresh(t, s)
+	check(nil, nil, nil)
 }
