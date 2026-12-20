@@ -9,6 +9,7 @@ import { useShortcut } from "../shortcuts";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
 import { Links } from "./Links";
+import { MetadataProposals } from "./MetadataProposals";
 import { MetaEditor, PublicationDetails } from "./MetaPanel";
 import { PageList } from "./PageList";
 import { Byline } from "./Search";
@@ -28,6 +29,7 @@ function BookDetail(props: { serverId: string; bookId: string; editPages?: boole
     [props.serverId, props.bookId],
   );
   const [changed, setSegments] = useState<Segment[]>();
+  const [proposalRevision, setProposalRevision] = useState(0);
   const segments = changed ?? state.data?.segments ?? [];
   // A correction belongs to one book on one server; the view is reused across both.
   const workKey = JSON.stringify([props.serverId, props.bookId]);
@@ -126,8 +128,20 @@ function BookDetail(props: { serverId: string; bookId: string; editPages?: boole
             </div>
           </section>
           {client instanceof HttpClient && (
+            <MetadataProposals
+              key={JSON.stringify(meta)}
+              client={client}
+              workId={book.id}
+              onAccepted={async () => {
+                setProposalRevision((x) => x + 1);
+                const updated = await client.getBook(book.id);
+                if (updated.meta) setEdited({ key: workKey, meta: updated.meta });
+              }}
+            />
+          )}
+          {client instanceof HttpClient && (
             <WorkTags
-              key={JSON.stringify([props.serverId, book.id])}
+              key={JSON.stringify([props.serverId, book.id, proposalRevision])}
               client={client}
               workId={book.id}
               serverId={props.serverId}

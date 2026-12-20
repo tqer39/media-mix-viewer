@@ -32,15 +32,22 @@ CREATE TABLE IF NOT EXISTS superseded_tag_fields (
  work_id TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL,
  PRIMARY KEY(work_id,role,name)
 );
-CREATE VIEW IF NOT EXISTS tag_field_fallback AS
+CREATE TABLE IF NOT EXISTS metadata_publication (
+ work_id TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('publisher','series')),name TEXT NOT NULL,
+ PRIMARY KEY(work_id,role)
+);
+DROP VIEW IF EXISTS tag_field_fallback;
+CREATE VIEW tag_field_fallback AS
  SELECT m.rowid AS position,m.* FROM work_tag_moves m
  WHERE NOT EXISTS (SELECT 1 FROM superseded_tag_fields x
- WHERE x.work_id=m.work_id AND x.role=m.role AND x.name=m.name);
+ WHERE x.work_id=m.work_id AND x.role=m.role AND x.name=m.name)
+ UNION ALL SELECT rowid,work_id,role,name,'proposal',1 FROM metadata_publication;
 CREATE TABLE IF NOT EXISTS tag_field_review (
  group_id TEXT NOT NULL, book_id TEXT NOT NULL, segment_id TEXT NOT NULL DEFAULT '',
  role TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(group_id,book_id,segment_id),
  FOREIGN KEY(group_id,book_id,segment_id) REFERENCES group_members(group_id,book_id,segment_id) ON DELETE CASCADE
 );
+` + proposalSchema + `
 CREATE TABLE IF NOT EXISTS withdrawn_tag_review (
  group_id TEXT NOT NULL, book_id TEXT NOT NULL, name TEXT NOT NULL,
  role TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(group_id,book_id)
@@ -348,6 +355,11 @@ func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[str
 		query += " AND book_id=?"
 		args = append(args, only)
 	}
+	// An accepted proposal is not consent to detach an unselected membership
+	// at the next startup, even when it now matches the effective author.
+	query += ` AND NOT EXISTS (SELECT 1 FROM metadata_proposals p JOIN tag_field_review r ON r.book_id=p.work_id
+ WHERE p.work_id=group_members.book_id AND p.status='accepted' AND p.value=g.name
+ AND r.group_id=g.id AND r.segment_id='' AND r.role='unknown' AND r.reason='no_evidence')`
 	rows, err := tx.QueryContext(ctx, query+" ORDER BY book_id,group_id", args...)
 	if err != nil {
 		return err
