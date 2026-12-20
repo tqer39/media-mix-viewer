@@ -83,6 +83,8 @@ type WorkMeta struct {
 	Genres            []string         `json:"genres,omitempty"`
 	Characters        []string         `json:"characters,omitempty"`
 	PublicationSeries string           `json:"publicationSeries,omitempty"`
+	Originals         []string         `json:"originals,omitempty"`
+	Labels            []string         `json:"labels,omitempty"`
 	Publishers        []string         `json:"publishers,omitempty"`
 	FanzaNumbers      []string         `json:"fanzaNumbers,omitempty"`
 	Title             string           `json:"title"`
@@ -132,7 +134,7 @@ func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, si
 		if err := syncFacets(ctx, tx, bookID); err != nil {
 			return err
 		}
-		if e != nil && (len(e.Genres) > 0 || len(e.Characters) > 0) {
+		if e != nil && (len(e.Labels) > 0 || len(e.Genres) > 0 || len(e.Characters) > 0) {
 			if err := migrateTagLinks(ctx, tx, bookID, map[string]fieldCounts{}); err != nil {
 				return err
 			}
@@ -206,6 +208,11 @@ func (s *Store) applyAuto(ctx context.Context, tx *sql.Tx, id, kind string, r me
 	if _, err := tx.ExecContext(ctx, restoreTagPeople, id); err != nil {
 		return err
 	}
+	for i, v := range r.Labels {
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO work_facets VALUES (?,'label',?,?)", id, v.Name, i); err != nil {
+			return err
+		}
+	}
 	if err := applyAutoTags(ctx, tx, id, r.Tags); err != nil {
 		return err
 	}
@@ -237,16 +244,28 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 	var evidence *tagEvidence
 	reviewFacets := false
 	var characters, originals []string
-	for _, t := range tags {
-		if t.Kind == metadata.KindContent {
-			if evidence == nil {
-				var err error
-				evidence, err = loadTagEvidence(ctx, tx, id)
-				if err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM work_facets WHERE work_id=? AND role='original'", id); err != nil {
+		return err
+	}
+	for i, t := range tags {
+		if evidence == nil && (t.Kind == metadata.KindContent || t.Kind == metadata.KindOriginal) {
+			var err error
+			evidence, err = loadTagEvidence(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+		}
+		if t.Kind == metadata.KindOriginal {
+			if evidence.originalReason(t.Name) == "" {
+				if err := saveOriginal(ctx, tx, id, t.Name, i); err != nil {
 					return err
 				}
+				continue
 			}
-			if slices.Contains(evidence.comic.Tags, t.Name) && (slices.Contains(evidence.comic.Genres, t.Name) || slices.Contains(evidence.comic.Characters, t.Name)) {
+			reviewFacets = true
+		}
+		if t.Kind == metadata.KindContent {
+			if slices.Contains(evidence.comic.Tags, t.Name) && (slices.Contains(evidence.comic.Labels, t.Name) || slices.Contains(evidence.comic.Genres, t.Name) || slices.Contains(evidence.comic.Characters, t.Name)) {
 				reviewFacets = true
 			}
 			if evidence.confirmed(t.Name) {
@@ -374,6 +393,7 @@ func (s *Store) prepareLayouts(ctx context.Context) error {
 			return err
 		}
 		for _, q := range []string{
+			`DELETE FROM work_facets WHERE role='original'`,
 			`DELETE FROM work_people WHERE manual=0`,
 			`DELETE FROM work_fanza WHERE migrated=0`,
 			`UPDATE work_meta SET auto_title='', auto_title_source='', version=''`,
@@ -654,7 +674,7 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
  WHERE COALESCE(NULLIF(json_extract(comicinfo,'$.series'),''),fallback.name) IS NOT NULL AND NOT EXISTS (
  SELECT 1 FROM books b JOIN series s ON b.series_id=s.id LEFT JOIN work_meta sm ON sm.work_id=s.id
  WHERE b.id=requested.work_id AND COALESCE(NULLIF(sm.manual_title,''),NULLIF(sm.auto_title,''),public_name(s.title)) NOT IN ('','/'))
- UNION SELECT work_id, value, 'publisher' FROM requested,json_each(comicinfo,'$.publishers') ORDER BY 2`
+ UNION SELECT work_id, value, 'publisher' FROM requested r,json_each(comicinfo,'$.publishers') j WHERE json_extract(comicinfo,'$.separateLabels')=1 OR NOT EXISTS (SELECT 1 FROM work_facets f WHERE f.role='label' AND f.work_id=r.work_id AND f.name=j.value) ORDER BY 2`
 	rows, err = s.DB.QueryContext(ctx, query, ids...)
 	if err != nil {
 		return err
@@ -695,6 +715,10 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 		}
 		v := metadata.Value{Name: name, Source: metadata.Source(source)}
 		switch role {
+		case "original":
+			out[id].Originals = append(out[id].Originals, name)
+		case "label":
+			out[id].Labels = append(out[id].Labels, name)
 		case "genre":
 			out[id].Genres = append(out[id].Genres, name)
 		case "character":

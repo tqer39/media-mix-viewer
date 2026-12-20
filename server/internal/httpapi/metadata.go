@@ -70,6 +70,8 @@ func (s *Server) filterOf(w http.ResponseWriter, r *http.Request) (library.Filte
 	q := r.URL.Query()
 	// tag names a tag (or collection) like the group lists do; one builder serves both.
 	f := library.Filter{Admin: s.admin(r), Q: q.Get("q"), Target: q.Get("target"), Group: q.Get("tag"), Author: q.Get("author"), Circle: q.Get("circle"), Sort: q.Get("sort")}
+	f.Original = q.Get("original")
+	f.Label = q.Get("label")
 	f.Genre, f.Character = q.Get("genre"), q.Get("character")
 	switch q.Get("order") {
 	case "", "asc":

@@ -22,8 +22,8 @@ type Filter struct {
 	// tag kind such as "character"; empty or "all" searches all of them.
 	Target string
 	// Author and Circle match one name exactly.
-	Author, Circle   string
-	Genre, Character string
+	Author, Circle                    string
+	Original, Label, Genre, Character string
 	// Group keeps the works in a tag or collection (a series through any of
 	// its books). A collection lists its books in the administrator's order;
 	// Sort and Desc do not apply to it.
@@ -52,7 +52,7 @@ func (f Filter) validate() error {
 	if !targetPattern.MatchString(f.Target) {
 		return ErrFilter
 	}
-	if len([]rune(f.Q)) > 200 || len([]rune(f.Author)) > 200 || len([]rune(f.Circle)) > 200 || len([]rune(f.Genre)) > 200 || len([]rune(f.Character)) > 200 {
+	if len([]rune(f.Q)) > 200 || len([]rune(f.Author)) > 200 || len([]rune(f.Circle)) > 200 || len([]rune(f.Original)) > 200 || len([]rune(f.Label)) > 200 || len([]rune(f.Genre)) > 200 || len([]rune(f.Character)) > 200 {
 		return ErrFilter
 	}
 	return nil
@@ -80,7 +80,7 @@ func displayTitle(original string) string {
 func (f Filter) where(self, original string, books bool) (string, []any) {
 	// A facet belongs to a volume. Apply the complete book predicate before
 	// projecting to series, including partial matches and inherited metadata.
-	if books && (f.Genre != "" || f.Character != "") {
+	if books && (f.Original != "" || f.Label != "" || f.Genre != "" || f.Character != "") {
 		cond, args := f.where("b.id", "b.title", false)
 		return self + ` IN (SELECT b.series_id FROM visible_books b LEFT JOIN work_meta m ON m.work_id=b.id WHERE ` + cond + ")", args
 	}
@@ -113,7 +113,7 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 		return self + " IN (" + sub + ")"
 	}
 	var exact []string
-	for _, field := range []struct{ role, name string }{{"genre", f.Genre}, {"character", f.Character}} {
+	for _, field := range []struct{ role, name string }{{"original", f.Original}, {"label", f.Label}, {"genre", f.Genre}, {"character", f.Character}} {
 		if field.name != "" {
 			exact = append(exact, "SELECT work_id FROM visible_facets WHERE role=? AND name=?")
 			args = append(args, field.role, field.name)
@@ -155,7 +155,7 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
  AND (g.name LIKE ? ESCAPE '\' OR g.id IN (SELECT group_id FROM tag_aliases WHERE alias LIKE ? ESCAPE '\'))`
 		parts = append(parts, self+` IN (`+people+`)`, self+` IN (`+tags+`)`)
 		args = append(args, p, role, kind, p, p)
-		if f.Target == "" || f.Target == "all" || f.Target == "genre" || f.Target == "character" {
+		if f.Target == "" || f.Target == "all" || f.Target == "original" || f.Target == "label" || f.Target == "genre" || f.Target == "character" {
 			parts = append(parts, facet(`SELECT work_id FROM visible_facets WHERE name LIKE ? ESCAPE '\' AND ? IN ('','all',role)`))
 			args = append(args, p, f.Target)
 		}

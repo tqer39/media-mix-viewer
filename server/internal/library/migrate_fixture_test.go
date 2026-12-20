@@ -71,10 +71,10 @@ func TestMigrateFromEarlierBuilds(t *testing.T) {
 					t.Fatalf("renamed tag: %v", tags)
 				}
 			}
-			orig := tagByName(t, s, "original", "架空原作")
-			if orig.ID == "" || orig.Count != 2 {
-				t.Fatalf("original: %+v", orig)
+			if got, err := s.searchBooksAll(ctx, Filter{Original: "架空原作"}); err != nil || len(got) != 2 {
+				t.Fatalf("original: %v %v", got, err)
 			}
+			orig := addManualOriginal(t, s, b1, b2)
 
 			// New decisions survive recalculation: a removal and kind changes.
 			if err := s.EditMember(ctx, orig.ID, MemberEdit{Action: "remove", BookID: b1}); err != nil {

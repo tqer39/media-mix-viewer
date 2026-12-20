@@ -436,7 +436,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Genres or characters with counts of visible books */
+    /** Source works, genres, labels or characters with counts of visible books */
     get: operations["listFacets"];
     put?: never;
     post?: never;
@@ -990,7 +990,11 @@ export interface components {
       characters?: string[];
       /** @description ComicInfo series when the work has no named library series. */
       publicationSeries?: string;
-      /** @description Publishers and imprints explicitly identified in ComicInfo. */
+      /** @description Source works of a derivative work. */
+      originals?: string[];
+      /** @description Imprints under the book's publisher, if known. */
+      labels?: string[];
+      /** @description Publishers from ComicInfo. Older unsplit entries may still include imprints. */
       publishers?: string[];
       fanzaNumbers?: string[];
       authors: components["schemas"]["MetaValue"][];
@@ -1382,7 +1386,7 @@ export interface components {
     /** @description Part of the display title, original name, an author or a circle */
     Q: string;
     /**
-     * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
+     * @description Limits q to the display and original titles, to author, circle, original, label, genre or character names, to tag
      *     names and aliases of any kind (tag) or of one tag kind (for example character).
      */
     Target: string;
@@ -1392,6 +1396,10 @@ export interface components {
     Author: string;
     /** @description Exact circle name */
     Circle: string;
+    /** @description Exact source work name */
+    Original: string;
+    /** @description Exact imprint name */
+    Label: string;
     /** @description Exact genre */
     Genre: string;
     /** @description Exact character name from metadata */
@@ -2257,7 +2265,7 @@ export interface operations {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
+         * @description Limits q to the display and original titles, to author, circle, original, label, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -2265,6 +2273,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle name */
         circle?: components["parameters"]["Circle"];
+        /** @description Exact source work name */
+        original?: components["parameters"]["Original"];
+        /** @description Exact imprint name */
+        label?: components["parameters"]["Label"];
         /** @description Exact genre */
         genre?: components["parameters"]["Genre"];
         /** @description Exact character name from metadata */
@@ -2371,7 +2383,7 @@ export interface operations {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
+         * @description Limits q to the display and original titles, to author, circle, original, label, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -2381,6 +2393,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle name */
         circle?: components["parameters"]["Circle"];
+        /** @description Exact source work name */
+        original?: components["parameters"]["Original"];
+        /** @description Exact imprint name */
+        label?: components["parameters"]["Label"];
         /** @description Exact genre */
         genre?: components["parameters"]["Genre"];
         /** @description Exact character name from metadata */
@@ -2415,7 +2431,7 @@ export interface operations {
   listFacets: {
     parameters: {
       query: {
-        field: "genre" | "character";
+        field: "genre" | "character" | "label" | "original";
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
       };
@@ -2668,7 +2684,7 @@ export interface operations {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author, circle, genre or character names, to tag
+         * @description Limits q to the display and original titles, to author, circle, original, label, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -2678,6 +2694,10 @@ export interface operations {
         author?: components["parameters"]["Author"];
         /** @description Exact circle name */
         circle?: components["parameters"]["Circle"];
+        /** @description Exact source work name */
+        original?: components["parameters"]["Original"];
+        /** @description Exact imprint name */
+        label?: components["parameters"]["Label"];
         /** @description Exact genre */
         genre?: components["parameters"]["Genre"];
         /** @description Exact character name from metadata */

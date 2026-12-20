@@ -21,7 +21,27 @@ export function PublicationDetails({ meta }: { meta?: WorkMeta }) {
         ) : null;
       })}
       {meta?.publicationSeries && <p>シリーズ {meta.publicationSeries}</p>}
-      {!!meta?.publishers?.length && <p>出版社・レーベル {meta.publishers.join("、")}</p>}
+      {!!meta?.publishers?.length && <p>出版社 {meta.publishers.join("、")}</p>}
+      {!!meta?.originals?.length && (
+        <p class="facet-values">
+          原作{" "}
+          {meta.originals.map((original) => (
+            <a key={original} href={homeHref({ original })}>
+              {original}
+            </a>
+          ))}
+        </p>
+      )}
+      {!!meta?.labels?.length && (
+        <p class="facet-values">
+          レーベル{" "}
+          {meta.labels.map((label) => (
+            <a key={label} href={homeHref({ label })}>
+              {label}
+            </a>
+          ))}
+        </p>
+      )}
       {!!meta?.fanzaNumbers?.length && <p>FANZA商品番号 {meta.fanzaNumbers.join("、")}</p>}
     </>
   );

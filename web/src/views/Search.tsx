@@ -12,6 +12,7 @@ const targets = [
   ["title", "タイトル"],
   ["author", "作者"],
   ["circle", "サークル"],
+  ["label", "レーベル"],
   ["genre", "ジャンル"],
   ["tag", "タグ"],
   ["content", "内容"],
@@ -27,6 +28,8 @@ const FILTER_KEYS = [
   "tag",
   "author",
   "circle",
+  "original",
+  "label",
   "genre",
   "character",
   "sort",
@@ -43,6 +46,8 @@ export function filterFromParams(params?: Record<string, string>): ListFilter {
   if (p.tag) f.tag = p.tag;
   if (p.author) f.author = p.author;
   if (p.circle) f.circle = p.circle;
+  if (p.original) f.original = p.original;
+  if (p.label) f.label = p.label;
   if (p.genre) f.genre = p.genre;
   if (p.character) f.character = p.character;
   if (p.sort === "title" || p.sort === "author" || p.sort === "circle" || p.sort === "path")
@@ -88,6 +93,8 @@ export function narrows(filter: ListFilter | undefined): boolean {
     filter?.author ||
     filter?.circle ||
     filter?.tag ||
+    filter?.original ||
+    filter?.label ||
     filter?.genre ||
     filter?.character
   );
@@ -134,6 +141,8 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
   if (current.q) chips.push(["q", `「${current.q}」`]);
   if (current.author) chips.push(["author", `作者 ${current.author}`]);
   if (current.circle) chips.push(["circle", `サークル ${current.circle}`]);
+  if (current.original) chips.push(["original", `原作 ${current.original}`]);
+  if (current.label) chips.push(["label", `レーベル ${current.label}`]);
   if (current.genre) chips.push(["genre", `ジャンル ${current.genre}`]);
   if (current.character) chips.push(["character", `キャラクター ${current.character}`]);
   if (current.tag) chips.push(["tag", "選んだタグ"]);
@@ -225,7 +234,12 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
   );
 }
 
-const labels = { genre: "ジャンル", character: "キャラクター" } as const;
+const labels = {
+  original: "原作",
+  label: "レーベル",
+  genre: "ジャンル",
+  character: "キャラクター",
+} as const;
 type Facet = keyof typeof labels;
 
 function browseHref(params: Record<string, string> = {}, field?: Facet, term = "") {
@@ -243,7 +257,7 @@ function browseHref(params: Record<string, string> = {}, field?: Facet, term = "
 function FacetLinks({ params }: { params?: Record<string, string> }) {
   return (
     <>
-      {(["genre", "character"] as const).map((field) => (
+      {(["genre", "character", "label", "original"] as const).map((field) => (
         <a
           key={field}
           class="button"
@@ -265,7 +279,8 @@ export function FacetBrowser({
   params?: Record<string, string>;
 }) {
   const field = params?.browse;
-  if (field !== "genre" && field !== "character") return null;
+  if (field !== "original" && field !== "label" && field !== "genre" && field !== "character")
+    return null;
   return <FacetList key={field} field={field} servers={servers} params={params ?? {}} />;
 }
 

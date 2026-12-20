@@ -36,7 +36,7 @@ func TestTagFields(t *testing.T) {
 	exec(`INSERT INTO series VALUES ('s','library','folder','Demo series');
 INSERT INTO books VALUES ('a','s','library','demo.cbz','demo',1,1,1);
 INSERT INTO work_meta(work_id,kind,comicinfo) VALUES
-('a','book','{"authors":["Writer","Both","Content"],"circles":["Both","Team"],"publisherFields":true,"publishers":["Press","Label"],"series":"Demo series","tags":["Content"]}'),
+('a','book','{"authors":["Writer","Both","Content"],"circles":["Both","Team"],"publisherFields":true,"separateLabels":true,"publishers":["Press"],"labels":["Label"],"series":"Demo series","tags":["Content"]}'),
 ('b','book','{"circles":["Old Press"]}');
 INSERT INTO work_people VALUES ('a','circle',0,'Team','filename',0),('a','author',0,'Other','filename',0);
 INSERT INTO library_groups(id,kind,name) VALUES ('w','tag','Writer'),('c','tag','Team'),('p','tag','Press'),('l','tag','Label'),('s','tag','Demo series'),('f','tag','d 000123'),('u','tag','Unknown'),('x','tag','Both'),('t','tag','Content'),('m','tag','Other'),('old','tag','Old Press');
@@ -60,7 +60,8 @@ CREATE TRIGGER fail BEFORE INSERT ON work_people WHEN NEW.name='Writer' BEGIN SE
 	check("SELECT added FROM private_tag_counts WHERE role='author'", 1)
 	check("SELECT matched FROM private_tag_counts WHERE role='circle'", 1)
 	check("SELECT matched FROM private_tag_counts WHERE role='series'", 1)
-	check("SELECT added FROM private_tag_counts WHERE role='publisher'", 2)
+	check("SELECT added FROM private_tag_counts WHERE role='publisher'", 1)
+	check("SELECT added FROM private_tag_counts WHERE role='label'", 1)
 	check("SELECT sum(detached) FROM private_tag_counts", 5)
 	ctx := context.Background()
 	s := Store{DB: db}
@@ -79,7 +80,7 @@ CREATE TRIGGER fail BEFORE INSERT ON work_people WHEN NEW.name='Writer' BEGIN SE
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(all["a"].Publishers, []string{"Label", "Press"}) || len(all["a"].Authors) != 1 || len(all["a"].Circles) != 1 {
+	if !slices.Equal(all["a"].Publishers, []string{"Press"}) || !slices.Equal(all["a"].Labels, []string{"Label"}) || len(all["a"].Authors) != 1 || len(all["a"].Circles) != 1 {
 		t.Fatal(all["a"])
 	}
 	db.Close()
@@ -128,7 +129,7 @@ func TestTagFieldDecisions(t *testing.T) {
 
 func TestPublicationFields(t *testing.T) {
 	e, err := metadata.ParseComicInfo([]byte("<ComicInfo><Publisher>Press</Publisher><Imprint>Label</Imprint><Teams>Team</Teams></ComicInfo>"))
-	if err != nil || !slices.Equal(e.Publishers, []string{"Press", "Label"}) || !slices.Equal(e.Circles, []string{"Team"}) {
+	if err != nil || !slices.Equal(e.Publishers, []string{"Press"}) || !slices.Equal(e.Labels, []string{"Label"}) || !slices.Equal(e.Circles, []string{"Team"}) {
 		t.Fatal(e, err)
 	}
 }
@@ -142,7 +143,7 @@ func TestNewWorkTagEvidenceAndLayoutWithdrawal(t *testing.T) {
 	_, err = db.Exec(`INSERT INTO meta_state VALUES ('layouts','tag/title');
  INSERT INTO series VALUES ('s','library','Category/Series','Series');
  INSERT INTO books VALUES ('a','s','library','Category/Series/Demo.cbz','Demo',1,1,1);
- INSERT INTO work_meta(work_id,kind,comicinfo) VALUES ('a','book','{"publishers":["Press"],"publisherFields":true}');`)
+ INSERT INTO work_meta(work_id,kind,comicinfo) VALUES ('a','book','{"publishers":["Press"],"publisherFields":true,"separateLabels":true}');`)
 	if err != nil {
 		t.Fatal(err)
 	}

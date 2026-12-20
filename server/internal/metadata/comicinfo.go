@@ -93,10 +93,12 @@ func ParseComicInfo(data []byte) (Extract, error) {
 	for _, name := range SplitNames(x.Teams) {
 		e.Circles = appendUnique(e.Circles, name, MaxName)
 	}
-	for _, field := range []string{x.Publisher, x.Imprint} {
-		for _, name := range SplitNames(field) {
-			e.Publishers = appendUnique(e.Publishers, name, MaxName)
-		}
+	e.SeparateLabels = true
+	for _, name := range SplitNames(x.Publisher) {
+		e.Publishers = appendUnique(e.Publishers, name, MaxName)
+	}
+	for _, name := range SplitNames(x.Imprint) {
+		e.Labels = appendUnique(e.Labels, name, MaxName)
 	}
 	split := func(field string) []string {
 		return strings.FieldsFunc(field, func(r rune) bool { return strings.ContainsRune(",，、;；", r) })

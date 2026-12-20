@@ -460,6 +460,8 @@ paths:
         - $ref: "#/components/parameters/Target"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Original"
+        - $ref: "#/components/parameters/Label"
         - $ref: "#/components/parameters/Genre"
         - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Sort"
@@ -543,6 +545,8 @@ paths:
         - $ref: "#/components/parameters/Tag"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Original"
+        - $ref: "#/components/parameters/Label"
         - $ref: "#/components/parameters/Genre"
         - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Sort"
@@ -566,12 +570,12 @@ paths:
   /api/v1/facets:
     get:
       operationId: listFacets
-      summary: Genres or characters with counts of visible books
+      summary: Source works, genres, labels or characters with counts of visible books
       parameters:
         - name: field
           in: query
           required: true
-          schema: { type: string, enum: [genre, character] }
+          schema: { type: string, enum: [genre, character, label, original] }
         - $ref: "#/components/parameters/Q"
       responses:
         "200":
@@ -744,6 +748,8 @@ paths:
         - $ref: "#/components/parameters/Tag"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Original"
+        - $ref: "#/components/parameters/Label"
         - $ref: "#/components/parameters/Genre"
         - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Sort"
@@ -1385,7 +1391,7 @@ components:
       name: target
       in: query
       description: |
-        Limits q to the display and original titles, to author, circle, genre or character names, to tag
+        Limits q to the display and original titles, to author, circle, original, label, genre or character names, to tag
         names and aliases of any kind (tag) or of one tag kind (for example character).
       schema: { type: string, pattern: '^[a-z]{0,32}$', default: all }
     Tag:
@@ -1402,6 +1408,16 @@ components:
       name: circle
       in: query
       description: Exact circle name
+      schema: { type: string, maxLength: 200 }
+    Original:
+      name: original
+      in: query
+      description: Exact source work name
+      schema: { type: string, maxLength: 200 }
+    Label:
+      name: label
+      in: query
+      description: Exact imprint name
       schema: { type: string, maxLength: 200 }
     Genre:
       name: genre
@@ -1509,11 +1525,21 @@ components:
         publicationSeries:
           type: string
           description: ComicInfo series when the work has no named library series.
+        originals:
+          type: array
+          uniqueItems: true
+          items: { type: string }
+          description: Source works of a derivative work.
+        labels:
+          type: array
+          uniqueItems: true
+          items: { type: string }
+          description: Imprints under the book's publisher, if known.
         publishers:
           type: array
           uniqueItems: true
           items: { type: string }
-          description: Publishers and imprints explicitly identified in ComicInfo.
+          description: Publishers from ComicInfo. Older unsplit entries may still include imprints.
         fanzaNumbers:
           type: array
           uniqueItems: true

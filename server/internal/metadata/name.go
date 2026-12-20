@@ -36,6 +36,8 @@ type Extract struct {
 	Authors []string `json:"authors,omitempty"`
 	Circles []string `json:"circles,omitempty"`
 	// Older cached extracts combined Teams and Publisher in Circles.
+	SeparateLabels  bool     `json:"separateLabels,omitempty"`
+	Labels          []string `json:"labels,omitempty"`
 	PublisherFields bool     `json:"publisherFields,omitempty"`
 	Publishers      []string `json:"publishers,omitempty"`
 	Tags            []string `json:"tags,omitempty"`
@@ -43,7 +45,7 @@ type Extract struct {
 	Series string `json:"series,omitempty"`
 	// Originals are original works of a derivative work: trailing round
 	// brackets of a name that also names its circle or author, as in
-	// "[Circle (Author)] Title (Original)". They become "original" tags.
+	// "[Circle (Author)] Title (Original)". They identify source works.
 	Originals []string `json:"originals,omitempty"`
 	// MaybeOriginals are trailing round brackets of a name without a people
 	// bracket. They are only suggested, never attached automatically.
@@ -175,8 +177,7 @@ func People(s string) (circles, authors []string) {
 //	[Author] Title
 //	【Label】Title
 //
-// Leading round brackets, trailing round and square brackets and lenticular
-// brackets become tags. Curly brackets (scan groups, uploaders) are dropped.
+// Lenticular brackets identify imprints. Other notes become tags. Curly brackets (scan groups, uploaders) are dropped.
 // Volume numbers stay in the title. A name without this structure is kept
 // as the title unchanged.
 func ParseName(name string) Extract {
@@ -188,7 +189,11 @@ func ParseName(name string) Extract {
 		if !ok || open == '[' || open == '{' {
 			break
 		}
-		e.Tags = appendTag(e.Tags, inner)
+		if open == '【' && !isLabel(inner) && Clean(rest) != "" {
+			e.Labels = appendTag(e.Labels, inner)
+		} else {
+			e.Tags = appendTag(e.Tags, inner)
+		}
 		s = strings.TrimSpace(rest)
 	}
 	// Leading square brackets: dates and labels are skipped until the first
@@ -218,6 +223,8 @@ func ParseName(name string) Extract {
 			break
 		}
 		switch {
+		case open == '【' && !isLabel(inner):
+			e.Labels = appendTag(e.Labels, inner)
 		case open == '{':
 		case open != '(' || notOriginal(inner):
 			e.Tags = appendTag(e.Tags, inner)
@@ -234,7 +241,11 @@ func ParseName(name string) Extract {
 		if !ok || open != '【' || Clean(rest) == "" {
 			break
 		}
-		e.Tags = appendTag(e.Tags, inner)
+		if open == '【' && !isLabel(inner) && Clean(rest) != "" {
+			e.Labels = appendTag(e.Labels, inner)
+		} else {
+			e.Tags = appendTag(e.Tags, inner)
+		}
 		s = strings.TrimSpace(rest)
 	}
 	e.Title = Clean(s)

@@ -19,7 +19,26 @@ const (
 	withCIx = "同人/[別サークル (鈴木一郎)] 朝の庭 (架空原作).cbz"
 )
 
+// Exercise manual tag operations independently of metadata extraction.
+func addManualOriginal(t *testing.T, s *Store, ids ...string) Group {
+	t.Helper()
+	g, err := s.SaveGroup(t.Context(), Group{Kind: "tag", TagKind: "original", Name: "架空原作"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if err := s.EditMember(t.Context(), g.ID, MemberEdit{Action: "add", BookID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return g
+}
 func tagSetup(t *testing.T) *Store {
+	s := sourceSetup(t)
+	addManualOriginal(t, s, ID("book", RootLibrary, parody), ID("book", RootLibrary, withCIx))
+	return s
+}
+func sourceSetup(t *testing.T) *Store {
 	t.Helper()
 	s, root := metaSetup(t)
 	testcbz.Write(t, filepath.Join(root, filepath.FromSlash(parody)), testcbz.Mixed()[:1])
@@ -69,14 +88,14 @@ func tagByName(t *testing.T, s *Store, kind, name string) Group {
 }
 
 func TestTagKindsFromNamesAndComicInfo(t *testing.T) {
-	s := tagSetup(t)
+	s := sourceSetup(t)
 	ctx := context.Background()
 	tags := kindsOf(t, s, ID("book", RootLibrary, parody))
-	if !tags[kindTag{"original", "架空原作"}] {
+	if len(tags) != 0 || !slices.Equal(bookByPath(t, s, parody).Meta.Originals, []string{"架空原作"}) {
 		t.Fatalf("original from a doujin name: %v", tags)
 	}
 	both := kindsOf(t, s, ID("book", RootLibrary, withCIx))
-	if len(both) != 1 || !both[kindTag{"original", "架空原作"}] {
+	if len(both) != 0 || !slices.Equal(bookByPath(t, s, withCIx).Meta.Originals, []string{"架空原作"}) {
 		t.Fatalf("unexpected automatic tags: %v", both)
 	}
 	if got := bookByPath(t, s, withCIx).Meta.Characters; !slices.Equal(got, []string{"架空の主人公", "架空の相棒"}) {
@@ -200,7 +219,7 @@ func TestAliasesRenameMergeAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	refresh(t, s)
-	if g := tagByName(t, s, "original", "架空原作"); g.Count != 2 {
+	if g := tagByName(t, s, "original", "架空原作"); g.Count != 0 {
 		t.Fatalf("recreated by hand: %+v", g)
 	}
 }
