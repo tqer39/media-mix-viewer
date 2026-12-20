@@ -345,6 +345,37 @@ paths:
                   $ref: "#/components/schemas/PlaybackWork"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/reading-frequency/forget:
+    post:
+      operationId: forgetReadingFrequency
+      summary: Forget one tag ID or metadata name for the current reader
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [field, value]
+              properties:
+                field: { type: string, enum: [tag, author, circle, genre, character, publisher, series, fanza] }
+                value: { type: string, minLength: 1 }
+      responses:
+        "204":
+          description: Cleared
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/reading-frequency:
+    delete:
+      operationId: clearReadingFrequency
+      summary: Clear this reader's filter counts and deduplication sessions, preserving progress
+      responses:
+        '204':
+          description: Cleared
+        '401':
+          description: Unauthorized
   /api/v1/groups:
     get:
       operationId: listGroups
@@ -579,6 +610,10 @@ paths:
       summary: Metadata values with counts of visible books
       description: Search names by substring with q. Use offset and limit to page each server independently.
       parameters:
+        - name: rank
+          in: query
+          description: Rank by recent or lifetime reading score before pagination. Default is book count.
+          schema: { type: string, enum: [recent, total] }
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Limit"
         - name: field
@@ -588,7 +623,7 @@ paths:
         - $ref: "#/components/parameters/Q"
       responses:
         "200":
-          description: Most books first
+          description: Most books first unless ranked by reading frequency
           content:
             application/json:
               schema:
@@ -1638,11 +1673,20 @@ components:
           oneOf:
             - { type: array, maxItems: 30, items: { type: string, minLength: 1, maxLength: 200 } }
             - { type: "null" }
+    Frequency:
+      type: object
+      additionalProperties: false
+      required: [opens, pages, recent]
+      properties:
+        opens: { type: integer, description: Sessions separated by 30 minutes of inactivity per book }
+        pages: { type: integer, description: Distinct saved page positions per session summed over all sessions }
+        recent: { type: number, description: Opens plus one tenth per page with a 30-day exponential half-life }
     Person:
       type: object
       additionalProperties: false
       required: [name, books, playback]
       properties:
+        frequency: { $ref: '#/components/schemas/Frequency' }
         name: { type: string }
         books: { type: integer, description: Visible manga books }
         playback: { type: integer, description: Visible audio and video works }
@@ -1738,6 +1782,7 @@ components:
       - kind
       - count
       properties:
+        frequency: { $ref: '#/components/schemas/Frequency' }
         id:
           type: string
         name:

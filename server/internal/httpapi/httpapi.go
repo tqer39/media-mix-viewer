@@ -365,7 +365,7 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "page and completed are required")
 		return
 	}
-	if err := s.Store.SaveProgress(r.Context(), r.PathValue("bookId"), *in.Page, *in.Completed, s.Now()); err != nil {
+	if err := s.Store.SaveReading(r.Context(), r.PathValue("bookId"), *in.Page, *in.Completed, s.Now(), s.reader(r)); err != nil {
 		s.fail(w, err)
 		return
 	}

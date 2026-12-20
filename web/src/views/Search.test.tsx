@@ -7,7 +7,7 @@ import { saveServers, DEFAULT_SERVER as server } from "../servers";
 import { Book } from "./Book";
 import { Home } from "./Home";
 import { MetaEditor } from "./MetaPanel";
-import { Byline, FilterBar, filterFromParams, withFilter } from "./Search";
+import { Byline, FacetBrowser, FilterBar, filterFromParams, withFilter } from "./Search";
 
 // All names are invented.
 const root = document.createElement("div");
@@ -288,4 +288,26 @@ it("round trips multiple values without splitting punctuation and keeps the tag"
   expect(new URLSearchParams(filterQuery(filterFromParams(params))).getAll("genre")).toEqual(
     filter.genre,
   );
+});
+
+it("sorts visible metadata by recent or lifetime reading frequency", async () => {
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(
+      [
+        { name: "A", books: 3, frequency: { opens: 15, pages: 20, recent: 0.1 } },
+        { name: "B", books: 1, frequency: { opens: 2, pages: 3, recent: 2.1 } },
+      ].sort(() => (url.includes("rank=recent") ? -1 : 0)),
+    ),
+  );
+  render(<FacetBrowser servers={[server]} params={{ browse: "genre" }} />, root);
+  const first = () => root.querySelector("li")?.textContent;
+  await vi.waitFor(() => expect(first()).toContain("閲覧 15回・20ページ"));
+  const select = root.querySelector("select") as HTMLSelectElement;
+  select.value = "popular";
+  select.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(first()).toContain("閲覧 2回・3ページ"));
+  const decay = root.querySelector("input[type=checkbox]") as HTMLInputElement;
+  decay.checked = false;
+  decay.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(first()).toContain("閲覧 15回・20ページ"));
 });

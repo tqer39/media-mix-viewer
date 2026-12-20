@@ -6,6 +6,7 @@ import { pageCount } from "../listing";
 import { href } from "../router";
 import { endpointTagOf, findServer } from "../servers";
 import { ErrorNote, LinkMark, useAsync } from "./common";
+import { ReadingCount, useFrequency } from "./Frequency";
 import { Pager } from "./Pager";
 import { dockRequests, OpenPair, useLinkData, useLinkRevision } from "./pairs";
 import { narrows } from "./Search";
@@ -132,6 +133,8 @@ export function Groups({
     : allGroups.filter(
         (g) => g.kind === browse && (!category || g.tagKind === category) && named(g),
       );
+  const frequency = useFrequency([client], () => refresh((v) => v + 1));
+  if (browse === "tag") matches.sort((a, b) => frequency.compare(a.frequency, b.frequency));
   const kindLabel = (k?: string) => data.data?.kinds.find((x) => x.id === k)?.label ?? "タグ";
   useEffect(() => {
     // A filter from history or a link may name a group that was deleted: drop it
@@ -245,16 +248,25 @@ export function Groups({
                 ))}
               </select>
             )}
+            {browse === "tag" && frequency.controls}
             <div class="group-options">
               {matches.slice(0, limit).map((g) => (
                 <button
                   type="button"
                   key={g.id}
+                  style={{ fontSize: frequency.size(g.frequency) }}
                   aria-pressed={id === g.id}
-                  onClick={() => choose(id === g.id ? "" : g.id)}
+                  disabled={browse === "tag" && frequency.forgetting && !g.frequency}
+                  onClick={() =>
+                    browse === "tag" && frequency.forgetting
+                      ? frequency.forget(client, "tag", g.id, g.name)
+                      : choose(id === g.id ? "" : g.id)
+                  }
                 >
                   {g.kind === "tag" && <small>{kindLabel(g.tagKind)} </small>}
+                  {browse === "tag" && frequency.forgetting && g.frequency ? "消去：" : ""}
                   {g.name} <strong>{g.count}</strong>
+                  <ReadingCount value={g.frequency} />
                 </button>
               ))}
               {matches.length > limit && (

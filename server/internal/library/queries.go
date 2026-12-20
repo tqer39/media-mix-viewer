@@ -260,6 +260,10 @@ func (s *Store) bookExists(ctx context.Context, id string) error {
 var ErrPageOutOfRange = errors.New("page out of range")
 
 func (s *Store) SaveProgress(ctx context.Context, id string, page int, completed bool, now time.Time) error {
+	return s.SaveReading(ctx, id, page, completed, now, "")
+}
+
+func (s *Store) SaveReading(ctx context.Context, id string, page int, completed bool, now time.Time, owner string) error {
 	var count int
 	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM visible_books WHERE id = ?`, id).Scan(&count)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -270,12 +274,25 @@ func (s *Store) SaveProgress(ctx context.Context, id string, page int, completed
 	if page < 0 || (count > 0 && page >= count) {
 		return ErrPageOutOfRange
 	}
-	_, err = s.DB.ExecContext(ctx, `
-		INSERT INTO progress (book_id, page, completed, updated_at) VALUES (?, ?, ?, ?)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, `
+  INSERT INTO progress (book_id, page, completed, updated_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(book_id) DO UPDATE SET page = excluded.page, completed = excluded.completed,
 		  updated_at = excluded.updated_at`,
 		id, page, completed, now.UTC().Format(time.RFC3339))
-	return err
+	if err != nil {
+		return err
+	}
+	if owner != "" && count > 0 {
+		if err = recordReading(ctx, tx, owner, id, page, now.Unix()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) settings(ctx context.Context, id string) (BookSettings, error) {

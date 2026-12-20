@@ -11,17 +11,39 @@ import (
 )
 
 func (s *Server) metadataRoutes(api *http.ServeMux) {
+	api.HandleFunc("POST /api/v1/reading-frequency/forget", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Field string `json:"field"`
+			Value string `json:"value"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if err := s.Store.ForgetFrequency(r.Context(), s.reader(r), in.Field, in.Value); err != nil {
+			s.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	api.HandleFunc("DELETE /api/v1/reading-frequency", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Store.ClearFrequency(r.Context(), s.reader(r)); err != nil {
+			s.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	api.HandleFunc("GET /api/v1/facets", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		win, ok := window(w, r)
 		if !ok {
 			return
 		}
-		values, err := s.Store.FacetPage(r.Context(), q.Get("field"), q.Get("q"), win)
+		values, err := s.Store.ReaderFacets(r.Context(), q.Get("field"), q.Get("q"), win, s.reader(r), q.Get("rank"), s.Now().Unix())
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
+		w.Header().Set("Cache-Control", "private, no-store")
 		writeJSON(w, values)
 	})
 	api.HandleFunc("GET /api/v1/books", func(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +69,7 @@ func (s *Server) metadataRoutes(api *http.ServeMux) {
 			s.fail(w, err)
 			return
 		}
-		writeJSON(w, v)
+		s.writePeople(w, r, q.Get("role"), v)
 	})
 	api.HandleFunc("GET /api/v1/works/{workId}/metadata", func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Store.WorkMetadata(r.Context(), r.PathValue("workId"))

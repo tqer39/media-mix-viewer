@@ -5,6 +5,7 @@ import { href, parseRoute } from "../router";
 import type { ServerConfig } from "../servers";
 import { clientFor } from "../servers";
 import { useAsync } from "./common";
+import { ReadingCount, useFrequency } from "./Frequency";
 import "./search.css";
 
 const targets = [
@@ -301,6 +302,11 @@ function FacetList({
   servers: ServerConfig[];
   params: Record<string, string>;
 }) {
+  const [version, refresh] = useState(0);
+  const frequency = useFrequency(
+    servers.map(clientFor).filter((c): c is HttpClient => c instanceof HttpClient),
+    () => refresh((v) => v + 1),
+  );
   const term = params.browseQ ?? "";
   const size = 24;
   const requested = Number(params.browsePage);
@@ -315,8 +321,14 @@ function FacetList({
     });
     const lists = await Promise.allSettled(
       clients.map(async ({ client, server }) => {
-        const items = await client.listFacets(field, term.trim(), (page - 1) * size, size + 1);
-        return { server, items: items.slice(0, size), more: items.length > size };
+        const items = await client.listFacets(
+          field,
+          term.trim(),
+          (page - 1) * size,
+          size + 1,
+          frequency.rank,
+        );
+        return { server, client, items: items.slice(0, size), more: items.length > size };
       }),
     );
     const groups = lists.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
@@ -326,7 +338,7 @@ function FacetList({
       hasNext: groups.some((g) => g.more),
       empty: groups.every((g) => !g.items.length),
     };
-  }, [field, term, page, ...servers.map(clientFor)]);
+  }, [field, term, page, version, frequency.rank, ...servers.map(clientFor)]);
   const label = labels[field];
   const current = filterFromParams(params);
   const active = selected(current, field);
@@ -344,6 +356,7 @@ function FacetList({
         value={term}
         onInput={(e) => location.replace(browseHref(params, field, e.currentTarget.value))}
       />
+      {frequency.controls}
       <p>選んだ条件をすべて満たす作品を表示します（各項目30件まで）。</p>
       <p role="status">
         {label}を{active.length}件選択中
@@ -356,20 +369,26 @@ function FacetList({
           {state.data?.partial && <p role="alert">読み込めない接続先があります。</p>}
           {state.data?.empty && <p>該当する{label}はありません。</p>}
           {state.data?.groups.map(
-            ({ server, items }) =>
+            ({ server, client, items }) =>
               items.length > 0 && (
                 <div key={server.id}>
                   {servers.length > 1 && <h3>{server.name}</h3>}
                   <ul aria-label={`${server.name}の${label}候補`}>
-                    {items.map(({ name, books }) => {
+                    {items.map(({ name, books, frequency: usage }) => {
                       const pressed = active.includes(name);
                       return (
                         <li key={name}>
                           <button
                             type="button"
                             aria-pressed={pressed}
-                            disabled={!pressed && active.length >= 30}
+                            disabled={
+                              frequency.forgetting ? !usage : !pressed && active.length >= 30
+                            }
                             onClick={() => {
+                              if (frequency.forgetting) {
+                                void frequency.forget(client, field, name, name);
+                                return;
+                              }
                               location.hash = browseHref(
                                 withFilter(params, toggle(current, field, name)),
                                 field,
@@ -378,9 +397,11 @@ function FacetList({
                               );
                             }}
                           >
-                            <span>
+                            <span style={{ fontSize: frequency.size(usage) }}>
                               {pressed && <span aria-hidden="true">✓ </span>}
+                              {frequency.forgetting && usage ? "消去：" : ""}
                               {name}
+                              <ReadingCount value={usage} />
                             </span>
                             <small>{books} 件</small>
                           </button>

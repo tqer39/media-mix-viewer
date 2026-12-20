@@ -145,15 +145,26 @@ func (s *Store) Facets(ctx context.Context, field, q string) ([]Person, error) {
 
 // FacetPage applies the requested window after counting distinct visible books.
 func (s *Store) FacetPage(ctx context.Context, field, q string, win Window) ([]Person, error) {
+	return s.ReaderFacets(ctx, field, q, win, "", "", 0)
+}
+
+func (s *Store) ReaderFacets(ctx context.Context, field, q string, win Window, owner, rank string, now int64) ([]Person, error) {
+	if rank != "" && rank != "recent" && rank != "total" {
+		return nil, ErrFilter
+	}
 	limit, offset := win.sql()
 	source := facetSource(field)
 	if source == "" || len([]rune(q)) > 200 {
 		return nil, ErrFilter
 	}
 	//nolint:gosec // G202: facetSource selects fixed SQL from an allowlist, and q is bound.
-	rows, err := s.DB.QueryContext(ctx, `SELECT f.name,count(DISTINCT work_id) FROM (`+source+`) f
+	rows, err := s.DB.QueryContext(ctx, `SELECT c.name,c.books,COALESCE(r.opens,0),COALESCE(r.pages,0),
+ COALESCE(r.recent*reading_decay(?-r.updated)/10.0,0) AS score
+ FROM (SELECT f.name,count(DISTINCT work_id) AS books FROM (`+source+`) f
  WHERE f.name NOT IN ('','/') AND f.name LIKE ? ESCAPE '\' GROUP BY f.name
- ORDER BY 2 DESC,f.name COLLATE NATSORT,f.name LIMIT ? OFFSET ?`, likePattern(q), limit, offset)
+ ) c LEFT JOIN reading_frequency r ON r.owner=? AND r.field=? AND r.value=c.name
+ ORDER BY CASE ? WHEN 'recent' THEN score WHEN 'total' THEN COALESCE(r.opens*10+r.pages,0) ELSE 0 END DESC,
+ c.books DESC,c.name COLLATE NATSORT,c.name LIMIT ? OFFSET ?`, now, likePattern(q), owner, field, rank, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -161,8 +172,12 @@ func (s *Store) FacetPage(ctx context.Context, field, q string, win Window) ([]P
 	list := []Person{}
 	for rows.Next() {
 		var p Person
-		if err := rows.Scan(&p.Name, &p.Books); err != nil {
+		var usage Frequency
+		if err := rows.Scan(&p.Name, &p.Books, &usage.Opens, &usage.Pages, &usage.Recent); err != nil {
 			return nil, err
+		}
+		if usage.Pages > 0 {
+			p.Frequency = &usage
 		}
 		list = append(list, p)
 	}
