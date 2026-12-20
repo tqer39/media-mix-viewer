@@ -48,6 +48,7 @@ export interface paths {
       cookie?: never;
     };
     get: operations["getPosition"];
+    /** @description Apply against the observed revision or a lower sequence of the same writer. Return the authoritative position even on conflict or retry. */
     put: operations["putPosition"];
     post?: never;
     delete?: never;
@@ -468,6 +469,15 @@ export interface components {
     PlaybackPosition: {
       trackId: string;
       seconds: number;
+      /** @description Empty before the first versioned save, otherwise a random session ID and fixed-width operation number. */
+      revision: string;
+    };
+    PlaybackUpdate: {
+      trackId: string;
+      seconds: number;
+      revision: string;
+      /** @description Revision observed when opening the work. Preserve on retry and checkpoint replay. */
+      base: string;
     };
     PlaybackTicket: {
       url: string;
@@ -764,7 +774,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["PlaybackPosition"];
+        "application/json": components["schemas"]["PlaybackUpdate"];
       };
     };
     responses: {

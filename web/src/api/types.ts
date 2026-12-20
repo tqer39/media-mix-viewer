@@ -1,6 +1,7 @@
 // Friendly names for the schemas in api/openapi.yaml (generated into schema.gen.ts).
 import type { components } from "./schema.gen";
 
+export type PlaybackUpdate = components["schemas"]["PlaybackUpdate"];
 export type PlaybackPosition = components["schemas"]["PlaybackPosition"];
 export type PlaybackWork = components["schemas"]["PlaybackWork"];
 type S = components["schemas"];
@@ -26,9 +27,9 @@ export interface ApiClient {
   playbackPosition(workId: string, signal?: AbortSignal): Promise<S["PlaybackPosition"]>;
   putPlaybackPosition(
     workId: string,
-    position: S["PlaybackPosition"],
+    position: PlaybackUpdate,
     signal?: AbortSignal,
-  ): Promise<void>;
+  ): Promise<PlaybackPosition>;
   listSeries(): Promise<SeriesSummary[]>;
   getSeries(id: string): Promise<SeriesDetail>;
   getBook(id: string): Promise<BookDetail>;

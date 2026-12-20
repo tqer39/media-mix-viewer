@@ -228,11 +228,12 @@ export function Dock() {
       if (renewingSeek.current === seek) renewingSeek.current = null;
     }
   }
-  async function continueWork(s: ServerConfig, w: Work) {
+  async function continueWork(s: ServerConfig, w: Work, selectedTrack?: Work["tracks"][number]) {
     const entry = connection(s);
     if (!entry) return;
     const signal = entry.controller.signal;
     if (item && same(s, item.server) && item.work.id === w.id && player.current) {
+      if (selectedTrack) return start({ server: s, work: w, track: selectedTrack });
       sequence.current++;
       open(null);
       if (player.current.paused) toggle();
@@ -242,6 +243,7 @@ export function Dock() {
     try {
       const pos = await entry.writer.resume(w.id);
       if (signal.aborted || sequence.current !== request) return;
+      if (selectedTrack) return start({ server: s, work: w, track: selectedTrack });
       const track =
         w.tracks.find((t) => t.id === pos.trackId && t.mime) || w.tracks.find((t) => t.mime);
       if (track)
@@ -627,7 +629,7 @@ export function Dock() {
                     type="button"
                     key={t.id}
                     disabled={!t.mime}
-                    onClick={() => start({ ...selected, track: t })}
+                    onClick={() => continueWork(selected.server, selected.work, t)}
                   >
                     {t.name} · {!t.mime ? "未対応" : t.mime.startsWith("video/") ? "動画" : "音声"}
                   </button>

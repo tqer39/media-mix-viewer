@@ -7,6 +7,7 @@ import {
   type ContinueItem,
   type Mount,
   type PlaybackPosition,
+  type PlaybackUpdate,
   type PlaybackWork,
   type ProgressInput,
   type ScanStatus,
@@ -90,8 +91,12 @@ export class HttpClient implements ApiClient {
       await this.request("/api/v1/playback/{workId}/position", { workId }, { signal })
     ).json();
   }
-  async putPlaybackPosition(workId: string, position: PlaybackPosition, signal?: AbortSignal) {
-    await this.request(
+  async putPlaybackPosition(
+    workId: string,
+    position: PlaybackUpdate,
+    signal?: AbortSignal,
+  ): Promise<PlaybackPosition> {
+    const response = await this.request(
       "/api/v1/playback/{workId}/position",
       { workId },
       {
@@ -102,6 +107,7 @@ export class HttpClient implements ApiClient {
         keepalive: true,
       },
     );
+    return response.json();
   }
   listSeries() {
     return this.json<SeriesSummary[]>("/api/v1/series");

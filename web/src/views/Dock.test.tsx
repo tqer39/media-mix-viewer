@@ -24,7 +24,10 @@ const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       release = resolve;
     });
   if (url.endsWith("ticket")) return reply({ url: "/stream" });
-  if (url.endsWith("position")) return reply({ trackId: "one", seconds: 0 });
+  if (url.endsWith("position"))
+    return reply(
+      init.body ? JSON.parse(String(init.body)) : { trackId: "one", seconds: 0, revision: "" },
+    );
   return reply([work]);
 });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));

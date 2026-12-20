@@ -1,14 +1,17 @@
 import type { components } from "../api/schema.gen";
+import { ApiError } from "../api/types";
 import { discardDevice, readDevice, writeDevice } from "../deviceStorage";
 import { clientFor, contentKey, type ServerConfig } from "../servers";
 
 export type Work = components["schemas"]["PlaybackWork"];
 export type Track = components["schemas"]["PlaybackTrack"];
-export type Position = components["schemas"]["PlaybackPosition"];
+type Update = components["schemas"]["PlaybackUpdate"];
+type Position = Pick<Update, "trackId" | "seconds">;
 export type Item = { server: ServerConfig; work: Work; track: Track };
 // Keep one in-flight PUT per work. A later seek supersedes all pending values.
 export class PositionWriter {
-  private pending = new Map<string, { position: Position; revision: string }>();
+  private pending = new Map<string, Update>();
+  private sessions = new Map<string, { base: string; writer: string; sequence: number }>();
   constructor(
     private server: ServerConfig,
     private signal: AbortSignal,
@@ -22,57 +25,68 @@ export class PositionWriter {
   checkpoint() {
     for (const [id, pos] of this.pending) {
       const key = this.key(id);
-      if (key) writePreference(key, { ...pos.position, revision: pos.revision });
+      if (key) writePreference(key, pos);
     }
   }
-  async resume(id: string) {
+  private async send(id: string, update: Update) {
+    const stored = await clientFor(this.server).putPlaybackPosition(id, update, this.signal);
+    const key = this.key(id);
+    if (
+      key &&
+      !this.signal.aborted &&
+      readPreference<Update | null>(key, null)?.revision === update.revision
+    )
+      writePreference(`${key}.ack`, update.revision);
+    return stored;
+  }
+  async resume(id: string): Promise<Position> {
     const pending = this.pending.get(id);
-    if (pending) return pending.position;
+    if (pending) return pending;
     discardDevice(`mmv.playback-recovery.${this.server.id}/${id}`);
     const key = this.key(id);
-    const recovery = key
-      ? readPreference<(Position & { revision?: string }) | null>(key, null)
-      : null;
-    if (
-      recovery &&
+    const recovery = key ? readPreference<Update | null>(key, null) : null;
+    const valid = /^[0-9a-f]{32}:[0-9]{12}$/;
+    // Never assign fresh ordering information to a pre-versioning checkpoint.
+    const replay =
       key &&
-      (recovery.revision ?? "legacy") !== readPreference(`${key}.ack`, null) &&
+      recovery &&
+      valid.test(recovery.revision) &&
+      (recovery.base === "" || valid.test(recovery.base)) &&
+      recovery.revision !== readPreference(`${key}.ack`, null) &&
       typeof recovery.trackId === "string" &&
       Number.isFinite(recovery.seconds) &&
-      recovery.seconds >= 0
-    ) {
-      const position = { trackId: recovery.trackId, seconds: recovery.seconds };
-      void this.save(id, position, recovery.revision ?? "legacy").catch(() => {
-        /* Keep the checkpoint for the next retry. */
-      });
-      return position;
-    }
-    const stored = await clientFor(this.server).playbackPosition(id, this.signal);
-    return this.pending.get(id)?.position ?? stored;
+      recovery.seconds >= 0 &&
+      recovery.seconds <= 1e9;
+    const stored = replay
+      ? await this.send(id, recovery).catch(async (error: unknown) => {
+          // The saved track may have disappeared during a rescan.
+          if (!(error instanceof ApiError && error.status === 404)) throw error;
+          const current = await clientFor(this.server).playbackPosition(id, this.signal);
+          if (readPreference<Update | null>(key, null)?.revision === recovery.revision)
+            writePreference(`${key}.ack`, recovery.revision);
+          return current;
+        })
+      : await clientFor(this.server).playbackPosition(id, this.signal);
+    const writer = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+      n.toString(16).padStart(2, "0"),
+    ).join("");
+    this.sessions.set(id, { base: stored.revision, writer, sequence: 0 });
+    return { trackId: stored.trackId, seconds: stored.seconds };
   }
-  async save(
-    id: string,
-    value: Position,
-    revision: string = crypto.getRandomValues(new Uint32Array(4)).join("-"),
-  ) {
+  async save(id: string, value: Position) {
+    const session = this.sessions.get(id);
+    if (!session) throw Error("Position not loaded");
+    const revision = `${session.writer}:${String(++session.sequence).padStart(12, "0")}`;
     const busy = this.pending.has(id);
-    this.pending.set(id, { position: value, revision });
+    this.pending.set(id, { ...value, base: session.base, revision });
     if (busy) return;
     try {
       while (!this.signal.aborted) {
         const next = this.pending.get(id);
         if (!next) return;
         try {
-          await clientFor(this.server).putPlaybackPosition(id, next.position, this.signal);
-          const key = this.key(id);
-          if (
-            key &&
-            !this.signal.aborted &&
-            (readPreference<{ revision?: string } | null>(key, null)?.revision ?? "legacy") ===
-              next.revision
-          )
-            // A different tab can replace the checkpoint even between a read and a write.
-            writePreference(`${key}.ack`, next.revision);
+          const stored = await this.send(id, next);
+          if (stored.revision !== next.revision) throw Error("Playback position changed elsewhere");
         } catch (err) {
           if (this.pending.get(id) === next && !this.signal.aborted) throw err;
         }

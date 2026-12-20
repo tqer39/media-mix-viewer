@@ -105,6 +105,15 @@ func Open(path string) (*sql.DB, error) {
 // migrate adds columns introduced after a database was first created. Each step
 // checks first, so running it again is harmless.
 func migrate(db *sql.DB) error {
+	versioned, err := hasColumn(db, "playback_position", "revision")
+	if err != nil {
+		return err
+	}
+	if !versioned {
+		if _, err := db.Exec("ALTER TABLE playback_position ADD COLUMN revision TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
 	has, err := hasColumn(db, "book_settings", "single_pages")
 	if err != nil || has {
 		return err

@@ -56,11 +56,12 @@ paths:
         default: { description: Request failed }
     put:
       operationId: putPosition
+      description: Apply against the observed revision or a lower sequence of the same writer. Return the authoritative position even on conflict or retry.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/PlaybackPosition' }
+            schema: { $ref: '#/components/schemas/PlaybackUpdate' }
       responses:
         "200":
           description: Success
@@ -726,10 +727,25 @@ components:
         tracks: { type: array, items: { $ref: '#/components/schemas/PlaybackTrack' } }
     PlaybackPosition:
       type: object
-      required: [trackId, seconds]
+      required: [trackId, seconds, revision]
       properties:
         trackId: { type: string }
-        seconds: { type: number }
+        seconds: { type: number, minimum: 0, maximum: 1000000000 }
+        revision:
+          type: string
+          description: Empty before the first versioned save, otherwise a random session ID and fixed-width operation number.
+          pattern: '^([0-9a-f]{32}:[0-9]{12})?$'
+    PlaybackUpdate:
+      type: object
+      required: [trackId, seconds, revision, base]
+      properties:
+        trackId: { type: string }
+        seconds: { type: number, minimum: 0, maximum: 1000000000 }
+        revision: { type: string, pattern: '^[0-9a-f]{32}:[0-9]{12}$' }
+        base:
+          type: string
+          description: Revision observed when opening the work. Preserve on retry and checkpoint replay.
+          pattern: '^([0-9a-f]{32}:[0-9]{12})?$'
     PlaybackTicket:
       type: object
       required: [url]

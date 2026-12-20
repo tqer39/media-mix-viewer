@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_SERVER, saveServers } from "../servers";
 import { clock, displayMode, PositionWriter, snap, splitPercent } from "./playback";
 
+function positionResponse(init: RequestInit, remote: { trackId: string; seconds: number }) {
+  return Response.json(init.body ? JSON.parse(String(init.body)) : { ...remote, revision: "" });
+}
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -11,11 +14,12 @@ it("does not replay a checkpoint to a different endpoint with identical IDs", as
   const b = { ...a, baseUrl: "https://example.test/b" };
   const pos = { trackId: "one", seconds: 12 };
   const remote = { trackId: "one", seconds: 99 };
-  const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json(remote));
+  const fetch = vi.fn(async (_url: string, init: RequestInit) => positionResponse(init, remote));
   vi.stubGlobal("fetch", fetch);
   saveServers([a]);
   const controller = new AbortController();
   const writer = new PositionWriter(a, controller.signal);
+  await writer.resume("mix");
   const saving = writer.save("mix", pos);
   writer.checkpoint();
   controller.abort();
@@ -35,16 +39,27 @@ it("does not replay a checkpoint to a different endpoint with identical IDs", as
   );
   expect(
     fetch.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(String(init.body))]),
-  ).toEqual([["https://EXAMPLE.test:443/a/api/v1/playback/mix/position", "PUT", pos]]);
+  ).toEqual([
+    [
+      "https://EXAMPLE.test:443/a/api/v1/playback/mix/position",
+      "PUT",
+      expect.objectContaining({
+        ...pos,
+        base: "",
+        revision: expect.stringMatching(/:000000000001$/),
+      }),
+    ],
+  ]);
 });
 it("does not acknowledge another tab's queued checkpoint", async () => {
   saveServers([DEFAULT_SERVER]);
   const remote = { trackId: "one", seconds: 4 };
   const latest = { trackId: "one", seconds: 17 };
-  vi.stubGlobal("fetch", async () => Response.json(remote));
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => positionResponse(init, remote));
   const a = new PositionWriter(DEFAULT_SERVER, new AbortController().signal);
   const controller = new AbortController();
   const b = new PositionWriter(DEFAULT_SERVER, controller.signal);
+  await Promise.all([a.resume("mix"), b.resume("mix")]);
   const first = a.save("mix", remote);
   a.checkpoint();
   const second = b.save("mix", remote);
@@ -56,6 +71,40 @@ it("does not acknowledge another tab's queued checkpoint", async () => {
     await new PositionWriter(DEFAULT_SERVER, new AbortController().signal).resume("mix"),
   ).toEqual(latest);
 });
+it.each([200, 404])(
+  "adopts the newer remote track after replay (%i) without retrying",
+  async (status) => {
+    saveServers([DEFAULT_SERVER]);
+    const initial = { trackId: "one", seconds: 1, revision: `${"a".repeat(32)}:000000000001` };
+    const latest = { trackId: "two", seconds: 99, revision: `${"b".repeat(32)}:000000000001` };
+    const fetch = vi
+      .fn(async (_url: string, _init: RequestInit) => Response.json(latest))
+      .mockResolvedValueOnce(Response.json(initial))
+      .mockResolvedValueOnce(Response.json(initial))
+      .mockResolvedValueOnce(Response.json(latest, { status }));
+    vi.stubGlobal("fetch", fetch);
+    const controller = new AbortController();
+    const old = new PositionWriter(DEFAULT_SERVER, controller.signal);
+    await old.resume("mix");
+    const sent = old.save("mix", { trackId: "one", seconds: 12 });
+    old.checkpoint();
+    controller.abort();
+    await sent;
+    for (let i = 0; i < 2; i++)
+      expect(
+        await new PositionWriter(DEFAULT_SERVER, new AbortController().signal).resume("mix"),
+      ).toEqual({ trackId: "two", seconds: 99 });
+    expect(fetch.mock.calls.map(([, init]) => init.method ?? "GET")).toEqual([
+      "GET",
+      "PUT",
+      "PUT",
+      ...(status === 404 ? ["GET"] : []),
+      "GET",
+    ]);
+    expect(fetch.mock.calls[2]?.[1].body).toBe(fetch.mock.calls[1]?.[1].body);
+    expect(JSON.parse(String(fetch.mock.calls[2]?.[1].body)).base).toBe(initial.revision);
+  },
+);
 it("discards unscoped recovery data without a PUT", async () => {
   const key = "mmv.playback-recovery.self/mix";
   localStorage.setItem(key, JSON.stringify({ trackId: "one", seconds: 12 }));
@@ -102,6 +151,7 @@ it("provides a generated silent playback work in mock mode", async () => {
   if (!track) throw Error("missing demo track");
   expect(await client.playbackUrl(work.id, track.id)).toMatch(/^data:audio\/wav/);
   const pos = { trackId: track.id, seconds: 1 };
-  await client.putPlaybackPosition(work.id, pos);
-  expect(await client.playbackPosition(work.id)).toEqual(pos);
+  const revision = `${"a".repeat(32)}:000000000001`;
+  await client.putPlaybackPosition(work.id, { ...pos, revision, base: "" });
+  expect(await client.playbackPosition(work.id)).toEqual({ ...pos, revision });
 });

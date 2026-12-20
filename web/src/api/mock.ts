@@ -7,6 +7,7 @@ import type {
   ContinueItem,
   Page,
   PlaybackPosition,
+  PlaybackUpdate,
   PlaybackWork,
   Progress,
   ProgressInput,
@@ -85,7 +86,7 @@ function silentWav() {
   return `data:audio/wav;base64,${btoa(String.fromCharCode(...bytes))}`;
 }
 export class MockClient implements ApiClient {
-  private position: PlaybackPosition = { trackId: "", seconds: 0 };
+  private position: PlaybackPosition = { trackId: "", seconds: 0, revision: "" };
   async listPlayback(): Promise<PlaybackWork[]> {
     return [
       {
@@ -109,9 +110,13 @@ export class MockClient implements ApiClient {
     await this.getPlayback(workId);
     return this.position;
   }
-  async putPlaybackPosition(workId: string, position: PlaybackPosition) {
+  async putPlaybackPosition(workId: string, position: PlaybackUpdate) {
     await this.getPlayback(workId);
-    this.position = position;
+    const { trackId, seconds, revision, base } = position;
+    const current = this.position.revision;
+    if (current.slice(0, 32) === revision.slice(0, 32) ? revision > current : base === current)
+      this.position = { trackId, seconds, revision };
+    return this.position;
   }
 
   private readonly lib = makeLibrary();
