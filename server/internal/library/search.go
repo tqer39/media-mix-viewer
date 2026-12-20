@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -354,8 +355,45 @@ func (s *Store) searchBooks(ctx context.Context, f Filter, w Window) ([]BookSumm
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
+	if f.Group != "" && !f.collection && len(out) > 0 {
+		if err := matchSegments(ctx, tx, f.Group, out); err != nil {
+			return nil, 0, err
+		}
+	}
 	_ = tx.Rollback()
 	return out, total, s.withMeta(ctx, out)
+}
+
+// matchSegments uses only the visible books in this window, in the same
+// snapshot as the list. The JSON array index points back to the book so a
+// match on several segments never duplicates the book or changes pagination.
+func matchSegments(ctx context.Context, tx *sql.Tx, tag string, books []BookSummary) error {
+	ids := make([]string, len(books))
+	for i := range books {
+		ids[i] = books[i].ID
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT page.key,s.id,s.title,s.start_page,s.end_page
+ FROM json_each(?) AS page
+ JOIN group_members m ON m.book_id=page.value AND m.group_id=?
+ JOIN segments s ON s.id=m.segment_id AND s.book_id=m.book_id
+ ORDER BY page.key,s.start_page,s.id`, string(raw), tag)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i int
+		var segment Segment
+		if err := rows.Scan(&i, &segment.ID, &segment.Title, &segment.StartPage, &segment.EndPage); err != nil {
+			return err
+		}
+		books[i].MatchedSegments = append(books[i].MatchedSegments, segment)
+	}
+	return rows.Err()
 }
 
 // Person is one author or circle with the number of visible works.

@@ -35,14 +35,15 @@ type Progress struct {
 }
 
 type BookSummary struct {
-	Linked      bool      `json:"linked"`
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	SeriesID    string    `json:"seriesId"`
-	SeriesTitle string    `json:"seriesTitle"`
-	PageCount   int       `json:"pageCount"`
-	Progress    *Progress `json:"progress"`
-	Meta        *WorkMeta `json:"meta,omitempty"`
+	MatchedSegments []Segment `json:"matchedSegments,omitempty"`
+	Linked          bool      `json:"linked"`
+	ID              string    `json:"id"`
+	Title           string    `json:"title"`
+	SeriesID        string    `json:"seriesId"`
+	SeriesTitle     string    `json:"seriesTitle"`
+	PageCount       int       `json:"pageCount"`
+	Progress        *Progress `json:"progress"`
+	Meta            *WorkMeta `json:"meta,omitempty"`
 }
 
 type SeriesDetail struct {

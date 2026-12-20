@@ -2,6 +2,8 @@ import { render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
 import { HttpClient } from "../api/http";
 import type { Group } from "../api/types";
+import { parseRoute } from "../router";
+import { endpointTagOf } from "../servers";
 import { Groups } from "./Groups";
 import { TagAdmin } from "./TagAdmin";
 
@@ -107,4 +109,56 @@ it("keeps browsing separate from edits and filters by kind and alias", async () 
   root.querySelector<HTMLButtonElement>(".edit-groups")?.click();
   await vi.waitFor(() => expect(root.querySelector('[aria-label="名前"]')).toBeTruthy());
   expect(root.textContent).not.toContain("コレクションを作成");
+});
+
+it("opens each matching story at its first page on the same endpoint", async () => {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    urls.push(url);
+    if (url.endsWith("/groups")) return Response.json(groups);
+    if (url.endsWith("/scan")) return Response.json({ admin: false });
+    if (url.includes("/groups/a/books?"))
+      return Response.json(
+        [
+          {
+            id: "w",
+            title: "架空の本",
+            seriesTitle: "物語",
+            pageCount: 5,
+            matchedSegments: [
+              { id: "x", title: "出発", startPage: 0, endPage: 1 },
+              { id: "y", title: "帰り道", startPage: 3, endPage: 4 },
+            ],
+          },
+        ],
+        { headers: { "X-Total-Count": "1" } },
+      );
+    return Response.json([]);
+  });
+  render(
+    <Groups
+      client={new HttpClient("http://localhost", "t")}
+      serverId="self"
+      browse="tag"
+      selected="a"
+      onSelect={() => {}}
+    />,
+    root,
+  );
+  await vi.waitFor(() => expect(root.querySelectorAll(".chapter-matches a")).toHaveLength(2));
+  const links = [...root.querySelectorAll<HTMLAnchorElement>(".chapter-matches a")];
+  expect(links.map((a) => parseRoute(a.hash))).toEqual(
+    [0, 3].map((page) => ({
+      name: "reader",
+      serverId: "self",
+      bookId: "w",
+      page,
+      at: endpointTagOf("self"),
+    })),
+  );
+  expect(links[1]?.textContent).toContain("帰り道");
+  expect(root.querySelectorAll("ol > li")).toHaveLength(1);
+  expect(root.querySelector('a[href="#/s/self/read/w"]')).toBeTruthy();
+  expect(root.querySelector(".edit-groups")).toBeNull();
+  expect(urls.some((url) => url.includes("/books/w/"))).toBe(false);
 });

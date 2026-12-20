@@ -4,7 +4,7 @@ import type { HttpClient } from "../api/http";
 import { ApiError, type ListFilter, type Segment } from "../api/types";
 import { pageCount } from "../listing";
 import { href } from "../router";
-import { findServer } from "../servers";
+import { endpointTagOf, findServer } from "../servers";
 import { ErrorNote, LinkMark, useAsync } from "./common";
 import { Pager } from "./Pager";
 import { dockRequests, OpenPair, useLinkData, useLinkRevision } from "./pairs";
@@ -474,6 +474,24 @@ export function Groups({
                   >
                     読む
                   </a>
+                  {group?.kind === "tag" && !!b.matchedSegments?.length && (
+                    <div class="chapter-matches">
+                      <span class="muted">該当する話</span>
+                      {b.matchedSegments.map((segment) => (
+                        <a
+                          key={segment.id}
+                          href={href({
+                            ...route,
+                            name: "reader",
+                            page: segment.startPage,
+                            at: endpointTagOf(serverId),
+                          })}
+                        >
+                          {segment.title}（p.{segment.startPage + 1}）から読む
+                        </a>
+                      ))}
+                    </div>
+                  )}
                   {edit &&
                     group?.kind === "collection" &&
                     (["up", "down", "remove"] as const).map((action, j) => (
