@@ -7,10 +7,24 @@ import { localProgress, newestProgress, saveProgress, startPage } from "../progr
 import { href } from "../router";
 import { useActiveScreen } from "../screen";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
-import { clientFor, type Endpoint, findServer } from "../servers";
+import { clientFor, contentKey, type Endpoint, findServer } from "../servers";
 import { openShortcutHelp, useShortcut } from "../shortcuts";
 import { buildSpreads, neighbourPages, spreadIndexOf } from "../spread";
-import { ErrorNote, useAsync } from "./common";
+import {
+  candidates,
+  DIRECT_KEY,
+  firstOpenable,
+  loadSequence,
+  type Neighbour,
+  rememberStart,
+} from "../volumes";
+import { ErrorNote, Thumb, useAsync } from "./common";
+import { readPreference, writePreference } from "./playback";
+
+/** Pages of the next volume loaded ahead, through the shared cache and its fetch limit. */
+const AHEAD = 3;
+
+type Direction = "next" | "prev";
 
 function useLandscape(): boolean {
   const [match, setMatch] = useState(false);
@@ -53,14 +67,126 @@ function PageImage(props: { client: ApiClient; serverId: string; bookId: string;
   return <img class="page-img" src={src} alt={`ページ ${index + 1}`} draggable={false} />;
 }
 
+function VolumeGuide(props: {
+  direction: Direction;
+  neighbour?: Neighbour;
+  server: Endpoint;
+  client: ApiClient;
+  book: BookDetail;
+  list?: string;
+  open: (direction: Direction, resume?: boolean) => void;
+}) {
+  const { direction, neighbour, server, client, book, list, open } = props;
+  const next = direction === "next";
+  const [direct, setDirect] = useState(() => readPreference(DIRECT_KEY, false));
+  // Taps on the guide's own controls must not also turn the page.
+  const stop = (e: Event) => e.stopPropagation();
+  const target = neighbour?.target;
+  const progress = target && newestProgress(target.progress, localProgress(server, target.id));
+  const resume = next && progress && !progress.completed && progress.page > 0 ? progress : null;
+  const noun = list ? "作品" : "巻";
+  return (
+    <div class="volume-guide" role="status">
+      {!neighbour ? (
+        <p>
+          {next ? "次" : "前"}の{noun}を確認しています…
+        </p>
+      ) : (
+        <>
+          {neighbour.skipped.map((b) => (
+            <p class="muted" key={b.id}>
+              「{b.title}」は開けないため飛ばします
+            </p>
+          ))}
+          {target ? (
+            <>
+              <div class="volume-cover">
+                <Thumb client={client} serverId={server.id} bookId={target.id} alt="" />
+              </div>
+              <p class="muted">
+                {next ? "次" : "前"}の{noun}
+              </p>
+              <h2>
+                {list && target.seriesTitle !== book.seriesTitle && `${target.seriesTitle} · `}
+                {target.title}
+              </h2>
+              <p class="volume-actions">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    stop(e);
+                    open(direction);
+                  }}
+                >
+                  {next ? `次の${noun}へ` : `前の${noun}の最後へ`}
+                </button>
+                {resume && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      stop(e);
+                      open(direction, true);
+                    }}
+                  >
+                    続きから（{resume.page + 1} ページ）
+                  </button>
+                )}
+              </p>
+              <p class="muted">
+                {next
+                  ? "もう一度進む（← キー・左側のタップ）と開きます。戻る操作でこの巻に戻ります。"
+                  : "もう一度戻る（→ キー・右側のタップ）と開きます。進む操作でこの巻に戻ります。"}
+              </p>
+            </>
+          ) : (
+            <>
+              <h2>
+                {next ? "最後" : "最初"}の{noun}です
+              </h2>
+              <p>
+                <a
+                  href={
+                    list
+                      ? href({ name: "home" })
+                      : href({ name: "series", serverId: server.id, seriesId: book.seriesId })
+                  }
+                  onClick={stop}
+                >
+                  {list ? "ホームへ戻る" : `「${book.seriesTitle}」の巻の一覧へ戻る`}
+                </a>
+              </p>
+            </>
+          )}
+          {next && target && (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: only stops the tap from turning the page
+            <label onClick={stop}>
+              <input
+                style={{ width: "auto" }}
+                type="checkbox"
+                checked={direct}
+                onChange={(e) => {
+                  setDirect(e.currentTarget.checked);
+                  writePreference(DIRECT_KEY, e.currentTarget.checked);
+                }}
+              />{" "}
+              次からは案内を出さずに続けて開く
+            </label>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function ReaderBody(props: {
   server: Endpoint;
   client: ApiClient;
   book: BookDetail;
   startAt?: number;
+  list?: string;
   currentPage: { current: number | undefined };
 }) {
-  const { server, client, book } = props;
+  const { server, client, book, list } = props;
   const serverId = server.id;
   const landscape = useLandscape();
   const [shift, setShift] = useState(book.settings.shift);
@@ -84,14 +210,83 @@ function ReaderBody(props: {
   const at = spreadIndexOf(spreads, page);
   const current = spreads[at] ?? [];
   const last = at >= spreads.length - 1;
+  const first = at === 0;
+
+  // Hidden under settings the reader is inert: nothing is fetched, preloaded or saved.
+  const active = useActiveScreen();
+
+  // The neighbouring volumes are looked up once the reader reaches either end.
+  const [sequence, setSequence] = useState<Awaited<ReturnType<typeof loadSequence>>>();
+  const [neighbours, setNeighbours] = useState<Partial<Record<Direction, Neighbour>>>({});
+  const [edge, setEdge] = useState<Direction | null>(null);
+  useEffect(() => {
+    if (!active || (!last && !first) || sequence) return;
+    let live = true;
+    loadSequence(client, book, list).then(
+      (books) => live && setSequence(books),
+      () => live && setSequence([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [active, client, book, list, last, first, sequence]);
+  const resolving = useRef<Partial<Record<Direction, Promise<Neighbour>>>>({});
+  const resolve = useCallback(
+    (direction: Direction): Promise<Neighbour> => {
+      if (!sequence) return Promise.resolve({ skipped: [] });
+      let job = resolving.current[direction];
+      if (!job) {
+        job = firstOpenable(client, candidates(sequence, book.id, direction));
+        resolving.current[direction] = job;
+        job.then((n) => setNeighbours((all) => ({ ...all, [direction]: n })));
+      }
+      return job;
+    },
+    [client, sequence, book.id],
+  );
+  useEffect(() => {
+    if (!active || !sequence) return;
+    if (last) {
+      void resolve("next").then((n) => {
+        if (!n.target) return;
+        for (let i = 0; i < Math.min(AHEAD, n.target.pageCount); i++)
+          pageCache.prefetch(client, serverId, n.target.id, "page", i);
+      });
+    }
+    if (first) void resolve("prev");
+  }, [active, sequence, last, first, resolve, client, serverId]);
+
+  // Opening another volume replaces this history entry, so Back returns to the page the
+  // reader was opened from. The URL always names the volume on screen.
+  const open = useCallback(
+    async (direction: Direction, resume = false) => {
+      const n = await resolve(direction);
+      const target = n.target;
+      if (!target) return;
+      const page =
+        direction === "prev" ? Math.max(0, target.pageCount - 1) : resume ? undefined : 0;
+      // The start page is used once and kept out of the URL, so a reload resumes from
+      // the saved position instead of rewinding.
+      const key = contentKey(server, target.id);
+      rememberStart(key && page !== undefined ? { key, page } : undefined);
+      location.replace(
+        href({ name: "reader", serverId, bookId: target.id, ...(list ? { list } : {}) }),
+      );
+    },
+    [resolve, server, serverId, list],
+  );
+  // Reaching the end of a volume: "continue reading" points at the next one from now on.
+  useEffect(() => {
+    const target = neighbours.next?.target;
+    if (!active || edge !== "next" || !target) return;
+    if (!newestProgress(target.progress, localProgress(server, target.id)))
+      void saveProgress(client, server, target.id, 0, false);
+  }, [active, edge, neighbours.next, client, server]);
   // A segment starting anywhere on screen counts as the current one. "Next" looks past
   // the last page shown, "previous" from the first.
   const segment = segmentForSpread(book.segments, current);
   const nextSeg = nextSegment(book.segments, current[current.length - 1] ?? 0);
   const prevSeg = previousSegment(book.segments, current[0] ?? 0);
-
-  // Hidden under settings the reader is inert: nothing is preloaded or saved.
-  const active = useActiveScreen();
 
   // Preload the neighbouring spreads.
   useEffect(() => {
@@ -139,11 +334,17 @@ function ReaderBody(props: {
 
   const act = useCallback(
     (a: Action) => {
-      if (a === "next" && !last) setPage(spreads[at + 1]?.[0] ?? page);
-      else if (a === "prev" && at > 0) setPage(spreads[at - 1]?.[0] ?? page);
-      else if (a === "menu") setMenu((m) => !m);
+      if (a === "menu") setMenu((m) => !m);
+      else if (!a) return;
+      else if (edge === a) void open(a);
+      else if (edge) setEdge(null);
+      else if (a === "next" && !last) setPage(spreads[at + 1]?.[0] ?? page);
+      else if (a === "prev" && !first) setPage(spreads[at - 1]?.[0] ?? page);
+      else if (a === "prev" && sequence && !candidates(sequence, book.id, "prev").length) return;
+      else if (readPreference(DIRECT_KEY, false) && neighbours[a]?.target) void open(a);
+      else setEdge(a);
     },
-    [spreads, at, last, page],
+    [spreads, at, last, first, page, edge, open, sequence, book.id, neighbours],
   );
 
   // Keys aimed at the playback dock stay there.
@@ -156,6 +357,13 @@ function ReaderBody(props: {
   useShortcut("prev", key("prev"));
   useShortcut("menu", key("menu"));
   useShortcut("back", () => setMenu(false), { enabled: menu, priority: 10 });
+  useShortcut("back", () => setEdge(null), { enabled: !!edge, priority: 5 });
+  const volume = (d: Direction) => (e: KeyboardEvent) => {
+    if (inDock(e)) return false;
+    void open(d);
+  };
+  useShortcut("nextVolume", volume("next"));
+  useShortcut("prevVolume", volume("prev"));
 
   const touch = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
@@ -200,11 +408,23 @@ function ReaderBody(props: {
           }
         }}
       >
-        <div class={`spread ${current.length > 1 ? "two" : "one"}`}>
-          {current.map((i) => (
-            <PageImage key={i} client={client} serverId={serverId} bookId={book.id} index={i} />
-          ))}
-        </div>
+        {edge ? (
+          <VolumeGuide
+            direction={edge}
+            neighbour={neighbours[edge]}
+            server={server}
+            client={client}
+            book={book}
+            list={list}
+            open={open}
+          />
+        ) : (
+          <div class={`spread ${current.length > 1 ? "two" : "one"}`}>
+            {current.map((i) => (
+              <PageImage key={i} client={client} serverId={serverId} bookId={book.id} index={i} />
+            ))}
+          </div>
+        )}
       </div>
       {menu && (
         <div class="menu">
@@ -284,6 +504,7 @@ export function Reader(props: {
   serverId: string;
   bookId: string;
   startAt?: number;
+  list?: string;
   currentPage: { current: number | undefined };
 }) {
   // One object for the life of the reader (it is remounted when the endpoint changes), so
@@ -318,6 +539,7 @@ export function Reader(props: {
       client={client}
       book={state.data}
       startAt={startAt}
+      list={props.list}
       currentPage={props.currentPage}
     />
   );

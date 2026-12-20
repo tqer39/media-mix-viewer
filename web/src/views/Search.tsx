@@ -12,18 +12,24 @@ const targets = [
   ["title", "タイトル"],
   ["author", "作者"],
   ["circle", "サークル"],
+  ["tag", "タグ"],
+  ["content", "内容"],
+  ["character", "キャラクター"],
+  ["original", "原作"],
 ] as const;
 
 const sortLabels = { title: "タイトル", author: "作者", circle: "サークル", path: "フォルダー" };
 
-const FILTER_KEYS = ["q", "target", "author", "circle", "sort", "order"] as const;
+const FILTER_KEYS = ["q", "target", "tag", "author", "circle", "sort", "order"] as const;
 
 /** The search and sort part of the home list parameters. */
 export function filterFromParams(params?: Record<string, string>): ListFilter {
   const p = params ?? {};
   const f: ListFilter = {};
   if (p.q) f.q = p.q;
-  if (p.target === "title" || p.target === "author" || p.target === "circle") f.target = p.target;
+  // "tag" or a tag kind ID as well as the fixed targets.
+  if (p.target && p.target !== "all" && /^[a-z]{1,32}$/.test(p.target)) f.target = p.target;
+  if (p.tag) f.tag = p.tag;
   if (p.author) f.author = p.author;
   if (p.circle) f.circle = p.circle;
   if (p.sort === "title" || p.sort === "author" || p.sort === "circle" || p.sort === "path")
@@ -55,7 +61,7 @@ export function homeHref(filter: ListFilter) {
 
 /** True when the filter narrows the list, so results are listed per book. */
 export function narrows(filter: ListFilter | undefined): boolean {
-  return !!(filter?.q || filter?.author || filter?.circle);
+  return !!(filter?.q || filter?.author || filter?.circle || filter?.tag);
 }
 
 async function loadPeople(servers: ServerConfig[], role: "author" | "circle"): Promise<Person[]> {
@@ -99,6 +105,7 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
   if (current.q) chips.push(["q", `「${current.q}」`]);
   if (current.author) chips.push(["author", `作者 ${current.author}`]);
   if (current.circle) chips.push(["circle", `サークル ${current.circle}`]);
+  if (current.tag) chips.push(["tag", "選んだタグ"]);
   return (
     <form
       class="filter-bar"

@@ -13,8 +13,10 @@ const (
 	RoleAuthor Role = "author"
 	RoleCircle Role = "circle"
 	RoleTag    Role = "tag"
-	RoleTitle  Role = "title"
-	RoleSkip   Role = "-"
+	// RoleOriginal reads a level as the original work of what it holds.
+	RoleOriginal Role = "original"
+	RoleTitle    Role = "title"
+	RoleSkip     Role = "-"
 )
 
 // Layout gives the meaning of each folder level, counted from the top of a
@@ -30,7 +32,7 @@ type Layouts map[int]Layout
 // unless the operator publishes them with a layout.
 const DefaultLayouts = ""
 
-var ErrLayout = errors.New("MMV_FOLDER_LAYOUT must be comma-separated levels of author, circle, tag, - and a final title, at most one per depth")
+var ErrLayout = errors.New("MMV_FOLDER_LAYOUT must be comma-separated levels of author, circle, tag, original, - and a final title, at most one per depth")
 
 // ParseLayouts reads "-/author/title,author/title". An empty string disables
 // folder levels; only the folder's own name is parsed.
@@ -45,7 +47,7 @@ func ParseLayouts(s string) (Layouts, error) {
 		for _, part := range strings.Split(item, "/") {
 			r := Role(strings.TrimSpace(part))
 			switch r {
-			case RoleAuthor, RoleCircle, RoleTag, RoleSkip, RoleTitle:
+			case RoleAuthor, RoleCircle, RoleTag, RoleOriginal, RoleSkip, RoleTitle:
 			default:
 				return nil, ErrLayout
 			}
@@ -104,6 +106,8 @@ func FromFolder(rel string, layouts Layouts) Extract {
 			circles = appendUnique(circles, parts[i], MaxName)
 		case RoleTag:
 			e.Tags = appendTag(e.Tags, parts[i])
+		case RoleOriginal:
+			e.Originals = appendTag(e.Originals, parts[i])
 		}
 	}
 	// A bracket in the folder's own name is more specific than a parent level.
@@ -128,13 +132,30 @@ type Value struct {
 	Source Source `json:"source"`
 }
 
+// Tag kinds. More can be added; the database keeps them in tag_kinds.
+const (
+	KindContent   = "content"
+	KindCharacter = "character"
+	KindOriginal  = "original"
+)
+
+// TagValue is an automatic tag with its kind and source.
+type TagValue struct {
+	Name   string
+	Kind   string
+	Source Source
+}
+
 // Resolved is the automatic metadata of a work.
 type Resolved struct {
 	Title       string
 	TitleSource Source
 	Authors     []Value
 	Circles     []Value
-	Tags        []Value
+	// Tags are attached automatically.
+	Tags []TagValue
+	// Suggested tags are too uncertain to attach; they are only proposed.
+	Suggested []TagValue
 }
 
 // Resolve picks, per field, the first candidate (in the given order) that has
@@ -154,12 +175,18 @@ func Resolve(candidates ...Candidate) Resolved {
 		if r.Circles == nil && len(e.Circles) > 0 {
 			r.Circles = values(e.Circles, c.Source)
 		}
-		for _, t := range e.Tags {
-			if key := strings.ToLower(t); !seen[key] {
-				seen[key] = true
-				r.Tags = append(r.Tags, Value{t, c.Source})
+		add := func(list *[]TagValue, names []string, kind string) {
+			for _, t := range names {
+				if key := kind + "/" + strings.ToLower(t); !seen[key] {
+					seen[key] = true
+					*list = append(*list, TagValue{t, kind, c.Source})
+				}
 			}
 		}
+		add(&r.Tags, e.Tags, KindContent)
+		add(&r.Tags, e.Originals, KindOriginal)
+		add(&r.Tags, e.Characters, KindCharacter)
+		add(&r.Suggested, e.MaybeOriginals, KindOriginal)
 	}
 	return r
 }

@@ -31,11 +31,17 @@ export type MetaValue = S["MetaValue"];
 export type WorkMetaEdit = S["WorkMetaEdit"];
 export type Person = S["Person"];
 export type ComicInfoJob = S["ComicInfoJob"];
+export type Group = S["Group"];
+export type TagKind = S["TagKind"];
+export type Membership = S["Membership"];
 
 /** Search and sort shared by the series and book lists. Empty fields are left out. */
 export interface ListFilter {
   q?: string;
-  target?: "all" | "title" | "author" | "circle";
+  /** "all", "title", "author", "circle", "tag" or a tag kind such as "character". */
+  target?: string;
+  /** A tag ID. */
+  tag?: string;
   author?: string;
   circle?: string;
   sort?: "title" | "author" | "circle" | "path";

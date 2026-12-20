@@ -38,10 +38,13 @@ type Extract struct {
 	Tags    []string `json:"tags,omitempty"`
 	// Series is only filled from ComicInfo.xml and used for series titles.
 	Series string `json:"series,omitempty"`
-	// Originals are trailing round brackets of a name, usually the original
-	// work of a derivative work. They are also tags today; tag kinds will
-	// classify them. Names are re-parsed on every refresh, so this is free.
+	// Originals are original works of a derivative work: trailing round
+	// brackets of a name that also names its circle or author, as in
+	// "[Circle (Author)] Title (Original)". They become "original" tags.
 	Originals []string `json:"originals,omitempty"`
+	// MaybeOriginals are trailing round brackets of a name without a people
+	// bracket. They are only suggested, never attached automatically.
+	MaybeOriginals []string `json:"maybeOriginals,omitempty"`
 	// Characters come from ComicInfo.xml. They are stored with the extract so
 	// that tag kinds can use them without reading archives again.
 	Characters []string `json:"characters,omitempty"`
@@ -210,11 +213,14 @@ func ParseName(name string) Extract {
 		if (open == '(' || open == '[') && volumeLike.MatchString(Clean(inner)) {
 			break
 		}
-		if open != '{' {
+		switch {
+		case open == '{':
+		case open != '(' || notOriginal(inner):
 			e.Tags = appendTag(e.Tags, inner)
-		}
-		if open == '(' {
+		case len(e.Authors)+len(e.Circles) > 0:
 			e.Originals = appendTag(e.Originals, inner)
+		default:
+			e.MaybeOriginals = appendTag(e.MaybeOriginals, inner)
 		}
 		s = strings.TrimSpace(rest)
 	}
@@ -244,6 +250,19 @@ var labels = map[string]bool{
 
 func isLabel(s string) bool {
 	return labels[strings.ToLower(Clean(s))]
+}
+
+// Trailing round brackets that describe the copy rather than its original
+// work: languages, translations, versions, ratings and similar.
+// Languages are matched by name ("物語" is not a language), versions and
+// editions by their usual words.
+var copyNote = regexp.MustCompile(`(?i)((日本|英|中国|韓国|台湾|繁体字?|簡体字?|フランス|ドイツ|スペイン|イタリア|ロシア|タイ|ベトナム)語|版|訳|翻訳|修正|カラー|コミック|総集編|再録|新装|愛蔵|復刻|改訂|増補|english|chinese|korean|japanese|digital|uncensored|decensored|colou?r(ized)?|raw|translated|eng)$|翻訳|訳:|^(オリジナル|original|一般|成年|r-?18)$`)
+
+// notOriginal reports whether a trailing round bracket is a note about the
+// copy (a content tag) rather than the name of an original work.
+func notOriginal(s string) bool {
+	s = Clean(s)
+	return isLabel(s) || copyNote.MatchString(s)
 }
 
 func appendTag(tags []string, s string) []string {

@@ -82,7 +82,7 @@ func TestViewersSeeOnlyPublicNames(t *testing.T) {
 	if h.do("PUT", "/api/v1/groups/"+tag, map[string]string{"name": "TagExample"}).Code != 204 {
 		t.Fatal("same-name save")
 	}
-	manual := decodeJSON[map[string]string](t, h.do("POST", "/api/v1/groups", map[string]string{"name": "ManualOnHidden", "kind": "tag"}))["id"]
+	manual := decodeJSON[map[string]any](t, h.do("POST", "/api/v1/groups", map[string]string{"name": "ManualOnHidden", "kind": "tag"}))["id"].(string)
 	book := decodeJSON[[]library.BookSummary](t, h.do("GET", "/api/v1/books?q=Title", nil))[0].ID
 	if h.do("PUT", "/api/v1/groups/"+manual+"/books", map[string]string{"action": "add", "bookId": book}).Code != 204 {
 		t.Fatal("manual tag")

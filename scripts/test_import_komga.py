@@ -26,7 +26,7 @@ class ImportTest(unittest.TestCase):
         self.db.executescript(schema.read_text(encoding="utf8").split("const groupSchema = `")[1].split("`")[0])
         self.data = {
             "books": [
-                dict(id=str(i), url=url, seriesId="s", metadata={"tags": ["T"], "numberSort": i},
+                dict(id=str(i), url=url, seriesId="s", metadata={"tags": ["T", "キャラ:架空の主人公"], "numberSort": i},
                      readProgress=dict(page=2, completed=False, lastModified="2026-03-01T01:00:00+01:00"))
                 for i, url in enumerate(["file:///demo/One%20A.cbz", "/demo/B.cbz", "/other/B.cbz"])
             ],
@@ -48,7 +48,11 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(before, list(self.db.iterdump()))
         self.assertEqual(self.db.execute("SELECT book_id,page FROM progress ORDER BY book_id").fetchall(),
                          [("a",1),("b",3)])
-        self.assertEqual(self.db.execute("SELECT count(*) FROM library_groups").fetchone()[0], 5)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM library_groups").fetchone()[0], 6)
+        self.assertEqual(self.db.execute("SELECT tag_kind FROM library_groups WHERE name='架空の主人公'").fetchall(),
+                         [("character",)])
+        self.assertEqual(importer.tag_kind("原作：架空原作"), ("original", "架空原作"))
+        self.assertEqual(importer.tag_kind("時刻:12:00"), ("content", "時刻:12:00"))
         rows = self.db.execute("SELECT book_id FROM group_members WHERE position>0 ORDER BY group_id,position")
         self.assertIn("".join(row[0] for row in rows), ["baab", "abba"])
 

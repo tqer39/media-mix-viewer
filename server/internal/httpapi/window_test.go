@@ -81,7 +81,7 @@ func TestGroupBooksPages(t *testing.T) {
 	h := pagedHarness(t)
 	all, _ := total(t, h, "/api/v1/series")
 	h.auth = "admin-fixture-0123"
-	id := decodeJSON[map[string]string](t, h.do("POST", "/api/v1/groups", map[string]string{"name": "Order", "kind": "collection"}))["id"]
+	id := decodeJSON[map[string]any](t, h.do("POST", "/api/v1/groups", map[string]string{"name": "Order", "kind": "collection"}))["id"].(string)
 	path := "/api/v1/groups/" + id + "/books"
 	for _, s := range all[:3] {
 		if rec := h.do("PUT", path, map[string]string{"action": "add", "bookId": s.CoverBookID}); rec.Code != 204 {

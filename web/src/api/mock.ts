@@ -48,6 +48,9 @@ function makeLibrary(): { series: { id: string; title: string }[]; books: MockBo
   const books: MockBook[] = [
     { id: "b1", title: "Volume 1", seriesId: "s1", pages: makePages(24, [9, 17]) },
     { id: "b2", title: "Volume 2", seriesId: "s1", pages: makePages(21, [6]) },
+    // Listed out of order: the series is sorted naturally, so 10 comes after 3.
+    { id: "b5", title: "Volume 10", seriesId: "s1", pages: makePages(6, []) },
+    { id: "b6", title: "Volume 3", seriesId: "s1", pages: makePages(5, []) },
     { id: "b3", title: "Volume 1", seriesId: "s2", pages: makePages(30, []) },
     { id: "b4", title: "One Shot", seriesId: "s3", pages: makePages(8, [0, 4]) },
   ];
@@ -181,7 +184,12 @@ export class MockClient implements ApiClient {
     await this.wait();
     const s = this.lib.series.find((x) => x.id === id);
     if (!s) throw new ApiError(404, "not found");
-    const books = this.lib.books.filter((b) => b.seriesId === id).map((b) => this.summary(b));
+    // Natural order like the server, so "Volume 3" precedes "Volume 10".
+    const collator = new Intl.Collator("en", { numeric: true });
+    const books = this.lib.books
+      .filter((b) => b.seriesId === id)
+      .sort((a, b) => collator.compare(a.title, b.title))
+      .map((b) => this.summary(b));
     return { id: s.id, title: s.title, books };
   }
 
