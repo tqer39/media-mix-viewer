@@ -97,7 +97,7 @@ export function Book(props: { serverId: string; bookId: string }) {
               <p class="muted">
                 {book.pageCount} ページ
                 {progress?.completed && " · 読了"}
-                {segments.length > 0 && ` · 区切り ${segments.length}`}
+                {segments.length > 0 && ` · チャプター ${segments.length}`}
               </p>
               <p>
                 <a href={href({ name: "spreads", serverId: props.serverId, bookId: book.id })}>
@@ -135,11 +135,12 @@ export function Book(props: { serverId: string; bookId: string }) {
             />
           )}
           <section>
-            <h2>区切り（話・短編）</h2>
+            <h2>チャプター（話・短編）</h2>
             <SegmentEditor
               client={client}
-              bookId={book.id}
-              pageCount={book.pageCount}
+              key={workKey}
+              serverId={props.serverId}
+              book={book}
               segments={segments}
               onChange={setSegments}
               readHref={(page) =>

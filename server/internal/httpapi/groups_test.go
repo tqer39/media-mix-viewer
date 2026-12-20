@@ -62,6 +62,47 @@ func TestGroups(t *testing.T) {
 	}
 }
 
+func TestSplitPreservesOriginalTags(t *testing.T) {
+	h := newHarness(t, func(s *config.Settings) { s.AdminToken = "admin-fixture" })
+	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
+	b := decodeJSON[library.SeriesDetail](t, h.do("GET", "/api/v1/series/"+series[0].ID, nil)).Books[0]
+	book := "/api/v1/books/" + b.ID
+	original := map[string]any{"title": "A", "startPage": 0, "endPage": 2}
+	g := decodeJSON[library.Segment](t, h.do("POST", book+"/segments", original))
+	h.auth = "admin-fixture"
+	group := decodeJSON[map[string]any](t, h.do("POST", "/api/v1/groups", map[string]string{"name": "Example", "kind": "tag"}))["id"].(string)
+	if rec := h.do("PUT", "/api/v1/groups/"+group+"/books", map[string]string{"action": "add", "bookId": b.ID, "segmentId": g.ID}); rec.Code != 204 {
+		t.Fatal(rec.Body.String())
+	}
+	h.auth = token
+	path := book + "/segments/" + g.ID + "/split"
+	input := map[string]any{"title": "B", "expected": original}
+	input["splitPage"] = 3
+	if rec := h.do("POST", path, input); rec.Code != 400 {
+		t.Fatalf("past end: %d", rec.Code)
+	}
+	input["splitPage"] = 1
+	parts := decodeJSON[[]library.Segment](t, h.do("POST", path, input))
+	if len(parts) != 2 || parts[0].ID != g.ID || parts[0].EndPage != 0 || parts[1].StartPage != 1 || parts[1].EndPage != 2 || parts[1].ID == g.ID {
+		t.Fatalf("split: %+v", parts)
+	}
+	if rec := h.do("POST", path, input); rec.Code != 409 {
+		t.Fatalf("stale split: %d", rec.Code)
+	}
+	input["expected"] = map[string]any{"title": "A", "startPage": 0, "endPage": 0}
+	if rec := h.do("POST", path, input); rec.Code != 400 {
+		t.Fatalf("single page split: %d", rec.Code)
+	}
+	members := decodeJSON[[]library.Membership](t, h.do("GET", book+"/groups", nil))
+	if len(members) != 1 || members[0].GroupID != group || members[0].SegmentID != g.ID {
+		t.Fatalf("tags: %+v", members)
+	}
+	reread := decodeJSON[[]library.Segment](t, h.do("GET", book+"/segments", nil))
+	if len(reread) != 2 || reread[0] != parts[0] || reread[1] != parts[1] {
+		t.Fatalf("reloaded: %+v", reread)
+	}
+}
+
 func TestGroupChapterMatches(t *testing.T) {
 	const admin = "admin-fixture"
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = admin })

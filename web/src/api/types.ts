@@ -25,6 +25,7 @@ export interface UploadApi {
 export type Mount = S["Mount"];
 export type ScanStatus = S["ScanStatus"];
 export type Segment = S["Segment"];
+export type SegmentSplit = S["SegmentSplit"];
 export type SegmentInput = S["SegmentInput"];
 export type WorkMeta = S["WorkMeta"];
 export type MetaValue = S["MetaValue"];
@@ -103,6 +104,7 @@ export interface ApiClient {
   listSegments(bookId: string): Promise<Segment[]>;
   createSegment(bookId: string, input: SegmentInput): Promise<Segment>;
   updateSegment(bookId: string, segmentId: string, input: SegmentInput): Promise<Segment>;
+  splitSegment(bookId: string, segmentId: string, input: SegmentSplit): Promise<Segment[]>;
   deleteSegment(bookId: string, segmentId: string): Promise<void>;
   getScanStatus(): Promise<ScanStatus>;
   uploads?: UploadApi;

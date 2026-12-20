@@ -68,3 +68,29 @@ func (s *Server) deleteSegment(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (s *Server) splitSegment(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Title     string `json:"title"`
+		SplitPage *int   `json:"splitPage"`
+		Expected  struct {
+			Title     string `json:"title"`
+			StartPage *int   `json:"startPage"`
+			EndPage   *int   `json:"endPage"`
+		} `json:"expected"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.SplitPage == nil || in.Expected.StartPage == nil || in.Expected.EndPage == nil || in.Expected.Title == "" {
+		writeError(w, http.StatusBadRequest, "splitPage and expected segment are required")
+		return
+	}
+	expected := library.SegmentInput{Title: in.Expected.Title, StartPage: *in.Expected.StartPage, EndPage: *in.Expected.EndPage}
+	parts, err := s.Store.SplitSegment(r.Context(), r.PathValue("bookId"), r.PathValue("segmentId"), expected, *in.SplitPage, in.Title, s.Now())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, parts)
+}

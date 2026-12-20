@@ -265,18 +265,6 @@ h3 {
   align-items: center;
   flex-wrap: wrap;
 }
-.segment-form {
-  display: flex;
-  gap: 0.4rem;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.segment-form input {
-  width: auto;
-}
-.segment-form input[type="number"] {
-  width: 5.5rem;
-}
 .segment-nav {
   display: flex;
   gap: 0.4rem;

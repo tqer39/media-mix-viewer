@@ -711,6 +711,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/books/{bookId}/segments/{segmentId}/split": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Split a chapter atomically, retaining its ID and tags on the first part */
+    post: operations["splitSegment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/books/{bookId}/segments/{segmentId}": {
     parameters: {
       query?: never;
@@ -1062,6 +1079,12 @@ export interface components {
       title: string;
       startPage: number;
       endPage: number;
+    };
+    SegmentSplit: {
+      expected: components["schemas"]["SegmentInput"];
+      /** @description Zero-based first page of the new, untagged chapter */
+      splitPage: number;
+      title: string;
     };
     SegmentInput: {
       title: string;
@@ -2755,6 +2778,45 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
+    };
+  };
+  splitSegment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bookId: components["parameters"]["BookId"];
+        segmentId: components["parameters"]["SegmentId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SegmentSplit"];
+      };
+    };
+    responses: {
+      /** @description Original and newly created chapters in reading order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Segment"][];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      /** @description The original chapter has changed since preview */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
     };
   };
   updateSegment: {

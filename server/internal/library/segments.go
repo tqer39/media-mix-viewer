@@ -166,3 +166,47 @@ func (s *Store) segmentExists(ctx context.Context, bookID, segmentID string) err
 	}
 	return err
 }
+
+// ErrSegmentChanged prevents acting on a preview made before another edit.
+var ErrSegmentChanged = errors.New("segment changed")
+
+// SplitSegment shortens the original in place, preserving its ID and all tag
+// associations. A reader can create a chapter but cannot assign it any tags.
+func (s *Store) SplitSegment(ctx context.Context, bookID, segmentID string, expected SegmentInput, splitPage int, title string, now time.Time) ([]Segment, error) {
+	title = strings.TrimSpace(title)
+	if title == "" || utf8.RuneCountInString(title) > MaxSegmentTitle || splitPage <= expected.StartPage || splitPage > expected.EndPage {
+		return nil, ErrInvalidSegment
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var current SegmentInput
+	var count int
+	err = tx.QueryRowContext(ctx, `SELECT s.title,s.start_page,s.end_page,b.page_count
+ FROM segments s JOIN visible_books b ON b.id=s.book_id WHERE s.book_id=? AND s.id=?`, bookID, segmentID).Scan(&current.Title, &current.StartPage, &current.EndPage, &count)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if current != expected || current.EndPage >= count {
+		return nil, ErrSegmentChanged
+	}
+	left := Segment{ID: segmentID, Title: current.Title, StartPage: current.StartPage, EndPage: splitPage - 1}
+	right := Segment{ID: newSegmentID(), Title: title, StartPage: splitPage, EndPage: current.EndPage}
+	ts := now.UTC().Format(time.RFC3339)
+	if _, err = tx.ExecContext(ctx, `UPDATE segments SET end_page=?,updated_at=? WHERE book_id=? AND id=?`, left.EndPage, ts, bookID, segmentID); err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO segments (id,book_id,title,start_page,end_page,created_at,updated_at)
+ VALUES (?,?,?,?,?,?,?)`, right.ID, bookID, right.Title, right.StartPage, right.EndPage, ts, ts); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return []Segment{left, right}, nil
+}

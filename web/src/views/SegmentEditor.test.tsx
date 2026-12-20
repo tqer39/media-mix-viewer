@@ -46,8 +46,8 @@ describe("SegmentEditor", () => {
     render(
       <SegmentEditor
         client={client}
-        bookId="b4"
-        pageCount={8}
+        book={await client.getBook("b4")}
+        serverId="self"
         segments={segments}
         onChange={onChange}
         readHref={(p) => `#p${p}`}
@@ -57,6 +57,8 @@ describe("SegmentEditor", () => {
     expect(el.textContent).toContain("Story A");
     expect(el.textContent).toContain("p1-4");
 
+    el.querySelector<HTMLButtonElement>(".chapter-add")?.click();
+    await flush();
     const form = el.querySelector("form") as HTMLFormElement;
     const inputs = [...form.querySelectorAll("input")] as HTMLInputElement[];
     const submit = async (title: string, start: string, end: string) => {
@@ -67,8 +69,10 @@ describe("SegmentEditor", () => {
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     };
 
+    const create = vi.spyOn(client, "createSegment");
     await submit("Overlap", "3", "6");
     await vi.waitFor(() => expect(el.textContent).toContain("重なっています"));
+    expect(create).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
 
     await submit("Story C", "5", "8");
@@ -77,6 +81,157 @@ describe("SegmentEditor", () => {
       ["Story A", 0, 3],
       ["Story C", 4, 7],
     ]);
+    render(null, el);
     el.remove();
   });
+});
+
+it("uses the visible spread, adjusts either boundary and discards without writing", async () => {
+  const client = new MockClient();
+  const book = await client.getBook("b5");
+  const root = document.createElement("div");
+  const onChange = vi.fn();
+  render(
+    <SegmentEditor
+      book={book}
+      serverId="self"
+      client={client}
+      segments={[]}
+      current={[1, 2]}
+      onChange={onChange}
+      onJump={vi.fn()}
+    />,
+    root,
+  );
+  const click = async (selector: string) => {
+    const button = root.querySelector<HTMLButtonElement>(selector);
+    if (!button) throw Error(selector);
+    button.click();
+    await flush();
+  };
+  await click(".chapter-add");
+  const selected = () =>
+    [...root.querySelectorAll(".chapter-page.in-range")].map((el) => el.getAttribute("data-page"));
+  expect(selected()).toEqual(["2", "3"]);
+  expect(root.querySelectorAll(".chapter-pair")).toHaveLength(3);
+  await click('[aria-label="終了を1ページ後に"]');
+  expect(selected()).toEqual(["2", "3", "4"]);
+  await click('[aria-label="開始ページを選ぶ"]');
+  await click('[data-page="3"]');
+  expect(selected()).toEqual(["3", "4"]);
+  await click('[aria-label="開始を1ページ前に"]');
+  expect(selected()).toEqual(["2", "3", "4"]);
+  await click(".chapter-reject");
+  expect(root.querySelector("form")).toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+  expect(await client.listSegments("b5")).toEqual([]);
+  render(null, root);
+});
+
+it("preserves the chapter ID and single-page layout when editing and retrying a save", async () => {
+  const client = new MockClient();
+  const book = await client.getBook("b4");
+  book.settings = { shift: true, singlePages: [2] };
+  const root = document.createElement("div");
+  document.body.append(root);
+  const onChange = vi.fn();
+  const update = vi.spyOn(client, "updateSegment").mockRejectedValueOnce(new Error("offline"));
+  render(
+    <SegmentEditor
+      book={book}
+      serverId="self"
+      client={client}
+      segments={book.segments}
+      onChange={onChange}
+      readHref={(page) => `#p${page}`}
+    />,
+    root,
+  );
+  const edit = root.querySelector<HTMLButtonElement>(".segment-row button");
+  edit?.click();
+  await flush();
+  const pairs = [...root.querySelectorAll(".chapter-pair")].map((pair) =>
+    [...pair.querySelectorAll("button")].map((b) => b.dataset.page),
+  );
+  expect(pairs).toEqual([["1"], ["2"], ["3"], ["4"], ["5"]]);
+  const input = root.querySelector<HTMLInputElement>('[aria-label="チャプターの名前"]');
+  if (!input) throw Error("missing chapter name");
+  type(input, "Revised");
+  root.querySelector<HTMLButtonElement>('[aria-label="開始を1ページ後に"]')?.click();
+  await flush();
+  const save = root.querySelector<HTMLButtonElement>('button[type="submit"]');
+  save?.click();
+  await vi.waitFor(() =>
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("offline"),
+  );
+  expect(onChange).not.toHaveBeenCalled();
+  expect(input.value).toBe("Revised");
+  save?.click();
+  await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce());
+  expect(update).toHaveBeenLastCalledWith("b4", "g1", {
+    title: "Revised",
+    startPage: 1,
+    endPage: 3,
+  });
+  expect((await client.getBook("b4")).segments[0]).toEqual({
+    id: "g1",
+    title: "Revised",
+    startPage: 1,
+    endPage: 3,
+  });
+  render(null, root);
+  root.remove();
+});
+
+it("previews a split from an overlapping draft, supports both bindings and only writes on confirmation", async () => {
+  const client = new MockClient();
+  const book = await client.getBook("b4");
+  const root = document.createElement("div");
+  document.body.append(root);
+  const changed = vi.fn();
+  render(
+    <SegmentEditor
+      client={client}
+      serverId="self"
+      book={book}
+      segments={book.segments}
+      current={[1, 2]}
+      onChange={changed}
+      onJump={vi.fn()}
+    />,
+    root,
+  );
+  const click = async (selector: string) => {
+    const b = root.querySelector<HTMLButtonElement>(selector);
+    if (!b) throw Error(selector);
+    b.click();
+    await flush();
+  };
+  await click(".chapter-add");
+  expect(root.querySelector(".chapter-preview")?.getAttribute("dir")).toBe("rtl");
+  await click('[aria-label="左綴じ"]');
+  expect(root.querySelector(".chapter-preview")?.getAttribute("dir")).toBe("ltr");
+  expect(root.querySelector(".chapter-current button")?.textContent).toContain("左 p.2");
+  await click(".chapter-split-offer");
+  expect(root.querySelector(".split-review")?.textContent).toContain("p1");
+  expect(root.querySelector(".split-review")?.textContent).toContain("p2-4");
+  expect(root.querySelector(".split-review")?.textContent).toContain("タグなし");
+  await click(".chapter-reject");
+  expect((await client.getBook("b4")).segments).toEqual(book.segments);
+  await click(".segment-row .chapter-split");
+  const name = root.querySelector<HTMLInputElement>('[aria-label="チャプターの名前"]');
+  if (!name) throw Error("name");
+  type(name, "Part two");
+  await flush();
+  await click('button[type="submit"]');
+  await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  const after = await client.getBook("b4");
+  expect(after.segments.map((g) => [g.title, g.startPage, g.endPage])).toEqual([
+    ["Story A", 0, 0],
+    ["Part two", 1, 3],
+    ["Story B", 4, 7],
+  ]);
+  expect(after.segments[0]?.id).toBe("g1");
+  render(null, root);
+  root.remove();
 });
