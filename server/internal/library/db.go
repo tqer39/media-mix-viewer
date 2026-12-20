@@ -17,15 +17,20 @@ import (
 	"strings"
 
 	"modernc.org/sqlite" // cgo-free SQLite driver
+
+	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 )
 
 // public_name(title) is the last component of a series folder, the only part
 // of a path that viewers may see (like linked works). The root stays "/".
+// NATSORT orders text like the series and volume lists: runs of digits by
+// value ("2" before "10"), letters without case, matching archive.NaturalLess.
 func init() {
 	sqlite.MustRegisterDeterministicScalarFunction("public_name", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		s, _ := args[0].(string)
 		return PublicName(s), nil
 	})
+	sqlite.MustRegisterCollationUtf8("NATSORT", archive.NaturalCompare)
 }
 
 // PublicName returns the last component of a slash-separated path.
@@ -117,7 +122,7 @@ func Open(path string) (*sql.DB, error) {
 	// SQLite allows one writer; a single connection avoids SQLITE_BUSY between our own
 	// goroutines and is plenty for a single-user viewer.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + segmentSchema + groupSchema + playbackSchema + linkSchema + metaSchema); err != nil {
+	if _, err := db.Exec(schema + segmentSchema + groupSchema + playbackSchema + linkSchema + metaSchema + tagSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
@@ -128,6 +133,10 @@ func Open(path string) (*sql.DB, error) {
 	if err := migrateMeta(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	if err := migrateTags(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate tags: %w", err)
 	}
 	return db, nil
 }

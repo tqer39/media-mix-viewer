@@ -55,7 +55,7 @@ func (s *Server) metadataRoutes(api *http.ServeMux) {
 // filterOf reads the search and sort parameters shared by the list endpoints.
 func filterOf(w http.ResponseWriter, r *http.Request) (library.Filter, bool) {
 	q := r.URL.Query()
-	f := library.Filter{Q: q.Get("q"), Target: q.Get("target"), Author: q.Get("author"), Circle: q.Get("circle"), Sort: q.Get("sort")}
+	f := library.Filter{Q: q.Get("q"), Target: q.Get("target"), Tag: q.Get("tag"), Author: q.Get("author"), Circle: q.Get("circle"), Sort: q.Get("sort")}
 	switch q.Get("order") {
 	case "", "asc":
 	case "desc":

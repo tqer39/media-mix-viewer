@@ -78,7 +78,7 @@ func tagsOf(t *testing.T, s *Store, id string) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := s.Groups(ctx, true)
+	groups, err := s.Groups(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestManualMetadataSurvivesRescan(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Remove one automatic tag by hand.
-	groups, _ := s.Groups(ctx, true)
+	groups, _ := s.Groups(ctx, "", true)
 	var dl string
 	for _, g := range groups {
 		if g.Name == "DL版" {

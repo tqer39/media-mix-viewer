@@ -150,6 +150,104 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/tag-kinds": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tag kinds (content, character, original) with their matching weights */
+    get: operations["listTagKinds"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/groups/{groupId}/aliases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        groupId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** Replace the aliases of a tag (administrator only) */
+    put: operations["setTagAliases"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/groups/{groupId}/originals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        groupId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** Link a character tag to its original-work tags (administrator only) */
+    put: operations["setCharacterOriginals"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/groups/{groupId}/merge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        groupId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Merge this tag into another (administrator only)
+     * @description Memberships, aliases, character links and removals move to the tag named by
+     *     into; this tag's name becomes an alias of it and this tag is deleted. A
+     *     membership manual on either side stays manual.
+     */
+    post: operations["mergeTags"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/groups/{groupId}/playback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        groupId: string;
+      };
+      cookie?: never;
+    };
+    /** Audio and video works with a tag */
+    get: operations["listGroupPlayback"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/groups": {
     parameters: {
       query?: never;
@@ -157,7 +255,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List tags and ordered collections */
+    /**
+     * List tags and ordered collections
+     * @description Viewers only see automatically created tags while a visible work carries them.
+     *     Deleting a tag remembers its names so automatic collection does not create it again.
+     */
     get: operations["listGroups"];
     put?: never;
     /** Create a tag or collection (administrator only) */
@@ -765,14 +867,39 @@ export interface components {
       name: string;
       /** @enum {string} */
       kind: "tag" | "collection";
+      /** @description Kind of a tag (see listTagKinds); absent for collections */
+      tagKind?: string;
+      /** @description Other spellings that search, automatic collection and suggestions treat as this tag */
+      aliases?: string[];
+      /** @description Original-work tags a character tag belongs to */
+      originals?: string[];
+      /** @description Visible works with the group */
+      count: number;
     };
     GroupInput: {
       name: string;
       /** @enum {string} */
       kind: "tag" | "collection";
+      /** @description Kind of a new tag; content when omitted */
+      tagKind?: string;
     };
     GroupName: {
+      /** @description A renamed tag keeps its old name as an alias. */
       name: string;
+      /** @description Changes a tag's kind; its character and original links are dropped */
+      tagKind?: string;
+    };
+    TagKind: {
+      id: string;
+      label: string;
+      /** @description How much a shared tag of this kind counts when matching works */
+      weight: number;
+    };
+    TagEdit: {
+      aliases?: string[];
+      originals?: string[];
+      /** @description Tag that receives everything of the merged tag */
+      into?: string;
     };
     /** @description An empty segmentId denotes membership of the whole book. */
     Membership: {
@@ -973,8 +1100,13 @@ export interface components {
   parameters: {
     /** @description Part of the display title, original name, an author or a circle */
     Q: string;
-    /** @description Limits q to the display and original titles, or to author or circle names */
-    Target: "all" | "title" | "author" | "circle";
+    /**
+     * @description Limits q to the display and original titles, to author or circle names, to tag
+     *     names and aliases of any kind (tag) or of one tag kind (for example character).
+     */
+    Target: string;
+    /** @description Works with this tag (a series through any of its books) */
+    Tag: string;
     /** @description Exact author name */
     Author: string;
     /** @description Exact circle name */
@@ -1319,9 +1451,159 @@ export interface operations {
       };
     };
   };
-  listGroups: {
+  listTagKinds: {
     parameters: {
       query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description In display order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TagKind"][];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  setTagAliases: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        groupId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TagEdit"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+    };
+  };
+  setCharacterOriginals: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        groupId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TagEdit"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+    };
+  };
+  mergeTags: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        groupId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TagEdit"];
+      };
+    };
+    responses: {
+      /** @description Merged */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listGroupPlayback: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        groupId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Visible works */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlaybackWork"][];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listGroups: {
+    parameters: {
+      query?: {
+        /** @description Only the tags of this kind */
+        tagKind?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -1529,8 +1811,13 @@ export interface operations {
       query?: {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
-        /** @description Limits q to the display and original titles, or to author or circle names */
+        /**
+         * @description Limits q to the display and original titles, to author or circle names, to tag
+         *     names and aliases of any kind (tag) or of one tag kind (for example character).
+         */
         target?: components["parameters"]["Target"];
+        /** @description Works with this tag (a series through any of its books) */
+        tag?: components["parameters"]["Tag"];
         /** @description Exact author name */
         author?: components["parameters"]["Author"];
         /** @description Exact circle name */
@@ -1783,8 +2070,13 @@ export interface operations {
       query?: {
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
-        /** @description Limits q to the display and original titles, or to author or circle names */
+        /**
+         * @description Limits q to the display and original titles, to author or circle names, to tag
+         *     names and aliases of any kind (tag) or of one tag kind (for example character).
+         */
         target?: components["parameters"]["Target"];
+        /** @description Works with this tag (a series through any of its books) */
+        tag?: components["parameters"]["Tag"];
         /** @description Exact author name */
         author?: components["parameters"]["Author"];
         /** @description Exact circle name */

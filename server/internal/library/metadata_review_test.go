@@ -58,7 +58,7 @@ func TestLayoutChangeHidesOldValuesAtOnce(t *testing.T) {
 
 func groupID(t *testing.T, s *Store, name string) string {
 	t.Helper()
-	groups, err := s.Groups(context.Background(), true)
+	groups, err := s.Groups(context.Background(), "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +87,9 @@ func TestRenamedAndDeletedTagsStay(t *testing.T) {
 	}
 	refresh(t, s)
 	tags := tagsOf(t, s, id)
-	if _, ok := tags["ダウンロード版"]; !ok || tags["ダウンロード版"] {
-		t.Fatalf("renamed tag lost or still automatic: %v", tags)
+	// The old name is now an alias, so collection keeps landing on the renamed tag.
+	if _, ok := tags["ダウンロード版"]; !ok {
+		t.Fatalf("renamed tag lost: %v", tags)
 	}
 	if _, ok := tags["DL版"]; ok {
 		t.Fatalf("old name came back: %v", tags)

@@ -159,10 +159,105 @@ paths:
             video/mp4: { schema: { type: string, format: binary } }
             video/webm: { schema: { type: string, format: binary } }
         default: { description: Request failed }
+  /api/v1/tag-kinds:
+    get:
+      operationId: listTagKinds
+      summary: Tag kinds (content, character, original) with their matching weights
+      responses:
+        "200":
+          description: In display order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TagKind"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/groups/{groupId}/aliases:
+    parameters:
+      - { in: path, name: groupId, required: true, schema: { type: string } }
+    put:
+      operationId: setTagAliases
+      summary: Replace the aliases of a tag (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TagEdit" }
+      responses:
+        "204": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/groups/{groupId}/originals:
+    parameters:
+      - { in: path, name: groupId, required: true, schema: { type: string } }
+    put:
+      operationId: setCharacterOriginals
+      summary: Link a character tag to its original-work tags (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TagEdit" }
+      responses:
+        "204": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/groups/{groupId}/merge:
+    parameters:
+      - { in: path, name: groupId, required: true, schema: { type: string } }
+    post:
+      operationId: mergeTags
+      summary: Merge this tag into another (administrator only)
+      description: |
+        Memberships, aliases, character links and removals move to the tag named by
+        into; this tag's name becomes an alias of it and this tag is deleted. A
+        membership manual on either side stays manual.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TagEdit" }
+      responses:
+        "204": { description: Merged }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/groups/{groupId}/playback:
+    parameters:
+      - { in: path, name: groupId, required: true, schema: { type: string } }
+    get:
+      operationId: listGroupPlayback
+      summary: Audio and video works with a tag
+      responses:
+        "200":
+          description: Visible works
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PlaybackWork"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/groups:
     get:
       operationId: listGroups
       summary: List tags and ordered collections
+      description: |
+        Viewers only see automatically created tags while a visible work carries them.
+        Deleting a tag remembers its names so automatic collection does not create it again.
+      parameters:
+        - name: tagKind
+          in: query
+          description: Only the tags of this kind
+          schema: { type: string }
       responses:
         '200':
           description: Success
@@ -323,6 +418,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Q"
         - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Tag"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
         - $ref: "#/components/parameters/Sort"
@@ -488,6 +584,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Q"
         - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Tag"
         - $ref: "#/components/parameters/Author"
         - $ref: "#/components/parameters/Circle"
         - $ref: "#/components/parameters/Sort"
@@ -945,8 +1042,15 @@ components:
     Target:
       name: target
       in: query
-      description: Limits q to the display and original titles, or to author or circle names
-      schema: { type: string, enum: [all, title, author, circle], default: all }
+      description: |
+        Limits q to the display and original titles, to author or circle names, to tag
+        names and aliases of any kind (tag) or of one tag kind (for example character).
+      schema: { type: string, pattern: '^[a-z]{0,32}$', default: all }
+    Tag:
+      name: tag
+      in: query
+      description: Works with this tag (a series through any of its books)
+      schema: { type: string }
     Author:
       name: author
       in: query
@@ -1145,6 +1249,7 @@ components:
       - id
       - name
       - kind
+      - count
       properties:
         id:
           type: string
@@ -1155,6 +1260,20 @@ components:
           enum:
           - tag
           - collection
+        tagKind:
+          type: string
+          description: Kind of a tag (see listTagKinds); absent for collections
+        aliases:
+          type: array
+          description: Other spellings that search, automatic collection and suggestions treat as this tag
+          items: { type: string }
+        originals:
+          type: array
+          description: Original-work tags a character tag belongs to
+          items: { type: string }
+        count:
+          type: integer
+          description: Visible works with the group
     GroupInput:
       type: object
       required:
@@ -1168,6 +1287,9 @@ components:
           enum:
           - tag
           - collection
+        tagKind:
+          type: string
+          description: Kind of a new tag; content when omitted
     GroupName:
       type: object
       required:
@@ -1175,6 +1297,34 @@ components:
       properties:
         name:
           type: string
+          description: A renamed tag keeps its old name as an alias.
+        tagKind:
+          type: string
+          description: Changes a tag's kind; its character and original links are dropped
+    TagKind:
+      type: object
+      additionalProperties: false
+      required: [id, label, weight]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        weight:
+          type: number
+          description: How much a shared tag of this kind counts when matching works
+    TagEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        aliases:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 200 }
+        originals:
+          type: array
+          items: { type: string }
+        into:
+          type: string
+          description: Tag that receives everything of the merged tag
     Membership:
       description: An empty segmentId denotes membership of the whole book.
       type: object

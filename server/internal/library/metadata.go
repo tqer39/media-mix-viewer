@@ -45,9 +45,6 @@ CREATE TABLE IF NOT EXISTS work_people (
 );
 CREATE INDEX IF NOT EXISTS work_people_name ON work_people(role, name);
 CREATE TABLE IF NOT EXISTS meta_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS auto_tag_suppressions (
- work_id TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY(work_id, name)
-);
 DROP VIEW IF EXISTS effective_people;
 CREATE VIEW effective_people AS
  SELECT p.work_id, p.role, p.name, p.source, p.position FROM work_people p
@@ -57,7 +54,7 @@ CREATE VIEW effective_people AS
 
 // extractorVersion changes whenever the parsing rules change, so that every
 // work is recomputed by the next refresh.
-const extractorVersion = "1"
+const extractorVersion = "2"
 
 // migrateMeta marks tag memberships as automatic or manual. (Databases
 // from an earlier build of this change may also have an unused origin column
@@ -168,7 +165,10 @@ func (s *Store) applyAuto(ctx context.Context, tx *sql.Tx, id, kind string, r me
 	if kind == "series" {
 		return nil
 	}
-	return applyAutoTags(ctx, tx, id, r.Tags)
+	if err := applyAutoTags(ctx, tx, id, r.Tags); err != nil {
+		return err
+	}
+	return writeTagSuggestions(ctx, tx, id, r.Suggested, s.metaVersion())
 }
 
 func writePeople(ctx context.Context, tx *sql.Tx, id string, manual bool, authors, circles []metadata.Value) error {
@@ -186,27 +186,38 @@ func writePeople(ctx context.Context, tx *sql.Tx, id string, manual bool, author
 	return nil
 }
 
-// applyAutoTags attaches automatic tags to a whole work. A tag the
-// administrator removed from this work is not attached again, and manual
-// memberships are never changed.
-func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.Value) error {
+// applyAutoTags attaches automatic tags to a whole work. Names resolve
+// through aliases within their kind. A tag the administrator removed from
+// this work, or deleted, is not attached again, and manual memberships are
+// never changed. Characters found together with an original work are linked
+// to it.
+func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.TagValue) error {
 	keep := []any{id}
+	var characters, originals []string
 	for _, t := range tags {
+		group, err := findTag(ctx, tx, t.Kind, t.Name)
+		if err != nil {
+			return err
+		}
+		if group == "" {
+			var deleted bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM deleted_tags WHERE tag_kind=? AND name=?)`, t.Kind, t.Name).Scan(&deleted); err != nil {
+				return err
+			}
+			if deleted {
+				continue
+			}
+			group = newSegmentID()
+			if _, err := tx.ExecContext(ctx, `INSERT INTO library_groups(id,kind,name,tag_kind) VALUES (?,'tag',?,?)`, group, t.Name, t.Kind); err != nil {
+				return err
+			}
+		}
 		var suppressed bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM auto_tag_suppressions WHERE work_id=? AND name=?)`, id, t.Name).Scan(&suppressed); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tag_suppressions WHERE work_id=? AND group_id=?)`, id, group).Scan(&suppressed); err != nil {
 			return err
 		}
 		if suppressed {
 			continue
-		}
-		var group string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM library_groups WHERE kind='tag' AND name=? COLLATE NOCASE ORDER BY name=? DESC LIMIT 1`, t.Name, t.Name).Scan(&group)
-		if errors.Is(err, sql.ErrNoRows) {
-			group = newSegmentID()
-			_, err = tx.ExecContext(ctx, `INSERT INTO library_groups(id,kind,name) VALUES (?,'tag',?)`, group, t.Name)
-		}
-		if err != nil {
-			return err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO group_members(group_id,book_id,segment_id,position,origin)
  SELECT ?1,?2,'',COALESCE(MAX(position),0)+1,'auto' FROM group_members WHERE group_id=?1
@@ -214,6 +225,19 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.V
 			return err
 		}
 		keep = append(keep, group)
+		switch t.Kind {
+		case metadata.KindCharacter:
+			characters = append(characters, group)
+		case metadata.KindOriginal:
+			originals = append(originals, group)
+		}
+	}
+	for _, c := range characters {
+		for _, o := range originals {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO tag_links(character_id,original_id,origin) VALUES (?,?,'auto')`, c, o); err != nil {
+				return err
+			}
+		}
 	}
 	//nolint:gosec // G202: only placeholders are added to the statement
 	query := `DELETE FROM group_members WHERE book_id=? AND segment_id='' AND origin='auto'

@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 )
 
@@ -15,8 +16,12 @@ import (
 type Filter struct {
 	// Q matches the display title, the original name, authors and circles.
 	Q string
-	// Target limits Q to "title", "author" or "circle"; empty or "all" searches all.
+	// Target limits Q to "title", "author", "circle", "tag" (any kind) or one
+	// tag kind such as "character"; empty or "all" searches all of them.
 	Target string
+	// Tag keeps works with this tag (or a segment with it). For series, any
+	// of its books.
+	Tag string
 	// Author and Circle match one name exactly.
 	Author, Circle string
 	// Sort is "title" (default), "author", "circle" or "path".
@@ -36,9 +41,7 @@ func (f Filter) validate() error {
 	default:
 		return ErrFilter
 	}
-	switch f.Target {
-	case "", "all", "title", "author", "circle":
-	default:
+	if !targetPattern.MatchString(f.Target) {
 		return ErrFilter
 	}
 	if len([]rune(f.Q)) > 200 || len([]rune(f.Author)) > 200 || len([]rune(f.Circle)) > 200 {
@@ -46,6 +49,9 @@ func (f Filter) validate() error {
 	}
 	return nil
 }
+
+// Targets are the fixed ones or a tag kind ID.
+var targetPattern = regexp.MustCompile(`^[a-z]{0,32}$`)
 
 func likePattern(q string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -82,25 +88,43 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 		}
 		conds = append(conds, cond)
 	}
+	// series adds the condition for a series through its books.
+	series := func(bookCond string) string {
+		return self + ` IN (SELECT x.series_id FROM visible_books x WHERE x.id IN (` + bookCond + `))`
+	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		p := likePattern(q)
 		var parts []string
-		// role is "" for any role; "-" never matches, which leaves people out.
-		titles, role := true, ""
+		// role and kind are "" for any; "-" never matches and leaves them out.
+		titles, role, kind := true, "", ""
 		switch f.Target {
+		case "", "all":
 		case "title":
-			role = "-"
+			role, kind = "-", "-"
 		case "author", "circle":
-			titles, role = false, f.Target
+			titles, role, kind = false, f.Target, "-"
+		case "tag":
+			titles, role = false, "-"
+		default:
+			titles, role, kind = false, "-", f.Target
 		}
 		if titles {
 			parts = append(parts, displayTitle(original)+` LIKE ? ESCAPE '\'`, original+` LIKE ? ESCAPE '\'`)
 			args = append(args, p, p)
+			if books {
+				parts = append(parts, series(`SELECT x.id FROM visible_books x LEFT JOIN work_meta xm ON xm.work_id=x.id
+ WHERE COALESCE(xm.manual_title, NULLIF(xm.auto_title,''), x.title) LIKE ? ESCAPE '\' OR x.title LIKE ? ESCAPE '\'`))
+				args = append(args, p, p)
+			}
 		}
-		parts = append(parts, self+` IN (SELECT work_id FROM effective_people WHERE name LIKE ? ESCAPE '\' AND ? IN ('', role))`)
-		args = append(args, p, role)
+		const people = `SELECT work_id FROM effective_people WHERE name LIKE ? ESCAPE '\' AND ? IN ('', role)`
+		const tags = `SELECT m.book_id FROM group_members m JOIN library_groups g ON g.id=m.group_id
+ WHERE g.kind='tag' AND ? IN ('', g.tag_kind)
+ AND (g.name LIKE ? ESCAPE '\' OR g.id IN (SELECT group_id FROM tag_aliases WHERE alias LIKE ? ESCAPE '\'))`
+		parts = append(parts, self+` IN (`+people+`)`, self+` IN (`+tags+`)`)
+		args = append(args, p, role, kind, p, p)
 		if bookSeries {
-			parts = append(parts, `b.series_id IN (SELECT work_id FROM effective_people WHERE source='manual' AND name LIKE ? ESCAPE '\' AND ? IN ('', role))`)
+			parts = append(parts, `b.series_id IN (`+people+` AND source='manual')`)
 			args = append(args, p, role)
 			if titles {
 				// Books also match through the series title shown on Home.
@@ -110,17 +134,20 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 			}
 		}
 		if books {
-			// A series also matches through its books' titles and people.
-			if titles {
-				parts = append(parts, self+` IN (SELECT x.series_id FROM visible_books x LEFT JOIN work_meta xm ON xm.work_id=x.id
- WHERE COALESCE(xm.manual_title, NULLIF(xm.auto_title,''), x.title) LIKE ? ESCAPE '\' OR x.title LIKE ? ESCAPE '\')`)
-				args = append(args, p, p)
-			}
-			parts = append(parts, self+` IN (SELECT x.series_id FROM visible_books x JOIN effective_people e ON e.work_id=x.id
- WHERE e.name LIKE ? ESCAPE '\' AND ? IN ('', e.role))`)
-			args = append(args, p, role)
+			parts = append(parts, series(people), series(tags))
+			args = append(args, p, role, kind, p, p)
 		}
 		conds = append(conds, `(`+strings.Join(parts, " OR ")+`)`)
+	}
+	if f.Tag != "" {
+		const members = `SELECT book_id FROM group_members WHERE group_id=?`
+		cond := self + ` IN (` + members + `)`
+		args = append(args, f.Tag)
+		if books {
+			cond = `(` + cond + ` OR ` + series(members) + `)`
+			args = append(args, f.Tag)
+		}
+		conds = append(conds, cond)
 	}
 	if f.Author != "" {
 		people("author", f.Author)
@@ -134,10 +161,9 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 	return strings.Join(conds, " AND "), args
 }
 
-// orderBy applies the direction to every key and ends with the work ID, so
-// the order is total and pages never overlap.
-// orderBy applies the direction to every key and ends with the work ID, so
-// the order is total and pages never overlap.
+// orderBy sorts in natural order (2 before 10), like the volume lists. Every
+// key follows the direction and ties end with the work ID, so the order is
+// total and pages never overlap.
 func (f Filter) orderBy(self, original string, path ...string) string {
 	dir := " ASC"
 	if f.Desc {
@@ -145,14 +171,14 @@ func (f Filter) orderBy(self, original string, path ...string) string {
 	}
 	keys := make([]string, len(path))
 	for i, p := range path {
-		keys[i] = p + ` COLLATE NOCASE` + dir
+		keys[i] = p + ` COLLATE NATSORT` + dir
 	}
 	paths := strings.Join(keys, ", ")
-	title := displayTitle(original) + ` COLLATE NOCASE` + dir
+	title := displayTitle(original) + ` COLLATE NATSORT` + dir
 	first := func(role string) string {
 		col := `(SELECT e.name FROM effective_people e WHERE e.work_id=` + self + ` AND e.role='` + role + `' ORDER BY e.position LIMIT 1)`
 		// Works without the field go last in either direction.
-		return col + ` IS NULL, ` + col + ` COLLATE NOCASE` + dir + `, ` + title + `, ` + paths
+		return col + ` IS NULL, ` + col + ` COLLATE NATSORT` + dir + `, ` + title + `, ` + paths
 	}
 	switch f.Sort {
 	case "author":

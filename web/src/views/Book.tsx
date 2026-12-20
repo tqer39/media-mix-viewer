@@ -10,6 +10,7 @@ import { Links } from "./Links";
 import { MetaEditor } from "./MetaPanel";
 import { Byline } from "./Search";
 import { SegmentEditor } from "./SegmentEditor";
+import { WorkTags } from "./WorkTags";
 
 /** Book detail: cover, how far it has been read, and its segments. */
 export function Book(props: { serverId: string; bookId: string }) {
@@ -84,6 +85,14 @@ export function Book(props: { serverId: string; bookId: string }) {
               )}
             </div>
           </section>
+          {client instanceof HttpClient && (
+            <WorkTags
+              key={JSON.stringify([props.serverId, book.id])}
+              client={client}
+              workId={book.id}
+              segments={segments}
+            />
+          )}
           {server && <Links key={book.id} server={server} id={book.id} />}
           {client instanceof HttpClient && (
             <Groups

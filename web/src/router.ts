@@ -29,7 +29,9 @@ export function parseRoute(hash: string): Route {
       filter.sort = sort;
     if (params.get("order") === "desc") filter.order = "desc";
     const target = params.get("target");
-    if (target === "title" || target === "author" || target === "circle") filter.target = target;
+    if (target && target !== "all" && /^[a-z]{1,32}$/.test(target)) filter.target = target;
+    const tag = params.get("tag");
+    if (tag) filter.tag = tag;
     return Object.keys(filter).length ? { name: "home", filter } : { name: "home" };
   }
   if (parts[0] === "s" && parts[1] && parts[3]) {

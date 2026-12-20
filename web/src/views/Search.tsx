@@ -12,13 +12,17 @@ const targets = [
   ["title", "タイトル"],
   ["author", "作者"],
   ["circle", "サークル"],
+  ["tag", "タグ"],
+  ["content", "内容"],
+  ["character", "キャラクター"],
+  ["original", "原作"],
 ] as const;
 
 const sortLabels = { title: "タイトル", author: "作者", circle: "サークル", path: "フォルダー" };
 
 /** True when the filter narrows the list, so results are listed per book. */
 export function narrows(filter: ListFilter | undefined): boolean {
-  return !!(filter?.q || filter?.author || filter?.circle);
+  return !!(filter?.q || filter?.author || filter?.circle || filter?.tag);
 }
 
 async function loadPeople(servers: ServerConfig[], role: "author" | "circle"): Promise<Person[]> {
@@ -65,6 +69,7 @@ export function FilterBar(props: { servers: ServerConfig[]; filter?: ListFilter 
   if (current.q) chips.push(["q", `「${current.q}」`]);
   if (current.author) chips.push(["author", `作者 ${current.author}`]);
   if (current.circle) chips.push(["circle", `サークル ${current.circle}`]);
+  if (current.tag) chips.push(["tag", "選んだタグ"]);
   return (
     <form
       class="filter-bar"

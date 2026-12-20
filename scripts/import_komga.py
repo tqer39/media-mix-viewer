@@ -58,6 +58,22 @@ def timestamp(value):
     return date.astimezone(timezone.utc).replace(microsecond=0)
 
 
+# Komga tags have no kinds. A prefix such as "character:Name" or "原作:Name"
+# picks one; every other tag is content.
+KIND_PREFIXES = {
+    "character": "character", "chara": "character", "キャラ": "character", "キャラクター": "character",
+    "original": "original", "parody": "original", "原作": "original",
+}
+
+
+def tag_kind(name):
+    head, sep, rest = name.replace("：", ":").partition(":")
+    kind = KIND_PREFIXES.get(head.strip().lower())
+    if sep and kind and rest.strip():
+        return kind, rest.strip()
+    return "content", name
+
+
 def plan(db, root, prefix, data):
     totals = dict(matched=0, unmatched=0, komga=0, viewer=0, tags=0, collections=0, readlists=0)
     series = {s["id"]: s["metadata"] for s in data["series"]}
@@ -84,7 +100,7 @@ def plan(db, root, prefix, data):
             for key in ("tags", "genres"):
                 for name in meta.get(key, []):
                     if name.strip():
-                        tags[name.strip()].add(local)
+                        tags[tag_kind(name.strip())].add(local)
         source = book.get("readProgress")
         if source and (not updated or timestamp(source["lastModified"]) > timestamp(updated)):
             totals["komga"] += 1
@@ -96,8 +112,8 @@ def plan(db, root, prefix, data):
 
     groups = []
     totals["tags"] = len(tags)
-    for name, ids in tags.items():
-        groups.append(("tag", name, sorted(ids), None))
+    for (kind, name), ids in tags.items():
+        groups.append(("tag", name, sorted(ids), kind))
     for resource in ("collections", "readlists"):
         for entry in data[resource]:
             if resource == "collections":
@@ -114,14 +130,25 @@ def plan(db, root, prefix, data):
     return totals, progress, groups
 
 
+def find_tag(db, kind, name):
+    """The tag of this kind with the name or the alias, as the server finds it."""
+    row = db.execute("SELECT id FROM library_groups WHERE kind='tag' AND tag_kind=? AND name=? COLLATE NOCASE",
+                     (kind, name)).fetchone()
+    if not row and db.execute("SELECT 1 FROM sqlite_master WHERE name='tag_aliases'").fetchone():
+        row = db.execute("SELECT group_id FROM tag_aliases WHERE tag_kind=? AND alias=?", (kind, name)).fetchone()
+    return row[0] if row else None
+
+
 def write(db, progress, groups):
     db.executemany("INSERT OR REPLACE INTO progress(book_id,page,completed,updated_at) VALUES(?,?,?,?)",
                    progress)
     for kind, name, ids, key in groups:
         if kind == "tag":
-            db.execute("INSERT OR IGNORE INTO library_groups(id,kind,name) VALUES(?,?,?)",
-                       (uuid.uuid4().hex, kind, name))
-            key = db.execute("SELECT id FROM library_groups WHERE kind='tag' AND name=?", (name,)).fetchone()[0]
+            tag = key  # the tag kind for tags
+            key = find_tag(db, tag, name)
+            if not key:
+                key = uuid.uuid4().hex
+                db.execute("INSERT INTO library_groups(id,kind,name,tag_kind) VALUES(?,?,?,?)", (key, kind, name, tag))
             db.executemany("INSERT OR IGNORE INTO group_members(group_id,book_id) VALUES(?,?)",
                            [(key, local) for local in ids])
             continue
