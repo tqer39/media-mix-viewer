@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
 )
 
 // ImageFormat is the encoding used for downscaled page images.
@@ -60,6 +62,8 @@ type Settings struct {
 	CORSOrigins    []string
 	ScanOnStartup  bool
 	Listen         string
+	// FolderLayouts gives folder levels a meaning for automatic metadata.
+	FolderLayouts metadata.Layouts
 }
 
 // AuthEnabled reports whether API requests must carry a bearer token.
@@ -169,6 +173,16 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 			continue
 		}
 		s.CORSOrigins = append(s.CORSOrigins, o)
+	}
+
+	layout := metadata.DefaultLayouts
+	if v, ok := lookup("MMV_FOLDER_LAYOUT"); ok {
+		layout = v // an empty value turns folder levels off
+	}
+	var err error
+	if s.FolderLayouts, err = metadata.ParseLayouts(layout); err != nil {
+		errs = append(errs, err)
+		s.FolderLayouts, _ = metadata.ParseLayouts(metadata.DefaultLayouts)
 	}
 
 	switch strings.ToLower(get("MMV_SCAN_ON_STARTUP", "true")) {

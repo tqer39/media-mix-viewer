@@ -4,18 +4,26 @@ import {
   ApiError,
   type BookDetail,
   type BookSettings,
+  type ComicInfoJob,
   type ContinueItem,
+  filterQuery,
+  type ListFilter,
+  type ListWindow,
   type Mount,
+  type Paged,
   type PlaybackPosition,
   type PlaybackUpdate,
   type PlaybackWork,
   type ProgressInput,
+  pageOf,
   type ScanStatus,
   type Segment,
   type SegmentInput,
   type SeriesDetail,
   type SeriesSummary,
   type UploadApi,
+  type WorkMeta,
+  type WorkMetaEdit,
 } from "./types";
 
 type Path = keyof paths;
@@ -67,6 +75,21 @@ export class HttpClient implements ApiClient {
 
   private async json<T>(path: Path, params: Record<string, string> = {}): Promise<T> {
     return (await this.request(path, params)).json() as Promise<T>;
+  }
+
+  private async page<T>(
+    path: Path,
+    params: Record<string, string>,
+    window?: ListWindow,
+    filter?: ListFilter,
+  ): Promise<Paged<T>> {
+    const query = new URLSearchParams(filterQuery(filter));
+    if (window) {
+      query.set("offset", String(window.offset));
+      query.set("limit", String(window.limit));
+    }
+    const res = await this.request(path, params, {}, query.size ? `?${query}` : "");
+    return pageOf((await res.json()) as T[], res.headers.get("X-Total-Count"), window);
   }
 
   private async put(path: Path, bookId: string, body: unknown, keepalive = false) {
@@ -164,8 +187,69 @@ export class HttpClient implements ApiClient {
     );
     return response.json();
   }
-  listSeries() {
-    return this.json<SeriesSummary[]>("/api/v1/series");
+  listSeries(window?: ListWindow, filter?: ListFilter) {
+    return this.page<SeriesSummary>("/api/v1/series", {}, window, filter);
+  }
+  /** Without a window the first 500 matching books are returned. */
+  searchBooks(filter: ListFilter, window?: ListWindow) {
+    return this.page<components["schemas"]["BookSummary"]>("/api/v1/books", {}, window, filter);
+  }
+  async listPeople(role: "author" | "circle"): Promise<components["schemas"]["Person"][]> {
+    return (
+      await this.request("/api/v1/people", {}, {}, `?${new URLSearchParams({ role })}`)
+    ).json();
+  }
+  async suggestions(
+    workId: string,
+    segmentId: string,
+  ): Promise<components["schemas"]["Suggestions"]> {
+    const res = await this.request(
+      "/api/v1/admin/works/{workId}/suggestions",
+      { workId },
+      {},
+      segmentId ? `?segmentId=${encodeURIComponent(segmentId)}` : "",
+    );
+    return res.json();
+  }
+  async decideSuggestions(workId: string, decision: components["schemas"]["SuggestionDecision"]) {
+    await this.request(
+      "/api/v1/admin/works/{workId}/suggestions",
+      { workId },
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(decision),
+      },
+    );
+  }
+  workMemberships(workId: string) {
+    return this.json<components["schemas"]["Membership"][]>("/api/v1/works/{workId}/groups", {
+      workId,
+    });
+  }
+  async editWorkMetadata(workId: string, edit: WorkMetaEdit): Promise<WorkMeta> {
+    const res = await this.request(
+      "/api/v1/admin/works/{workId}/metadata",
+      { workId },
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(edit),
+      },
+    );
+    return res.json();
+  }
+  comicInfoJob() {
+    return this.json<ComicInfoJob>("/api/v1/admin/metadata/comicinfo");
+  }
+  async controlComicInfoJob(start: boolean) {
+    await this.request(
+      "/api/v1/admin/metadata/comicinfo",
+      {},
+      { method: start ? "POST" : "DELETE" },
+      "",
+      start ? 409 : undefined,
+    );
   }
   getSeries(id: string) {
     return this.json<SeriesDetail>("/api/v1/series/{seriesId}", { seriesId: id });
@@ -274,10 +358,14 @@ export class HttpClient implements ApiClient {
       bookId,
     });
   }
-  groupBooks(groupId: string) {
-    return this.json<components["schemas"]["BookSummary"][]>("/api/v1/groups/{groupId}/books", {
-      groupId,
-    });
+  /** The books of a tag or collection, searched and sorted like the library list. */
+  groupBooks(groupId: string, window?: ListWindow, filter?: ListFilter) {
+    return this.page<components["schemas"]["BookSummary"]>(
+      "/api/v1/groups/{groupId}/books",
+      { groupId },
+      window,
+      filter,
+    );
   }
   async saveGroup(input: components["schemas"]["GroupInput"], groupId?: string) {
     const res = await this.request(
@@ -286,10 +374,52 @@ export class HttpClient implements ApiClient {
       {
         method: groupId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(groupId ? { name: input.name } : input),
+        body: JSON.stringify(
+          groupId ? { name: input.name, ...(input.tagKind && { tagKind: input.tagKind }) } : input,
+        ),
       },
     );
     return groupId ?? ((await res.json()) as components["schemas"]["Group"]).id;
+  }
+  tagKinds() {
+    return this.json<components["schemas"]["TagKind"][]>("/api/v1/tag-kinds");
+  }
+  groupPlayback(groupId: string) {
+    return this.json<components["schemas"]["PlaybackWork"][]>("/api/v1/groups/{groupId}/playback", {
+      groupId,
+    });
+  }
+  private async tagEdit(
+    path: "/api/v1/groups/{groupId}/aliases" | "/api/v1/groups/{groupId}/originals",
+    groupId: string,
+    body: components["schemas"]["TagEdit"],
+  ) {
+    await this.request(
+      path,
+      { groupId },
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+  setAliases(groupId: string, aliases: string[]) {
+    return this.tagEdit("/api/v1/groups/{groupId}/aliases", groupId, { aliases });
+  }
+  setOriginals(groupId: string, originals: string[]) {
+    return this.tagEdit("/api/v1/groups/{groupId}/originals", groupId, { originals });
+  }
+  async mergeTags(groupId: string, into: string) {
+    await this.request(
+      "/api/v1/groups/{groupId}/merge",
+      { groupId },
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ into }),
+      },
+    );
   }
   async deleteGroup(groupId: string) {
     await this.request("/api/v1/groups/{groupId}", { groupId }, { method: "DELETE" });

@@ -76,7 +76,7 @@ h2 {
   gap: 0.8rem;
 }
 .grid {
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 130px), 1fr));
 }
 .row {
   grid-auto-flow: column;
@@ -395,4 +395,402 @@ h3 {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+
+/* List screens: width and card size are chosen per device (layout.ts). The
+   reader and the playback dock do not use these rules. */
+:root[data-list-width="wide"] .list-page {
+  max-width: 1600px;
+}
+:root[data-list-width="full"] .list-page {
+  max-width: none;
+}
+:root[data-card-size="small"] {
+  --card-min: 100px;
+}
+:root[data-card-size="large"] {
+  --card-min: 180px;
+}
+.list-count {
+  margin-left: 0.6rem;
+  font-size: 0.85rem;
+  font-weight: normal;
+  color: var(--accent);
+}
+.list-tools {
+  margin: 0.6rem 0;
+}
+.list-tools-wide,
+.list-tools-narrow > div {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.list-tools-narrow {
+  display: none;
+}
+.list-tools-narrow > summary {
+  cursor: pointer;
+  display: inline-block;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid #444;
+  border-radius: 6px;
+  background: #222;
+}
+.list-tools-narrow > div {
+  margin-top: 0.5rem;
+}
+/* Phones: the display options fold into one "表示" menu. */
+@media (max-width: 600px) {
+  .list-tools-wide {
+    display: none;
+  }
+  .list-tools-narrow {
+    display: block;
+  }
+}
+.list-tools label {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.list-tools select {
+  font: inherit;
+  background: #000;
+  color: var(--fg);
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 0.3rem;
+}
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.6rem 0;
+}
+.pager-at {
+  font-size: 0.9rem;
+  padding: 0 0.3rem;
+}
+.pager-jump {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+}
+.pager-jump input {
+  width: 7rem;
+}
+.pager-btn {
+  padding: 0.35rem 0.8rem;
+}
+.pager-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.grid[aria-busy="true"] {
+  opacity: 0.6;
+}
+.page > h1 {
+  font-size: 1.3rem;
+  margin: 0.5rem 0;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+h2 .count {
+  margin-left: 0.6rem;
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: normal;
+}
+button.primary,
+a.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0b1a2a;
+  font-weight: bold;
+}
+.connect button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.notice {
+  margin: 0.8rem 0;
+  padding: 0.8rem 1rem;
+  border-radius: 8px;
+  background: #2c2416;
+  color: #ffe1ac;
+  overflow-wrap: anywhere;
+}
+.notice p {
+  margin: 0 0 0.5rem;
+}
+.connect-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: auto;
+  padding: 6vh 1rem 2rem;
+  background: var(--bg);
+}
+.connect-brand {
+  max-width: 30rem;
+  margin: 0 auto 1rem;
+  font-weight: bold;
+}
+.connect {
+  max-width: 30rem;
+  margin: 1rem auto;
+  padding: clamp(1rem, 4vw, 1.6rem);
+  border: 1px solid #34404c;
+  border-radius: 12px;
+  background: var(--card);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.connect h2 {
+  margin: 0 0 0.4rem;
+  color: var(--fg);
+  font-size: 1.3rem;
+}
+.connect-target a {
+  margin-left: 0.6rem;
+}
+.connect label {
+  display: block;
+  margin-top: 0.8rem;
+  font-weight: bold;
+}
+.connect input {
+  margin: 0.3rem 0;
+  padding: 0.6rem;
+}
+.connect .error {
+  margin: 0.2rem 0;
+}
+.connect .actions button {
+  padding: 0.6rem 1.6rem;
+}
+.connect-admin {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid #34404c;
+  font-size: 0.85rem;
+}
+.more-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.more-list a {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--fg);
+}
+.more-list span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.storage-notice {
+  position: sticky;
+  top: 0;
+  z-index: 70;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem max(1rem, env(safe-area-inset-left));
+  background: #453722;
+  color: #ffe1ac;
+  overflow-wrap: anywhere;
+}
+.empty {
+  max-width: 40rem;
+  margin: 1rem 0;
+  padding: 1rem 1.2rem;
+  border: 1px solid #34404c;
+  border-radius: 12px;
+  background: var(--card);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.empty h3 {
+  margin: 0 0 0.4rem;
+  color: var(--fg);
+  font-size: 1.15rem;
+}
+.crumbs {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.page > .crumbs + h1 {
+  margin-top: 0.2rem;
+}
+.read-actions {
+  margin: 0.6rem 0;
+}
+.state {
+  display: inline-block;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+.state-unread {
+  background: #2b3540;
+  color: #cfd8e0;
+}
+.state-reading {
+  background: #23445a;
+  color: #bfe3ff;
+}
+.state-done {
+  background: #1f3a2c;
+  color: #b4f0cc;
+}
+.resume-list {
+  list-style: none;
+  padding: 0 0 0.5rem;
+  margin: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(260px, 340px);
+  gap: 0.8rem;
+  overflow-x: auto;
+}
+.resume {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 0.8rem;
+  padding: 0.7rem;
+  border-radius: 10px;
+  background: var(--card);
+}
+.resume-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.resume-title {
+  color: var(--fg);
+  font-weight: bold;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resume progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.resume .button {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+.shortcut-help {
+  max-height: calc(100% - 2rem);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+}
+.shortcut-help::backdrop {
+  background: rgb(0 0 0 / 0.7);
+}
+.shortcut-help > section {
+  max-width: 40rem;
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  padding: 1rem 1.2rem;
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+.shortcut-help header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.shortcut-help h2,
+.shortcut-help h3 {
+  margin: 0.6rem 0;
+}
+.shortcut-help h3 {
+  font-size: 1rem;
+  color: var(--muted);
+}
+.shortcut-summary {
+  margin-top: 2rem;
+}
+.shortcut-help dl > div,
+.shortcut-summary dl > div {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 1rem;
+  margin: 0.4rem 0;
+}
+.shortcut-help dt,
+.shortcut-summary dt {
+  white-space: nowrap;
+}
+.shortcut-help dd,
+.shortcut-summary dd {
+  margin: 0;
+}
+.shortcut-help kbd,
+.shortcut-summary kbd {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid #555;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.9em;
+}
+@media (max-width: 30rem) {
+  .shortcut-help dl > div,
+  .shortcut-summary dl > div {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+}
+.volume-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 100%;
+  padding: 1rem;
+  text-align: center;
+}
+.volume-guide h2 {
+  margin: 0;
+}
+.volume-guide p {
+  margin: 0.2rem 0;
+}
+.volume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+.volume-cover {
+  width: min(12rem, 40vw);
 }

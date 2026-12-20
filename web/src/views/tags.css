@@ -1,0 +1,67 @@
+/* Tags by kind. Each kind has its own heading and colour. */
+.work-tags fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.tag-kind h3 {
+  margin: 0.2rem 0;
+  font-size: 0.9rem;
+}
+.tag-kind .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0.2rem 0;
+}
+.tag-kind .chips input {
+  flex: 1 1 8rem;
+  width: auto;
+}
+.tag-kind .chip,
+.tag-admin .chip {
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+  border: 1px solid #555;
+  color: var(--fg);
+  text-decoration: none;
+}
+.tag-kind-content .chip {
+  border-color: #5a6;
+}
+.tag-kind-character .chip {
+  border-color: #c7a;
+}
+.tag-kind-original .chip {
+  border-color: #7ae;
+}
+.chip.suggest {
+  border-style: dashed;
+}
+.tag-admin {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+.tag-admin label {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.tag-suggestions {
+  padding: 0;
+}
+.tag-suggestions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-block: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.tag-suggestions select {
+  max-width: 100%;
+}

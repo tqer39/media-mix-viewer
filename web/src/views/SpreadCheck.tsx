@@ -1,7 +1,8 @@
 import { useMemo, useState } from "preact/hooks";
 import type { ApiClient, BookDetail } from "../api/types";
 import { href } from "../router";
-import { clientFor, findServer } from "../servers";
+import { clientFor, endpointTagOf, findServer } from "../servers";
+import { useShortcut } from "../shortcuts";
 import { buildSpreads, isWide } from "../spread";
 import { ErrorNote, Thumb, useAsync } from "./common";
 
@@ -120,7 +121,13 @@ function CheckBody(props: { serverId: string; client: ApiClient; book: BookDetai
             </div>
             <a
               class="check-read"
-              href={href({ name: "reader", serverId, bookId: book.id, page: spread[0] ?? 0 })}
+              href={href({
+                name: "reader",
+                serverId,
+                bookId: book.id,
+                page: spread[0] ?? 0,
+                at: endpointTagOf(serverId),
+              })}
             >
               ここから読む
             </a>
@@ -135,6 +142,9 @@ function CheckBody(props: { serverId: string; client: ApiClient; book: BookDetai
 export function SpreadCheck(props: { serverId: string; bookId: string }) {
   const server = findServer(props.serverId);
   const client = server ? clientFor(server) : null;
+  useShortcut("up", () => {
+    location.hash = href({ name: "book", serverId: props.serverId, bookId: props.bookId });
+  });
   const state = useAsync(
     () =>
       client ? client.getBook(props.bookId) : Promise.reject(new Error("接続先が見つかりません")),

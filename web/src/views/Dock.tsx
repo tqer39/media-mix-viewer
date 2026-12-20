@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { href, useRoute } from "../router";
+import { enterVideoFullscreen, fullscreenElement } from "../fullscreen";
+import { href, navigate, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
+import { focusKey, useShortcut } from "../shortcuts";
 import { LinkMark } from "./common";
 import { Links } from "./Links";
+import { MEDIA_LIST_ID, reportMediaList } from "./Nav";
 import { dockRequests, OpenPair, remember } from "./pairs";
 import {
   clock,
@@ -16,6 +19,7 @@ import {
   type Work,
   writePreference,
 } from "./playback";
+import { DockTags } from "./WorkTags";
 import { workLabels } from "./workLabels";
 import "./dock.css";
 
@@ -60,8 +64,29 @@ export function Dock() {
     dockRequests.addEventListener("linksChanged", changed);
     return () => dockRequests.removeEventListener("linksChanged", changed);
   });
+  useLayoutEffect(() => {
+    const show = () => {
+      focusList.current = true;
+      open("library");
+    };
+    const hide = () => open(null);
+    dockRequests.addEventListener("openCatalog", show);
+    dockRequests.addEventListener("closeCatalog", hide);
+    return () => {
+      dockRequests.removeEventListener("openCatalog", show);
+      dockRequests.removeEventListener("closeCatalog", hide);
+    };
+  }, []);
+  // Opening the list from the menu moves focus into it.
+  const focusList = useRef(false);
+  useLayoutEffect(() => {
+    if (panel && focusList.current) catalog.current?.focus();
+    focusList.current = false;
+    reportMediaList(panel !== null);
+  }, [panel]);
   const catalog = useRef<HTMLElement>(null);
-  const [catalogError, setCatalogError] = useState(false);
+  // undefined while the list has not loaded for this connection yet.
+  const [catalogError, setCatalogError] = useState<boolean>();
   const [works, list] = useState<Work[]>([]);
   const names = useMemo(() => workLabels(works), [works]);
   const [selected, select] = useState<{ server: ServerConfig; work: Work }>();
@@ -180,7 +205,7 @@ export function Dock() {
   useLayoutEffect(() => {
     list([]);
     fail("");
-    setCatalogError(false);
+    setCatalogError(undefined);
     if (catalog.current) catalog.current.scrollTop = 0;
   }, [server?.id, server?.baseUrl, server?.token]);
   useEffect(() => {
@@ -188,6 +213,8 @@ export function Dock() {
     let live = true;
     const signal = connection(server)?.controller.signal;
     if (!signal) return;
+    // Each opening reloads the list; until it answers, an empty list is not "none".
+    setCatalogError(undefined);
     clientFor(server)
       .listPlayback(signal)
       .then((data) => {
@@ -324,7 +351,7 @@ export function Dock() {
         }
         if (book) {
           if (route.name !== "reader" || route.serverId !== s.id || route.bookId !== book) {
-            location.hash = href({ name: "reader", serverId: s.id, bookId: book });
+            if (!navigate({ name: "reader", serverId: s.id, bookId: book })) return;
           }
         }
         await continueWork(s, w, undefined, book);
@@ -363,6 +390,39 @@ export function Dock() {
     if (book) pendingPair.current = { request: sequence.current, book };
     void el.play().catch(() => fail("再生できません"));
   }
+  // In the reader Space opens its menu, so play and pause there with K or from the dock.
+  useShortcut("playPause", (e) => {
+    if (!item) return false;
+    const fromDock = e.target instanceof Element && !!e.target.closest(".dock");
+    if (e.key === " " && reading && !fromDock) return false;
+    toggle();
+  });
+  useShortcut("back", () => open(null), { enabled: !!panel, priority: 20 });
+  async function fullscreenVideo() {
+    const el = player.current;
+    if (!el) return;
+    el.controls = true;
+    try {
+      await enterVideoFullscreen(el, () => {
+        el.controls = false;
+      });
+    } catch {
+      el.controls = false;
+      fail("全画面にできません");
+    }
+  }
+  // F shows only the video when there is no reader, or when the dock has focus. In the
+  // reader the page handler (main.tsx) takes the whole screen, dock included.
+  useShortcut(
+    "fullscreen",
+    (e) => {
+      if (!video || !item || fullscreenElement()) return false;
+      const fromDock = e.target instanceof Element && !!e.target.closest(".dock");
+      if (reading && !fromDock) return false;
+      void fullscreenVideo();
+    },
+    { priority: 10 },
+  );
   function tracks() {
     if (item) {
       select(item);
@@ -384,12 +444,12 @@ export function Dock() {
             const vertical = innerHeight >= innerWidth;
             const positive = vertical ? "ArrowDown" : "ArrowRight";
             const negative = vertical ? "ArrowUp" : "ArrowLeft";
-            if (e.key === "Enter" || e.key === " ") {
+            if (focusKey("splitReset", e)) {
               e.preventDefault();
               setRatio(50);
               return;
             }
-            if (e.key !== positive && e.key !== negative) return;
+            if (!focusKey("splitResize", e) || (e.key !== positive && e.key !== negative)) return;
             e.preventDefault();
             const direction = vertical !== reverse ? 1 : -1;
             setRatio(splitPercent(ratio + direction * (e.key === positive ? 5 : -5)));
@@ -422,7 +482,7 @@ export function Dock() {
         playsInline
         tabIndex={floating ? 0 : undefined}
         onKeyDown={(e) => {
-          if (!floating || document.fullscreenElement) return;
+          if (!floating || document.fullscreenElement || !focusKey("floatMove", e)) return;
           const [x, y] = corner.split("-");
           switch (e.key) {
             case "ArrowLeft":
@@ -525,16 +585,13 @@ export function Dock() {
       <div class="controls">
         <button
           type="button"
+          class="pick"
           onClick={() => open(panel ? null : "library")}
-          aria-label="再生物を選ぶ"
+          aria-label="音声・動画を選ぶ"
+          title="音声・動画を選ぶ"
         >
-          ＋
+          ＋ {item ? "選ぶ" : "音声・動画を選ぶ"}
         </button>
-        {!item && (
-          <button type="button" onClick={() => open("library")}>
-            音声・動画
-          </button>
-        )}
         {item && (
           <>
             <button type="button" aria-label="前へ" onClick={() => move(-1)}>
@@ -618,33 +675,7 @@ export function Dock() {
                     たたむ
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const el = player.current as
-                      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
-                      | null;
-                    if (!el) return;
-                    el.controls = true;
-                    try {
-                      if (el.requestFullscreen) await el.requestFullscreen();
-                      else if (el.webkitEnterFullscreen) {
-                        el.addEventListener(
-                          "webkitendfullscreen",
-                          () => {
-                            el.controls = false;
-                          },
-                          { once: true },
-                        );
-                        el.webkitEnterFullscreen();
-                      } else throw new Error("unsupported");
-                    } catch {
-                      el.controls = false;
-                      fail("全画面にできません");
-                    }
-                  }}
-                  aria-label="全画面"
-                >
+                <button type="button" onClick={fullscreenVideo} aria-label="全画面">
                   ⛶
                 </button>
               </>
@@ -654,7 +685,7 @@ export function Dock() {
               onClick={() => (panel ? open(null) : tracks())}
               aria-label="再生リスト"
             >
-              ☷
+              <span aria-hidden="true">☷</span> 再生リスト
             </button>
           </>
         )}
@@ -665,14 +696,20 @@ export function Dock() {
         </div>
       )}
       {panel && (
-        <section class="catalog" ref={catalog}>
+        <section
+          class="catalog"
+          ref={catalog}
+          id={MEDIA_LIST_ID}
+          aria-label="音声・動画の一覧"
+          tabIndex={-1}
+        >
           <header>
             <button type="button" onClick={() => open(null)}>
               閉じる
             </button>
             {panel === "tracks" ? (
               <button type="button" onClick={() => open("library")}>
-                ← 音声・動画
+                ← 音声・動画の一覧
               </button>
             ) : (
               <select
@@ -703,7 +740,15 @@ export function Dock() {
               {catalogError && (
                 <p role="alert">再生物を取得できません。接続先を確認してください。</p>
               )}
-              {!works.length && <p>表示できる作品がありません</p>}
+              {catalogError === undefined && !works.length && <p class="muted">読み込み中…</p>}
+              {catalogError === false && !works.length && (
+                <p>
+                  音声・動画がありません。音声か動画の置き場を登録して走査すると、ここに並びます（管理者の操作）。{" "}
+                  <a href={href({ name: "admin" })} onClick={() => open(null)}>
+                    管理を開く
+                  </a>
+                </p>
+              )}
               {works.map((w) => (
                 <div class="entry" key={w.id}>
                   <button
@@ -740,6 +785,7 @@ export function Dock() {
                   server={selected.server}
                   id={selected.work.id}
                 />
+                <DockTags server={selected.server} workId={selected.work.id} />
                 <button
                   type="button"
                   disabled={!selected.work.tracks.some((t) => t.mime)}
@@ -747,6 +793,7 @@ export function Dock() {
                 >
                   続きから再生
                 </button>
+                <h3>トラック一覧（{selected.work.tracks.length} 件）</h3>
                 {selected.work.tracks.map((t) => (
                   <button
                     class="entry"

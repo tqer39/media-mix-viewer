@@ -232,7 +232,8 @@ body:has(.dock.split.reverse) .reader {
 }
 .dock.float.visible .controls,
 .dock.float:has(video:focus-visible) .controls,
-.dock.float:has(.controls :focus-visible) .controls {
+.dock.float:has(.controls :focus-visible) .controls,
+.dock.float:has(.controls [data-return-focus]) .controls {
   display: flex;
 }
 @media (hover: hover) {

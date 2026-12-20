@@ -1,13 +1,18 @@
 import { useEffect, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { Segment } from "../api/types";
-import { localProgress, newestProgress } from "../progress";
+import type { Segment, WorkMeta } from "../api/types";
+import { listHref } from "../listing";
+import { localProgress, newestProgress, startPage } from "../progress";
 import { href } from "../router";
-import { clientFor, findServer } from "../servers";
+import { clientFor, endpointTagOf, findServer } from "../servers";
+import { useShortcut } from "../shortcuts";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
 import { Links } from "./Links";
+import { MetaEditor } from "./MetaPanel";
+import { Byline } from "./Search";
 import { SegmentEditor } from "./SegmentEditor";
+import { WorkTags } from "./WorkTags";
 
 /** Book detail: cover, how far it has been read, and its segments. */
 export function Book(props: { serverId: string; bookId: string }) {
@@ -19,27 +24,46 @@ export function Book(props: { serverId: string; bookId: string }) {
     [props.serverId, props.bookId],
   );
   const [segments, setSegments] = useState<Segment[]>([]);
+  // A correction belongs to one book on one server; the view is reused across both.
+  const workKey = JSON.stringify([props.serverId, props.bookId]);
+  const [edited, setEdited] = useState<{ key: string; meta: WorkMeta }>();
+  const meta = edited?.key === workKey ? edited.meta : undefined;
   useEffect(() => {
     if (state.data) setSegments(state.data.segments);
   }, [state.data]);
 
   const book = state.data;
+  useShortcut("up", () => {
+    location.hash = book
+      ? href({ name: "series", serverId: props.serverId, seriesId: book.seriesId })
+      : listHref();
+  });
   const read = href({ name: "reader", serverId: props.serverId, bookId: props.bookId });
   const progress =
     book && server ? newestProgress(book.progress, localProgress(server, book.id)) : null;
+  const resume = progress && !progress.completed ? progress : null;
 
   return (
     <main class="page">
-      <header class="bar">
-        {book ? (
-          <a href={href({ name: "series", serverId: props.serverId, seriesId: book.seriesId })}>
-            ← {book.seriesTitle}
-          </a>
-        ) : (
-          <a href={href({ name: "home" })}>← 戻る</a>
+      <nav class="crumbs" aria-label="現在地">
+        <a href={listHref()}>漫画</a>
+        {book && (
+          <>
+            <span aria-hidden="true"> › </span>
+            <a href={href({ name: "series", serverId: props.serverId, seriesId: book.seriesId })}>
+              {book.seriesTitle}
+            </a>
+          </>
         )}
-        <h1>{book?.title ?? ""}</h1>
-      </header>
+        <span aria-hidden="true"> › </span>
+        <span aria-current="page">{(meta ?? book?.meta)?.title ?? book?.title ?? ""}</span>
+      </nav>
+      <h1>{(meta ?? book?.meta)?.title ?? book?.title ?? ""}</h1>
+      {book && (
+        <p>
+          <Byline meta={meta ?? book.meta} />
+        </p>
+      )}
       {state.loading && <p class="muted">読み込み中…</p>}
       {state.error !== undefined && <ErrorNote error={state.error} />}
       {book && client && (
@@ -49,21 +73,56 @@ export function Book(props: { serverId: string; bookId: string }) {
               <Thumb client={client} serverId={props.serverId} bookId={book.id} alt="" />
             </div>
             <div>
-              <p>{book.pageCount} ページ</p>
-              <p>
-                <a class="button" href={read}>
-                  {progress && !progress.completed
-                    ? `続きから読む（${progress.page + 1} ページ）`
+              <div class="actions read-actions">
+                <a class="button primary" href={read}>
+                  {resume
+                    ? `続きから読む（${startPage(resume, book.pageCount) + 1} ページ）`
                     : "最初から読む"}
                 </a>
+                {resume && (
+                  <a
+                    class="button"
+                    href={href({
+                      name: "reader",
+                      serverId: props.serverId,
+                      bookId: props.bookId,
+                      page: 0,
+                      at: endpointTagOf(props.serverId),
+                    })}
+                  >
+                    最初から読む
+                  </a>
+                )}
+              </div>
+              <p class="muted">
+                {book.pageCount} ページ
+                {progress?.completed && " · 読了"}
+                {segments.length > 0 && ` · 区切り ${segments.length}`}
               </p>
               <p>
                 <a href={href({ name: "spreads", serverId: props.serverId, bookId: book.id })}>
                   見開きを確認・修正する
                 </a>
               </p>
+              {client instanceof HttpClient && (
+                <MetaEditor
+                  key={JSON.stringify([props.serverId, book.id])}
+                  client={client}
+                  workId={book.id}
+                  meta={meta ?? book.meta}
+                  onChange={(m) => setEdited({ key: workKey, meta: m })}
+                />
+              )}
             </div>
           </section>
+          {client instanceof HttpClient && (
+            <WorkTags
+              key={JSON.stringify([props.serverId, book.id])}
+              client={client}
+              workId={book.id}
+              segments={segments}
+            />
+          )}
           {server && <Links key={book.id} server={server} id={book.id} />}
           {client instanceof HttpClient && (
             <Groups
@@ -83,7 +142,13 @@ export function Book(props: { serverId: string; bookId: string }) {
               segments={segments}
               onChange={setSegments}
               readHref={(page) =>
-                href({ name: "reader", serverId: props.serverId, bookId: props.bookId, page })
+                href({
+                  name: "reader",
+                  serverId: props.serverId,
+                  bookId: props.bookId,
+                  page,
+                  at: endpointTagOf(props.serverId),
+                })
               }
             />
           </section>

@@ -10,6 +10,11 @@ info:
     Versioning: every endpoint lives under /api/v1. Backwards-incompatible changes
     get a new prefix (/api/v2) so that a UI can talk to servers of different ages.
 
+    Paging: long lists accept `offset` and `limit` (at most 500) and report the size
+    of the whole list in the `X-Total-Count` header. The body stays a plain array, so
+    a request without `limit` still returns everything, exactly as before. The one
+    exception is searchBooks, which returns its first 500 matches without `limit`.
+
     Authentication: when the server has a token configured, every /api/v1 request except a short-lived ticketed stream
     must send `Authorization: Bearer <token>`. Tokens are never put in URLs; the UI
     fetches images with the header and displays them through blob URLs. /healthz
@@ -105,12 +110,20 @@ paths:
   /api/v1/playback:
     get:
       operationId: listPlayback
+      description: Sorted by title, then by ID.
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
           description: Success
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/TotalCount"
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/PlaybackWork' } }
+        "400": { $ref: "#/components/responses/BadRequest" }
         default: { description: Request failed }
   /api/v1/playback/{workId}:
     parameters:
@@ -200,10 +213,150 @@ paths:
             video/mp4: { schema: { type: string, format: binary } }
             video/webm: { schema: { type: string, format: binary } }
         default: { description: Request failed }
+  /api/v1/admin/works/{workId}/suggestions:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: listSuggestions
+      summary: Suggested tags for a book, a segment or an audio or video work (administrator only)
+      description: |
+        Computed from what the library knows when asked (tags of works by the same author,
+        circle or series, tags that go together, tag names and aliases in the title, the
+        originals of attached characters) together with stored suggestions of any source
+        (file name rules today; classifiers and agents later). Attached and hidden tags
+        are left out; the strongest come first. Names no tag has yet are marked new.
+      parameters:
+        - name: segmentId
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Open, accepted and hidden candidates
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Suggestions" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: decideSuggestions
+      summary: Accept, undo, hide or show suggested tags (administrator only)
+      description: |
+        accept adds the tags (kept like manual tags, marked as suggested); a new term is
+        created as a tag, or with into added to that tag and kept as its alias when the
+        kinds match. undo takes an accepted tag off again. hide stops offering a candidate
+        for this work or segment whatever its source; show offers it again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SuggestionDecision" }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/tag-kinds:
+    get:
+      operationId: listTagKinds
+      summary: Tag kinds (content, character, original) with their matching weights
+      responses:
+        "200":
+          description: In display order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TagKind"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/groups/{groupId}/aliases:
+    parameters:
+      - { in: path, name: groupId, required: true, schema: { type: string } }
+    put:
+      operationId: setTagAliases
+      summary: Replace the aliases of a tag (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TagEdit" }
+      responses:
+        "204": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/groups/{groupId}/originals:
+    parameters:
+      - { in: path, name: groupId, required: true, schema: { type: string } }
+    put:
+      operationId: setCharacterOriginals
+      summary: Link a character tag to its original-work tags (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TagEdit" }
+      responses:
+        "204": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/groups/{groupId}/merge:
+    parameters:
+      - { in: path, name: groupId, required: true, schema: { type: string } }
+    post:
+      operationId: mergeTags
+      summary: Merge this tag into another (administrator only)
+      description: |
+        Memberships, aliases, character links and removals move to the tag named by
+        into; this tag's name becomes an alias of it and this tag is deleted. A
+        membership manual on either side stays manual.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TagEdit" }
+      responses:
+        "204": { description: Merged }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/groups/{groupId}/playback:
+    parameters:
+      - { in: path, name: groupId, required: true, schema: { type: string } }
+    get:
+      operationId: listGroupPlayback
+      summary: Audio and video works with a tag
+      responses:
+        "200":
+          description: Visible works
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PlaybackWork"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/groups:
     get:
       operationId: listGroups
       summary: List tags and ordered collections
+      description: |
+        Viewers only see automatically created tags while a visible work carries them.
+        Deleting a tag remembers its names so automatic collection does not create it again.
+      parameters:
+        - name: tagKind
+          in: query
+          description: Only the tags of this kind
+          schema: { type: string }
       responses:
         '200':
           description: Success
@@ -294,9 +447,27 @@ paths:
     get:
       operationId: listGroupBooks
       summary: Filter books by book or segment tag, or list a collection in reading order
+      description: |
+        The same search, filters and sort as searchBooks, applied to the books of the
+        group; the window and X-Total-Count cover the combined result. A tag follows sort
+        and order. A collection always lists its books in the administrator's order, so
+        sort and order do not apply to it. Viewers get 404 for a group that no visible
+        work carries, as for an unknown ID.
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Author"
+        - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Order"
       responses:
         '200':
           description: Success
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/TotalCount"
           content:
             application/json:
               schema:
@@ -354,6 +525,167 @@ paths:
           $ref: '#/components/responses/NotFound'
         '400':
           $ref: '#/components/responses/BadRequest'
+  /api/v1/books:
+    get:
+      operationId: searchBooks
+      summary: Search books by title, author or circle
+      description: |
+        One page of the matching books in the order of sort and order (ties end with
+        the ID). Without limit the first 500 are returned. The search and sort
+        parameters are the same as for listSeries.
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Tag"
+        - $ref: "#/components/parameters/Author"
+        - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Order"
+      responses:
+        "200":
+          description: Matching books
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/TotalCount"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BookSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/people:
+    get:
+      operationId: listPeople
+      summary: Authors or circles of visible works with the number of works
+      parameters:
+        - name: role
+          in: query
+          required: true
+          schema: { type: string, enum: [author, circle] }
+        - $ref: "#/components/parameters/Q"
+      responses:
+        "200":
+          description: Most works first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Person"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/works/{workId}/metadata:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: getWorkMetadata
+      summary: Display title, authors and circles of a book, series or audio or video work
+      responses:
+        "200":
+          description: Effective values with their sources
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/works/{workId}/groups:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: listWorkMemberships
+      summary: Tags of a book or audio or video work
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Membership"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/works/{workId}/metadata:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    put:
+      operationId: editWorkMetadata
+      summary: Correct or reset the title, authors or circles (administrator only)
+      description: |
+        A field set to a value is stored as a manual value that wins over every
+        automatic source and survives rescans. A field set to null returns to the
+        automatic value. Omitted fields are unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkMetaEdit"
+      responses:
+        "200":
+          description: Updated values
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/metadata/comicinfo:
+    get:
+      operationId: getComicInfoJob
+      summary: Progress of reading ComicInfo.xml for books catalogued earlier (administrator only)
+      responses:
+        "200":
+          description: Job state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComicInfoJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+    post:
+      operationId: startComicInfoJob
+      summary: Start or resume reading ComicInfo.xml of pending books (administrator only)
+      responses:
+        "202":
+          description: Started
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+        "409":
+          description: Already running
+    delete:
+      operationId: stopComicInfoJob
+      summary: Stop after the current batch; a later start resumes (administrator only)
+      responses:
+        "204":
+          description: Stopping or not running
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
   /healthz:
     get:
       operationId: healthz
@@ -370,15 +702,37 @@ paths:
     get:
       operationId: listSeries
       summary: List series (one per folder that directly contains books)
+      description: |
+        Sorted by display title, then by ID, unless sort says otherwise. Every key
+        follows order and ties end with the ID, so pages taken with offset and limit
+        neither overlap nor skip items while the library does not change. A scan or an
+        upload between two requests can shift items across page boundaries
+        (one item shown twice or skipped). A series matches an author or circle when it
+        or any of its books has it.
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Tag"
+        - $ref: "#/components/parameters/Author"
+        - $ref: "#/components/parameters/Circle"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Order"
       responses:
         "200":
-          description: Series sorted by title
+          description: Series sorted by display title unless sort says otherwise
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/TotalCount"
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: "#/components/schemas/SeriesSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
   /api/v1/series/{seriesId}:
@@ -813,6 +1167,62 @@ components:
       type: http
       scheme: bearer
   parameters:
+    Offset:
+      name: offset
+      in: query
+      description: Number of items to skip in the list order. Defaults to 0.
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 2147483647
+    Limit:
+      name: limit
+      in: query
+      description: |
+        Page size, at most 500. Without it the whole list is returned, as for
+        clients from before paging; new clients should always send it.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+    Q:
+      name: q
+      in: query
+      description: Part of the display title, original name, an author or a circle
+      schema: { type: string, maxLength: 200 }
+    Target:
+      name: target
+      in: query
+      description: |
+        Limits q to the display and original titles, to author or circle names, to tag
+        names and aliases of any kind (tag) or of one tag kind (for example character).
+      schema: { type: string, pattern: '^[a-z]{0,32}$', default: all }
+    Tag:
+      name: tag
+      in: query
+      description: Works with this tag (a series through any of its books)
+      schema: { type: string }
+    Author:
+      name: author
+      in: query
+      description: Exact author name
+      schema: { type: string, maxLength: 200 }
+    Circle:
+      name: circle
+      in: query
+      description: Exact circle name
+      schema: { type: string, maxLength: 200 }
+    Sort:
+      name: sort
+      in: query
+      description: |
+        Works without an author or circle come last when sorting by it. path sorts by the
+        folder's own name and file name. Every key follows order; ties end with the ID.
+      schema: { type: string, enum: [title, author, circle, path], default: title }
+    Order:
+      name: order
+      in: query
+      schema: { type: string, enum: [asc, desc], default: asc }
     SeriesId:
       name: seriesId
       in: path
@@ -838,6 +1248,12 @@ components:
       schema:
         type: integer
         minimum: 0
+  headers:
+    TotalCount:
+      description: Number of items in the whole list, regardless of offset and limit.
+      schema:
+        type: integer
+        minimum: 0
   responses:
     BadRequest:
       description: Invalid input
@@ -860,6 +1276,71 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    MetaSource:
+      type: string
+      enum: [manual, comicinfo, filename, folder, path]
+      description: |
+        manual: corrected by an administrator. comicinfo: ComicInfo.xml in the archive.
+        filename: the archive or folder name. folder: parent folder levels. path: the unparsed original name.
+    MetaValue:
+      type: object
+      additionalProperties: false
+      required: [name, source]
+      properties:
+        name: { type: string }
+        source: { $ref: "#/components/schemas/MetaSource" }
+    WorkMeta:
+      type: object
+      additionalProperties: false
+      required: [title, titleSource, authors, circles, overrides]
+      properties:
+        title:
+          type: string
+          description: Display title. Never contains a mount name or a path outside the library.
+        titleSource: { $ref: "#/components/schemas/MetaSource" }
+        authors: { type: array, items: { $ref: "#/components/schemas/MetaValue" } }
+        circles: { type: array, items: { $ref: "#/components/schemas/MetaValue" } }
+        overrides:
+          type: array
+          description: Fields an administrator corrected by hand
+          items: { type: string, enum: [title, authors, circles] }
+    WorkMetaEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          oneOf:
+            - { type: string, minLength: 1, maxLength: 200 }
+            - { type: "null" }
+        authors:
+          oneOf:
+            - { type: array, maxItems: 30, items: { type: string, minLength: 1, maxLength: 200 } }
+            - { type: "null" }
+        circles:
+          oneOf:
+            - { type: array, maxItems: 30, items: { type: string, minLength: 1, maxLength: 200 } }
+            - { type: "null" }
+    Person:
+      type: object
+      additionalProperties: false
+      required: [name, books, playback]
+      properties:
+        name: { type: string }
+        books: { type: integer, description: Visible manga books }
+        playback: { type: integer, description: Visible audio and video works }
+    ComicInfoJob:
+      type: object
+      additionalProperties: false
+      required: [running, total, pending, done, failed, startedAt, finishedAt, error]
+      properties:
+        running: { type: boolean }
+        total: { type: integer, description: Visible books }
+        pending: { type: integer, description: Visible books whose ComicInfo.xml has not been read for the current file }
+        done: { type: integer, description: Books read in the current or last run }
+        failed: { type: integer, description: Books skipped in the current or last run; a later run retries them }
+        startedAt: { oneOf: [{ type: string, format: date-time }, { type: "null" }] }
+        finishedAt: { oneOf: [{ type: string, format: date-time }, { type: "null" }] }
+        error: { oneOf: [{ type: string }, { type: "null" }] }
     LinkedWork:
       type: object
       required: [id, title, kind]
@@ -902,6 +1383,9 @@ components:
         id: { type: string }
         title: { type: string }
         tracks: { type: array, items: { $ref: '#/components/schemas/PlaybackTrack' } }
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
+          description: Taken from the work folder's own name and administrator corrections only
     PlaybackPosition:
       type: object
       required: [trackId, seconds, revision]
@@ -934,6 +1418,7 @@ components:
       - id
       - name
       - kind
+      - count
       properties:
         id:
           type: string
@@ -944,6 +1429,20 @@ components:
           enum:
           - tag
           - collection
+        tagKind:
+          type: string
+          description: Kind of a tag (see listTagKinds); absent for collections
+        aliases:
+          type: array
+          description: Other spellings that search, automatic collection and suggestions treat as this tag
+          items: { type: string }
+        originals:
+          type: array
+          description: Original-work tags a character tag belongs to
+          items: { type: string }
+        count:
+          type: integer
+          description: Visible works with the group
     GroupInput:
       type: object
       required:
@@ -957,6 +1456,9 @@ components:
           enum:
           - tag
           - collection
+        tagKind:
+          type: string
+          description: Kind of a new tag; content when omitted
     GroupName:
       type: object
       required:
@@ -964,6 +1466,89 @@ components:
       properties:
         name:
           type: string
+          description: A renamed tag keeps its old name as an alias.
+        tagKind:
+          type: string
+          description: Changes a tag's kind; its character and original links are dropped
+    SuggestionReason:
+      type: object
+      additionalProperties: false
+      required: [source, text, weight]
+      properties:
+        source:
+          type: string
+          description: people, series, cooccurrence, title, character, or a stored source such as filename
+        text: { type: string }
+        weight: { type: number }
+    Suggestion:
+      type: object
+      additionalProperties: false
+      required: [key, name, tagKind, new, strength, reasons]
+      properties:
+        key:
+          type: string
+          description: '"g:<tag ID>" for an existing tag, "n:<kind>/<name>" for a new term'
+        groupId: { type: string }
+        name: { type: string }
+        tagKind: { type: string }
+        new: { type: boolean, description: No tag has this name or alias yet }
+        strength: { type: number, minimum: 0, maximum: 1 }
+        reasons: { type: array, items: { $ref: "#/components/schemas/SuggestionReason" } }
+    Suggestions:
+      type: object
+      additionalProperties: false
+      required: [open, accepted, hidden]
+      properties:
+        open: { type: array, items: { $ref: "#/components/schemas/Suggestion" } }
+        accepted:
+          type: array
+          description: Accepted candidates whose tag is still on the work (undo is possible)
+          items: { $ref: "#/components/schemas/Suggestion" }
+        hidden: { type: array, items: { $ref: "#/components/schemas/Suggestion" } }
+    SuggestionDecision:
+      type: object
+      additionalProperties: false
+      required: [action, items]
+      properties:
+        action: { type: string, enum: [accept, undo, hide, show] }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [key]
+            properties:
+              key: { type: string }
+              segmentId: { type: string }
+              name: { type: string, description: The new term (keys starting with n:) }
+              tagKind: { type: string }
+              into: { type: string, description: Existing tag that takes a new term }
+    TagKind:
+      type: object
+      additionalProperties: false
+      required: [id, label, weight]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        weight:
+          type: number
+          description: How much a shared tag of this kind counts when matching works
+    TagEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        aliases:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 200 }
+        originals:
+          type: array
+          items: { type: string }
+        into:
+          type: string
+          description: Tag that receives everything of the merged tag
     Membership:
       description: An empty segmentId denotes membership of the whole book.
       type: object
@@ -975,8 +1560,16 @@ components:
           type: string
         segmentId:
           type: string
+        auto:
+          type: boolean
+          description: Attached by automatic metadata. Removing it by hand keeps it off on later rescans.
+        suggested:
+          type: boolean
+          description: Added from a suggestion; kept like a manual tag.
     MemberEdit:
-      description: Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down.
+      description: |
+        Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down.
+        For tags, bookId may also name an audio or video work.
       type: object
       required:
       - bookId
@@ -1114,16 +1707,19 @@ components:
       properties:
         mountName:
           type: string
+          description: Display name of the mount, for administrators only
         id:
           type: string
         title:
           type: string
-          description: Folder name relative to the library root
+          description: The folder's own name; parent folders and mounts are never shown
         bookCount:
           type: integer
         coverBookId:
           type: string
           description: Book whose thumbnail represents the series
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
     BookSummary:
       type: object
       additionalProperties: false
@@ -1138,12 +1734,15 @@ components:
           type: string
         seriesTitle:
           type: string
+          description: The series folder's own name
         pageCount:
           type: integer
         progress:
           oneOf:
             - $ref: "#/components/schemas/Progress"
             - type: "null"
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
     SeriesDetail:
       type: object
       additionalProperties: false
@@ -1153,6 +1752,8 @@ components:
           type: string
         title:
           type: string
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
         books:
           type: array
           items:
@@ -1227,6 +1828,7 @@ components:
           type: string
         seriesTitle:
           type: string
+          description: The series folder's own name
         pageCount:
           type: integer
         pages:
@@ -1243,6 +1845,8 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Progress"
             - type: "null"
+        meta:
+          $ref: "#/components/schemas/WorkMeta"
     ContinueItem:
       type: object
       additionalProperties: false

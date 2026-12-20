@@ -26,6 +26,56 @@ export type Mount = S["Mount"];
 export type ScanStatus = S["ScanStatus"];
 export type Segment = S["Segment"];
 export type SegmentInput = S["SegmentInput"];
+export type WorkMeta = S["WorkMeta"];
+export type MetaValue = S["MetaValue"];
+export type WorkMetaEdit = S["WorkMetaEdit"];
+export type Person = S["Person"];
+export type ComicInfoJob = S["ComicInfoJob"];
+export type Group = S["Group"];
+export type TagKind = S["TagKind"];
+export type Membership = S["Membership"];
+
+/** Search and sort shared by the series and book lists. Empty fields are left out. */
+export interface ListFilter {
+  q?: string;
+  /** "all", "title", "author", "circle", "tag" or a tag kind such as "character". */
+  target?: string;
+  /** A tag ID. */
+  tag?: string;
+  author?: string;
+  circle?: string;
+  sort?: "title" | "author" | "circle" | "path";
+  order?: "asc" | "desc";
+}
+
+/** Query string for a ListFilter, with a leading "?" or empty. */
+export function filterQuery(filter: ListFilter = {}): string {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(filter)) if (v) params.set(k, v);
+  const q = params.toString();
+  return q ? `?${q}` : "";
+}
+
+/** A window of a list: skip `offset` items and return at most `limit`. */
+export interface ListWindow {
+  offset: number;
+  limit: number;
+}
+/** One page of a list and the size of the whole list. */
+export interface Paged<T> {
+  items: T[];
+  total: number;
+}
+/**
+ * Builds a page from a list response. Servers from before paging ignore the window,
+ * send no total and return the whole list, so the page is cut out here instead.
+ */
+export function pageOf<T>(items: T[], total: string | null, window?: ListWindow): Paged<T> {
+  const n = total === null || total === "" ? Number.NaN : Number(total);
+  if (Number.isInteger(n) && n >= 0) return { items, total: n };
+  if (!window) return { items, total: items.length };
+  return { items: items.slice(window.offset, window.offset + window.limit), total: items.length };
+}
 
 /** Everything the UI needs from one server. HTTP and mock implementations exist. */
 export interface ApiClient {
@@ -38,7 +88,8 @@ export interface ApiClient {
     position: PlaybackUpdate,
     signal?: AbortSignal,
   ): Promise<PlaybackPosition>;
-  listSeries(): Promise<SeriesSummary[]>;
+  /** Without a window the whole list is returned; the filter searches and sorts. */
+  listSeries(window?: ListWindow, filter?: ListFilter): Promise<Paged<SeriesSummary>>;
   getSeries(id: string): Promise<SeriesDetail>;
   getBook(id: string): Promise<BookDetail>;
   listContinue(): Promise<ContinueItem[]>;

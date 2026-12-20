@@ -1,0 +1,86 @@
+package metadata
+
+import (
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"strings"
+)
+
+// MaxComicInfo is the largest ComicInfo.xml read from an archive.
+const MaxComicInfo = 1 << 20
+
+// ErrComicInfo is returned for an unreadable or oversized ComicInfo.xml.
+var ErrComicInfo = errors.New("invalid ComicInfo.xml")
+
+type comicInfoXML struct {
+	Title       string `xml:"Title"`
+	Series      string `xml:"Series"`
+	Number      string `xml:"Number"`
+	Writer      string `xml:"Writer"`
+	Penciller   string `xml:"Penciller"`
+	Inker       string `xml:"Inker"`
+	Colorist    string `xml:"Colorist"`
+	Letterer    string `xml:"Letterer"`
+	CoverArtist string `xml:"CoverArtist"`
+	Publisher   string `xml:"Publisher"`
+	Imprint     string `xml:"Imprint"`
+	Teams       string `xml:"Teams"`
+	Tags        string `xml:"Tags"`
+	Genre       string `xml:"Genre"`
+	Language    string `xml:"LanguageISO"`
+	Characters  string `xml:"Characters"`
+}
+
+// Language codes shown as Japanese tag names. Other codes are kept as written.
+var languages = map[string]string{
+	"ja": "日本語", "en": "英語", "zh": "中国語", "ko": "韓国語",
+	"fr": "フランス語", "de": "ドイツ語", "es": "スペイン語", "it": "イタリア語",
+}
+
+// ParseComicInfo reads the fields used for metadata. Writer, Penciller,
+// Inker, Colorist, Letterer and CoverArtist are authors; Teams and Publisher
+// are circles; Tags, Genre and LanguageISO become tags.
+func ParseComicInfo(data []byte) (Extract, error) {
+	var e Extract
+	if len(data) > MaxComicInfo {
+		return e, ErrComicInfo
+	}
+	var x comicInfoXML
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	dec.Strict = false
+	if err := dec.Decode(&x); err != nil {
+		return e, errors.Join(ErrComicInfo, err)
+	}
+	e.Series = limit(Clean(x.Series), MaxName)
+	e.Title = limit(Clean(x.Title), MaxName)
+	if e.Title == "" && e.Series != "" {
+		e.Title = limit(Clean(e.Series+" "+x.Number), MaxName)
+	}
+	for _, field := range []string{x.Writer, x.Penciller, x.Inker, x.Colorist, x.Letterer, x.CoverArtist} {
+		for _, name := range SplitNames(field) {
+			e.Authors = appendUnique(e.Authors, name, MaxName)
+		}
+	}
+	for _, field := range []string{x.Teams, x.Publisher} {
+		for _, name := range SplitNames(field) {
+			e.Circles = appendUnique(e.Circles, name, MaxName)
+		}
+	}
+	for _, field := range []string{x.Tags, x.Genre} {
+		for _, tag := range strings.FieldsFunc(field, func(r rune) bool { return strings.ContainsRune(",，、;；", r) }) {
+			e.Tags = appendTag(e.Tags, tag)
+		}
+	}
+	for _, name := range SplitNames(x.Characters) {
+		e.Characters = appendUnique(e.Characters, name, MaxName)
+	}
+	if code := strings.ToLower(Clean(x.Language)); code != "" {
+		base, _, _ := strings.Cut(code, "-")
+		if name, ok := languages[base]; ok {
+			code = name
+		}
+		e.Tags = appendTag(e.Tags, code)
+	}
+	return e, nil
+}

@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { guardLeaving } from "../router";
 import { clientFor, contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
 import { dockRequests, OpenPair, preferred, remember } from "./pairs";
@@ -43,7 +44,7 @@ function video() {
   return root.querySelector("video") as HTMLVideoElement;
 }
 async function begin() {
-  button("再生物を選ぶ").click();
+  button("音声・動画を選ぶ").click();
   await vi.waitFor(() => expect(root.textContent).toContain("Mix"));
   button("再生").click();
   await tick();
@@ -486,7 +487,7 @@ it("keeps a page-specific reader route when playing its partner", async () => {
 
 it("names the linked-work marker in the catalog", async () => {
   fetchMock.mockResolvedValueOnce(reply([{ ...work, linked: true }]));
-  button("再生物を選ぶ").click();
+  button("音声・動画を選ぶ").click();
   await vi.waitFor(() =>
     expect(root.querySelector('.entry [role="img"]')?.getAttribute("aria-label")).toBe(
       "紐付いた作品あり",
@@ -508,7 +509,7 @@ it("names each unlink action and the picker dialog", async () => {
     configurable: true,
   });
   try {
-    button("再生物を選ぶ").click();
+    button("音声・動画を選ぶ").click();
     await vi.waitFor(() => expect(root.textContent).toContain("Mix"));
     button("動画 · Mix · 2 件").click();
     await vi.waitFor(() => expect(root.textContent).toContain("＋ 紐付ける"));
@@ -532,7 +533,7 @@ it("distinguishes same-title playback works in the full picker", async () => {
       ...["aaaaaa1", "aaaaaa2"].map((id) => ({ ...work, id, tracks: work.tracks.slice(1) })),
     ]),
   );
-  button("再生物を選ぶ").click();
+  button("音声・動画を選ぶ").click();
   await vi.waitFor(() => expect(root.querySelectorAll(".entry")).toHaveLength(3));
   const names = Array.from(
     root.querySelectorAll(".entry button:first-child"),
@@ -577,7 +578,7 @@ it("preserves the catalog and playback error on link refresh but resets on serve
   document.body.append(root);
   try {
     saveServers([DEFAULT_SERVER, { ...DEFAULT_SERVER, id: "other", baseUrl: "/other" }]);
-    button("再生物を選ぶ").click();
+    button("音声・動画を選ぶ").click();
     await vi.waitFor(() => expect(root.querySelector(".entry")).toBeTruthy());
     fetchMock.mockResolvedValueOnce(reply({ ...work, tracks: [] }));
     dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
@@ -613,6 +614,187 @@ it("preserves the catalog and playback error on link refresh but resets on serve
     expect(root.querySelector(".catalog")?.scrollTop).toBe(0);
     release();
     await tick();
+  } finally {
+    root.remove();
+  }
+});
+
+it("moves focus into the list opened from the menu", async () => {
+  document.body.append(root);
+  try {
+    render(<Dock />, root);
+    dockRequests.dispatchEvent(new Event("openCatalog"));
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe("media-list"));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("音声・動画の一覧");
+  } finally {
+    root.remove();
+  }
+});
+
+it("tells an empty catalog apart from loading and failure", async () => {
+  fetchMock.mockImplementationOnce(async () => reply([]));
+  render(<Dock />, root);
+  button("音声・動画を選ぶ").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
+  expect(root.querySelector(".catalog a")?.getAttribute("href")).toBe("#/admin");
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  button("閉じる").click();
+  await tick();
+  fetchMock.mockImplementationOnce(async () => new Response(null, { status: 500 }));
+  saveServers([{ ...DEFAULT_SERVER, baseUrl: "/changed" }]);
+  await tick();
+  button("音声・動画を選ぶ").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("再生物を取得できません"));
+  expect(root.textContent).not.toContain("音声・動画がありません");
+});
+
+it("shows loading, not an empty result, while a reopened list reloads", async () => {
+  const original = fetchMock.getMockImplementation();
+  let gate: Promise<void> | undefined;
+  let open = () => {};
+  fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+    if (!url.endsWith("/playback")) return original?.(url, init) ?? reply([]);
+    await gate;
+    return reply([]);
+  });
+  try {
+    render(<Dock />, root);
+    button("音声・動画を選ぶ").click();
+    await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
+    button("閉じる").click();
+    await vi.waitFor(() => expect(root.querySelector(".catalog")).toBeNull());
+    gate = new Promise((resolve) => {
+      open = resolve;
+    });
+    button("音声・動画を選ぶ").click();
+    await vi.waitFor(() => expect(root.textContent).toContain("読み込み中"));
+    expect(root.textContent).not.toContain("音声・動画がありません");
+    open();
+    await vi.waitFor(() => expect(root.textContent).toContain("音声・動画がありません"));
+  } finally {
+    open();
+    if (original) fetchMock.mockImplementation(original);
+  }
+});
+
+it("names the picker and the track list in words", async () => {
+  render(<Dock />, root);
+  expect(button("音声・動画を選ぶ").textContent).toBe("＋ 音声・動画を選ぶ");
+  await begin();
+  expect(button("音声・動画を選ぶ").textContent).toBe("＋ 選ぶ");
+  button("再生リスト").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("トラック一覧（2 件）"));
+});
+
+it("keeps the current screen and skips playback when leaving is declined", async () => {
+  const guard = vi.fn(() => false);
+  const release = guardLeaving(guard);
+  try {
+    fetchMock.mockResolvedValueOnce(reply(work));
+    dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "next"));
+    await vi.waitFor(() => expect(guard).toHaveBeenCalledOnce());
+    expect(location.hash).toBe("#/s/self/read/demo");
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+});
+
+it("plays with K anywhere, leaves Space to the reader menu unless the dock has focus, and closes the catalog with Esc", async () => {
+  document.body.append(root);
+  try {
+    await begin();
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    const press = (init: KeyboardEventInit, target: EventTarget = window) => {
+      const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      target.dispatchEvent(e);
+      return e;
+    };
+    play.mockClear();
+    expect(press({ key: "k" }).defaultPrevented).toBe(true);
+    expect(play).toHaveBeenCalledTimes(1);
+    // In the reader, Space belongs to the reader menu.
+    expect(press({ key: " " }).defaultPrevented).toBe(false);
+    expect(play).toHaveBeenCalledTimes(1);
+    // Focus on a dock control that Space does not press: play/pause.
+    expect(press({ key: " " }, root.querySelector(".dock .seek") as Element).defaultPrevented).toBe(
+      true,
+    );
+    expect(play).toHaveBeenCalledTimes(2);
+    // A focused dock button keeps its own Space press.
+    expect(press({ key: " " }, button("次へ")).defaultPrevented).toBe(false);
+    expect(play).toHaveBeenCalledTimes(2);
+    // Outside the reader, Space plays and pauses.
+    location.hash = "#/";
+    await tick();
+    expect(press({ key: " " }).defaultPrevented).toBe(true);
+    expect(play).toHaveBeenCalledTimes(3);
+    button("再生リスト").click();
+    await tick();
+    expect(root.querySelector(".catalog")).not.toBeNull();
+    expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
+    await tick();
+    expect(root.querySelector(".catalog")).toBeNull();
+    expect(press({ key: "Escape" }).defaultPrevented).toBe(false);
+  } finally {
+    root.remove();
+  }
+});
+it("leaves Alt + arrows and IME keys alone on the split divider and the small window", async () => {
+  await begin();
+  const key = (target: Element, init: KeyboardEventInit) => {
+    const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(e);
+    return e;
+  };
+  button("並べる").click();
+  await tick();
+  const divider = root.querySelector(".divider") as HTMLElement;
+  const ratio = () => document.documentElement.style.getPropertyValue("--video-width");
+  const before = ratio();
+  const horizontal = innerHeight < innerWidth;
+  const arrow = horizontal ? "ArrowLeft" : "ArrowUp";
+  expect(key(divider, { key: arrow, altKey: true }).defaultPrevented).toBe(false);
+  expect(key(divider, { key: arrow, isComposing: true }).defaultPrevented).toBe(false);
+  expect(key(divider, { key: " ", keyCode: 229 }).defaultPrevented).toBe(false);
+  await tick();
+  expect(ratio()).toBe(before);
+  expect(key(divider, { key: arrow }).defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(ratio()).not.toBe(before));
+  button("小窓").click();
+  await tick();
+  const el = video();
+  expect(key(el, { key: "ArrowLeft", altKey: true }).defaultPrevented).toBe(false);
+  expect(key(el, { key: "ArrowLeft", isComposing: true }).defaultPrevented).toBe(false);
+  await tick();
+  expect(root.querySelector(".right-bottom")).toBeTruthy();
+  expect(key(el, { key: "ArrowLeft" }).defaultPrevented).toBe(true);
+  await tick();
+  expect(root.querySelector(".left-bottom")).toBeTruthy();
+});
+it("F shows only the video from the dock or outside the reader, and leaves the reader to the page", async () => {
+  document.body.append(root);
+  try {
+    await begin();
+    const request = vi.fn(async () => {});
+    Object.defineProperty(video(), "requestFullscreen", { configurable: true, value: request });
+    const press = (target: EventTarget = window) => {
+      const e = new KeyboardEvent("keydown", { key: "f", bubbles: true, cancelable: true });
+      target.dispatchEvent(e);
+      return e;
+    };
+    // In the reader the page handler (main.tsx) takes F; the dock passes it on.
+    expect(press().defaultPrevented).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    // From a dock control it is the video, with its native controls.
+    expect(press(root.querySelector(".dock .seek") as Element).defaultPrevented).toBe(true);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(video().controls).toBe(true);
+    // Playback only (no reader): the video too.
+    location.hash = "#/";
+    await tick();
+    press();
+    expect(request).toHaveBeenCalledTimes(2);
   } finally {
     root.remove();
   }

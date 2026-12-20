@@ -52,7 +52,7 @@ func TestAddRootAndDisconnect(t *testing.T) {
 	if _, err := db.Exec(groupSchema); err != nil {
 		t.Fatal(err)
 	}
-	if books, err := s.GroupBooks(ctx, tag.ID); err != nil || len(books) != 1 || books[0].ID != id {
+	if books, _, err := s.GroupBooks(ctx, tag.ID, Filter{Admin: true}, Window{}); err != nil || len(books) != 1 || books[0].ID != id {
 		t.Fatal(books, err)
 	}
 	other := t.TempDir()
@@ -358,7 +358,7 @@ func TestInterruptedPublicationBeforeScan(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err = indexBook(t.Context(), s.DB, "extra", target, st.Size(), st.ModTime().UnixNano(), []pageRow{{"1.png", 2, 3}}, true); err != nil {
+				if err = indexBook(t.Context(), s.DB, "extra", target, st.Size(), st.ModTime().UnixNano(), []pageRow{{"1.png", 2, 3}}, true, nil); err != nil {
 					t.Fatal(err)
 				}
 			}

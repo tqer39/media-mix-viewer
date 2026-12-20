@@ -47,6 +47,11 @@ func NaturalLess(a, b string) bool {
 	return naturalCompare(a, b) < 0
 }
 
+// NaturalCompare is the three-way form of NaturalLess.
+func NaturalCompare(a, b string) int {
+	return naturalCompare(a, b)
+}
+
 func naturalCompare(a, b string) int {
 	ca, cb := chunks(a), chunks(b)
 	for i := 0; i < len(ca) && i < len(cb); i++ {
@@ -211,4 +216,32 @@ func ResolveWithin(root, rel string) (string, error) {
 		return "", fmt.Errorf("%w: %s", ErrOutsideRoot, rel)
 	}
 	return candidate, nil
+}
+
+// ReadComicInfo returns the ComicInfo.xml at the top of a CBZ, or nil if
+// there is none. Only the archive's directory and that one entry are read.
+func ReadComicInfo(file *os.File, maxSize int64) ([]byte, error) {
+	st, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	zr, err := zip.NewReader(file, st.Size())
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range zr.File {
+		if !strings.EqualFold(f.Name, "ComicInfo.xml") {
+			continue
+		}
+		if f.UncompressedSize64 > uint64(maxSize) {
+			return nil, fmt.Errorf("ComicInfo.xml is larger than %d bytes", maxSize)
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, err
+		}
+		defer rc.Close()
+		return io.ReadAll(io.LimitReader(rc, maxSize+1))
+	}
+	return nil, nil
 }

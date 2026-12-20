@@ -94,7 +94,7 @@ func run(log *slog.Logger) error {
 	}
 	srv := &httpapi.Server{
 		Settings: settings,
-		Store:    &library.Store{DB: db, Root: settings.LibraryDir, Extra: settings.Mounts},
+		Store:    &library.Store{DB: db, Root: settings.LibraryDir, Extra: settings.Mounts, Layouts: settings.FolderLayouts},
 		Renderer: imaging.NewRenderer(settings.CacheDir, settings.ImageFormat, settings.ImageQuality),
 		UI:       ui,
 		Log:      log,
@@ -104,10 +104,16 @@ func run(log *slog.Logger) error {
 	if err := srv.Store.ConfigureMounts(); err != nil {
 		return fmt.Errorf("configure mounts: %w", err)
 	}
+	if err := srv.Store.PrepareMetadata(context.Background()); err != nil {
+		return fmt.Errorf("prepare metadata: %w", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if settings.ScanOnStartup {
-		go srv.Scan(ctx)
+		go srv.Scan(ctx) // refreshes metadata when it finishes
+	} else {
+		// Database only: names, folder levels and stored ComicInfo.xml extracts.
+		go srv.RefreshMetadata(ctx)
 	}
 
 	hs := &http.Server{
