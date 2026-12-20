@@ -34,6 +34,7 @@ type Server struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
+	chapters  chapterState
 	uploads   uploadState
 	scan      scanState
 	comicInfo comicInfoState
@@ -106,6 +107,10 @@ func (s *Server) Handler() http.Handler {
 	s.suggestionRoutes(api)
 	s.linkRoutes(api)
 	s.playbackRoutes(api, mux)
+	api.HandleFunc("GET /api/v1/books/{bookId}/chapter-suggestion/{pageIndex}", s.chapterSuggestion)
+	api.HandleFunc("POST /api/v1/books/{bookId}/chapter-grant", s.grantChapter)
+	mux.HandleFunc("GET /api/v1/books/{bookId}/chapter-agent/pages/{pageIndex}", s.chapterAgent)
+	mux.HandleFunc("POST /api/v1/books/{bookId}/chapter-agent", s.chapterAgent)
 	api.HandleFunc("GET /api/v1/books/{bookId}/segments", s.listSegments)
 	api.HandleFunc("POST /api/v1/books/{bookId}/segments", s.createSegment)
 	api.HandleFunc("POST /api/v1/books/{bookId}/segments/{segmentId}/split", s.splitSegment)

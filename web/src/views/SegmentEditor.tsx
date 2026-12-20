@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import {
   type ApiClient,
@@ -85,7 +85,11 @@ function Preview({
   return (
     <section dir={leftBound ? "ltr" : "rtl"} class="chapter-preview" aria-label="チャプターの範囲">
       {spreads.slice(first, last + 1).map((pair) => (
-        <div class="chapter-pair" key={pair.join("-")}>
+        <div
+          class="chapter-pair"
+          data-layout={pair.length === 2 ? "見開き" : "単ページ"}
+          key={pair.join("-")}
+        >
           {pair.map((index) => {
             const n = index + 1;
             const included = n >= start && n <= end;
@@ -176,6 +180,49 @@ function DraftForm(
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const touched = useRef(false);
+  const [status, setStatus] = useState("");
+  const anchor = Number(props.initial.start) - 1;
+  useEffect(() => {
+    if (
+      editing ||
+      split ||
+      !client.suggestChapter ||
+      touched.current ||
+      segments.some((g) => g.startPage <= anchor && anchor <= g.endPage)
+    )
+      return;
+    const controller = new AbortController();
+    setStatus("候補を調べています。手入力もできます。");
+    client
+      .suggestChapter(book.id, anchor, controller.signal)
+      .then((value) => {
+        if (controller.signal.aborted || touched.current) return;
+        if (
+          value.startPage > anchor ||
+          value.endPage < anchor ||
+          value.startPage < 0 ||
+          value.endPage >= book.pageCount ||
+          segments.some((g) => g.startPage <= value.endPage && g.endPage >= value.startPage)
+        )
+          throw Error();
+        setD({
+          title: value.title,
+          start: String(value.startPage + 1),
+          end: String(value.endPage + 1),
+        });
+        setStatus("未確定の候補です。名前と範囲を確認してください。");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && !touched.current)
+          setStatus("候補を取得できませんでした。手動で調整できます。");
+      });
+    return () => controller.abort();
+  }, [client, book.id, book.pageCount, anchor, editing, split, segments]);
+  function touch() {
+    touched.current = true;
+    setStatus("");
+  }
   const start = Number(d.start);
   const end = Number(d.end || d.start);
   const valid =
@@ -191,6 +238,7 @@ function DraftForm(
       (g) => g.id !== editing && g.id !== split?.id && g.startPage < end && g.endPage >= start - 1,
     );
   const change = (field: keyof Draft, value: string) => {
+    touch();
     setD((prev) => ({ ...prev, [field]: value }));
     setMsg("");
   };
@@ -201,6 +249,7 @@ function DraftForm(
   }
   function pick(n: number) {
     if (split && (n <= split.startPage + 1 || n > split.endPage + 1)) return;
+    touch();
     // When a new boundary crosses the other, start a one-page selection there.
     if ((boundary === "start" && n > end) || (boundary === "end" && n < start)) {
       setD((prev) => ({ ...prev, start: String(n), end: String(n) }));
@@ -219,6 +268,7 @@ function DraftForm(
           setMsg(input);
           return;
         }
+        touch();
         setBusy(true);
         try {
           let saved: Segment[];
@@ -265,6 +315,7 @@ function DraftForm(
             onInput={(e) => change("title", e.currentTarget.value)}
           />
         </label>
+        {status && <small aria-live="polite">{status}</small>}
         <div class="chapter-bounds">
           {(["start", "end"] as const).map((which) => {
             if (split && which === "end") return null;
@@ -314,6 +365,19 @@ function DraftForm(
                 >
                   ＋
                 </button>
+                <input
+                  type="range"
+                  min={min}
+                  max={Math.max(min, max)}
+                  step={1}
+                  value={n}
+                  aria-label={`${label}スライダー`}
+                  disabled={!valid || min === max}
+                  onInput={(e) => {
+                    setBoundary(which);
+                    change(which, e.currentTarget.value);
+                  }}
+                />
               </div>
             );
           })}
@@ -401,6 +465,7 @@ function DraftForm(
                   type="button"
                   class="chapter-split-offer"
                   onClick={() => {
+                    touch();
                     setSplit(overlap);
                     setBoundary("start");
                     setMsg("");
@@ -436,9 +501,26 @@ function DraftForm(
   );
 }
 
+function initialDraft({ segments, current, book }: ChapterProps, auto: boolean) {
+  const free = (p: number) => !segments.some((g) => g.startPage <= p && p <= g.endPage);
+  const visible = current?.filter(free);
+  if (auto && !visible?.length) return;
+  const first = book.pages.find((p) => free(p.index))?.index;
+  const page = visible?.[0] ?? current?.[0] ?? first ?? 0;
+  const last = visible?.at(-1) ?? current?.at(-1) ?? page;
+  return {
+    initial: {
+      title: `p.${page + 1}（仮）`,
+      start: String(page + 1),
+      end: String(last + 1),
+    },
+  };
+}
 export function SegmentEditor(props: ChapterProps) {
   const { client, book, segments, onChange, current } = props;
-  const [draft, setDraft] = useState<{ initial: Draft; editing?: string; source?: Segment }>();
+  const [draft, setDraft] = useState<
+    { initial: Draft; editing?: string; source?: Segment } | undefined
+  >(() => initialDraft(props, true));
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
   if (draft) return <DraftForm {...props} {...draft} onClose={() => setDraft(undefined)} />;
@@ -533,14 +615,7 @@ export function SegmentEditor(props: ChapterProps) {
         disabled={deleting || !book.pageCount}
         onClick={() => {
           setError("");
-          let first = 0;
-          for (const g of segments) {
-            if (g.startPage > first) break;
-            first = Math.max(first, g.endPage + 1);
-          }
-          const start = (current?.[0] ?? (first < book.pageCount ? first : 0)) + 1;
-          const end = current?.length ? (current[current.length - 1] ?? 0) + 1 : start;
-          setDraft({ initial: { title: "", start: String(start), end: String(end) } });
+          setDraft(initialDraft(props, false));
         }}
       >
         ＋ チャプターを追加

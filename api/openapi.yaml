@@ -883,6 +883,105 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/books/{bookId}/chapter-suggestion/{pageIndex}:
+    get:
+      operationId: suggestChapter
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/PageIndex"
+      responses:
+        "200":
+          description: Unsaved proposal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SegmentInput"
+        "503":
+          description: Analysis busy
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Grant or administrator required
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/books/{bookId}/chapter-grant:
+    post:
+      operationId: grantChapter
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      responses:
+        "200":
+          description: Admin-only book grant for 30 minutes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, pageCount]
+                properties:
+                  token: { type: string }
+                  pageCount: { type: integer }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Grant or administrator required
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/books/{bookId}/chapter-agent/pages/{pageIndex}:
+    get:
+      operationId: readChapterPage
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/PageIndex"
+      responses:
+        "200":
+          description: Page for the granted book
+          content:
+            image/webp:
+              schema: { type: string, format: binary }
+            image/avif:
+              schema: { type: string, format: binary }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Grant or administrator required
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/books/{bookId}/chapter-agent:
+    post:
+      operationId: proposeChapter
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SegmentInput"
+      responses:
+        "204":
+          description: Temporary proposal stored
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Grant or administrator required
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/v1/books/{bookId}/segments:
     get:
       operationId: listSegments

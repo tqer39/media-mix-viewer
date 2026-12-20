@@ -248,3 +248,32 @@
   display: block;
   margin-top: 0.5rem;
 }
+
+.chapter-bound input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: ew-resize;
+}
+.chapter-pair {
+  position: relative;
+  padding: 1.5rem 0.2rem 0.2rem;
+  background: #2a3039;
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+.chapter-pair::before {
+  content: attr(data-layout);
+  position: absolute;
+  top: 0.2rem;
+  color: #ccd6e1;
+  font-size: 0.75rem;
+}
+.chapter-page.outside {
+  border-style: dashed;
+  color: #c4cbd3;
+}
+.chapter-page.in-range {
+  box-shadow: inset 0 0 0 1px #87c9ff;
+}
