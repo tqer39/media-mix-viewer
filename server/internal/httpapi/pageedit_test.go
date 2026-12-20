@@ -17,8 +17,9 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 	testcbz.Write(t, filepath.Join(root, "dummy.cbz"), testcbz.Mixed())
 	h := newHarness(t, func(s *config.Settings) {
 		s.AdminToken = admin
-		s.PageTrash = t.TempDir()
-		if err := os.Chmod(s.PageTrash, 0700); err != nil {
+		var err error
+		s.PageTrash, err = os.MkdirTemp(t.TempDir(), "private")
+		if err != nil {
 			t.Fatal(err)
 		}
 		s.Mounts = []config.Mount{{ID: "page-edit", Name: "Dummy", PageEdit: true, Path: root}}

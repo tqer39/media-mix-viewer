@@ -14,8 +14,9 @@ import (
 func TestPageEdit(t *testing.T) {
 	s, _ := setup(t)
 	ctx := t.Context()
-	root, trash := t.TempDir(), t.TempDir()
-	if err := os.Chmod(trash, 0700); err != nil {
+	root := t.TempDir()
+	trash, err := os.MkdirTemp(t.TempDir(), "private")
+	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "test.cbz")
