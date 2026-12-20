@@ -18,6 +18,7 @@ export function Groups({
   tools,
   list,
   prompt,
+  onUnauthorized,
 }: {
   client: HttpClient;
   serverId: string;
@@ -39,6 +40,8 @@ export function Groups({
   };
   /** No list sits below, so the empty choice asks for one instead of meaning "all". */
   prompt?: boolean;
+  /** The token was refused while loading: the owner shows the token form instead. */
+  onUnauthorized?: () => void;
 }) {
   const [version, refresh] = useState(0);
   const [ownId, setId] = useState("");
@@ -139,6 +142,12 @@ export function Groups({
     }
   }
   const failure = error ?? data.error ?? books.error;
+  const denied =
+    (data.error instanceof ApiError && data.error.status === 401) ||
+    (books.error instanceof ApiError && books.error.status === 401);
+  useEffect(() => {
+    if (denied) onUnauthorized?.();
+  }, [denied]);
   return (
     <section class="groups">
       {bookId && (

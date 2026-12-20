@@ -182,3 +182,13 @@ it("drops a typed token when another tab points the connection elsewhere", async
   await vi.waitFor(() => expect(root.querySelectorAll("form.connect")).toHaveLength(2));
   expect(root.querySelectorAll<HTMLInputElement>("form.connect input")[1]?.value).toBe("");
 });
+
+it("asks for the token on a filtered list too, keeping the filter in the URL", async () => {
+  history.replaceState(null, "", "#/?size=48&group.self=g");
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
+  render(<Home params={{ size: "48", "group.self": "g" }} />, root);
+  await vi.waitFor(() => expect(root.querySelector(".connect-screen form")).toBeTruthy());
+  expect(root.textContent).not.toContain("0 件");
+  expect(location.hash).toBe("#/?size=48&group.self=g");
+  history.replaceState(null, "", "#/");
+});

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { listParams } from "../listing";
 import { href, type Route } from "../router";
 import { dockRequests } from "./pairs";
 import "./nav.css";
@@ -64,7 +65,11 @@ export function Nav({ route }: { route: Route }) {
   const link = (to: Section, label: string, extra = "") => (
     <a
       class={`nav-item ${extra}`}
-      href={href({ name: to })}
+      href={
+        to === "home" || to === "manga"
+          ? href({ name: to, params: listParams(route) })
+          : href({ name: to })
+      }
       onClick={closeMediaList}
       aria-current={!media && section === to ? "page" : undefined}
     >
@@ -74,7 +79,11 @@ export function Nav({ route }: { route: Route }) {
   const more = section === "more" || section === "admin" || section === "settings";
   return (
     <nav class="app-nav" aria-label="メニュー">
-      <a class="nav-brand wide-only" href={href({ name: "home" })} onClick={closeMediaList}>
+      <a
+        class="nav-brand wide-only"
+        href={href({ name: "home", params: listParams(route) })}
+        onClick={closeMediaList}
+      >
         media-mix-viewer
       </a>
       {link("home", "ホーム")}

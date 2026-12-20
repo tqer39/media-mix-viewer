@@ -129,13 +129,21 @@ it("resumes at the acknowledged byte and links the completed book", async () => 
   }
 });
 
-it("asks before any route change while a file is being sent, and only then", async () => {
+it("asks before any route change while a file is being sent, and keeps the history", async () => {
   const { useRoute } = await import("../router");
   function Screen() {
     const route = useRoute();
     return <p class="route">{route.name}</p>;
   }
-  history.replaceState(null, "", "#/admin");
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const visit = async (hash: string) => {
+    location.hash = hash;
+    await settle();
+  };
+  const back = async () => {
+    history.back();
+    await settle();
+  };
   const el = document.createElement("div");
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   let begun: (r: { id: string; offset: number }) => void = () => {};
@@ -159,13 +167,12 @@ it("asks before any route change while a file is being sent, and only then", asy
     </>,
     el,
   );
-  const go = async (hash: string) => {
-    const oldURL = location.href;
-    history.pushState(null, "", hash);
-    dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: location.href }));
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  };
+  const shown = () => el.querySelector(".route")?.textContent;
   try {
+    // The app's router is listening from the start, numbering each entry.
+    await settle();
+    await visit("#/tags");
+    await visit("#/admin");
     const select = el.querySelector("select") as HTMLSelectElement;
     select.value = "extra";
     select.dispatchEvent(new Event("change"));
@@ -180,20 +187,27 @@ it("asks before any route change while a file is being sent, and only then", asy
     await vi.waitFor(() => expect(el.querySelector("button")?.disabled).toBe(false));
     el.querySelector("button")?.click();
     await vi.waitFor(() => expect(el.textContent).toContain("ファイルを照合中"));
-    // Back button or any link: refused, and the screen and URL stay on 管理.
-    await go("#/settings");
+    // The back button, refused: still on 管理.
+    await back();
+    await vi.waitFor(() => expect(location.hash).toBe("#/admin"));
     expect(confirm).toHaveBeenCalledOnce();
-    expect(el.querySelector(".route")?.textContent).toBe("admin");
-    expect(location.hash).toBe("#/admin");
+    expect(shown()).toBe("admin");
+    // A link, refused: still on 管理.
+    await visit("#/settings");
+    await vi.waitFor(() => expect(location.hash).toBe("#/admin"));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(shown()).toBe("admin");
     // Another part of 管理 is not leaving.
-    await go("#/admin?server=self&focus=mounts");
-    expect(confirm).toHaveBeenCalledOnce();
+    await visit("#/admin?server=self&focus=mounts");
+    expect(confirm).toHaveBeenCalledTimes(2);
     begun({ id: "u", offset: 0 });
     await vi.waitFor(() => expect(el.textContent).toContain("取り込みました"));
-    // Finished: no more questions.
-    await go("#/settings");
-    expect(confirm).toHaveBeenCalledOnce();
-    expect(el.querySelector(".route")?.textContent).toBe("settings");
+    // Finished: going back still steps through the real history, ending at タグ.
+    await back();
+    await back();
+    await vi.waitFor(() => expect(location.hash).toBe("#/tags"));
+    expect(shown()).toBe("tags");
+    expect(confirm).toHaveBeenCalledTimes(2);
   } finally {
     render(null, el);
     confirm.mockRestore();

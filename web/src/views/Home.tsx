@@ -119,7 +119,9 @@ function ServerSeries(props: {
   const tools = <ListTools size={size} onSize={(n) => go((p) => withPageSize(p, n))} />;
   // The heading shows how many works the current view holds (all, or the filter).
   const shown = group ? (groupTotal?.want === want ? groupTotal.total : undefined) : data?.total;
-  if (isUnauthorized(failure))
+  // A filtered list loads through Groups only, which reports a refused token here.
+  const [denied, setDenied] = useState(false);
+  if (isUnauthorized(failure) || denied)
     return <Connect server={server} servers={servers} alone={servers.length === 1} />;
   return (
     <section ref={section}>
@@ -135,6 +137,7 @@ function ServerSeries(props: {
           selected={group}
           onSelect={(id, replace) => go((p) => withList(p, server.id, { group: id }), replace)}
           tools={tools}
+          onUnauthorized={() => setDenied(true)}
           list={{
             page,
             size,

@@ -87,3 +87,23 @@ it("closes the list when pressed again or when a link is followed", () => {
     throw e;
   }
 });
+
+it("keeps the list page, size and filter when switching between ホーム and 漫画", async () => {
+  const { openList } = await import("../listing");
+  const params = { size: "24", "page.self": "2", "group.self": "a" };
+  const links = () => ({
+    home: root.querySelector('.nav-item[href^="#/"]')?.getAttribute("href"),
+    manga: root.querySelector('.nav-item[href^="#/manga"]')?.getAttribute("href"),
+  });
+  render(<Nav route={{ name: "home", params }} />, root);
+  expect(links().manga).toBe("#/manga?size=24&page.self=2&group.self=a");
+  render(<Nav route={{ name: "manga", params }} />, root);
+  expect(links().home).toBe("#/?size=24&page.self=2&group.self=a");
+  // Away from the lists, both lead back to the list last seen.
+  openList({ name: "manga", params });
+  render(<Nav route={{ name: "tags" }} />, root);
+  expect(links()).toEqual({
+    home: "#/?size=24&page.self=2&group.self=a",
+    manga: "#/manga?size=24&page.self=2&group.self=a",
+  });
+});

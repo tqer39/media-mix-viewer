@@ -81,6 +81,28 @@ export function guardLeaving(guard: LeaveGuard): () => void {
   guards.add(guard);
   return () => guards.delete(guard);
 }
+// Each history entry of this app is numbered, so a refused change can step back
+// to where it came from instead of rewriting another entry: undo a back with
+// forward, and a new entry or a forward with back.
+const INDEX = "mmvIndex";
+let position = 0;
+function indexOf(state: unknown): number | undefined {
+  const value =
+    state && typeof state === "object" ? (state as Record<string, unknown>)[INDEX] : undefined;
+  return typeof value === "number" ? value : undefined;
+}
+function stamp() {
+  const index = indexOf(history.state);
+  if (index !== undefined) {
+    position = index;
+    return;
+  }
+  position += 1;
+  const state = history.state && typeof history.state === "object" ? history.state : {};
+  history.replaceState({ ...state, [INDEX]: position }, "");
+}
+if (typeof history !== "undefined") stamp();
+
 // Every useRoute sees the same hashchange; ask once and remember the answer.
 const decisions = new WeakMap<Event, boolean>();
 function allowed(event: Event): boolean {
@@ -89,9 +111,15 @@ function allowed(event: Event): boolean {
     const next = parseRoute(location.hash);
     ok = [...guards].every((guard) => guard(next));
     decisions.set(event, ok);
-    // Stay where we were; the screen below is never left, so nothing is lost.
-    if (!ok && event instanceof HashChangeEvent)
-      history.replaceState(history.state, "", event.oldURL);
+    if (ok) {
+      // Number the entry this change landed on (not a later one, if events lag).
+      if (!(event instanceof HashChangeEvent && event.newURL !== location.href)) stamp();
+    } else {
+      // Stay where we were; the screen below is never left, so nothing is lost.
+      const index = indexOf(history.state);
+      if (index !== undefined && index < position) history.forward();
+      else history.back();
+    }
   }
   return ok;
 }
