@@ -43,9 +43,8 @@ type Extract struct {
 	Tags            []string `json:"tags,omitempty"`
 	// Series is only filled from ComicInfo.xml and used for series titles.
 	Series string `json:"series,omitempty"`
-	// Originals are original works of a derivative work: trailing round
-	// brackets of a name that also names its circle or author, as in
-	// "[Circle (Author)] Title (Original)". They identify source works.
+	// Originals parsed from paths are only tag candidates. Only an explicit
+	// field in the stored ComicInfo extract can confirm a metadata value.
 	Originals []string `json:"originals,omitempty"`
 	// MaybeOriginals are trailing round brackets of a name without a people
 	// bracket. They are only suggested, never attached automatically.
@@ -280,19 +279,6 @@ var copyNote = regexp.MustCompile(`(?i)((日本|英|中国|韓国|台湾|繁体�
 func notOriginal(s string) bool {
 	s = Clean(s)
 	return isLabel(s) || copyNote.MatchString(s)
-}
-
-// AmbiguousOriginal also guards explicit folder roles and older extracts.
-// These generic descriptors cannot establish the identity of a source work.
-func AmbiguousOriginal(key string) bool {
-	if notOriginal(key) || strings.IndexFunc(key, unicode.IsLetter) < 0 {
-		return true
-	}
-	switch strings.ToLower(key) {
-	case "漫画", "マンガ", "まんが", "アニメ", "ゲーム", "小説", "同人", "同人誌", "一般向け", "成人向け", "創作", "創作物", "原作", "作品", "作品名", "不明", "その他", "未分類", "なし", "パロディ", "まとめ", "短編集", "限定", "通常", "特典", "おまけ", "manga", "comic", "comics", "anime", "game", "novel", "unknown", "other", "parody", "edition":
-		return true
-	}
-	return false
 }
 
 func appendTag(tags []string, s string) []string {

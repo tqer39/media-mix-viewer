@@ -134,7 +134,7 @@ func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, si
 		if err := syncFacets(ctx, tx, bookID); err != nil {
 			return err
 		}
-		if e != nil && (len(e.Labels) > 0 || len(e.Genres) > 0 || len(e.Characters) > 0) {
+		if e != nil && (len(e.Originals) > 0 || len(e.Labels) > 0 || len(e.Genres) > 0 || len(e.Characters) > 0) {
 			if err := migrateTagLinks(ctx, tx, bookID, map[string]fieldCounts{}); err != nil {
 				return err
 			}

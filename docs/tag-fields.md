@@ -26,8 +26,9 @@ Characters は同じ作品のキャラクタータグと照合します。別種
 不明な旧値は出版社欄に残し、解除済みでタグがない場合も `publisher_review` から確認できます。
 `work_labels(work_id,name,publisher)` は明示された出版社が一つの時だけ親を返します。
 
-人名の角括弧を伴う末尾の丸括弧、公開設定の original 階層を原作の根拠にします。
-全半角・大小文字・空白・括弧・記号の違いを除いてタイトルやシリーズと一致する名前、一般的な分類名や版の表記、根拠のない旧タグ、別名や承認済みの関連は保持します。
+原作の根拠は同じ作品の ComicInfo にある取得元独自の拡張要素 `OriginalWork` と `Parody` です。複数の要素やカンマ区切りを扱えます。
+ファイル名の括弧、フォルダー名や original 階層、タグの種類だけでは原作へ移しません。明示情報がない作品ではレーベル・原作の移行は 0 件で、タグを維持します。
+全半角・大小文字・空白・括弧・記号の違いを除いてタイトルやシリーズと一致する名前、根拠のない旧タグ、別名や承認済みの関連は保持します。
 `work_tag_moves.source` が移行元です。管理者は下記の集計後、個別の関連と元情報を非公開で照合してください。
 キャラクターと原作は同じ巻だけで対応を決めません。既存の手動指定は tag_links に維持します。
 将来メタ情報同士を結ぶ場合は work_id、character、original の複合キーに出典と確認状態を持たせ、確認済みの組だけを表示します。
@@ -60,7 +61,7 @@ SELECT name, role, reason, links FROM private_tag_review ORDER BY role, reason, 
 | reason | 保留理由 |
 | --- | --- |
 | legacy_publisher_or_label | 旧出版社欄の値をレーベルと区別できない |
-| ambiguous_original | 分類名や版の表記など、原作名と判断できない |
+| ambiguous_original | 記号や数字だけの値 |
 | title_or_series | 原作候補が作品自身のタイトルやシリーズと一致 |
 | missing_meta / invalid_cache | 作品情報がない、または保存済みの情報を読めない |
 | no_evidence / multiple_roles | 同じ作品内に根拠がない、または複数の役割に一致 |

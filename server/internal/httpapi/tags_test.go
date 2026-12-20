@@ -39,14 +39,12 @@ func TestTagKindsAPI(t *testing.T) {
 		t.Fatalf("kinds: %+v", kinds)
 	}
 	originals := decodeJSON[[]library.Group](t, h.do("GET", "/api/v1/groups?tagKind=original", nil))
-	matches := decodeJSON[[]library.BookSummary](t, h.do("GET", "/api/v1/books?original="+url.QueryEscape("架空原作"), nil))
-	if len(originals) != 0 || len(matches) != 1 || len(matches[0].Meta.Originals) != 1 {
-		t.Fatalf("originals: %+v matches: %+v", originals, matches)
+	if len(originals) != 1 || originals[0].Name != "架空原作" || originals[0].Count != 1 {
+		t.Fatalf("originals: %+v", originals)
 	}
-	h.auth = admin
-	orig := decodeJSON[library.Group](t, h.do("POST", "/api/v1/groups", map[string]string{"name": "架空原作", "kind": "tag", "tagKind": "original"})).ID
-	if h.do("PUT", "/api/v1/groups/"+orig+"/books", map[string]string{"action": "add", "bookId": matches[0].ID}).Code != 204 {
-		t.Fatal("manual original")
+	orig := originals[0].ID
+	if got := decodeJSON[[]library.BookSummary](t, h.do("GET", "/api/v1/books?original="+url.QueryEscape("架空原作"), nil)); len(got) != 0 {
+		t.Fatalf("held name-only tag leaked into metadata filter: %v", got)
 	}
 
 	// Viewers cannot edit.
@@ -108,24 +106,11 @@ func TestKindTagWithSearchSortAndPaging(t *testing.T) {
 			testcbz.Write(t, filepath.Join(root, "棚", name+".cbz"), testcbz.Mixed()[:1])
 		}
 	})
-	matches := decodeJSON[[]library.BookSummary](t, h.do("GET", "/api/v1/books?original="+url.QueryEscape("架空原作"), nil))
-	if len(matches) != 3 {
-		t.Fatal(matches)
-	}
-	group, err := h.srv.Store.SaveGroup(t.Context(), library.Group{Kind: "tag", TagKind: "original", Name: "架空原作"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, b := range matches {
-		if err := h.srv.Store.EditMember(t.Context(), group.ID, library.MemberEdit{Action: "add", BookID: b.ID}); err != nil {
-			t.Fatal(err)
-		}
-	}
 	orig := decodeJSON[[]library.Group](t, h.do("GET", "/api/v1/groups?tagKind=original", nil))
 	if len(orig) != 1 {
 		t.Fatal(orig)
 	}
-	for _, base := range []string{"/api/v1/books?original=" + url.QueryEscape("架空原作") + "&", "/api/v1/books?tag=" + orig[0].ID + "&", "/api/v1/groups/" + orig[0].ID + "/books?"} {
+	for _, base := range []string{"/api/v1/books?tag=" + orig[0].ID + "&", "/api/v1/groups/" + orig[0].ID + "/books?"} {
 		rec := h.do("GET", base+"author="+url.QueryEscape("作者A")+"&sort=title&order=desc&limit=1&offset=1", nil)
 		page := decodeJSON[[]library.BookSummary](t, rec)
 		if rec.Header().Get("X-Total-Count") != "2" || len(page) != 1 || page[0].Meta.Title != "本1" {

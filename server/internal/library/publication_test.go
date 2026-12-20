@@ -35,9 +35,9 @@ func TestPublicationUpgrade(t *testing.T) {
  ('b','s','library','Collection/[Writer] 【Legacy】 Story (Story).cbz','Story',1,1,1),
  ('c','s','library','Collection/[Writer] Story (Collection).cbz','Story',1,1,1);
  INSERT INTO work_meta(work_id,kind,comicinfo) VALUES
- ('a','book','{"publisherFields":true,"separateLabels":true,"publishers":["Press"],"labels":["Line"]}'),('b','book','{"publisherFields":true,"publishers":["Legacy"]}'),('c','book',NULL);
+ ('a','book','{"publisherFields":true,"separateLabels":true,"publishers":["Press"],"labels":["Line"],"originals":["Source"]}'),('b','book','{"publisherFields":true,"publishers":["Legacy"],"originals":["story"]}'),('c','book','{"originals":["Collection"]}');
  INSERT INTO work_tag_moves VALUES('a','publisher','Line','comicinfo',1);
- INSERT INTO library_groups(id,kind,name,tag_kind) VALUES ('o','tag','Source','original'),('t','tag','Story','original'),('s','tag','Collection','original'),('u','tag','Unknown','original');
+ INSERT INTO library_groups(id,kind,name,tag_kind) VALUES ('o','tag','Source','original'),('t','tag','story','original'),('s','tag','Collection','original'),('u','tag','Unknown','original');
  INSERT INTO group_members(group_id,book_id,origin) VALUES ('o','a','auto'),('t','b','auto'),('s','c','auto'),('u','a','auto');
  CREATE TRIGGER fail BEFORE DELETE ON group_members BEGIN SELECT RAISE(ABORT,'dummy'); END;`)
 	if _, err := migrateTagFields(s.DB); err == nil {
@@ -71,7 +71,7 @@ func TestPublicationCollection(t *testing.T) {
 	s, root := metaSetup(t)
 	const rel = "[Writer] Story (Source) [Line].cbz"
 	file := filepath.Join(root, rel)
-	comicInfoCBZ(t, file, "<ComicInfo><Publisher>Press</Publisher><Imprint>Line</Imprint></ComicInfo>")
+	comicInfoCBZ(t, file, "<ComicInfo><Publisher>Press</Publisher><Imprint>Line</Imprint><Parody>Source</Parody></ComicInfo>")
 	touch(t, file, time.Hour)
 	scan(t, s)
 	refresh(t, s)
@@ -106,6 +106,18 @@ func TestAmbiguousPublicationTagsStayAttached(t *testing.T) {
 		{"[Writer] Story (総集編)", "original", "総集編"},
 		{"[Writer] Story (特装版)", "original", "特装版"},
 		{"[Writer] Story (電子版)", "original", "電子版"},
+		{"[Writer] Story (成人漫画)", "original", "成人漫画"},
+		{"[Writer] Story (二次創作)", "original", "二次創作"},
+		{"[Writer] Story (イラスト集)", "original", "イラスト集"},
+		{"[Writer] Story (同人作品)", "original", "同人作品"},
+		{"[Writer] Story (総集編1)", "original", "総集編1"},
+		{"[Writer] Story (初版限定)", "original", "初版限定"},
+		{"[Writer] Story (Special Edition)", "original", "Special Edition"},
+		{"[Writer] Story (同人イラスト集 第２版 03)", "original", "同人イラスト集 第２版 03"},
+		{"[Writer] Story (電子特装版 Vol.2)", "original", "電子特装版 Vol.2"},
+		{"[Writer] Story (分類4-増補版7)", "original", "分類4-増補版7"},
+		{"[Writer] Story (架空の原作名)", "original", "架空の原作名"},
+		{"[Writer] Story (Source)", "original", "Source"},
 		{"[Writer] Story (★★)", "original", "★★"},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
@@ -131,5 +143,38 @@ func TestAmbiguousPublicationTagsStayAttached(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPublicationNeedsEvidenceOnTheSameBook(t *testing.T) {
+	s, root := metaSetup(t)
+	const rel = "[Writer] 【Line】 Story (Source).cbz"
+	path := filepath.Join(root, rel)
+	write := func(xml string, d time.Duration) {
+		comicInfoCBZ(t, path, "<ComicInfo>"+xml+"</ComicInfo>")
+		touch(t, path, d)
+		scan(t, s)
+		refresh(t, s)
+	}
+	comicInfoCBZ(t, filepath.Join(root, "Other.cbz"), "<ComicInfo><Imprint>Line</Imprint><OriginalWork>Source</OriginalWork></ComicInfo>")
+	write("<Publisher>Press</Publisher>", time.Hour)
+	book := bookByPath(t, s, rel)
+	if len(book.Meta.Labels) != 0 || len(book.Meta.Originals) != 0 || len(kindsOf(t, s, book.ID)) != 2 {
+		t.Fatal(book.Meta, kindsOf(t, s, book.ID))
+	}
+	if _, err := migrateTagFields(s.DB); err != nil {
+		t.Fatal(err)
+	}
+	var held int
+	if err := s.DB.QueryRow("SELECT count(*) FROM tag_field_review WHERE book_id=?", book.ID).Scan(&held); err != nil || held != 2 {
+		t.Fatal(held, err)
+	}
+	write("<Publisher>Press</Publisher><Imprint>Line</Imprint><OriginalWork>Source</OriginalWork><Parody>Second</Parody>", 2*time.Hour)
+	book = bookByPath(t, s, rel)
+	if !slices.Equal(book.Meta.Labels, []string{"Line"}) || !slices.Equal(book.Meta.Originals, []string{"Source", "Second"}) || len(kindsOf(t, s, book.ID)) != 0 {
+		t.Fatal(book.Meta, kindsOf(t, s, book.ID))
+	}
+	if err := s.DB.QueryRow("SELECT count(*) FROM work_tag_moves WHERE work_id=? AND role IN ('label','original') AND source='comicinfo'", book.ID).Scan(&held); err != nil || held != 2 {
+		t.Fatal(held, err)
 	}
 }

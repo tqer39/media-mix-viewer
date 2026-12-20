@@ -150,7 +150,6 @@ func withdrawLayoutTags(ctx context.Context, tx *sql.Tx, stored string, next met
 }
 
 type tagEvidence struct {
-	originals                                    []metadata.TagValue
 	title, fileTitle                             string
 	missing, invalid, manualAuthor, manualCircle bool
 	comic                                        metadata.Extract
@@ -191,7 +190,7 @@ func loadTagEvidence(ctx context.Context, tx *sql.Tx, work string) (*tagEvidence
 		e.invalid = true
 	}
 	if rel != "" {
-		e.readPublication(rel, layouts)
+		e.fileTitle = metadata.ParseName(strings.TrimSuffix(path.Base(rel), path.Ext(rel))).Title
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT role,name,source,0 FROM effective_people WHERE work_id=?1
  UNION ALL SELECT role,name,source,1 FROM work_tag_moves WHERE work_id=?1`, work)

@@ -27,11 +27,14 @@ type comicInfoXML struct {
 	CoverArtist string   `xml:"CoverArtist"`
 	Publisher   string   `xml:"Publisher"`
 	Imprint     string   `xml:"Imprint"`
-	Teams       string   `xml:"Teams"`
-	Tags        string   `xml:"Tags"`
-	Genre       string   `xml:"Genre"`
-	Language    string   `xml:"LanguageISO"`
-	Characters  string   `xml:"Characters"`
+	// Optional source-specific extensions, never inferred from Title or Series.
+	OriginalWork []string `xml:"OriginalWork"`
+	Parody       []string `xml:"Parody"`
+	Teams        string   `xml:"Teams"`
+	Tags         string   `xml:"Tags"`
+	Genre        string   `xml:"Genre"`
+	Language     string   `xml:"LanguageISO"`
+	Characters   string   `xml:"Characters"`
 }
 
 // Language codes shown as Japanese tag names. Other codes are kept as written.
@@ -102,6 +105,11 @@ func ParseComicInfo(data []byte) (Extract, error) {
 	}
 	split := func(field string) []string {
 		return strings.FieldsFunc(field, func(r rune) bool { return strings.ContainsRune(",，、;；", r) })
+	}
+	for _, field := range append(x.OriginalWork, x.Parody...) {
+		for _, name := range split(field) {
+			e.Originals = appendTag(e.Originals, name)
+		}
 	}
 	for _, tag := range split(x.Tags) {
 		e.Tags = appendTag(e.Tags, tag)

@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"database/sql"
-	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -74,10 +73,9 @@ func migrateLabels(ctx context.Context, tx *sql.Tx, stats map[string]fieldCounts
 }
 
 func (e *tagEvidence) originalSource(name string) string {
-	for _, t := range e.originals {
-		if t.Name == name {
-			return string(t.Source)
-		}
+	// Path-derived candidates and tag kinds are not independent evidence.
+	if slices.Contains(e.comic.Originals, name) {
+		return string(metadata.ComicInfo)
 	}
 	return ""
 }
@@ -101,7 +99,7 @@ func (e *tagEvidence) originalReason(name string) string {
 		return "invalid_cache"
 	case e.originalSource(name) == "":
 		return "no_evidence"
-	case key == "" || metadata.AmbiguousOriginal(key):
+	case strings.IndexFunc(key, unicode.IsLetter) < 0:
 		return "ambiguous_original"
 	case slices.ContainsFunc([]string{e.title, e.comic.Title, e.series, e.comic.Series, e.fileTitle}, func(title string) bool { return strings.EqualFold(key, publicationKey(title)) }):
 		return "title_or_series"
@@ -112,19 +110,6 @@ func (e *tagEvidence) originalReason(name string) string {
 		return "multiple_roles"
 	}
 	return ""
-}
-
-func (e *tagEvidence) readPublication(rel, layouts string) {
-	levels, _ := metadata.ParseLayouts(layouts)
-	file := metadata.ParseName(strings.TrimSuffix(path.Base(rel), path.Ext(rel)))
-	e.fileTitle = file.Title
-	folder := metadata.FromFolder(path.Dir(rel), levels)
-	r := metadata.Resolve(metadata.Candidate{Source: metadata.ComicInfo, Extract: e.comic}, metadata.Candidate{Source: metadata.FileName, Extract: file}, metadata.Candidate{Source: metadata.Folder, Extract: folder})
-	for _, v := range r.Tags {
-		if v.Kind == metadata.KindOriginal {
-			e.originals = append(e.originals, v)
-		}
-	}
 }
 
 func saveOriginal(ctx context.Context, tx *sql.Tx, id, name string, pos int) error {

@@ -117,7 +117,7 @@ func TestPublisherIndexUpgrade(t *testing.T) {
 func TestVisibleFacets(t *testing.T) {
 	ctx := context.Background()
 	s, root := metaSetup(t)
-	comicInfoCBZ(t, filepath.Join(root, "Demo", "[Writer] First (Source).cbz"), "<ComicInfo><Publisher>Demo Press</Publisher><Imprint>Line,Second</Imprint><Genre>Fantasy, History</Genre><Characters>Iris</Characters></ComicInfo>")
+	comicInfoCBZ(t, filepath.Join(root, "Demo", "[Writer] First (Source).cbz"), "<ComicInfo><Publisher>Demo Press</Publisher><Imprint>Line,Second</Imprint><OriginalWork>Source</OriginalWork><Genre>Fantasy, History</Genre><Characters>Iris</Characters></ComicInfo>")
 	comicInfoCBZ(t, filepath.Join(root, "Demo", "2.cbz"), "<ComicInfo><Genre>Fantasy</Genre><Characters>Leo</Characters></ComicInfo>")
 	scan(t, s)
 	refresh(t, s)
