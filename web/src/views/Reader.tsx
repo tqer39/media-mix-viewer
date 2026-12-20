@@ -16,7 +16,12 @@ function useLandscape(): boolean {
   useEffect(() => {
     const reader = document.querySelector(".reader");
     if (!reader) return;
-    const measure = () => setMatch(reader.clientWidth > reader.clientHeight);
+    const measure = () => {
+      // Hidden under settings the reader measures 0 × 0. Keep the layout, so the spread
+      // and the "finished" state of the last page do not change while nobody sees it.
+      if (!reader.clientWidth || !reader.clientHeight) return;
+      setMatch(reader.clientWidth > reader.clientHeight);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(reader);
@@ -261,7 +266,11 @@ export function Reader(props: {
   startAt?: number;
   currentPage: { current: number | undefined };
 }) {
-  const server = findServer(props.serverId);
+  // One object for the life of the reader (it is remounted when the endpoint changes), so
+  // re-rendering it, for example under settings, does not trigger another save.
+  const server = useMemo(() => findServer(props.serverId), [props.serverId]);
+  // The start page as of opening; currentPage changes with every page turn.
+  const [startAt] = useState(props.startAt);
   const client = server ? clientFor(server) : null;
   const state = useAsync(
     () =>
@@ -279,11 +288,11 @@ export function Reader(props: {
   if (!state.data || !client || !server) return <div class="reader" />;
   return (
     <ReaderBody
-      key={`${props.bookId}/${props.startAt ?? ""}`}
+      key={`${props.bookId}/${startAt ?? ""}`}
       server={server}
       client={client}
       book={state.data}
-      startAt={props.startAt}
+      startAt={startAt}
       currentPage={props.currentPage}
     />
   );

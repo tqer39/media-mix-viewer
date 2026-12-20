@@ -3,7 +3,8 @@
 // functions, so the list cannot drift from the behaviour. Screens register handlers
 // while they are active. Only standard DOM events are used, so this also works in
 // desktop and mobile web views.
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useLayoutEffect, useRef } from "preact/hooks";
 import { readDevice } from "./deviceStorage";
 
 /**
@@ -247,6 +248,9 @@ function install() {
   window.addEventListener("keydown", handleShortcut);
 }
 
+/** False for a screen kept alive but hidden (the reader under settings): its keys are off. */
+export const ShortcutScope = createContext(true);
+
 /**
  * Registers a handler while the calling screen is active. Return false to pass the
  * key on to the next handler, or to the browser when none takes it. With several
@@ -260,7 +264,9 @@ export function useShortcut(
 ): void {
   const ref = useRef(handler);
   ref.current = handler;
-  const { enabled = true, priority = 0, exclusive = false } = options;
+  const shown = useContext(ShortcutScope);
+  const { priority = 0, exclusive = false } = options;
+  const enabled = (options.enabled ?? true) && shown;
   // Layout effect: the keys work as soon as the screen is shown.
   useLayoutEffect(() => {
     if (!enabled) return;
@@ -295,9 +301,8 @@ export function openShortcutHelp(): void {
 const RETURN = "mmvReturn";
 
 /**
- * Opens settings so that Esc comes back to the same screen. No page is carried along: the
- * reader saved its position when it closed, and on the way back it opens at the newest
- * saved position (see RoutedViews in main.tsx).
+ * Opens settings so that Esc comes back to the same screen. The screen stays mounted
+ * under settings (RoutedViews in main.tsx), so the reader keeps its page as it is.
  */
 export function openSettings(): void {
   location.hash = "#/settings";

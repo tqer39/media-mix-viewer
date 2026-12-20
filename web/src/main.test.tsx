@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
+import type { ApiClient } from "./api/types";
 import { pageCache } from "./images";
 import { clientFor, contentKey, DEFAULT_SERVER, saveServers } from "./servers";
 
@@ -84,60 +85,99 @@ it("preserves the current reader page across unrelated and necessary updates", a
     expect(press({ key: "Escape" }).defaultPrevented).toBe(false);
     press({ key: "ArrowLeft" });
     await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 8"));
-    // Ctrl + , opens settings, and Esc returns to the live page.
-    press({ key: ",", ctrlKey: true });
-    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("接続先"));
-    press({ key: "Escape" });
-    // The page is not written into the URL, so a reload or Back never rewinds to it.
-    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2"));
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 8"));
-    press({ key: "ArrowLeft" });
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 9"));
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(put.mock.calls.at(-1)?.[1].page).toBe(8);
-    // Changing the endpoint while in settings drops the page left from: the other
-    // endpoint's book opens at its own position and never receives the old one.
-    press({ key: ",", ctrlKey: true });
-    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("接続先"));
-    saveServers([{ ...DEFAULT_SERVER, baseUrl: "/moved" }, other]);
-    await mock.putProgress("b2", { page: 2, completed: false });
+    // Settings is shown over the reader, which stays mounted but hidden. Coming back
+    // shows the same reader: no reload of the book, no restored page, no save.
+    const title = () => root.querySelector("h1")?.textContent;
+    // Only the reader on screen counts, not the one hidden under settings.
+    const img = () => (title() ? undefined : root.querySelector("img")?.alt);
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const settings = async () => {
+      press({ key: ",", ctrlKey: true });
+      await vi.waitFor(() => expect(title()).toBe("接続先"));
+      // The hidden reader takes no keys.
+      press({ key: "ArrowLeft" });
+    };
+    const pages = () => put.mock.calls.map((c) => [c[1].page, c[1].completed]);
+    await wait(400);
+    get.mockClear();
     put.mockClear();
+    await settings();
     press({ key: "Escape" });
-    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2"));
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 3"));
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(put.mock.calls.map((c) => c[1].page)).not.toContain(8);
-    // Another tab reads further while this one is in settings: coming back opens at the
-    // newer position and never saves the older one over it.
+    await vi.waitFor(() => expect(title()).toBeUndefined());
+    expect(location.hash).toBe("#/s/self/read/b2");
+    expect(img()).toBe("ページ 8");
+    await wait(400);
+    expect(get).not.toHaveBeenCalled();
+    expect(JSON.stringify(put.mock.calls)).toBe("[]");
+    press({ key: "ArrowLeft" });
+    await vi.waitFor(() => expect(img()).toBe("ページ 9"));
+    await wait(400);
+    expect(pages().at(-1)).toEqual([8, false]);
+    // Another tab reads further meanwhile: coming back saves nothing until this tab
+    // turns a page, so the newer position is not overwritten.
+    await settings();
+    await mock.putProgress("b2", { page: 12, completed: false });
+    put.mockClear();
+    history.back();
+    await vi.waitFor(() => expect(img()).toBe("ページ 9"));
+    await wait(400);
+    expect(put).not.toHaveBeenCalled();
+    // Browser Forward shows settings over the same reader again, and Back returns to it.
+    history.forward();
+    await vi.waitFor(() => expect(title()).toBe("接続先"));
+    history.back();
+    await vi.waitFor(() => expect(img()).toBe("ページ 9"));
+    expect(get).not.toHaveBeenCalled();
+    // A finished book stays finished: last page, settings, back.
+    location.hash = "#/s/self/read/b2?page=20";
+    await vi.waitFor(() => expect(img()).toBe("ページ 21"));
+    await wait(400);
+    expect(pages().at(-1)).toEqual([20, true]);
+    put.mockClear();
+    await settings();
+    press({ key: "Escape" });
+    await vi.waitFor(() => expect(img()).toBe("ページ 21"));
+    await wait(400);
+    expect(put).not.toHaveBeenCalled();
+    // A page given in the URL (a segment link) is kept as it was, with the live page.
+    location.hash = "#/s/self/read/b2?page=3";
+    await vi.waitFor(() => expect(img()).toBe("ページ 4"));
+    press({ key: "ArrowLeft" });
+    await vi.waitFor(() => expect(img()).toBe("ページ 5"));
+    await settings();
+    press({ key: "Escape" });
+    await vi.waitFor(() => expect(img()).toBe("ページ 5"));
+    expect(location.hash).toBe("#/s/self/read/b2?page=3");
+    // Changing the endpoint in settings reopens the book there at its own position, and
+    // the other endpoint never receives this page.
+    // (The fake server is shared by both endpoints here, so the moved endpoint's own
+    // position is given on this device, newer than anything else.)
+    await settings();
     const moved = { ...DEFAULT_SERVER, baseUrl: "/moved" };
-    press({ key: ",", ctrlKey: true });
-    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("接続先"));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    await mock.putProgress("b2", { page: 9, completed: false });
     localStorage.setItem(
       `mmv.progress.v2.${contentKey(moved, "b2")}`,
-      JSON.stringify({ page: 9, completed: false, updatedAt: new Date().toISOString() }),
+      JSON.stringify({ page: 1, completed: false, updatedAt: "2999-01-01T00:00:00Z" }),
     );
-    put.mockClear();
+    const protoPut = vi.mocked(
+      Object.getPrototypeOf(client).putProgress as ApiClient["putProgress"],
+    );
+    protoPut.mockClear();
+    saveServers([moved, other]);
+    await wait(50);
     press({ key: "Escape" });
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 10"));
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(put.mock.calls.map((c) => c[1].page)).not.toContain(2);
-    // A page written in the URL (a direct link) is not reused after settings either: the
-    // URL loses it, and a changed endpoint opens at its own position.
-    location.hash = "#/s/self/read/b2?page=3";
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 4"));
-    press({ key: ",", ctrlKey: true });
-    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("接続先"));
-    saveServers([DEFAULT_SERVER, other]);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    await mock.putProgress("b2", { page: 1, completed: false });
-    put.mockClear();
-    press({ key: "Escape" });
-    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2"));
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 2"));
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(put.mock.calls.map((c) => c[1].page)).not.toContain(3);
+    await vi.waitFor(() => expect(img()).toBe("ページ 2"));
+    await wait(400);
+    const sentToMoved = protoPut.mock.calls.filter(
+      (_, i) => protoPut.mock.contexts[i] === clientFor(moved),
+    );
+    expect(sentToMoved.map((c) => c[1].page)).toEqual([1]);
+    // From settings to another book through a link: its own URL page is used.
+    await settings();
+    location.hash = "#/s/self/read/b1?page=7";
+    await vi.waitFor(() => expect(img()).toBe("ページ 8"));
+    await wait(400);
+    expect(put.mock.calls.at(-1)?.[0]).toBe("b1");
+    expect(put.mock.calls.at(-1)?.[1].page).toBe(7);
   } finally {
     render(null, root);
     // Let Preact finish its pending after-paint callback while jsdom still owns rAF.
@@ -147,4 +187,4 @@ it("preserves the current reader page across unrelated and necessary updates", a
     vi.unstubAllGlobals();
     localStorage.clear();
   }
-});
+}, 20000);
