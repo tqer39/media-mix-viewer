@@ -130,8 +130,14 @@ func (r *ComicInfoReader) Next(ctx context.Context, n int) (done, failed int, mo
 			failed++
 			continue
 		}
-		results = append(results, result{p, bookRead{comic: readComicInfo(file)}})
+		comic, err := readComicInfo(file)
 		file.Close()
+		if err != nil {
+			// A read error is retried by the next run.
+			failed++
+			continue
+		}
+		results = append(results, result{p, bookRead{comic: comic}})
 	}
 	err = r.s.inTx(ctx, func(tx *sql.Tx) error {
 		for _, x := range results {
@@ -152,9 +158,6 @@ func (r *ComicInfoReader) Next(ctx context.Context, n int) (done, failed int, mo
 	})
 	if err != nil {
 		return 0, failed, true, err
-	}
-	if _, err := r.s.RefreshMetadata(ctx); err != nil {
-		return done, failed, true, err
 	}
 	return done, failed, true, nil
 }

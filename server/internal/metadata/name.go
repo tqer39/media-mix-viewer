@@ -184,16 +184,23 @@ func ParseName(name string) Extract {
 		e.Tags = appendTag(e.Tags, inner)
 		s = strings.TrimSpace(rest)
 	}
-	if open, inner, rest, ok := leadingGroup(s); ok && open == '[' && Clean(rest) != "" {
-		switch {
-		case numberLike.MatchString(Clean(inner)):
-			// A date or number, such as "[20261220]": neither people nor a tag.
-		case isLabel(inner):
-			e.Tags = appendTag(e.Tags, inner)
-		default:
-			e.Circles, e.Authors = People(inner)
+	// Leading square brackets: dates and labels are skipped until the first
+	// one naming people, as in "[DL版] [Author] Title".
+	for {
+		open, inner, rest, ok := leadingGroup(s)
+		if !ok || open != '[' || Clean(rest) == "" {
+			break
 		}
 		s = strings.TrimSpace(rest)
+		if numberLike.MatchString(Clean(inner)) {
+			continue // a date or number, such as "[20261220]": neither people nor a tag
+		}
+		if isLabel(inner) {
+			e.Tags = appendTag(e.Tags, inner)
+			continue
+		}
+		e.Circles, e.Authors = People(inner)
+		break
 	}
 	for {
 		open, inner, rest, ok := trailingGroup(s)

@@ -44,7 +44,8 @@ function NameChips(props: {
         value={draft}
         onInput={(e) => setDraft(e.currentTarget.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") {
+          // Enter also confirms an IME conversion; only a plain Enter adds.
+          if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
             e.preventDefault();
             add();
           }

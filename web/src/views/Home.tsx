@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { BookSummary, ContinueItem, ListFilter, SeriesSummary } from "../api/types";
 import { localProgress, newestProgress } from "../progress";
@@ -69,6 +69,10 @@ function ServerSeries(props: { server: ServerConfig; showName: boolean; filter?:
   const { server } = props;
   const client = clientFor(server);
   const byBook = narrows(props.filter) && client instanceof HttpClient;
+  // Book results replace the tag panel, so its selection ends with them.
+  useEffect(() => {
+    if (byBook) setFilter(false);
+  }, [byBook]);
   const state = useAsync<SeriesSummary[]>(
     () => (byBook ? Promise.resolve([]) : client.listSeries(props.filter)),
     [server.id, JSON.stringify(props.filter ?? {})],

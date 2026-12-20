@@ -68,7 +68,8 @@ func (s *Store) Groups(ctx context.Context, admin bool) ([]Group, error) {
 // Memberships lists the groups of a book or of an audio or video work.
 func (s *Store) Memberships(ctx context.Context, id string) ([]Membership, error) {
 	var ok bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM visible_works WHERE id=?)", id).Scan(&ok); err != nil {
+	// Books of a mount whose last scan failed are still listed and readable.
+	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM visible_books WHERE id=?1) OR EXISTS(SELECT 1 FROM visible_works WHERE id=?1)", id).Scan(&ok); err != nil {
 		return nil, err
 	}
 	if !ok {

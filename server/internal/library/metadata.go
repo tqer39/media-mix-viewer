@@ -102,7 +102,10 @@ func bookStamp(size, mtimeNs int64) string {
 // next refresh.
 func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, size, mtimeNs int64, e *metadata.Extract) error {
 	var raw sql.NullString
-	if e != nil {
+	stamp := bookStamp(size, mtimeNs)
+	if e == unreadComic {
+		stamp = "" // still pending
+	} else if e != nil {
 		b, err := json.Marshal(e)
 		if err != nil {
 			return err
@@ -111,7 +114,7 @@ func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, si
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO work_meta(work_id,kind,comicinfo,comic_stamp) VALUES (?,'book',?,?)
  ON CONFLICT(work_id) DO UPDATE SET comicinfo=excluded.comicinfo, comic_stamp=excluded.comic_stamp, version=''`,
-		bookID, raw, bookStamp(size, mtimeNs)); err != nil {
+		bookID, raw, stamp); err != nil {
 		return err
 	}
 	return markStale(ctx, tx, seriesID, "series")
@@ -292,21 +295,33 @@ type staleRow struct {
 	comic          sql.NullString
 }
 
-func (s *Store) stale(ctx context.Context, query string) ([]staleRow, error) {
-	rows, err := s.DB.QueryContext(ctx, query, s.metaVersion(), refreshBatch)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []staleRow
-	for rows.Next() {
-		var r staleRow
-		if err := rows.Scan(&r.id, &r.rel, &r.extra, &r.comic); err != nil {
-			return nil, err
+// refreshStep reads one batch of stale works and applies it in the same
+// transaction, so that a scan or the ComicInfo.xml job cannot store newer
+// data in between and have it marked as current.
+func (s *Store) refreshStep(ctx context.Context, query string, apply func(*sql.Tx, []staleRow) error) (int, error) {
+	n := 0
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, query, s.metaVersion(), refreshBatch)
+		if err != nil {
+			return err
 		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+		var batch []staleRow
+		for rows.Next() {
+			var r staleRow
+			if err := rows.Scan(&r.id, &r.rel, &r.extra, &r.comic); err != nil {
+				rows.Close()
+				return err
+			}
+			batch = append(batch, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil || len(batch) == 0 {
+			return err
+		}
+		n = len(batch)
+		return apply(tx, batch)
+	})
+	return n, err
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
@@ -322,12 +337,8 @@ func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 }
 
 func (s *Store) refreshBooks(ctx context.Context) (int, error) {
-	rows, err := s.stale(ctx, `SELECT b.id, b.rel_path, b.series_id, m.comicinfo FROM books b
- LEFT JOIN work_meta m ON m.work_id=b.id WHERE COALESCE(m.version,'')<>? LIMIT ?`)
-	if err != nil || len(rows) == 0 {
-		return 0, err
-	}
-	return len(rows), s.inTx(ctx, func(tx *sql.Tx) error {
+	return s.refreshStep(ctx, `SELECT b.id, b.rel_path, b.series_id, m.comicinfo FROM books b
+ LEFT JOIN work_meta m ON m.work_id=b.id WHERE COALESCE(m.version,'')<>? LIMIT ?`, func(tx *sql.Tx, rows []staleRow) error {
 		for _, r := range rows {
 			if err := s.applyAuto(ctx, tx, r.id, "book", s.resolveBook(r.rel, comicFromJSON(r.comic))); err != nil {
 				return err
@@ -347,12 +358,8 @@ const maxSeriesPeople = 30
 // common ComicInfo.xml series name, else the folder name, for the title;
 // the books' authors and circles, most frequent first.
 func (s *Store) refreshSeries(ctx context.Context) (int, error) {
-	rows, err := s.stale(ctx, `SELECT s.id, s.rel_path, '', NULL FROM series s
- LEFT JOIN work_meta m ON m.work_id=s.id WHERE COALESCE(m.version,'')<>? LIMIT ?`)
-	if err != nil || len(rows) == 0 {
-		return 0, err
-	}
-	return len(rows), s.inTx(ctx, func(tx *sql.Tx) error {
+	return s.refreshStep(ctx, `SELECT s.id, s.rel_path, '', NULL FROM series s
+ LEFT JOIN work_meta m ON m.work_id=s.id WHERE COALESCE(m.version,'')<>? LIMIT ?`, func(tx *sql.Tx, rows []staleRow) error {
 		for _, r := range rows {
 			res, err := s.resolveSeries(ctx, tx, r.id, r.rel)
 			if err != nil {
@@ -432,20 +439,7 @@ func (s *Store) resolveSeries(ctx context.Context, tx *sql.Tx, id, rel string) (
 			r.Circles = append(r.Circles, a.v)
 		}
 	}
-	if len(r.Authors) == 0 && len(r.Circles) == 0 {
-		// A folder without books of its own still names its people.
-		r.Authors = valuesOf(folder.Authors, metadata.Folder)
-		r.Circles = valuesOf(folder.Circles, metadata.Folder)
-	}
 	return r, nil
-}
-
-func valuesOf(names []string, src metadata.Source) []metadata.Value {
-	out := []metadata.Value{}
-	for _, n := range names {
-		out = append(out, metadata.Value{Name: n, Source: src})
-	}
-	return out
 }
 
 func sourceRank(src metadata.Source) int {
@@ -459,12 +453,8 @@ func sourceRank(src metadata.Source) int {
 }
 
 func (s *Store) refreshPlayback(ctx context.Context) (int, error) {
-	rows, err := s.stale(ctx, `SELECT p.id, p.folder, '', NULL FROM playback p
- LEFT JOIN work_meta m ON m.work_id=p.id WHERE COALESCE(m.version,'')<>? LIMIT ?`)
-	if err != nil || len(rows) == 0 {
-		return 0, err
-	}
-	return len(rows), s.inTx(ctx, func(tx *sql.Tx) error {
+	return s.refreshStep(ctx, `SELECT p.id, p.folder, '', NULL FROM playback p
+ LEFT JOIN work_meta m ON m.work_id=p.id WHERE COALESCE(m.version,'')<>? LIMIT ?`, func(tx *sql.Tx, rows []staleRow) error {
 		for _, r := range rows {
 			if err := s.applyAuto(ctx, tx, r.id, "playback", resolvePlayback(r.rel)); err != nil {
 				return err

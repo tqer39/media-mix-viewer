@@ -21,7 +21,10 @@ export function Book(props: { serverId: string; bookId: string }) {
     [props.serverId, props.bookId],
   );
   const [segments, setSegments] = useState<Segment[]>([]);
-  const [meta, setMeta] = useState<WorkMeta>();
+  // A correction belongs to one book on one server; the view is reused across both.
+  const workKey = JSON.stringify([props.serverId, props.bookId]);
+  const [edited, setEdited] = useState<{ key: string; meta: WorkMeta }>();
+  const meta = edited?.key === workKey ? edited.meta : undefined;
   useEffect(() => {
     if (state.data) setSegments(state.data.segments);
   }, [state.data]);
@@ -76,7 +79,7 @@ export function Book(props: { serverId: string; bookId: string }) {
                   client={client}
                   workId={book.id}
                   meta={meta ?? book.meta}
-                  onChange={setMeta}
+                  onChange={(m) => setEdited({ key: workKey, meta: m })}
                 />
               )}
             </div>

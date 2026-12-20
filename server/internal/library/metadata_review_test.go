@@ -238,3 +238,77 @@ func TestConcurrentEditsAndRefresh(t *testing.T) {
 		t.Fatalf("edit lost: %+v", m)
 	}
 }
+
+// Review comments on PR #18 (second round).
+
+// A read error leaves the book pending; a missing file does not.
+func TestComicInfoReadErrorsStayPending(t *testing.T) {
+	s, root := metaSetup(t)
+	ctx := context.Background()
+	if _, err := s.DB.Exec(`UPDATE work_meta SET comic_stamp='' WHERE kind='book'`); err != nil {
+		t.Fatal(err)
+	}
+	// A truncated archive whose size and time still match the catalogue.
+	path := filepath.Join(root, "同人", "info.cbz")
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := make([]byte, len(data)) // zeros: no zip directory
+	if err := os.WriteFile(path, broken, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	r := s.NewComicInfoReader()
+	defer r.Close()
+	done, failed, _, err := r.Next(ctx, 10)
+	if err != nil || done != 3 || failed != 1 {
+		t.Fatal(done, failed, err)
+	}
+	if pending, _, _ := s.PendingComicInfo(ctx); pending != 1 {
+		t.Fatal("unreadable book must stay pending", pending)
+	}
+}
+
+// Emptying every book's authors by hand does not bring back folder names.
+func TestSeriesWithoutPeopleHasNoFolderFallback(t *testing.T) {
+	s, _ := metaSetup(t)
+	ctx := context.Background()
+	empty := []string{}
+	for _, rel := range []string{"商業/山田花子/星の庭/第1巻.cbz", "商業/山田花子/星の庭/第2巻.cbz"} {
+		if _, err := s.EditMetadata(ctx, ID("book", RootLibrary, rel), MetaEdit{Authors: &empty}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := s.WorkMetadata(ctx, ID("series", RootLibrary, "商業/山田花子/星の庭"))
+	if err != nil || len(m.Authors) != 0 {
+		t.Fatalf("%+v %v", m, err)
+	}
+}
+
+// Tags of a book stay readable while its mount's last scan failed.
+func TestMembershipsOfUnavailableRoot(t *testing.T) {
+	s, _ := metaSetup(t)
+	ctx := context.Background()
+	if err := s.setLinkAvailability(ctx, RootLibrary, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Memberships(ctx, ID("book", RootLibrary, doujin)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Book results match the series title shown on Home.
+func TestBooksMatchSeriesTitle(t *testing.T) {
+	s, _ := metaSetup(t)
+	books, err := s.SearchBooks(context.Background(), Filter{Q: "星の庭"})
+	if err != nil || len(books) != 2 {
+		t.Fatalf("%d %v", len(books), err)
+	}
+}

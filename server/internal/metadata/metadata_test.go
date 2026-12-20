@@ -33,6 +33,8 @@ func TestParseName(t *testing.T) {
 		{"星の庭 [2020]", Extract{Title: "星の庭 [2020]"}},
 		// Dates and volumes in square brackets are neither people nor tags.
 		{"[20261220] 星の庭", Extract{Title: "星の庭"}},
+		{"[DL版] [山田花子] 星の庭", Extract{Title: "星の庭", Authors: []string{"山田花子"}, Tags: []string{"DL版"}}},
+		{"[DL版] [英訳] 星の庭", Extract{Title: "星の庭", Tags: []string{"DL版", "英訳"}}},
 		{"[2026.12.20] 星の庭", Extract{Title: "星の庭"}},
 		{"星の庭 [第2巻]", Extract{Title: "星の庭 [第2巻]"}},
 		// Width and compatibility forms are normalized (NFKC).

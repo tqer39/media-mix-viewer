@@ -207,6 +207,15 @@ func (s *Server) runComicInfo(ctx context.Context) {
 		st.done += done
 		st.failed += failed
 		st.mu.Unlock()
+		if done > 0 && err == nil {
+			_, err = s.Store.RefreshMetadata(ctx)
+		}
+	}
+	stopped := ctx.Err() != nil
+	// Books recorded before a stop or failure are recomputed even if no
+	// batch is left for the next run. This only reads the database.
+	if _, refreshErr := s.Store.RefreshMetadata(context.WithoutCancel(ctx)); refreshErr != nil && err == nil {
+		err = refreshErr
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -214,7 +223,7 @@ func (s *Server) runComicInfo(ctx context.Context) {
 	st.cancel()
 	switch {
 	case err == nil:
-	case ctx.Err() != nil:
+	case stopped:
 		st.err = "停止しました。もう一度開始すると続きから処理します"
 	default:
 		st.err = "処理に失敗しました。もう一度開始すると続きから処理します"

@@ -4,6 +4,7 @@ import { HttpClient } from "../api/http";
 import type { WorkMeta } from "../api/types";
 import { parseRoute } from "../router";
 import { saveServers, DEFAULT_SERVER as server } from "../servers";
+import { Book } from "./Book";
 import { Home } from "./Home";
 import { MetaEditor } from "./MetaPanel";
 import { Byline, FilterBar } from "./Search";
@@ -148,4 +149,65 @@ it("sends only changed fields and can return them to automatic values", async ()
   reset?.click();
   await vi.waitFor(() => expect(bodies).toHaveLength(2));
   expect(bodies[1]).toEqual({ authors: null });
+});
+
+it("does not add a name while an IME conversion is confirmed", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ admin: true }));
+  render(
+    <MetaEditor
+      client={new HttpClient("http://localhost", "t")}
+      workId="w"
+      meta={meta}
+      onChange={() => {}}
+    />,
+    root,
+  );
+  await vi.waitFor(() => expect(root.querySelector("button")).toBeTruthy());
+  root.querySelector("button")?.click();
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="作者を追加"]')).toBeTruthy());
+  const field = root.querySelector('[aria-label="作者を追加"]') as HTMLInputElement;
+  input(field, "やまだ");
+  await Promise.resolve();
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true }));
+  await Promise.resolve();
+  expect(field.value).toBe("やまだ");
+  expect(root.textContent).not.toContain("やまだ ×");
+});
+
+it("shows each book's own information after a correction elsewhere", async () => {
+  const fetched = (id: string, title: string) => ({
+    id,
+    title,
+    seriesId: "s",
+    seriesTitle: "s",
+    pageCount: 1,
+    progress: null,
+    pages: [{ index: 0, width: 1, height: 1 }],
+    settings: { shift: false, singlePages: [] },
+    segments: [],
+    meta: { ...meta, title, authors: [] },
+  });
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/api/v1/scan")) return Response.json({ admin: true });
+    if (url.includes("/admin/works/a/metadata"))
+      return Response.json({ ...meta, title: "直したA", overrides: ["title"] });
+    if (url.endsWith("/api/v1/books/a")) return Response.json(fetched("a", "本A"));
+    if (url.endsWith("/api/v1/books/b")) return Response.json(fetched("b", "本B"));
+    void init;
+    if (url.includes("/links")) return Response.json({ works: [], admin: true });
+    return Response.json([]);
+  });
+  render(<Book serverId={server.id} bookId="a" />, root);
+  await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("本A"));
+  const edit = () =>
+    [...root.querySelectorAll("button")].find((b) => b.textContent === "管理者用・作品情報を編集");
+  await vi.waitFor(() => expect(edit()).toBeTruthy());
+  edit()?.click();
+  await vi.waitFor(() => expect(root.querySelector(".meta-form input")).toBeTruthy());
+  input(root.querySelector(".meta-form input"), "直したA");
+  await Promise.resolve();
+  root.querySelector(".meta-form")?.dispatchEvent(new Event("submit"));
+  await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("直したA"));
+  render(<Book serverId={server.id} bookId="b" />, root);
+  await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("本B"));
 });

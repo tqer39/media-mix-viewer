@@ -102,6 +102,12 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 		if bookSeries {
 			parts = append(parts, `b.series_id IN (SELECT work_id FROM effective_people WHERE source='manual' AND name LIKE ? ESCAPE '\' AND ? IN ('', role))`)
 			args = append(args, p, role)
+			if titles {
+				// Books also match through the series title shown on Home.
+				parts = append(parts, `b.series_id IN (SELECT x.id FROM visible_series x LEFT JOIN work_meta xm ON xm.work_id=x.id
+ WHERE COALESCE(xm.manual_title, NULLIF(xm.auto_title,''), public_name(x.title)) LIKE ? ESCAPE '\')`)
+				args = append(args, p)
+			}
 		}
 		if books {
 			// A series also matches through its books' titles and people.

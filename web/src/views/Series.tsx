@@ -21,8 +21,10 @@ export function Series(props: { serverId: string; seriesId: string }) {
     [client, props.seriesId],
     linkRevision,
   );
-  const [meta, setMeta] = useState<WorkMeta>();
-  const shown = meta ?? state.data?.meta;
+  // A correction belongs to one series on one server; the view is reused across both.
+  const workKey = JSON.stringify([props.serverId, props.seriesId]);
+  const [edited, setEdited] = useState<{ key: string; meta: WorkMeta }>();
+  const shown = (edited?.key === workKey ? edited.meta : undefined) ?? state.data?.meta;
   return (
     <main class="page">
       <header class="bar">
@@ -34,11 +36,11 @@ export function Series(props: { serverId: string; seriesId: string }) {
           <Byline meta={shown} />{" "}
           {client instanceof HttpClient && (
             <MetaEditor
-              key={props.seriesId}
+              key={workKey}
               client={client}
               workId={props.seriesId}
               meta={shown}
-              onChange={setMeta}
+              onChange={(m) => setEdited({ key: workKey, meta: m })}
             />
           )}
         </p>

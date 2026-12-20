@@ -333,21 +333,34 @@ func readBook(dir *os.Root, rel string) (bookRead, error) {
 	if err != nil {
 		return bookRead{}, err
 	}
-	return bookRead{pages, readComicInfo(file)}, nil
+	comic, err := readComicInfo(file)
+	if err != nil {
+		// The pages are fine; leave ComicInfo.xml for the batch job to retry.
+		comic = unreadComic
+	}
+	return bookRead{pages, comic}, nil
 }
 
+// unreadComic marks a book whose ComicInfo.xml could not be read (an I/O
+// error, not a missing or broken file). It stays pending for a retry.
+var unreadComic = &metadata.Extract{}
+
 // readComicInfo reads only ComicInfo.xml through the archive's directory.
-// A missing or broken file is not an error: the book simply has no extract.
-func readComicInfo(file *os.File) *metadata.Extract {
+// A missing or unparsable file is not an error: the book simply has no
+// extract. Read errors are returned so that the book can be tried again.
+func readComicInfo(file *os.File) (*metadata.Extract, error) {
 	data, err := archive.ReadComicInfo(file, metadata.MaxComicInfo)
-	if err != nil || data == nil {
-		return nil
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		return nil, nil
 	}
 	e, err := metadata.ParseComicInfo(data)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return &e
+	return &e, nil
 }
 
 func indexBook(ctx context.Context, db *sql.DB, id, rel string, size, mtimeNs int64, pages []pageRow, allowUpdate bool, comic *metadata.Extract) error {

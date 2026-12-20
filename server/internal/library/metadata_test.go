@@ -280,6 +280,9 @@ func TestComicInfoBackfill(t *testing.T) {
 	if pending, _, _ = s.PendingComicInfo(ctx); pending != 0 {
 		t.Fatal(pending)
 	}
+	if _, err := s.RefreshMetadata(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if m := bookByPath(t, s, "同人/info.cbz").Meta; m.Title != "架空の本" || m.TitleSource != metadata.ComicInfo {
 		t.Fatalf("comicinfo applied: %+v", m)
 	}
