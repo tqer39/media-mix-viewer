@@ -271,3 +271,106 @@ describe("held keys and single-character shortcuts", () => {
     expect(calls).toEqual(["playPause", "playPause"]);
   });
 });
+
+describe("Backspace and F", () => {
+  const calls: string[] = [];
+  const offs: (() => void)[] = [];
+  const on = (id: ShortcutId, exclusive = false) =>
+    offs.push(registerShortcut(id, { current: () => void calls.push(id) }, { exclusive }));
+  const press = (target: EventTarget, init: KeyboardEventInit) => {
+    const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(e);
+    return e;
+  };
+  afterEach(() => {
+    for (const off of offs.splice(0)) off();
+    calls.length = 0;
+    localStorage.clear();
+    document.body.replaceChildren();
+    Reflect.deleteProperty(document, "fullscreenElement");
+  });
+
+  it("never takes Backspace or F while typing, even in an empty field or during IME", () => {
+    on("up");
+    on("fullscreen");
+    const fields = [
+      Object.assign(document.createElement("input"), { type: "text" }),
+      Object.assign(document.createElement("input"), { type: "search" }),
+      Object.assign(document.createElement("input"), { type: "password" }),
+      Object.assign(document.createElement("input"), { type: "url" }),
+      document.createElement("textarea"),
+      document.createElement("select"),
+      Object.assign(document.createElement("div"), { innerHTML: "<p contenteditable>x</p>" })
+        .firstElementChild as Element,
+    ];
+    for (const field of fields) {
+      document.body.append(field);
+      expect(press(field, { key: "Backspace" }).defaultPrevented).toBe(false);
+      expect(press(field, { key: "f" }).defaultPrevented).toBe(false);
+    }
+    // Cancelling a conversion with Backspace outside a field.
+    expect(press(window, { key: "Backspace", isComposing: true }).defaultPrevented).toBe(false);
+    expect(press(window, { key: "Backspace", keyCode: 229 }).defaultPrevented).toBe(false);
+    expect(calls).toEqual([]);
+    press(window, { key: "Backspace" });
+    press(window, { key: "f" });
+    expect(calls).toEqual(["up", "fullscreen"]);
+  });
+
+  it("leaves Backspace to dialogs and to the shortcut guide", () => {
+    on("up");
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    document.body.append(dialog);
+    expect(press(dialog, { key: "Backspace" }).defaultPrevented).toBe(false);
+    dialog.remove();
+    // The guide is modal: only its own keys run.
+    on("back", true);
+    expect(press(window, { key: "Backspace" }).defaultPrevented).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("treats F as a single-character shortcut that can be turned off", () => {
+    on("fullscreen");
+    localStorage.setItem(`mmv.${CHARACTER_KEYS}`, "false");
+    expect(press(window, { key: "f" }).defaultPrevented).toBe(false);
+    expect(
+      matches("fullscreen", {
+        key: "f",
+        ctrlKey: true,
+        metaKey: false,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("in fullscreen never takes Esc, keeps the page keys, and leaves a fullscreen video alone", () => {
+    on("back");
+    on("next");
+    on("fullscreen");
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      get: () => document.documentElement,
+    });
+    expect(press(window, { key: "Escape" }).defaultPrevented).toBe(false);
+    press(window, { key: "ArrowLeft" });
+    press(window, { key: "f" });
+    expect(calls).toEqual(["next", "fullscreen"]);
+    calls.length = 0;
+    const video = document.createElement("video");
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => video });
+    expect(press(window, { key: "ArrowLeft" }).defaultPrevented).toBe(false);
+    press(window, { key: "f" });
+    expect(calls).toEqual(["fullscreen"]);
+  });
+
+  it("says where fullscreen is not available", () => {
+    const f = SHORTCUTS.find((s) => s.id === "fullscreen");
+    Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: false });
+    expect(f?.available?.()).toBe(false);
+    Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: true });
+    expect(f?.available?.()).toBe(true);
+    Reflect.deleteProperty(document, "fullscreenEnabled");
+  });
+});

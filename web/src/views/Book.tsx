@@ -5,6 +5,7 @@ import { listHref } from "../listing";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, findServer } from "../servers";
+import { useShortcut } from "../shortcuts";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
 import { Links } from "./Links";
@@ -32,6 +33,11 @@ export function Book(props: { serverId: string; bookId: string }) {
   }, [state.data]);
 
   const book = state.data;
+  useShortcut("up", () => {
+    location.hash = book
+      ? href({ name: "series", serverId: props.serverId, seriesId: book.seriesId })
+      : listHref();
+  });
   const read = href({ name: "reader", serverId: props.serverId, bookId: props.bookId });
   const progress =
     book && server ? newestProgress(book.progress, localProgress(server, book.id)) : null;

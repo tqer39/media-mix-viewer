@@ -12,7 +12,7 @@ import {
   serverState,
   serversChanged,
 } from "../servers";
-import { CHARACTER_KEYS, characterKeys, openShortcutHelp } from "../shortcuts";
+import { CHARACTER_KEYS, characterKeys, openShortcutHelp, useShortcut } from "../shortcuts";
 import { DIRECT_KEY } from "../volumes";
 import { readPreference, writePreference } from "./playback";
 import { ScanPanel } from "./ScanPanel";
@@ -159,6 +159,10 @@ export function Settings() {
   const [{ servers, status }, setState] = useState(serverState);
   const page = useRef<HTMLElement>(null);
   const [saved, setSaved] = useState<string>();
+  // Backspace: like "← 戻る". Text fields (URL, token) keep Backspace for editing.
+  useShortcut("up", () => {
+    location.hash = href({ name: "home" });
+  });
   useLayoutEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => {
