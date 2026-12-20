@@ -50,3 +50,18 @@
   display: grid;
   gap: 0.2rem;
 }
+
+.tag-suggestions {
+  padding: 0;
+}
+.tag-suggestions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-block: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.tag-suggestions select {
+  max-width: 100%;
+}

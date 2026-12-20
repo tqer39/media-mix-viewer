@@ -151,6 +151,39 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/works/{workId}/suggestions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * Suggested tags for a book, a segment or an audio or video work (administrator only)
+     * @description Computed from what the library knows when asked (tags of works by the same author,
+     *     circle or series, tags that go together, tag names and aliases in the title, the
+     *     originals of attached characters) together with stored suggestions of any source
+     *     (file name rules today; classifiers and agents later). Attached and hidden tags
+     *     are left out; the strongest come first. Names no tag has yet are marked new.
+     */
+    get: operations["listSuggestions"];
+    put?: never;
+    /**
+     * Accept, undo, hide or show suggested tags (administrator only)
+     * @description accept adds the tags (kept like manual tags, marked as suggested); a new term is
+     *     created as a tag, or with into added to that tag and kept as its alias when the
+     *     kinds match. undo takes an accepted tag off again. hide stops offering a candidate
+     *     for this work or segment whatever its source; show offers it again.
+     */
+    post: operations["decideSuggestions"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/tag-kinds": {
     parameters: {
       query?: never;
@@ -903,6 +936,42 @@ export interface components {
       /** @description Changes a tag's kind; its character and original links are dropped */
       tagKind?: string;
     };
+    SuggestionReason: {
+      /** @description people, series, cooccurrence, title, character, or a stored source such as filename */
+      source: string;
+      text: string;
+      weight: number;
+    };
+    Suggestion: {
+      /** @description "g:<tag ID>" for an existing tag, "n:<kind>/<name>" for a new term */
+      key: string;
+      groupId?: string;
+      name: string;
+      tagKind: string;
+      /** @description No tag has this name or alias yet */
+      new: boolean;
+      strength: number;
+      reasons: components["schemas"]["SuggestionReason"][];
+    };
+    Suggestions: {
+      open: components["schemas"]["Suggestion"][];
+      /** @description Accepted candidates whose tag is still on the work (undo is possible) */
+      accepted: components["schemas"]["Suggestion"][];
+      hidden: components["schemas"]["Suggestion"][];
+    };
+    SuggestionDecision: {
+      /** @enum {string} */
+      action: "accept" | "undo" | "hide" | "show";
+      items: {
+        key: string;
+        segmentId?: string;
+        /** @description The new term (keys starting with n:) */
+        name?: string;
+        tagKind?: string;
+        /** @description Existing tag that takes a new term */
+        into?: string;
+      }[];
+    };
     TagKind: {
       id: string;
       label: string;
@@ -921,6 +990,8 @@ export interface components {
       segmentId: string;
       /** @description Attached by automatic metadata. Removing it by hand keeps it off on later rescans. */
       auto?: boolean;
+      /** @description Added from a suggestion; kept like a manual tag. */
+      suggested?: boolean;
     };
     /**
      * @description Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down.
@@ -1483,6 +1554,74 @@ export interface operations {
         };
         content?: never;
       };
+    };
+  };
+  listSuggestions: {
+    parameters: {
+      query?: {
+        segmentId?: string;
+      };
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Open, accepted and hidden candidates */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Suggestions"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+    };
+  };
+  decideSuggestions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SuggestionDecision"];
+      };
+    };
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
     };
   };
   listTagKinds: {
