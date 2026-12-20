@@ -371,6 +371,27 @@ func saveBook(ctx context.Context, tx *sql.Tx, id, rel string, size, mtimeNs int
 	}
 	seriesID := ID("series", id, seriesRel)
 	bookID := ID("book", id, rel)
+	// An adopted book keeps its original ID. Never let its former path
+	// overwrite the new volume if an old copy reappears.
+	var adopted string
+	err := tx.QueryRowContext(ctx, "SELECT book FROM adopted_books WHERE root=? AND rel=?", id, rel).Scan(&adopted)
+	switch {
+	case err == nil:
+		if !allowUpdate {
+			return ErrPageConflict
+		}
+		bookID = adopted
+	case errors.Is(err, sql.ErrNoRows):
+		var reserved bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM adopted_books WHERE book=?)", bookID).Scan(&reserved); err != nil {
+			return err
+		}
+		if reserved {
+			return ErrPageConflict
+		}
+	default:
+		return err
+	}
 	title := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
 
 	if _, err := tx.ExecContext(ctx,

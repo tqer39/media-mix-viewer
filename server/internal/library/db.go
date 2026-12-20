@@ -46,6 +46,9 @@ func PublicName(p string) string {
 const RootLibrary = "library"
 
 const schema = `
+CREATE TABLE IF NOT EXISTS adopted_books (
+ book TEXT PRIMARY KEY, root TEXT NOT NULL, rel TEXT NOT NULL, UNIQUE(root,rel)
+);
 CREATE TABLE IF NOT EXISTS page_trash (
  seq INTEGER PRIMARY KEY, book TEXT NOT NULL, token TEXT NOT NULL UNIQUE,
  before_hash TEXT NOT NULL, after_hash TEXT NOT NULL, first_idx INTEGER NOT NULL,

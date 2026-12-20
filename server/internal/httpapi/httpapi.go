@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
@@ -34,6 +35,7 @@ type Server struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
+	pageGate  sync.RWMutex
 	chapters  chapterState
 	uploads   uploadState
 	scan      scanState
@@ -94,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	api := http.NewServeMux()
+	api.HandleFunc("POST /api/v1/admin/books/{bookId}/pages", s.editPages)
 	api.HandleFunc("GET /api/v1/series", s.listSeries)
 	api.HandleFunc("GET /api/v1/series/{seriesId}", s.getSeries)
 	api.HandleFunc("GET /api/v1/books/{bookId}", s.getBook)
@@ -133,7 +136,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
-	mux.Handle("/api/", s.cors(s.bearerAuth(api)))
+	mux.Handle("/api/", s.cors(s.bearerAuth(s.guardPageEdit(api))))
 	mux.Handle("/", s.ui())
 	return mux
 }
@@ -261,6 +264,14 @@ func (s *Server) getSeries(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 	v, err := s.Store.GetBook(r.Context(), r.PathValue("bookId"))
+	if err == nil && s.Settings.PageTrash != "" {
+		if state, e := s.Store.PageEditState(r.Context(), v.ID); e == nil {
+			v.PageRevision = state.Version
+			if s.admin(r) {
+				v.PageEdit = &state
+			}
+		}
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -297,7 +308,7 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request, index, maxEdge in
 	etag := `"` + key[:32] + `"`
 	w.Header().Set("ETag", etag)
 	if w.Header().Get("Cache-Control") == "" {
-		w.Header().Set("Cache-Control", "private, max-age=86400")
+		w.Header().Set("Cache-Control", "private, no-cache")
 	}
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)

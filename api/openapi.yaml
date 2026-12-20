@@ -752,6 +752,24 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/admin/books/{bookId}/pages:
+    post:
+      operationId: editBookPages
+      summary: Remove a range, undo the last change or empty this volume's trash
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PageAction"
+      responses:
+        "204": { description: Change committed }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator required }
+        "409": { $ref: "#/components/responses/Conflict" }
   /api/v1/books/{bookId}:
     get:
       operationId: getBook
@@ -1981,11 +1999,28 @@ components:
           minimum: 0
         completed:
           type: boolean
+    PageAction:
+      type: object
+      additionalProperties: false
+      required: [action, version, first, last]
+      properties:
+        action: { type: string, enum: [delete, restore, empty] }
+        version: { type: string }
+        first: { type: integer, minimum: 0 }
+        last: { type: integer, minimum: 0 }
     BookDetail:
       type: object
       additionalProperties: false
       required: [id, title, seriesId, seriesTitle, pageCount, pages, settings, progress, segments]
       properties:
+        pageRevision: { type: string }
+        pageEdit:
+          type: object
+          required: [version, depth, count]
+          properties:
+            version: { type: string }
+            depth: { type: integer }
+            count: { type: integer }
         linked: { type: boolean }
         id:
           type: string

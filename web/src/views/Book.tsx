@@ -157,6 +157,7 @@ function BookDetail(props: { serverId: string; bookId: string }) {
             />
           </section>
           <PageList
+            edit={book.pageEdit}
             client={client}
             serverId={props.serverId}
             bookId={book.id}

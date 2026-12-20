@@ -586,6 +586,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/books/{bookId}/pages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Remove a range, undo the last change or empty this volume's trash */
+    post: operations["editBookPages"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/books/{bookId}": {
     parameters: {
       query?: never;
@@ -1267,7 +1284,20 @@ export interface components {
       page: number;
       completed: boolean;
     };
+    PageAction: {
+      /** @enum {string} */
+      action: "delete" | "restore" | "empty";
+      version: string;
+      first: number;
+      last: number;
+    };
     BookDetail: {
+      pageRevision?: string;
+      pageEdit?: {
+        version: string;
+        depth: number;
+        count: number;
+      };
       linked?: boolean;
       id: string;
       title: string;
@@ -2638,6 +2668,40 @@ export interface operations {
       };
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  editBookPages: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bookId: components["parameters"]["BookId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PageAction"];
+      };
+    };
+    responses: {
+      /** @description Change committed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["Conflict"];
     };
   };
   getBook: {

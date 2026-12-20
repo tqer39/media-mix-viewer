@@ -65,6 +65,8 @@ type BookSettings struct {
 }
 
 type BookDetail struct {
+	PageEdit     *EditState `json:"pageEdit,omitempty"`
+	PageRevision string     `json:"pageRevision,omitempty"`
 	BookSummary
 	Pages    []Page       `json:"pages"`
 	Settings BookSettings `json:"settings"`
