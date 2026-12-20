@@ -88,3 +88,30 @@ func TestSegmentValidation(t *testing.T) {
 		t.Errorf("single-page segment: %v", err)
 	}
 }
+
+func TestSplitRollback(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	scan(t, s)
+	book := ID("book", RootLibrary, "series-a/vol 10.cbz")
+	in := SegmentInput{Title: "A", StartPage: 0, EndPage: 4}
+	original, err := s.CreateSegment(ctx, book, in, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []int{-1, 0, 5} {
+		if _, err = s.SplitSegment(ctx, book, original.ID, in, at, "B", time.Now()); !errors.Is(err, ErrInvalidSegment) {
+			t.Fatalf("boundary %d: %v", at, err)
+		}
+	}
+	if _, err = s.DB.ExecContext(ctx, `CREATE TRIGGER fail_insert BEFORE INSERT ON segments BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.SplitSegment(ctx, book, original.ID, in, 2, "B", time.Now()); err == nil {
+		t.Fatal("expected insert failure")
+	}
+	list, err := s.ListSegments(ctx, book)
+	if err != nil || len(list) != 1 || list[0] != original {
+		t.Fatalf("original lost: %+v %v", list, err)
+	}
+}

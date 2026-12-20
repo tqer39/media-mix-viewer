@@ -928,6 +928,42 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/books/{bookId}/segments/{segmentId}/split:
+    post:
+      operationId: splitSegment
+      summary: Split a chapter atomically, retaining its ID and tags on the first part
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/SegmentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SegmentSplit"
+      responses:
+        "200":
+          description: Original and newly created chapters in reading order
+          content:
+            application/json:
+              schema:
+                type: array
+                minItems: 2
+                maxItems: 2
+                items:
+                  $ref: "#/components/schemas/Segment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The original chapter has changed since preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/books/{bookId}/segments/{segmentId}:
     put:
       operationId: updateSegment
@@ -1614,6 +1650,21 @@ components:
         endPage:
           type: integer
           minimum: 0
+    SegmentSplit:
+      type: object
+      additionalProperties: false
+      required: [expected, splitPage, title]
+      properties:
+        expected:
+          $ref: "#/components/schemas/SegmentInput"
+        splitPage:
+          type: integer
+          minimum: 1
+          description: Zero-based first page of the new, untagged chapter
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
     SegmentInput:
       type: object
       additionalProperties: false

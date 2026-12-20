@@ -20,6 +20,7 @@ import {
 } from "../volumes";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { readPreference, writePreference } from "./playback";
+import { SegmentEditor } from "./SegmentEditor";
 
 /** Pages of the next volume loaded ahead, through the shared cache and its fetch limit. */
 const AHEAD = 3;
@@ -197,6 +198,15 @@ function ReaderBody(props: {
   );
   props.currentPage.current = page;
   const [menu, setMenu] = useState(false);
+  const [segments, setSegments] = useState(book.segments);
+  // Hidden under settings the reader is inert: nothing is fetched, preloaded or saved.
+  const active = useActiveScreen();
+  const [chapters, setChapters] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (chapters && active) dialog.current?.showModal();
+    else if (!active) setChapters(false);
+  }, [chapters, active]);
 
   const spreads = useMemo(
     () =>
@@ -211,9 +221,6 @@ function ReaderBody(props: {
   const current = spreads[at] ?? [];
   const last = at >= spreads.length - 1;
   const first = at === 0;
-
-  // Hidden under settings the reader is inert: nothing is fetched, preloaded or saved.
-  const active = useActiveScreen();
 
   // The neighbouring volumes are looked up once the reader reaches either end.
   const [sequence, setSequence] = useState<Awaited<ReturnType<typeof loadSequence>>>();
@@ -284,9 +291,9 @@ function ReaderBody(props: {
   }, [active, edge, neighbours.next, client, server]);
   // A segment starting anywhere on screen counts as the current one. "Next" looks past
   // the last page shown, "previous" from the first.
-  const segment = segmentForSpread(book.segments, current);
-  const nextSeg = nextSegment(book.segments, current[current.length - 1] ?? 0);
-  const prevSeg = previousSegment(book.segments, current[0] ?? 0);
+  const segment = segmentForSpread(segments, current);
+  const nextSeg = nextSegment(segments, current[current.length - 1] ?? 0);
+  const prevSeg = previousSegment(segments, current[0] ?? 0);
 
   // Preload the neighbouring spreads.
   useEffect(() => {
@@ -429,6 +436,39 @@ function ReaderBody(props: {
           </div>
         )}
       </div>
+      {chapters && active && (
+        <dialog
+          ref={dialog}
+          class="chapter-dialog"
+          aria-labelledby="chapter-heading"
+          onCancel={(e) => {
+            if (dialog.current?.querySelector("fieldset:disabled")) e.preventDefault();
+          }}
+          onClose={() => setChapters(false)}
+        >
+          <header>
+            <h2 id="chapter-heading">チャプター（話・短編）</h2>
+            <button type="button" onClick={() => dialog.current?.close()}>
+              閉じる
+            </button>
+          </header>
+          <SegmentEditor
+            serverId={serverId}
+            book={book}
+            client={client}
+            segments={segments}
+            shift={shift}
+            current={current}
+            onChange={setSegments}
+            onJump={(n) => {
+              setPage(n);
+              setEdge(null);
+              setMenu(false);
+              dialog.current?.close();
+            }}
+          />
+        </dialog>
+      )}
       {menu && (
         <div class="menu">
           <a href={href({ name: "book", serverId, bookId: book.id })}>← {book.seriesTitle}</a>
@@ -452,26 +492,29 @@ function ReaderBody(props: {
               ずらし {shift ? "オン" : "オフ"}
             </button>
           )}
-          {book.segments.length > 0 && (
+          <button type="button" onClick={() => setChapters(true)}>
+            チャプター（{segments.length}）
+          </button>
+          {segments.length > 0 && (
             <span class="segment-nav">
               <button
                 type="button"
                 disabled={!nextSeg}
                 onClick={() => nextSeg && setPage(nextSeg.startPage)}
-                title="次の区切り"
+                title="次のチャプター"
               >
-                ← 次の区切り
+                ← 次のチャプター
               </button>
               <select
-                aria-label="区切りへ移動"
+                aria-label="チャプターへ移動"
                 value={segment?.id ?? ""}
                 onChange={(e) => {
-                  const g = book.segments.find((x) => x.id === e.currentTarget.value);
+                  const g = segments.find((x) => x.id === e.currentTarget.value);
                   if (g) setPage(g.startPage);
                 }}
               >
-                {!segment && <option value="">（区切りの外）</option>}
-                {book.segments.map((g) => (
+                {!segment && <option value="">（チャプターの外）</option>}
+                {segments.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.title}（{pageRangeLabel(g)}）
                   </option>
@@ -481,9 +524,9 @@ function ReaderBody(props: {
                 type="button"
                 disabled={!prevSeg}
                 onClick={() => prevSeg && setPage(prevSeg.startPage)}
-                title="前の区切り"
+                title="前のチャプター"
               >
-                前の区切り →
+                前のチャプター →
               </button>
             </span>
           )}

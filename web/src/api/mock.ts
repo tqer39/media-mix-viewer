@@ -17,6 +17,7 @@ import type {
   ScanStatus,
   Segment,
   SegmentInput,
+  SegmentSplit,
   SeriesDetail,
   SeriesSummary,
 } from "./types";
@@ -286,6 +287,38 @@ export class MockClient implements ApiClient {
     return g;
   }
 
+  async splitSegment(
+    bookId: string,
+    segmentId: string,
+    { title, splitPage, expected }: SegmentSplit,
+  ) {
+    await this.wait();
+    const list = this.segs.get(bookId) ?? [];
+    const g = list.find((x) => x.id === segmentId);
+    if (!g) throw new ApiError(404, "not found");
+    if (
+      g.startPage !== expected.startPage ||
+      g.endPage !== expected.endPage ||
+      g.title !== expected.title
+    )
+      throw new ApiError(409, "changed");
+    if (splitPage <= g.startPage || splitPage > g.endPage || !Number.isInteger(splitPage))
+      throw new ApiError(400, "invalid split");
+    const tail = this.checkSegment(
+      bookId,
+      { title, startPage: splitPage, endPage: g.endPage },
+      segmentId,
+    );
+    const parts = [
+      { ...g, endPage: splitPage - 1 },
+      { ...tail, id: `g${this.nextSegId++}` },
+    ];
+    this.segs.set(
+      bookId,
+      list.flatMap((x) => (x.id === segmentId ? parts : [x])),
+    );
+    return parts;
+  }
   async deleteSegment(bookId: string, segmentId: string): Promise<void> {
     await this.wait();
     const list = this.segs.get(bookId) ?? [];
