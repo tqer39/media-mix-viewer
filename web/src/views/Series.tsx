@@ -1,10 +1,15 @@
+import { useState } from "preact/hooks";
+import { HttpClient } from "../api/http";
+import type { WorkMeta } from "../api/types";
 import { listHref } from "../listing";
 import { localProgress, newestProgress, startPage } from "../progress";
 import { nextToRead, readingState, stateLabel } from "../reading";
 import { href } from "../router";
-import { clientFor, findServer } from "../servers";
+import { clientFor, endpointTagOf, findServer } from "../servers";
 import { ErrorNote, LinkMark, Thumb } from "./common";
+import { MetaEditor } from "./MetaPanel";
 import { useLinkData, useLinkRevision } from "./pairs";
+import { Byline } from "./Search";
 
 export function Series(props: { serverId: string; seriesId: string }) {
   const server = findServer(props.serverId);
@@ -18,6 +23,10 @@ export function Series(props: { serverId: string; seriesId: string }) {
     [client, props.seriesId],
     linkRevision,
   );
+  // A correction belongs to one series on one server; the view is reused across both.
+  const workKey = JSON.stringify([props.serverId, props.seriesId]);
+  const [edited, setEdited] = useState<{ key: string; meta: WorkMeta }>();
+  const shown = (edited?.key === workKey ? edited.meta : undefined) ?? state.data?.meta;
   const books =
     (server &&
       state.data?.books.map((b) => ({
@@ -32,9 +41,23 @@ export function Series(props: { serverId: string; seriesId: string }) {
       <nav class="crumbs" aria-label="現在地">
         <a href={listHref()}>漫画</a>
         <span aria-hidden="true"> › </span>
-        <span aria-current="page">{state.data?.title ?? ""}</span>
+        <span aria-current="page">{shown?.title ?? state.data?.title ?? ""}</span>
       </nav>
-      <h1>{state.data?.title ?? ""}</h1>
+      <h1>{shown?.title ?? state.data?.title ?? ""}</h1>
+      {state.data && (
+        <p>
+          <Byline meta={shown} />{" "}
+          {client instanceof HttpClient && (
+            <MetaEditor
+              key={workKey}
+              client={client}
+              workId={props.seriesId}
+              meta={shown}
+              onChange={(m) => setEdited({ key: workKey, meta: m })}
+            />
+          )}
+        </p>
+      )}
       {state.loading && !state.data && <p class="muted">読み込み中…</p>}
       {state.error !== undefined && <ErrorNote error={state.error} />}
       {server && state.data && (
@@ -43,8 +66,8 @@ export function Series(props: { serverId: string; seriesId: string }) {
             {next ? (
               <a class="button primary" href={read(next.book.id)}>
                 {next.progress
-                  ? `「${next.book.title}」の続きから読む（${startPage(next.progress, next.book.pageCount) + 1} ページ）`
-                  : `「${next.book.title}」から読む`}
+                  ? `「${next.book.meta?.title ?? next.book.title}」の続きから読む（${startPage(next.progress, next.book.pageCount) + 1} ページ）`
+                  : `「${next.book.meta?.title ?? next.book.title}」から読む`}
               </a>
             ) : (
               books[0] && (
@@ -57,6 +80,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
                       serverId: props.serverId,
                       bookId: books[0].book.id,
                       page: 0,
+                      at: endpointTagOf(props.serverId),
                     })}
                   >
                     最初の巻から読み直す
@@ -74,7 +98,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
                   <a href={href({ name: "book", serverId: server.id, bookId: b.id })} class="card">
                     <Thumb client={clientFor(server)} serverId={server.id} bookId={b.id} alt="" />
                     <span class="card-title">
-                      {b.title}
+                      {b.meta?.title ?? b.title}
                       {b.linked && <LinkMark />}
                     </span>
                     <span class="card-sub">

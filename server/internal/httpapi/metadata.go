@@ -1,0 +1,251 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/library"
+)
+
+func (s *Server) metadataRoutes(api *http.ServeMux) {
+	api.HandleFunc("GET /api/v1/books", func(w http.ResponseWriter, r *http.Request) {
+		win, ok := window(w, r)
+		if !ok {
+			return
+		}
+		f, ok := s.filterOf(w, r)
+		if !ok {
+			return
+		}
+		v, total, err := s.Store.SearchBooks(r.Context(), f, win)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		writeList(w, v, total)
+	})
+	api.HandleFunc("GET /api/v1/people", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		v, err := s.Store.People(r.Context(), q.Get("role"), q.Get("q"))
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	api.HandleFunc("GET /api/v1/works/{workId}/metadata", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.Store.WorkMetadata(r.Context(), r.PathValue("workId"))
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	api.HandleFunc("GET /api/v1/works/{workId}/groups", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.Store.Memberships(r.Context(), r.PathValue("workId"))
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	api.HandleFunc("PUT /api/v1/admin/works/{workId}/metadata", s.editMetadata)
+	api.HandleFunc("/api/v1/admin/metadata/comicinfo", s.comicInfoJob)
+}
+
+// filterOf reads the search and sort parameters shared by the list endpoints.
+func (s *Server) filterOf(w http.ResponseWriter, r *http.Request) (library.Filter, bool) {
+	q := r.URL.Query()
+	f := library.Filter{Admin: s.admin(r), Q: q.Get("q"), Target: q.Get("target"), Author: q.Get("author"), Circle: q.Get("circle"), Sort: q.Get("sort")}
+	switch q.Get("order") {
+	case "", "asc":
+	case "desc":
+		f.Desc = true
+	default:
+		writeError(w, http.StatusBadRequest, "order must be asc or desc")
+		return f, false
+	}
+	return f, true
+}
+
+func (s *Server) editMetadata(w http.ResponseWriter, r *http.Request) {
+	if !s.admin(r) {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	var in map[string]json.RawMessage
+	// Thirty names of up to 200 characters exceed the usual body limit.
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in) != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	var e library.MetaEdit
+	for key, raw := range in {
+		null := string(raw) == "null"
+		var err error
+		switch key {
+		case "title":
+			e.ResetTitle = null
+			if !null {
+				err = json.Unmarshal(raw, &e.Title)
+			}
+		case "authors":
+			e.ResetAuthors = null
+			if !null {
+				err = json.Unmarshal(raw, &e.Authors)
+			}
+		case "circles":
+			e.ResetCircles = null
+			if !null {
+				err = json.Unmarshal(raw, &e.Circles)
+			}
+		default:
+			err = library.ErrInvalidMeta
+		}
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+	}
+	v, err := s.Store.EditMetadata(r.Context(), r.PathValue("workId"), e)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, v)
+}
+
+// ComicInfoJob is the JSON shape of GET /api/v1/admin/metadata/comicinfo.
+type ComicInfoJob struct {
+	Running    bool    `json:"running"`
+	Total      int     `json:"total"`
+	Pending    int     `json:"pending"`
+	Done       int     `json:"done"`
+	Failed     int     `json:"failed"`
+	StartedAt  *string `json:"startedAt"`
+	FinishedAt *string `json:"finishedAt"`
+	Error      *string `json:"error"`
+}
+
+// comicInfoState runs at most one ComicInfo.xml job.
+type comicInfoState struct {
+	mu                sync.Mutex
+	running           bool
+	cancel            context.CancelFunc
+	started, finished time.Time
+	done, failed      int
+	err               string
+}
+
+// comicInfoBatch is how many archives one step opens. Small batches keep
+// stopping quick and transactions short.
+const comicInfoBatch = 50
+
+func (s *Server) comicInfoJob(w http.ResponseWriter, r *http.Request) {
+	if !s.admin(r) {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	st := &s.comicInfo
+	switch r.Method {
+	case http.MethodGet:
+		pending, total, err := s.Store.PendingComicInfo(r.Context())
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		st.mu.Lock()
+		out := ComicInfoJob{Running: st.running, Total: total, Pending: pending, Done: st.done, Failed: st.failed}
+		ts := func(t time.Time) *string {
+			if t.IsZero() {
+				return nil
+			}
+			v := t.UTC().Format(time.RFC3339)
+			return &v
+		}
+		out.StartedAt, out.FinishedAt = ts(st.started), ts(st.finished)
+		if st.err != "" {
+			msg := st.err
+			out.Error = &msg
+		}
+		st.mu.Unlock()
+		writeJSON(w, out)
+	case http.MethodPost:
+		st.mu.Lock()
+		if st.running {
+			st.mu.Unlock()
+			writeError(w, http.StatusConflict, "already running")
+			return
+		}
+		ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
+		st.running, st.cancel, st.started, st.finished, st.done, st.failed, st.err = true, cancel, s.Now(), time.Time{}, 0, 0, ""
+		st.mu.Unlock()
+		go s.runComicInfo(ctx)
+		w.WriteHeader(http.StatusAccepted)
+	case http.MethodDelete:
+		st.mu.Lock()
+		if st.cancel != nil {
+			st.cancel()
+		}
+		st.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) runComicInfo(ctx context.Context) {
+	st := &s.comicInfo
+	reader := s.Store.NewComicInfoReader()
+	defer reader.Close()
+	start := time.Now()
+	s.Log.Info("comicinfo job started")
+	var err error
+	for more := true; more && err == nil; {
+		var done, failed int
+		done, failed, more, err = reader.Next(ctx, comicInfoBatch)
+		st.mu.Lock()
+		st.done += done
+		st.failed += failed
+		st.mu.Unlock()
+		if done > 0 && err == nil {
+			_, err = s.Store.RefreshMetadata(ctx)
+		}
+	}
+	stopped := ctx.Err() != nil
+	// Books recorded before a stop or failure are recomputed even if no
+	// batch is left for the next run. This only reads the database.
+	if _, refreshErr := s.Store.RefreshMetadata(context.WithoutCancel(ctx)); refreshErr != nil && err == nil {
+		err = refreshErr
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.running, st.finished = false, s.Now()
+	st.cancel()
+	switch {
+	case err == nil:
+	case stopped:
+		st.err = "停止しました。もう一度開始すると続きから処理します"
+	default:
+		st.err = "処理に失敗しました。もう一度開始すると続きから処理します"
+		s.Log.Error("comicinfo job failed", "err", err)
+	}
+	s.Log.Info("comicinfo job finished", "done", st.done, "failed", st.failed, "took", time.Since(start).Round(time.Millisecond))
+}
+
+// RefreshMetadata recomputes stale automatic values; it only reads the
+// database and is safe to run at startup without scanning.
+func (s *Server) RefreshMetadata(ctx context.Context) {
+	start := time.Now()
+	n, err := s.Store.RefreshMetadata(ctx)
+	if err != nil {
+		s.Log.Error("metadata refresh failed", "err", err, "works", n)
+		return
+	}
+	if n > 0 {
+		s.Log.Info("metadata refreshed", "works", n, "took", time.Since(start).Round(time.Millisecond))
+	}
+}

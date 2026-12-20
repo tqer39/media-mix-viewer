@@ -127,3 +127,18 @@ func TestWritableMangaOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestFolderLayout(t *testing.T) {
+	for raw, want := range map[string]string{"": "", "author/title": "author/title"} {
+		s, err := Load(lookup(map[string]string{"MMV_FOLDER_LAYOUT": raw}))
+		if err != nil || s.FolderLayouts.String() != want {
+			t.Fatalf("%q: %v %v", raw, s.FolderLayouts, err)
+		}
+	}
+	if s, _ := Load(lookup(nil)); s.FolderLayouts.String() != "" { // parent folders are private unless published
+		t.Fatal(s.FolderLayouts)
+	}
+	if _, err := Load(lookup(map[string]string{"MMV_FOLDER_LAYOUT": "title/author"})); err == nil {
+		t.Fatal("invalid layout accepted")
+	}
+}

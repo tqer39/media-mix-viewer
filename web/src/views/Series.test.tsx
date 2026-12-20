@@ -1,7 +1,8 @@
 import { render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
 import { openList } from "../listing";
-import { DEFAULT_SERVER, saveServers } from "../servers";
+import { parseRoute } from "../router";
+import { DEFAULT_SERVER, endpointTag, readerStart, saveServers } from "../servers";
 import { Book } from "./Book";
 import { Home } from "./Home";
 import { Series } from "./Series";
@@ -60,7 +61,7 @@ it("offers to read again when every volume is finished", async () => {
   render(<Series serverId="self" seriesId="s" />, root);
   await vi.waitFor(() => expect(root.textContent).toContain("すべて読み終えました"));
   expect(root.querySelector(".read-actions a")?.getAttribute("href")).toBe(
-    "#/s/self/read/1?page=0",
+    `#/s/self/read/1?page=0&at=${endpointTag(DEFAULT_SERVER)}`,
   );
 });
 
@@ -69,6 +70,13 @@ it("puts both reading buttons at the top of a book in progress", async () => {
   render(<Book serverId="self" bookId="2" />, root);
   await vi.waitFor(() => expect(root.querySelector(".read-actions")).toBeTruthy());
   expect(texts(".read-actions a")).toEqual(["続きから読む（4 ページ）", "最初から読む"]);
+  const url = root.querySelector(".read-actions a:last-child")?.getAttribute("href");
+  const route = parseRoute(url ?? "");
+  if (route.name !== "reader") throw Error("reader link missing");
+  expect(route.at).toBe(endpointTag(DEFAULT_SERVER));
+  expect(readerStart(route) ?? reading.page).toBe(0);
+  saveServers([{ ...DEFAULT_SERVER, baseUrl: "https://b.example.test" }]);
+  expect(readerStart(route) ?? reading.page).toBe(3);
   expect(texts(".crumbs a")).toEqual(["漫画", "Series"]);
 });
 

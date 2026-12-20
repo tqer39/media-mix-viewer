@@ -96,6 +96,10 @@ func TestUpload(t *testing.T) {
 	if h.do("GET", "/api/v1/books/"+done.BookID, nil).Code != 200 {
 		t.Fatal("not indexed")
 	}
+	// Metadata is computed before the import reports success.
+	if b := decodeJSON[library.BookDetail](t, h.do("GET", "/api/v1/books/"+done.BookID, nil)); b.Meta == nil || b.Meta.TitleSource != "filename" {
+		t.Fatalf("metadata not computed: %+v", b.Meta)
+	}
 	pending := start("pending.zip", data, 200)
 	if result := start("a.zip", data, 200); result != done {
 		t.Fatal("lost completion", result)

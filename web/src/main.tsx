@@ -1,8 +1,8 @@
 import { render } from "preact";
 import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 
-import { type Route, useRoute } from "./router";
-import { contentKey, findServer, serversChanged } from "./servers";
+import { guardLinks, type Route, useRoute } from "./router";
+import { contentKey, findServer, readerStart, serversChanged } from "./servers";
 import { Dock } from "./views/Dock";
 import "./style.css";
 import { applyLayout } from "./layout";
@@ -54,7 +54,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
 export function RoutedViews() {
   const route = useRoute();
   const page = useMemo(
-    () => ({ current: route.name === "reader" ? route.page : undefined }),
+    () => ({ current: route.name === "reader" ? readerStart(route) : undefined }),
     [route],
   );
   const [revision, setRevision] = useState(0);
@@ -89,6 +89,7 @@ export function RoutedViews() {
   );
 }
 applyLayout();
+guardLinks();
 const root = document.getElementById("app");
 if (root)
   render(

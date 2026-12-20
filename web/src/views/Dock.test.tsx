@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { guardLeaving } from "../router";
 import { clientFor, contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
 import { dockRequests, OpenPair, preferred, remember } from "./pairs";
@@ -683,4 +684,18 @@ it("names the picker and the track list in words", async () => {
   expect(button("音声・動画を選ぶ").textContent).toBe("＋ 選ぶ");
   button("再生リスト").click();
   await vi.waitFor(() => expect(root.textContent).toContain("トラック一覧（2 件）"));
+});
+
+it("keeps the current screen and skips playback when leaving is declined", async () => {
+  const guard = vi.fn(() => false);
+  const release = guardLeaving(guard);
+  try {
+    fetchMock.mockResolvedValueOnce(reply(work));
+    dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "next"));
+    await vi.waitFor(() => expect(guard).toHaveBeenCalledOnce());
+    expect(location.hash).toBe("#/s/self/read/demo");
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
 });
