@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -186,11 +185,19 @@ func (s *Store) ReviewProposals(ctx context.Context, id string) (ProposalReview,
 
 func validEvidence(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Port() != "" || len(raw) > 1024 {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil ||
+		len(raw) > 1024 || strings.ContainsAny(raw, "\\?#") ||
+		strings.IndexFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 		return false
 	}
-	host := strings.ToLower(u.Hostname())
-	if net.ParseIP(host) != nil || !strings.Contains(host, ".") || strings.ContainsAny(host, "[]:") || strings.HasSuffix(host, ".") {
+	// net/url accepts Unicode separators that browsers map to delimiters.
+	// Keep the authority to plain ASCII DNS labels, without ports or IDNA.
+	if strings.IndexFunc(u.Host, func(r rune) bool { return r > unicode.MaxASCII }) >= 0 ||
+		!sourceHost(u.Host) || strings.HasSuffix(u.Host, ".") || !strings.Contains(u.Host, ".") {
+		return false
+	}
+	host := strings.ToLower(u.Host)
+	if strings.Contains("."+host, ".xn--") {
 		return false
 	}
 	for _, suffix := range []string{".local", ".localhost", ".internal", ".lan", ".home.arpa"} {
@@ -256,8 +263,8 @@ func (s *Store) DecideProposal(ctx context.Context, work, id, version, group str
 		if r.Version != version {
 			return ErrProposalConflict
 		}
-		var field, value string
-		err = tx.QueryRowContext(ctx, `SELECT field,value FROM metadata_proposals WHERE work_id=? AND id=? AND status='pending' AND identity=?`, work, id, r.identity).Scan(&field, &value)
+		var field, value, evidence string
+		err = tx.QueryRowContext(ctx, `SELECT field,value,url FROM metadata_proposals WHERE work_id=? AND id=? AND status='pending' AND identity=?`, work, id, r.identity).Scan(&field, &value, &evidence)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrProposalConflict
 		}
@@ -272,6 +279,9 @@ func (s *Store) DecideProposal(ctx context.Context, work, id, version, group str
 			return ErrInvalidMeta
 		}
 		if accept {
+			if !validEvidence(evidence) {
+				return ErrInvalidMeta
+			}
 			if err := saveProposal(ctx, tx, work, field, value); err != nil {
 				return err
 			}

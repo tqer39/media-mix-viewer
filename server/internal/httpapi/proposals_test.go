@@ -45,12 +45,20 @@ func TestProposalWorkflow(t *testing.T) {
 		t.Fatal("validation")
 	}
 	h.auth = admin
+	// Simulate a row saved before strict hostname validation. It must still
+	// survive GET and allow rejection, without authorizing adoption.
+	if _, err := db.Exec("UPDATE metadata_proposals SET url=? WHERE field='genre'", "https://example：bad.org/item"); err != nil {
+		t.Fatal(err)
+	}
 	current := list()
 	if len(current.Held) != 1 || len(current.Items) != 2 {
 		t.Fatal(current)
 	}
 	for _, p := range current.Items {
 		if p.Field == "genre" {
+			if h.do("POST", review+"/"+p.ID+"/accept", map[string]string{"version": current.Version}).Code != 400 {
+				t.Fatal("invalid legacy evidence accepted")
+			}
 			if h.do("POST", review+"/"+p.ID+"/reject", map[string]string{"version": current.Version}).Code != 204 {
 				t.Fatal("reject")
 			}

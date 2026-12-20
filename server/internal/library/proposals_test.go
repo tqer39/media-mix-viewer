@@ -109,7 +109,18 @@ func TestProposalPersistence(t *testing.T) {
 }
 
 func TestProposalEvidence(t *testing.T) {
-	for _, raw := range []string{"http://example.org", "https://user@example.org", "https://localhost", "https://127.0.0.1", "https://[::1]", "https://example.org/?key=private", "https://example.org/#private", "https://host.internal"} {
+	for _, raw := range []string{"http://example.org", "https://www.example.org/作品"} {
+		if !validEvidence(raw) {
+			t.Errorf("rejected %q", raw)
+		}
+	}
+	for _, raw := range []string{
+		"https://example：bad.org/item", "https://-a.example.org", "https://a..org", "https://a_.org",
+		"https://xn--a.org", "https://example.org:", "https://example.org:443", "https://example.org/a b",
+		"javascript:alert(1)", "ftp://example.org", "https://example.org/\\evil", "https://example.org/?",
+		"https://user@example.org", "https://localhost", "https://127.0.0.1", "https://[::1]",
+		"https://example.org/?key=private", "https://example.org/#private", "https://host.internal",
+	} {
 		if validEvidence(raw) {
 			t.Errorf("accepted %q", raw)
 		}

@@ -1699,8 +1699,8 @@ components:
       type: object
       required: [terms, fields, version]
       properties:
-        terms: { type: array, items: { type: string }, minItems: 1, maxItems: 5 }
-        fields: { type: array, items: { $ref: '#/components/schemas/MetadataField' } }
+        terms: { type: array, items: { type: string, minLength: 1, maxLength: 120 }, minItems: 1, maxItems: 5 }
+        fields: { type: array, items: { $ref: '#/components/schemas/MetadataField' }, minItems: 1, maxItems: 8 }
         version: { type: string }
     MetadataField:
       type: string
@@ -1721,9 +1721,9 @@ components:
       required: [field, value, url, reason, observedAt]
       properties:
         field: { $ref: '#/components/schemas/MetadataField' }
-        value: { type: string }
-        url: { type: string, format: uri }
-        reason: { type: string }
+        value: { type: string, minLength: 1, maxLength: 200 }
+        url: { type: string, maxLength: 1024, description: Legacy rows may contain invalid URLs. Render without a link if invalid. }
+        reason: { type: string, minLength: 1, maxLength: 400 }
         observedAt: { type: string, format: date-time }
     MetadataSubmission:
       allOf:
@@ -1731,6 +1731,12 @@ components:
         - type: object
           required: [version]
           properties:
+            url:
+              type: string
+              format: uri
+              minLength: 1
+              maxLength: 1024
+              description: Public HTTP or HTTPS URL up to 1024 UTF-8 bytes. ASCII DNS labels only. No IDNA, IP, credentials, port, query or fragment.
             version: { type: string }
     MetadataProposal:
       allOf:

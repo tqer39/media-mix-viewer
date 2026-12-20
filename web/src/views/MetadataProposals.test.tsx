@@ -4,6 +4,45 @@ import { HttpClient } from "../api/http";
 import { MetadataProposals } from "./MetadataProposals";
 
 const root = document.createElement("div");
+it.each(["https://example：bad.org/item", "javascript:alert(1)", "https://bad_.org/"])(
+  "keeps legacy evidence %s readable and rejectable without a link",
+  async (url) => {
+    const client = new HttpClient("https://example.org", "dummy");
+    const reject = vi.spyOn(client, "decideMetadata").mockResolvedValue(undefined);
+    vi.stubGlobal("fetch", async (path: string) =>
+      Response.json(
+        path.endsWith("/scan")
+          ? { admin: true }
+          : {
+              version: "v",
+              missing: [],
+              held: [],
+              items: [
+                {
+                  id: "p",
+                  field: "author",
+                  source: "agent",
+                  value: "Example",
+                  reason: "Legacy evidence",
+                  observedAt: "2026-01-01T00:00:00Z",
+                  url,
+                },
+              ],
+            },
+      ),
+    );
+    render(<MetadataProposals client={client} workId="w" onAccepted={() => {}} />, root);
+    await vi.waitFor(() => expect(root.textContent).toContain("Legacy evidence"));
+    expect(root.querySelector("article a")).toBeNull();
+    expect(root.textContent).toContain("出典リンクを表示できません");
+    root.querySelectorAll("article button").forEach((b) => {
+      if (b.textContent === "却下") (b as HTMLButtonElement).click();
+    });
+    await vi.waitFor(() =>
+      expect(reject).toHaveBeenCalledWith("w", "p", false, { version: "v", groupId: undefined }),
+    );
+  },
+);
 afterEach(() => {
   render(null, root);
   root.remove();

@@ -5,6 +5,35 @@ import { ApiError } from "../api/types";
 import { ErrorNote, useAsync } from "./common";
 
 type Field = components["schemas"]["MetadataField"];
+// Old rows can contain authorities that Go accepted but a browser cannot parse.
+function evidenceLink(raw: string): URL | undefined {
+  const host = /^https?:\/\/([a-z0-9.-]+)(?:\/|$)/i.exec(raw)?.[1]?.toLowerCase();
+  if (
+    !host ||
+    host.length > 253 ||
+    !/\.[a-z]{2,63}$/.test(host) ||
+    /\.(local|localhost|internal|lan|home\.arpa)$/.test(host) ||
+    /[\\?#\s]/.test(raw) ||
+    new TextEncoder().encode(raw).length > 1024 ||
+    host
+      .split(".")
+      .some(
+        (label) =>
+          !label ||
+          label.length > 63 ||
+          label.startsWith("-") ||
+          label.endsWith("-") ||
+          label.startsWith("xn--"),
+      )
+  )
+    return;
+  try {
+    const url = new URL(raw);
+    return url.hostname === host ? url : undefined;
+  } catch {
+    return;
+  }
+}
 const labels: Record<Field, string> = {
   author: "作者",
   circle: "サークル",
@@ -89,6 +118,7 @@ export function MetadataProposals({
             <ErrorNote error={error} />
           ))}
         {items.map((p) => {
+          const evidence = evidenceLink(p.url);
           const link = held.find(
             (h) => h.name === p.value && p.field !== "content" && p.field !== "fanza",
           );
@@ -116,12 +146,16 @@ export function MetadataProposals({
               <p>{p.reason}</p>
               <p class="muted">
                 エージェント調査 ·{" "}
-                <a target="_blank" rel="noreferrer noopener" href={p.url}>
-                  {new URL(p.url).hostname} ↗
-                </a>{" "}
+                {evidence ? (
+                  <a target="_blank" rel="noreferrer noopener" href={evidence.href}>
+                    {evidence.hostname} ↗
+                  </a>
+                ) : (
+                  "出典リンクを表示できません"
+                )}{" "}
                 · {new Date(p.observedAt).toLocaleString()}
               </p>
-              {link && (
+              {evidence && link && (
                 <label>
                   <input
                     type="checkbox"
@@ -134,7 +168,12 @@ export function MetadataProposals({
                 </label>
               )}
               <div class="actions">
-                <button type="button" class="primary" onClick={() => decide(true)}>
+                <button
+                  type="button"
+                  class="primary"
+                  disabled={!evidence}
+                  onClick={() => decide(true)}
+                >
                   採用
                 </button>
                 <button type="button" onClick={() => decide(false)}>

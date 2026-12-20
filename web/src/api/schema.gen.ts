@@ -1092,13 +1092,18 @@ export interface components {
     MetadataEvidence: {
       field: components["schemas"]["MetadataField"];
       value: string;
-      /** Format: uri */
+      /** @description Legacy rows may contain invalid URLs. Render without a link if invalid. */
       url: string;
       reason: string;
       /** Format: date-time */
       observedAt: string;
     };
     MetadataSubmission: components["schemas"]["MetadataEvidence"] & {
+      /**
+       * Format: uri
+       * @description Public HTTP or HTTPS URL up to 1024 UTF-8 bytes. ASCII DNS labels only. No IDNA, IP, credentials, port, query or fragment.
+       */
+      url?: string;
       version: string;
     };
     MetadataProposal: components["schemas"]["MetadataEvidence"] & {
