@@ -93,6 +93,27 @@ func TestFacetMigrationAndRecollection(t *testing.T) {
 	}
 }
 
+func TestPublisherIndexUpgrade(t *testing.T) {
+	s, root := metaSetup(t)
+	comicInfoCBZ(t, filepath.Join(root, "Demo", "1.cbz"), "<ComicInfo><Publisher>Demo Press</Publisher></ComicInfo>")
+	scan(t, s)
+	refresh(t, s)
+	// Reproduce a database predating the index, without rereading the archive.
+	if _, err := s.DB.Exec(`DROP TRIGGER publisher_insert; DROP TRIGGER publisher_update;
+ DROP TABLE book_publishers; DROP INDEX tag_moves_by_field;`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := migrateTagFields(s.DB); err != nil {
+			t.Fatal(err)
+		}
+		page, err := s.FacetPage(t.Context(), "publisher", "Press", Window{Limit: 1})
+		if err != nil || len(page) != 1 || page[0].Books != 1 || page[0].Name != "Demo Press" {
+			t.Fatal(page, err)
+		}
+	}
+}
+
 func TestVisibleFacets(t *testing.T) {
 	ctx := context.Background()
 	s, root := metaSetup(t)
@@ -129,6 +150,24 @@ func TestVisibleFacets(t *testing.T) {
 	books, err := s.searchBooksAll(ctx, Filter{Genre: "Fant"})
 	if err != nil || len(books) != 0 {
 		t.Fatal("expected exact filter", books, err)
+	}
+	for _, values := range [][]string{{"History", "Missing"}, {"Fantasy", "Missing"}} {
+		books, err = s.searchBooksAll(ctx, Filter{Exact: map[string][]string{"genre": values}})
+		if err != nil || len(books) != 0 {
+			t.Fatal(values, books, err)
+		}
+	}
+	if _, err = s.DB.Exec(`UPDATE work_meta SET comicinfo=json_set(comicinfo,'$.publishers',json('["New Press","Second Press"]')) WHERE work_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		names []string
+		want  int
+	}{{[]string{"Demo Press"}, 0}, {[]string{"New Press", "Second Press"}, 1}, {[]string{"New Press", "Unknown"}, 0}} {
+		books, err = s.searchBooksAll(ctx, Filter{Exact: map[string][]string{"publisher": tc.names}})
+		if err != nil || len(books) != tc.want {
+			t.Fatal(tc, books, err)
+		}
 	}
 	if _, err = s.DB.Exec("UPDATE mounts SET enabled=0"); err != nil {
 		t.Fatal(err)

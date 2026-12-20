@@ -283,6 +283,9 @@ func migrateTagFields(db *sql.DB) (map[string]fieldCounts, error) {
 		if _, err := tx.ExecContext(ctx, tagFieldSchema); err != nil {
 			return err
 		}
+		if err := ensurePublisherIndex(ctx, tx); err != nil {
+			return err
+		}
 		if err := syncFacets(ctx, tx, ""); err != nil {
 			return err
 		}

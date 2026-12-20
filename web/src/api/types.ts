@@ -49,8 +49,6 @@ export interface ListFilter {
   character?: string | string[];
   series?: string | string[];
   publisher?: string | string[];
-  label?: string | string[];
-  original?: string | string[];
   fanza?: string | string[];
   sort?: "title" | "author" | "circle" | "path";
   order?: "asc" | "desc";

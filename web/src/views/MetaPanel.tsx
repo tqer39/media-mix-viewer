@@ -24,8 +24,6 @@ export function PublicationDetails({ meta }: { meta?: WorkMeta }) {
         [
           ["series", "シリーズ", meta?.publicationSeries ? [meta.publicationSeries] : []],
           ["publisher", "出版社", meta?.publishers],
-          ["label", "レーベル", meta?.labels],
-          ["original", "原作", meta?.originals],
           ["fanza", "FANZA商品番号", meta?.fanzaNumbers],
         ] as const
       ).map(([field, label, names]) =>

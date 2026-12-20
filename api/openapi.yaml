@@ -464,8 +464,6 @@ paths:
         - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Series"
         - $ref: "#/components/parameters/Publisher"
-        - $ref: "#/components/parameters/Label"
-        - $ref: "#/components/parameters/Original"
         - $ref: "#/components/parameters/Fanza"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
@@ -552,8 +550,6 @@ paths:
         - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Series"
         - $ref: "#/components/parameters/Publisher"
-        - $ref: "#/components/parameters/Label"
-        - $ref: "#/components/parameters/Original"
         - $ref: "#/components/parameters/Fanza"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
@@ -577,11 +573,14 @@ paths:
     get:
       operationId: listFacets
       summary: Metadata values with counts of visible books
+      description: Search names by substring with q. Use offset and limit to page each server independently.
       parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
         - name: field
           in: query
           required: true
-          schema: { type: string, enum: [genre, character, series, publisher, label, original, fanza] }
+          schema: { type: string, enum: [author, circle, genre, character, series, publisher, fanza] }
         - $ref: "#/components/parameters/Q"
       responses:
         "200":
@@ -758,8 +757,6 @@ paths:
         - $ref: "#/components/parameters/Character"
         - $ref: "#/components/parameters/Series"
         - $ref: "#/components/parameters/Publisher"
-        - $ref: "#/components/parameters/Label"
-        - $ref: "#/components/parameters/Original"
         - $ref: "#/components/parameters/Fanza"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
@@ -1468,26 +1465,6 @@ components:
         type: array
         maxItems: 30
         items: { type: string, minLength: 1, maxLength: 200 }
-    Label:
-      name: label
-      in: query
-      description: Exact label value. Repeat to require all values on the same book, AND with other fields and tag.
-      style: form
-      explode: true
-      schema:
-        type: array
-        maxItems: 30
-        items: { type: string, minLength: 1, maxLength: 200 }
-    Original:
-      name: original
-      in: query
-      description: Exact original value. Repeat to require all values on the same book, AND with other fields and tag.
-      style: form
-      explode: true
-      schema:
-        type: array
-        maxItems: 30
-        items: { type: string, minLength: 1, maxLength: 200 }
     Fanza:
       name: fanza
       in: query
@@ -1589,8 +1566,6 @@ components:
           type: string
           description: Display title. Never contains a mount name or a path outside the library.
         titleSource: { $ref: "#/components/schemas/MetaSource" }
-        originals: { type: array, uniqueItems: true, items: { type: string } }
-        labels: { type: array, uniqueItems: true, items: { type: string } }
         genres: { type: array, uniqueItems: true, items: { type: string } }
         characters: { type: array, uniqueItems: true, items: { type: string } }
         publicationSeries:

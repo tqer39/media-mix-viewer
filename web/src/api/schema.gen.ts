@@ -436,7 +436,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Metadata values with counts of visible books */
+    /**
+     * Metadata values with counts of visible books
+     * @description Search names by substring with q. Use offset and limit to page each server independently.
+     */
     get: operations["listFacets"];
     put?: never;
     post?: never;
@@ -986,8 +989,6 @@ export interface components {
       /** @description Display title. Never contains a mount name or a path outside the library. */
       title: string;
       titleSource: components["schemas"]["MetaSource"];
-      originals?: string[];
-      labels?: string[];
       genres?: string[];
       characters?: string[];
       /** @description ComicInfo series when the work has no named library series. */
@@ -1402,10 +1403,6 @@ export interface components {
     Series: string[];
     /** @description Exact publisher value. Repeat to require all values on the same book, AND with other fields and tag. */
     Publisher: string[];
-    /** @description Exact label value. Repeat to require all values on the same book, AND with other fields and tag. */
-    Label: string[];
-    /** @description Exact original value. Repeat to require all values on the same book, AND with other fields and tag. */
-    Original: string[];
     /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
     Fanza: string[];
     /**
@@ -2285,10 +2282,6 @@ export interface operations {
         series?: components["parameters"]["Series"];
         /** @description Exact publisher value. Repeat to require all values on the same book, AND with other fields and tag. */
         publisher?: components["parameters"]["Publisher"];
-        /** @description Exact label value. Repeat to require all values on the same book, AND with other fields and tag. */
-        label?: components["parameters"]["Label"];
-        /** @description Exact original value. Repeat to require all values on the same book, AND with other fields and tag. */
-        original?: components["parameters"]["Original"];
         /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
         fanza?: components["parameters"]["Fanza"];
         /**
@@ -2411,10 +2404,6 @@ export interface operations {
         series?: components["parameters"]["Series"];
         /** @description Exact publisher value. Repeat to require all values on the same book, AND with other fields and tag. */
         publisher?: components["parameters"]["Publisher"];
-        /** @description Exact label value. Repeat to require all values on the same book, AND with other fields and tag. */
-        label?: components["parameters"]["Label"];
-        /** @description Exact original value. Repeat to require all values on the same book, AND with other fields and tag. */
-        original?: components["parameters"]["Original"];
         /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
         fanza?: components["parameters"]["Fanza"];
         /**
@@ -2447,7 +2436,14 @@ export interface operations {
   listFacets: {
     parameters: {
       query: {
-        field: "genre" | "character" | "series" | "publisher" | "label" | "original" | "fanza";
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+        field: "author" | "circle" | "genre" | "character" | "series" | "publisher" | "fanza";
         /** @description Part of the display title, original name, an author or a circle */
         q?: components["parameters"]["Q"];
       };
@@ -2718,10 +2714,6 @@ export interface operations {
         series?: components["parameters"]["Series"];
         /** @description Exact publisher value. Repeat to require all values on the same book, AND with other fields and tag. */
         publisher?: components["parameters"]["Publisher"];
-        /** @description Exact label value. Repeat to require all values on the same book, AND with other fields and tag. */
-        label?: components["parameters"]["Label"];
-        /** @description Exact original value. Repeat to require all values on the same book, AND with other fields and tag. */
-        original?: components["parameters"]["Original"];
         /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
         fanza?: components["parameters"]["Fanza"];
         /**

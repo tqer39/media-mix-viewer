@@ -26,8 +26,6 @@ const labels = {
   circle: "サークル",
   series: "シリーズ",
   publisher: "出版社",
-  label: "レーベル",
-  original: "原作",
   genre: "ジャンル",
   character: "キャラクター",
   fanza: "FANZA商品番号",
@@ -81,6 +79,7 @@ export function withFilter(params: Record<string, string>, filter: ListFilter) {
       !fields.some((field) => k.startsWith(`${field}.`)) &&
       k !== "browse" &&
       k !== "browseQ" &&
+      k !== "browsePage" &&
       !(FILTER_KEYS as readonly string[]).includes(k)
     )
       next[k] = v;
@@ -114,11 +113,15 @@ export function narrows(filter: ListFilter | undefined): boolean {
   );
 }
 
-async function loadPeople(servers: ServerConfig[], role: "author" | "circle"): Promise<Person[]> {
+async function loadPeople(
+  servers: ServerConfig[],
+  role: "author" | "circle",
+  q: string,
+): Promise<Person[]> {
   const lists = await Promise.allSettled(
     servers
       .map((s) => clientFor(s))
-      .map((c) => (c instanceof HttpClient ? c.listPeople(role) : Promise.resolve([]))),
+      .map((c) => (c instanceof HttpClient ? c.listFacets(role, q, 0, 24) : Promise.resolve([]))),
   );
   const merged = new Map<string, number>();
   for (const r of lists) {
@@ -147,8 +150,8 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
   const [target, setTarget] = useState<NonNullable<ListFilter["target"]>>(current.target ?? "all");
   const role = target === "author" || target === "circle" ? target : null;
   const people = useAsync(
-    () => (role ? loadPeople(props.servers, role) : Promise.resolve([])),
-    [props.servers.map((s) => s.id).join(), role],
+    () => (role ? loadPeople(props.servers, role, q) : Promise.resolve([])),
+    [props.servers.map((s) => s.id).join(), role, q],
   );
   const sort = `${current.sort ?? "title"}:${current.order ?? "asc"}`;
   const chips: [string, ListFilter][] = [];
@@ -243,10 +246,12 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
   );
 }
 
-function browseHref(params: Record<string, string> = {}, field?: Facet, term = "") {
+function browseHref(params: Record<string, string> = {}, field?: Facet, term = "", page = 1) {
   const next = { ...params };
   delete next.browse;
   delete next.browseQ;
+  delete next.browsePage;
+  if (page > 1) next.browsePage = String(page);
   if (field) next.browse = field;
   if (term) next.browseQ = term;
   return href({
@@ -293,71 +298,111 @@ function FacetList({
   servers: ServerConfig[];
   params: Record<string, string>;
 }) {
-  const state = useAsync(async () => {
-    const clients = servers.map(clientFor).filter((c): c is HttpClient => c instanceof HttpClient);
-    const lists = await Promise.allSettled(
-      clients.map((c) =>
-        field === "author" || field === "circle" ? c.listPeople(field) : c.listFacets(field),
-      ),
-    );
-    const counts = new Map<string, number>();
-    for (const list of lists)
-      if (list.status === "fulfilled")
-        for (const item of list.value) {
-          if (item.books > 0) counts.set(item.name, (counts.get(item.name) ?? 0) + item.books);
-        }
-    return {
-      partial: lists.some((l) => l.status === "rejected"),
-      items: [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja")),
-    };
-  }, [field, ...servers.map(clientFor)]);
   const term = params.browseQ ?? "";
-  const matches =
-    state.data?.items.filter(([name]) => name.toLowerCase().includes(term.trim().toLowerCase())) ??
-    [];
+  const size = 24;
+  const requested = Number(params.browsePage);
+  const page =
+    Number.isSafeInteger(requested) && requested > 0 && requested <= Math.floor(2147483647 / size)
+      ? requested
+      : 1;
+  const state = useAsync(async () => {
+    const clients = servers.flatMap((server) => {
+      const client = clientFor(server);
+      return client instanceof HttpClient ? [{ client, server }] : [];
+    });
+    const lists = await Promise.allSettled(
+      clients.map(async ({ client, server }) => {
+        const items = await client.listFacets(field, term.trim(), (page - 1) * size, size + 1);
+        return { server, items: items.slice(0, size), more: items.length > size };
+      }),
+    );
+    const groups = lists.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    return {
+      partial: groups.length !== clients.length,
+      groups,
+      hasNext: groups.some((g) => g.more),
+      empty: groups.every((g) => !g.items.length),
+    };
+  }, [field, term, page, ...servers.map(clientFor)]);
   const label = labels[field];
   const current = filterFromParams(params);
   const active = selected(current, field);
   return (
     <section class="facet-list" aria-label={`${label}一覧`}>
       <div class="facet-head">
-        <h2>
-          {label}一覧 <small>{matches.length} 件</small>
-        </h2>
+        <h2>{label}一覧</h2>
         <a href={browseHref(params)}>閉じる</a>
       </div>
       <input
         type="search"
+        maxLength={200}
         aria-label={`${label}名で検索`}
         placeholder={`${label}名で検索`}
         value={term}
         onInput={(e) => location.replace(browseHref(params, field, e.currentTarget.value))}
       />
       <p>選んだ条件をすべて満たす作品を表示します（各項目30件まで）。</p>
+      <p role="status">
+        {label}を{active.length}件選択中
+        {active.length >= 30 ? "（上限です。追加するには条件を外してください）" : ""}
+      </p>
       {state.loading ? (
         <p>読み込み中…</p>
       ) : (
         <>
-          {state.data?.partial && <p role="status">読み込めない接続先があります。</p>}
-          {!matches.length && <p>該当する{label}はありません。</p>}
-          <ul>
-            {matches
-              .filter(([name]) => active.length < 30 || active.includes(name))
-              .map(([name, n]) => (
-                <li key={name}>
-                  <a
-                    aria-current={active.includes(name) ? "true" : undefined}
-                    href={browseHref(withFilter(params, toggle(current, field, name)), field, term)}
-                  >
-                    <span>
-                      {active.includes(name) ? "✓ " : ""}
-                      {name}
-                    </span>
-                    <small>{n} 件</small>
-                  </a>
-                </li>
-              ))}
-          </ul>
+          {state.data?.partial && <p role="alert">読み込めない接続先があります。</p>}
+          {state.data?.empty && <p>該当する{label}はありません。</p>}
+          {state.data?.groups.map(
+            ({ server, items }) =>
+              items.length > 0 && (
+                <div key={server.id}>
+                  {servers.length > 1 && <h3>{server.name}</h3>}
+                  <ul aria-label={`${server.name}の${label}候補`}>
+                    {items.map(({ name, books }) => {
+                      const pressed = active.includes(name);
+                      return (
+                        <li key={name}>
+                          <button
+                            type="button"
+                            aria-pressed={pressed}
+                            disabled={!pressed && active.length >= 30}
+                            onClick={() => {
+                              location.hash = browseHref(
+                                withFilter(params, toggle(current, field, name)),
+                                field,
+                                term,
+                                page,
+                              );
+                            }}
+                          >
+                            <span>
+                              {pressed && <span aria-hidden="true">✓ </span>}
+                              {name}
+                            </span>
+                            <small>{books} 件</small>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ),
+          )}
+          {(page > 1 || state.data?.hasNext) && (
+            <nav class="facet-head" aria-label="候補のページ">
+              {page > 1 && (
+                <a rel="prev" href={browseHref(params, field, term, page - 1)}>
+                  前の候補
+                </a>
+              )}
+              <span>{page}ページ目</span>
+              {state.data?.hasNext && (
+                <a rel="next" href={browseHref(params, field, term, page + 1)}>
+                  次の候補
+                </a>
+              )}
+            </nav>
+          )}
         </>
       )}
     </section>

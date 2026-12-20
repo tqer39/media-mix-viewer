@@ -196,7 +196,6 @@ it("shows each book's own information after a correction elsewhere", async () =>
       title,
       authors: [],
       publicationSeries: id === "a" ? "架空シリーズ" : undefined,
-      labels: id === "a" ? ["Demo Label"] : [],
       publishers: id === "a" ? ["架空出版", "架空文庫"] : [],
       genres: id === "a" ? ["Mystery", "History"] : [],
       characters: id === "a" ? ["Iris"] : [],
@@ -227,7 +226,6 @@ it("shows each book's own information after a correction elsewhere", async () =>
   for (const [field, name] of Object.entries({
     publisher: "架空出版",
     series: "架空シリーズ",
-    label: "Demo Label",
     fanza: "d_000012",
   })) {
     const link = [...root.querySelectorAll("a")].find((a) => a.textContent === name);
@@ -253,7 +251,6 @@ it("shows each book's own information after a correction elsewhere", async () =>
 it("round trips multiple values without splitting punctuation and keeps the tag", () => {
   const filter = {
     genre: ["A,B", "C & D"],
-    label: "Demo",
     tag: "t",
     publisher: "Press",
     series: "Set",

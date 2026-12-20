@@ -16,7 +16,7 @@ import (
 
 // MetadataFields lists the repeatable exact filters shared by all catalogue endpoints.
 func MetadataFields() []string {
-	return []string{"author", "circle", "genre", "character", "label", "original", "series", "publisher", "fanza"}
+	return []string{"author", "circle", "genre", "character", "series", "publisher", "fanza"}
 }
 
 // Filter narrows and orders a list. Zero values list everything by title.

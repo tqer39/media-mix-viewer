@@ -13,7 +13,11 @@ import (
 func (s *Server) metadataRoutes(api *http.ServeMux) {
 	api.HandleFunc("GET /api/v1/facets", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		values, err := s.Store.Facets(r.Context(), q.Get("field"), q.Get("q"))
+		win, ok := window(w, r)
+		if !ok {
+			return
+		}
+		values, err := s.Store.FacetPage(r.Context(), q.Get("field"), q.Get("q"), win)
 		if err != nil {
 			s.fail(w, err)
 			return

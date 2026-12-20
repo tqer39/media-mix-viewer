@@ -69,6 +69,7 @@ button.link {
 }
 .facet-head,
 .facet-list a,
+.facet-list button,
 .facet-values {
   display: flex;
   align-items: center;
@@ -82,7 +83,8 @@ button.link {
   overflow-wrap: anywhere;
 }
 .facet-head,
-.facet-list a {
+.facet-list a,
+.facet-list button {
   justify-content: space-between;
 }
 .facet-head h2 {
@@ -107,19 +109,26 @@ button.link {
   overflow: auto;
   gap: 0.4rem;
 }
-.facet-list a {
+.facet-list a,
+.facet-list button {
   padding: 0.65rem 0.8rem;
   background: #292929;
   border-radius: 6px;
   min-height: 44px;
   overflow-wrap: anywhere;
 }
+.facet-list button {
+  width: 100%;
+  text-align: left;
+}
+.facet-list button:hover,
+.facet-list button:focus-visible,
 .facet-list a:hover,
 .facet-list a:focus-visible {
   background: #383838;
 }
 
-.facet-list a[aria-current="true"] {
+.facet-list button[aria-pressed="true"] {
   background: #23486a;
   box-shadow: inset 0 0 0 1px var(--accent, #6af);
 }
