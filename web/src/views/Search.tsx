@@ -5,6 +5,7 @@ import { href } from "../router";
 import type { ServerConfig } from "../servers";
 import { clientFor } from "../servers";
 import { useAsync } from "./common";
+import "./search.css";
 
 const targets = [
   ["all", "すべて"],

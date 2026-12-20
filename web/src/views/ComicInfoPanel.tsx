@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
 import type { ComicInfoJob } from "../api/types";
 import { ErrorNote } from "./common";
+import "./search.css";
 
 /**
  * Administrator progress row for reading ComicInfo.xml of books catalogued
@@ -45,7 +46,7 @@ export function ComicInfoPanel(props: { client: HttpClient; pollMs?: number }) {
       <h3>未確認の本を順に調べています</h3>
       {error !== undefined && <ErrorNote error={error} />}
       {job && (
-        <div class="row">
+        <div class="meta-job">
           作者・サークル・タイトルとタグ　{read} / {job.total} 冊
           <progress value={read} max={Math.max(job.total, 1)} />
           <small>

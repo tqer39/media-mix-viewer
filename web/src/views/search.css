@@ -1,0 +1,62 @@
+/* Search bar, filter chips, bylines and the work information editor. */
+.filter-bar {
+  margin: 0.5rem 0 1rem;
+}
+.filter-bar .line,
+.meta-form .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.4rem 0;
+}
+.filter-bar .line input[type="search"] {
+  flex: 1 1 12rem;
+  width: auto;
+}
+.filter-bar select,
+.meta-form select {
+  font: inherit;
+  padding: 0.4rem;
+  border-radius: 6px;
+  border: 1px solid #444;
+  background: #222;
+  color: var(--fg);
+}
+.chips .chip {
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+}
+.chips input {
+  flex: 1 1 8rem;
+  width: auto;
+}
+.byline a {
+  text-decoration: underline;
+}
+.meta-form fieldset {
+  display: grid;
+  gap: 0.6rem;
+  border: 1px solid #444;
+  border-radius: 8px;
+}
+.meta-form label {
+  display: grid;
+  gap: 0.3rem;
+}
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent, #6af);
+  text-decoration: underline;
+}
+.meta-job {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.8rem;
+  align-items: center;
+}
+.meta-job progress {
+  flex: 1 1 10rem;
+}
