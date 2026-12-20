@@ -3,9 +3,11 @@
 // functions, so the list cannot drift from the behaviour. Screens register handlers
 // while they are active. Only standard DOM events are used, so this also works in
 // desktop and mobile web views.
+
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { readDevice } from "./deviceStorage";
 import { fullscreenElement, pageFullscreenAvailable } from "./fullscreen";
+import { navigate } from "./router";
 import { useActiveScreen } from "./screen";
 
 /**
@@ -352,7 +354,7 @@ const RETURN = "mmvReturn";
  * under settings (RoutedViews in main.tsx), so the reader keeps its page as it is.
  */
 export function openSettings(): void {
-  location.hash = "#/settings";
+  if (!navigate({ name: "settings" })) return;
   history.replaceState({ [RETURN]: true }, "");
 }
 

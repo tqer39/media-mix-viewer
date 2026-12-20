@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { guardLeaving } from "../router";
 import { clientFor, contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
 import { dockRequests, OpenPair, preferred, remember } from "./pairs";
@@ -617,6 +618,33 @@ it("preserves the catalog and playback error on link refresh but resets on serve
     root.remove();
   }
 });
+
+it("moves focus into the list opened from the menu", async () => {
+  document.body.append(root);
+  try {
+    render(<Dock />, root);
+    dockRequests.dispatchEvent(new Event("openCatalog"));
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe("media-list"));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("音声・動画の一覧");
+  } finally {
+    root.remove();
+  }
+});
+
+it("keeps the current screen and skips playback when leaving is declined", async () => {
+  const guard = vi.fn(() => false);
+  const release = guardLeaving(guard);
+  try {
+    fetchMock.mockResolvedValueOnce(reply(work));
+    dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "next"));
+    await vi.waitFor(() => expect(guard).toHaveBeenCalledOnce());
+    expect(location.hash).toBe("#/s/self/read/demo");
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+});
+
 it("plays with K anywhere, leaves Space to the reader menu unless the dock has focus, and closes the catalog with Esc", async () => {
   document.body.append(root);
   try {

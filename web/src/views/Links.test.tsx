@@ -211,7 +211,8 @@ it("reports a rejected library only once and skips filters", async () => {
   const fetch = vi.fn(async (_url: string) => new Response(null, { status: 401 }));
   vi.stubGlobal("fetch", fetch);
   render(<Home />, root);
-  await vi.waitFor(() => expect(root.querySelector(".error")).toBeTruthy());
-  expect(root.querySelectorAll(".error")).toHaveLength(1);
+  await vi.waitFor(() => expect(root.querySelector("form.connect")).toBeTruthy());
+  expect(root.querySelectorAll("form")).toHaveLength(1);
+  expect(root.querySelectorAll(".error")).toHaveLength(0);
   expect(fetch.mock.calls.flat().join()).not.toContain("/groups");
 });

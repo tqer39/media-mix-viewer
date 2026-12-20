@@ -7,7 +7,7 @@ import {
   fullscreenElement,
   pageFullscreenAvailable,
 } from "./fullscreen";
-import { href, type Route, useRoute } from "./router";
+import { guardLinks, href, type Route, useRoute } from "./router";
 import { ActiveScreen } from "./screen";
 import { contentKey, endpointTagOf, findServer, loadServers, serversChanged } from "./servers";
 import { leaveSettings, openSettings, useShortcut } from "./shortcuts";
@@ -15,18 +15,31 @@ import { Dock } from "./views/Dock";
 import { takeStart } from "./volumes";
 import "./style.css";
 import { applyLayout } from "./layout";
+import { Admin } from "./views/Admin";
 import { Book } from "./views/Book";
 import { Home } from "./views/Home";
+import { More } from "./views/More";
+import { Nav } from "./views/Nav";
 import { Reader } from "./views/Reader";
 import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
 import { ShortcutHelp } from "./views/ShortcutHelp";
 import { SpreadCheck } from "./views/SpreadCheck";
+import { StorageNotice } from "./views/StorageNotice";
+import { Tags } from "./views/Tags";
 
 function App({ route, page }: { route: Route; page: { current: number | undefined } }) {
   switch (route.name) {
     case "settings":
       return null;
+    case "manga":
+      return <Home key="manga" shelf={false} params={route.params} />;
+    case "tags":
+      return <Tags />;
+    case "admin":
+      return <Admin />;
+    case "more":
+      return <More />;
     case "series":
       return <Series serverId={route.serverId} seriesId={route.seriesId} />;
     case "book":
@@ -49,7 +62,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
   }
 }
 
-function RoutedViews() {
+export function RoutedViews() {
   const route = useRoute();
   const settings = route.name === "settings";
   // Settings is shown over the reader it was opened from, which stays mounted but hidden
@@ -84,7 +97,7 @@ function RoutedViews() {
     void enterPageFullscreen().catch(() => {});
   });
   useLayoutEffect(() => {
-    if (!shown) return;
+    if (!shown || shown.name === "admin") return;
     if (settings) {
       // An endpoint added, changed or removed in settings drops the hidden reader (it
       // saves only to its own endpoint, and only an unsaved page). Esc then goes home:
@@ -120,6 +133,8 @@ function RoutedViews() {
   }, [shown, page, settings]);
   return (
     <>
+      <Nav route={route} />
+      <StorageNotice route={route} />
       {shown && (
         <div style={{ display: settings ? "none" : "contents" }}>
           <ActiveScreen.Provider value={!settings}>
@@ -132,6 +147,7 @@ function RoutedViews() {
   );
 }
 applyLayout();
+guardLinks();
 const root = document.getElementById("app");
 if (root)
   render(

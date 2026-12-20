@@ -6,6 +6,11 @@ describe("routes", () => {
     { name: "home" },
     { name: "home", params: { size: "96", "page.self": "3", "group.srv-1": "a b" } },
     { name: "settings" },
+    { name: "manga" },
+    { name: "manga", params: { size: "24", "page.self": "2" } },
+    { name: "tags" },
+    { name: "admin" },
+    { name: "more" },
     { name: "series", serverId: "srv-1", seriesId: "abc" },
     { name: "book", serverId: "self", bookId: "b1" },
     { name: "spreads", serverId: "self", bookId: "b1" },
@@ -28,5 +33,6 @@ describe("routes", () => {
   it("falls back to home", () => {
     expect(parseRoute("#/nope")).toEqual({ name: "home" });
     expect(parseRoute("")).toEqual({ name: "home" });
+    expect(parseRoute("#/manga/extra")).toEqual({ name: "home" });
   });
 });

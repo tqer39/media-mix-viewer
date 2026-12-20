@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ApiError, type Mount, type UploadApi } from "../api/types";
-import { href } from "../router";
+import { discardDevice, readDevice, writeDevice } from "../deviceStorage";
+import { guardLeaving, href } from "../router";
 
 const chunk = 4 * 1024 * 1024;
 export function uploadProblem(e: unknown) {
@@ -31,6 +32,15 @@ export function uploadProblem(e: unknown) {
   return "通信に失敗しました。同じファイルで再開できます。";
 }
 
+function readMark(key: string): string | undefined {
+  try {
+    const name = JSON.parse(readDevice(key) ?? "null")?.name;
+    return typeof name === "string" ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function Upload({
   api,
   mounts,
@@ -48,12 +58,37 @@ export function Upload({
   const [message, setMessage] = useState("");
   const [percent, setPercent] = useState(0);
   const stop = useRef(false);
+  // A transfer cut off by leaving 管理 (or closing the page) leaves a mark on this
+  // device, so the next visit says how to resume it. Removed when a run ends here.
+  const markKey = `mmv.upload.interrupted.${serverId}`;
+  const [interrupted, setInterrupted] = useState(() => readMark(markKey));
+  const left = useRef(false);
   useEffect(
     () => () => {
       stop.current = true;
+      left.current = true;
     },
     [],
   );
+  // While a file is actually being read or sent, ask before the app leaves 管理
+  // through a link or the menu, and before the page is closed. The browser's back
+  // and forward are not stopped; the mark above covers them.
+  useLayoutEffect(() => {
+    if (!busy) return;
+    const unload = (e: Event) => e.preventDefault();
+    addEventListener("beforeunload", unload);
+    const release = guardLeaving(
+      (next) =>
+        next.name === "admin" ||
+        window.confirm(
+          "漫画を送信中です。移動すると送信を中断します（同じ置き場とファイルを選ぶと続きから送信できます）。移動しますか？",
+        ),
+    );
+    return () => {
+      release();
+      removeEventListener("beforeunload", unload);
+    };
+  }, [busy]);
   const unavailable = mount !== "" && !mounts.some((m) => m.id === mount);
   useEffect(() => {
     if (!unavailable) return;
@@ -76,6 +111,8 @@ export function Upload({
       return;
     }
     stop.current = false;
+    setInterrupted(undefined);
+    writeDevice(markKey, JSON.stringify({ name: f.name }));
     setBusy(true);
     setBook("");
     setMessage("ファイルを照合中…");
@@ -119,6 +156,7 @@ export function Upload({
       setMessage(uploadProblem(e));
       if (e instanceof ApiError && [403, 404, 422].includes(e.status)) setId("");
     } finally {
+      if (!left.current) discardDevice(markKey);
       setBusy(false);
     }
   }
@@ -149,6 +187,21 @@ export function Upload({
   return (
     <div class="server-form upload">
       <strong>漫画を取り込む</strong>
+      {interrupted && (
+        <p class="notice" role="status">
+          前回の取り込み（{interrupted}
+          ）は中断されました。同じ置き場とファイルを選ぶと続きから再開できます（最後の通信から24時間まで）。{" "}
+          <button
+            type="button"
+            onClick={() => {
+              discardDevice(markKey);
+              setInterrupted(undefined);
+            }}
+          >
+            閉じる
+          </button>
+        </p>
+      )}
       <label>
         保存する置き場
         <select

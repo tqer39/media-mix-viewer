@@ -1,7 +1,7 @@
 // List state for the home screen. Page, page size and filter live in the URL so
 // that going back from a work returns to the same page; the page size the user
 // picked is also kept on the device as the default for new visits.
-import { href, type Route } from "./router";
+import { href, parseRoute, type Route } from "./router";
 import { readPreference, writePreference } from "./views/playback";
 
 export const PAGE_SIZES = [24, 48, 96, 192] as const;
@@ -86,7 +86,17 @@ export function listHref(): string {
 // Scroll positions per list URL, for this page session only.
 const positions = new Map<string, number>();
 
-export function openList(route: Extract<Route, { name: "home" }>): string {
+/**
+ * The list state to keep when moving between ホーム and 漫画: the current list's,
+ * else the one last seen.
+ */
+export function listParams(route: Route): ListParams | undefined {
+  if (route.name === "home" || route.name === "manga") return route.params;
+  const last = parseRoute(lastList);
+  return last.name === "home" || last.name === "manga" ? last.params : undefined;
+}
+
+export function openList(route: Extract<Route, { name: "home" | "manga" }>): string {
   lastList = href(route);
   return lastList;
 }

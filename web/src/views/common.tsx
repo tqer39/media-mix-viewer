@@ -100,14 +100,37 @@ export function ErrorNote(props: { error: unknown }) {
   if (props.error instanceof ApiError && props.error.status === 401) {
     return (
       <p class="error">
-        この接続先はトークンが必要です（または入っているトークンが違います）。
-        <a href={href({ name: "settings" })}>設定</a>
-        でこの接続先のトークンを入れて「保存」してください。
+        この接続先に入るにはトークンが必要です（または保存されたトークンが違います）。
+        <a href={href({ name: "home" })}>ホームでトークンを入力</a>
+        してください。
       </p>
     );
   }
   const msg = props.error instanceof Error ? props.error.message : String(props.error);
   return <p class="error">読み込めませんでした: {msg}</p>;
+}
+
+/** A failed load is not an empty result: say so and offer to try again. */
+export function LoadFailure(props: { error: unknown; onRetry: () => void }) {
+  const { error } = props;
+  if (error instanceof ApiError && error.status === 401) return <ErrorNote error={error} />;
+  return (
+    <div class="notice" role="alert">
+      <p>
+        {error instanceof ApiError
+          ? `サーバーからエラーが返りました（HTTP ${error.status}）。`
+          : error instanceof TypeError
+            ? "サーバーに接続できません。通信状態と接続先の URL を確認してください。"
+            : "読み込めませんでした。"}
+      </p>
+      <div class="actions">
+        <button type="button" onClick={props.onRetry}>
+          再試行
+        </button>
+        <a href={href({ name: "settings" })}>接続先を確認</a>
+      </div>
+    </div>
+  );
 }
 
 export function LinkMark() {

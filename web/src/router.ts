@@ -5,6 +5,13 @@ import { useEffect, useState } from "preact/hooks";
 export type Route =
   /** `params` holds the list state (page, page size, filter) so that going back restores it. */
   | { name: "home"; params?: Record<string, string> }
+  /** The manga list without the continue shelf; same list state as home. */
+  | { name: "manga"; params?: Record<string, string> }
+  | { name: "tags" }
+  /** Scan, storage and import, apart from reading. */
+  | { name: "admin" }
+  /** Administration, settings and help on narrow screens. */
+  | { name: "more" }
   | { name: "settings" }
   | { name: "series"; serverId: string; seriesId: string }
   | { name: "book"; serverId: string; bookId: string }
@@ -26,10 +33,14 @@ export type Route =
 export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
-  if (parts[0] === "settings") return { name: "settings" };
-  if (parts.length === 0 && query) {
-    const params = Object.fromEntries(new URLSearchParams(query));
-    if (Object.keys(params).length > 0) return { name: "home", params };
+  const params = Object.fromEntries(new URLSearchParams(query));
+  const listed = Object.keys(params).length > 0 ? { params } : {};
+  if (parts.length === 0) return { name: "home", ...listed };
+  if (parts.length === 1) {
+    const name = parts[0];
+    if (name === "manga") return { name, ...listed };
+    if (name === "settings" || name === "tags" || name === "admin" || name === "more")
+      return { name };
   }
   if (parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
@@ -56,12 +67,17 @@ export function parseRoute(hash: string): Route {
 export function href(route: Route): string {
   const e = encodeURIComponent;
   switch (route.name) {
-    case "home": {
+    case "home":
+    case "manga": {
       const query = new URLSearchParams(route.params).toString();
-      return query ? `#/?${query}` : "#/";
+      const path = route.name === "home" ? "#/" : "#/manga";
+      return query ? `${path}?${query}` : path;
     }
+    case "tags":
+    case "admin":
+    case "more":
     case "settings":
-      return "#/settings";
+      return `#/${route.name}`;
     case "series":
       return `#/s/${e(route.serverId)}/series/${e(route.seriesId)}`;
     case "book":
@@ -77,6 +93,50 @@ export function href(route: Route): string {
       return `#/s/${e(route.serverId)}/read/${e(route.bookId)}${q ? `?${q}` : ""}`;
     }
   }
+}
+
+// A screen doing work that leaving would interrupt can ask before the app moves
+// away. Only moves the app starts itself are checked (link and menu clicks, and
+// key commands through navigate); the browser's back and forward are never
+// stopped or rewound, and a page close is handled with beforeunload.
+type LeaveGuard = (next: Route) => boolean;
+const guards = new Set<LeaveGuard>();
+export function guardLeaving(guard: LeaveGuard): () => void {
+  guards.add(guard);
+  return () => guards.delete(guard);
+}
+
+/** True when every screen agrees to move to `next` (each may ask the user). */
+export function mayLeave(next: Route): boolean {
+  return [...guards].every((guard) => guard(next));
+}
+
+/** The entry point for moves the app starts without a link, such as key commands. */
+export function navigate(to: Route | string): boolean {
+  const target = typeof to === "string" ? to : href(to);
+  if (!mayLeave(parseRoute(target))) return false;
+  location.hash = target;
+  return true;
+}
+
+/**
+ * Asks before following an in-app link while a guard is active. Installed once,
+ * in the capture phase, so it runs before any link's own handler.
+ */
+export function guardLinks(root: Document = document): () => void {
+  const click = (event: MouseEvent) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    const target = link?.getAttribute("href");
+    if (!target?.startsWith("#") || link?.getAttribute("target")) return;
+    if (!mayLeave(parseRoute(target))) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
+  root.addEventListener("click", click, true);
+  return () => root.removeEventListener("click", click, true);
 }
 
 export function useRoute(): Route {

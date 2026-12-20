@@ -1,0 +1,106 @@
+.app-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.4rem max(1rem, env(safe-area-inset-left));
+  background: #1a2129;
+  border-bottom: 1px solid #2b3540;
+}
+/* Keep a video window in a top corner below the menu on wide screens. */
+body:has(.app-nav) :is(.dock.left-top, .dock.right-top) {
+  --y: calc(10px + var(--nav-top, 0px));
+}
+body:has(.app-nav) {
+  --nav-top: 57px;
+}
+.nav-brand {
+  margin-right: 1rem;
+  color: var(--fg);
+  font-weight: bold;
+}
+.nav-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 40px;
+  padding: 0.3rem 0.8rem;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #cfd8e0;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nav-item:hover {
+  background: #26313c;
+}
+.nav-item[aria-current="page"],
+.nav-item[aria-expanded="true"] {
+  background: #23445a;
+  color: #fff;
+  font-weight: bold;
+}
+.nav-item:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.nav-gap {
+  flex: 1;
+}
+.narrow-only {
+  display: none;
+}
+/* The connect screen stands alone: no menu or dock until a token works. */
+body:has(.connect-screen) :is(.app-nav, .dock) {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .wide-only {
+    display: none;
+  }
+  .narrow-only {
+    display: inline-flex;
+  }
+  .app-nav {
+    position: fixed;
+    inset: auto 0 0;
+    gap: 0;
+    padding: 0 0 env(safe-area-inset-bottom);
+    border-top: 1px solid #2b3540;
+    border-bottom: 0;
+  }
+  .app-nav .nav-item {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 56px;
+    padding: 0.2rem;
+    border-radius: 0;
+    font-size: 0.8rem;
+    white-space: normal;
+    text-align: center;
+  }
+  /* Keep the dock right above the menu so neither hides the other. */
+  body:has(.app-nav) {
+    --nav-top: 0px;
+    --nav-height: calc(56px + env(safe-area-inset-bottom));
+    padding-bottom: var(--nav-height);
+  }
+  body:has(.app-nav):has(.dock.bar) {
+    padding-bottom: calc(var(--dock-height, 48px) + var(--nav-height));
+  }
+  body:has(.app-nav) .dock.bar {
+    bottom: var(--nav-height);
+    padding-bottom: 4px;
+  }
+  body:has(.app-nav) :is(.dock.left-bottom, .dock.right-bottom) {
+    --b: calc(10px + var(--nav-height));
+  }
+  body:has(.app-nav) :is(.dock .catalog, .dockError) {
+    bottom: calc(var(--dock-height, 48px) + var(--nav-height) + 8px);
+  }
+}

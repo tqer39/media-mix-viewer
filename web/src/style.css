@@ -494,6 +494,130 @@ h3 {
 .grid[aria-busy="true"] {
   opacity: 0.6;
 }
+.page > h1 {
+  font-size: 1.3rem;
+  margin: 0.5rem 0;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+h2 .count {
+  margin-left: 0.6rem;
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: normal;
+}
+button.primary,
+a.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0b1a2a;
+  font-weight: bold;
+}
+.connect button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.notice {
+  margin: 0.8rem 0;
+  padding: 0.8rem 1rem;
+  border-radius: 8px;
+  background: #2c2416;
+  color: #ffe1ac;
+  overflow-wrap: anywhere;
+}
+.notice p {
+  margin: 0 0 0.5rem;
+}
+.connect-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: auto;
+  padding: 6vh 1rem 2rem;
+  background: var(--bg);
+}
+.connect-brand {
+  max-width: 30rem;
+  margin: 0 auto 1rem;
+  font-weight: bold;
+}
+.connect {
+  max-width: 30rem;
+  margin: 1rem auto;
+  padding: clamp(1rem, 4vw, 1.6rem);
+  border: 1px solid #34404c;
+  border-radius: 12px;
+  background: var(--card);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.connect h2 {
+  margin: 0 0 0.4rem;
+  color: var(--fg);
+  font-size: 1.3rem;
+}
+.connect-target a {
+  margin-left: 0.6rem;
+}
+.connect label {
+  display: block;
+  margin-top: 0.8rem;
+  font-weight: bold;
+}
+.connect input {
+  margin: 0.3rem 0;
+  padding: 0.6rem;
+}
+.connect .error {
+  margin: 0.2rem 0;
+}
+.connect .actions button {
+  padding: 0.6rem 1.6rem;
+}
+.connect-admin {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid #34404c;
+  font-size: 0.85rem;
+}
+.more-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.more-list a {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--fg);
+}
+.more-list span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.storage-notice {
+  position: sticky;
+  top: 0;
+  z-index: 70;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem max(1rem, env(safe-area-inset-left));
+  background: #453722;
+  color: #ffe1ac;
+  overflow-wrap: anywhere;
+}
+
 .shortcut-help {
   max-height: calc(100% - 2rem);
   padding: 0;

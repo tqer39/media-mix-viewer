@@ -1,0 +1,47 @@
+import { useLayoutEffect, useState } from "preact/hooks";
+import { href } from "../router";
+import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
+import { ScanPanel } from "./ScanPanel";
+
+// A replacement client resets only that connection's transfer and scan state.
+const panelKeys = new WeakMap<object, number>();
+let nextPanelKey = 0;
+function ConnectionPanel({ server }: { server: ServerConfig }) {
+  const client = clientFor(server);
+  let key = panelKeys.get(client);
+  if (key === undefined) {
+    key = ++nextPanelKey;
+    panelKeys.set(client, key);
+  }
+  return <ScanPanel serverId={server.id} key={key} client={client} />;
+}
+
+/** Library administration, kept apart from reading: scan, storage and import. */
+export function Admin() {
+  const [servers, setServers] = useState(loadServers);
+  useLayoutEffect(() => {
+    const refresh = () => setServers(loadServers());
+    addEventListener(serversChanged, refresh);
+    return () => removeEventListener(serversChanged, refresh);
+  }, []);
+  return (
+    <main class="page">
+      <h1>管理</h1>
+      <p class="muted">
+        置き場の登録、走査、漫画の取り込みを行います。使える操作は、接続先ごとのトークンの権限で変わります。
+      </p>
+      {servers.length === 0 && (
+        <p role="alert">
+          接続先を読み込めません。<a href={href({ name: "settings" })}>設定</a>
+          で確認してください。
+        </p>
+      )}
+      {servers.map((s) => (
+        <section key={s.id} class="server">
+          <h2>{s.name}</h2>
+          <ConnectionPanel server={s} />
+        </section>
+      ))}
+    </main>
+  );
+}

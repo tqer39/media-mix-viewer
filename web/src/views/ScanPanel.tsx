@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { type ApiClient, ApiError, type ScanStatus } from "../api/types";
+import { href } from "../router";
 import { ComicInfoPanel } from "./ComicInfoPanel";
 import { ErrorNote, useAsync } from "./common";
 import { Upload } from "./Upload";
@@ -56,7 +57,12 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
   };
 
   if (error instanceof ApiError && error.status === 401)
-    return <p class="muted">上の欄でトークンを保存すると走査の状態を確認できます。</p>;
+    return (
+      <p class="muted">
+        <a href={href({ name: "home" })}>ホームでトークンを入力</a>
+        すると、走査の状態を確認できます。
+      </p>
+    );
   if (error !== undefined) return <ErrorNote error={error} />;
   if (!status) return <p class="muted">走査の状態を読み込み中…</p>;
   return (
@@ -64,6 +70,13 @@ export function ScanPanel(props: { serverId: string; client: ApiClient; pollMs?:
       <p>
         {status.running ? "走査中" : status.startedAt ? "走査済み" : "まだ走査していません"}
         {status.error && <span class="error">（失敗: {status.error}）</span>}
+      </p>
+      <p class="muted">
+        {status.admin
+          ? "管理者用トークンで接続しています。"
+          : status.canScan
+            ? "この接続先では走査できます。置き場の登録と漫画の取り込みには管理者用トークンが必要です。"
+            : "閲覧用トークンで接続しています。走査・置き場の登録・漫画の取り込みには管理者用トークンが必要です。"}
       </p>
       {scanError !== undefined && <ErrorNote error={scanError} />}
       <dl class="scan-stats">

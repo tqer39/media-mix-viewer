@@ -1,9 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import { ApiError } from "../api/types";
+import { connectionError, tokenValue } from "../connection";
 import { href } from "../router";
 import {
-  clientFor,
   newServerId,
   refreshServers,
   resetInvalidServers,
@@ -15,25 +14,7 @@ import {
 import { CHARACTER_KEYS, characterKeys, openShortcutHelp, useShortcut } from "../shortcuts";
 import { DIRECT_KEY } from "../volumes";
 import { readPreference, writePreference } from "./playback";
-import { ScanPanel } from "./ScanPanel";
 import { ShortcutSummary } from "./ShortcutHelp";
-
-function tokenValue(raw: string) {
-  return raw
-    .trim()
-    .replace(/^MMV_(?:API|ADMIN)_TOKEN\s*=\s*/, "")
-    .replace(/^(["'])(.*)\1$/, "$2")
-    .trim();
-}
-
-function connectionError(error: unknown, token: string) {
-  if (error instanceof ApiError) {
-    if (error.status === 401)
-      return token ? "トークンが違います。値を確認してください。" : "トークンを入力してください。";
-    return `接続できません（HTTP ${error.status}）。接続先の URL を確認してください。`;
-  }
-  return "サーバーに接続できません。URL と通信状態を確認してください。";
-}
 
 function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) => void }) {
   const [s, setS] = useState(props.initial);
@@ -142,19 +123,6 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
   );
 }
 
-// A replacement client resets only that connection's transfer and scan state.
-const panelKeys = new WeakMap<object, number>();
-let nextPanelKey = 0;
-function ConnectionPanel({ server }: { server: ServerConfig }) {
-  const client = clientFor(server);
-  let key = panelKeys.get(client);
-  if (key === undefined) {
-    key = ++nextPanelKey;
-    panelKeys.set(client, key);
-  }
-  return <ScanPanel serverId={server.id} key={key} client={client} />;
-}
-
 export function Settings() {
   const [{ servers, status }, setState] = useState(serverState);
   const page = useRef<HTMLElement>(null);
@@ -192,12 +160,16 @@ export function Settings() {
       onSubmit={() => setSaved(undefined)}
     >
       <header class="bar">
-        <a href={href({ name: "home" })}>← 戻る</a>
-        <h1>接続先</h1>
+        <h1>設定</h1>
         <button type="button" onClick={openShortcutHelp}>
           ？ 操作ガイド
         </button>
       </header>
+      <p class="muted">
+        置き場の登録・走査・漫画の取り込みは<a href={href({ name: "admin" })}>管理</a>
+        にあります。
+      </p>
+      <h2>再生</h2>
       <label>
         <input
           style={{ width: "auto" }}
@@ -225,6 +197,7 @@ export function Settings() {
         />{" "}
         巻の最後で案内を出さずに次の巻を開く
       </label>
+      <h2>接続先</h2>
       <p class="muted">
         トークンはこの端末にだけ保存されます。サーバーごとに別のトークンを設定できます。
       </p>
@@ -283,10 +256,6 @@ export function Settings() {
               接続を確認し、保存しました。<a href={href({ name: "home" })}>ホームへ</a>
             </p>
           )}
-          <details class="scan-box">
-            <summary>ライブラリの走査・取り込み</summary>
-            <ConnectionPanel server={s} />
-          </details>
           {servers.length > 1 && (
             <button
               type="button"

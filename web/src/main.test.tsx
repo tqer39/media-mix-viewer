@@ -102,7 +102,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     const settings = async () => {
       press({ key: ",", ctrlKey: true });
-      await vi.waitFor(() => expect(title()).toBe("接続先"));
+      await vi.waitFor(() => expect(title()).toBe("設定"));
       // The hidden reader takes no keys.
       press({ key: "ArrowLeft" });
     };
@@ -133,7 +133,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     expect(put).not.toHaveBeenCalled();
     // Browser Forward shows settings over the same reader again, and Back returns to it.
     history.forward();
-    await vi.waitFor(() => expect(title()).toBe("接続先"));
+    await vi.waitFor(() => expect(title()).toBe("設定"));
     history.back();
     await vi.waitFor(() => expect(img()).toBe("ページ 9"));
     expect(get).not.toHaveBeenCalled();
@@ -225,7 +225,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     // A list is not kept under settings, so its late answers cannot change the URL.
     location.hash = "#/?page.self=99";
     press({ key: ",", ctrlKey: true });
-    await vi.waitFor(() => expect(title()).toBe("接続先"));
+    await vi.waitFor(() => expect(title()).toBe("設定"));
     await wait(500);
     expect(location.hash).toBe("#/settings");
     // A reader hidden under settings before it was ever shown loads no pages and saves
@@ -240,7 +240,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await vi.waitFor(() => expect(root.querySelector(".reader")).not.toBeNull());
     put.mockClear();
     press({ key: ",", ctrlKey: true });
-    await vi.waitFor(() => expect(title()).toBe("接続先"));
+    await vi.waitFor(() => expect(title()).toBe("設定"));
     await wait(500);
     expect(get).toHaveBeenCalledWith("b1");
     expect(acquired.mock.calls.filter((c) => c[2] === "b1")).toEqual([]);
