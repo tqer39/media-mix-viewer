@@ -73,7 +73,8 @@ func TestParseComicInfo(t *testing.T) {
 	}
 	want := Extract{
 		Title: "星の庭", Series: "庭シリーズ",
-		Authors: []string{"山田花子", "鈴木一郎"}, Circles: []string{"架空サークル", "架空出版"},
+		Authors: []string{"山田花子", "鈴木一郎"}, Circles: []string{"架空サークル"},
+		PublisherFields: true, Publishers: []string{"架空出版"},
 		Tags:       []string{"ファンタジー", "日常", "学園", "日本語"},
 		Characters: []string{"架空の主人公", "架空の相棒"},
 	}

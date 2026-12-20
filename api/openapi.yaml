@@ -1433,6 +1433,14 @@ components:
           type: string
           description: Display title. Never contains a mount name or a path outside the library.
         titleSource: { $ref: "#/components/schemas/MetaSource" }
+        publicationSeries:
+          type: string
+          description: ComicInfo series when the work has no named library series.
+        publishers:
+          type: array
+          uniqueItems: true
+          items: { type: string }
+          description: Publishers and imprints explicitly identified in ComicInfo.
         fanzaNumbers:
           type: array
           uniqueItems: true

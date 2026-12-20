@@ -80,11 +80,13 @@ func (s *Store) metaVersion() string {
 
 // WorkMeta follows the WorkMeta schema in api/openapi.yaml.
 type WorkMeta struct {
-	FanzaNumbers []string         `json:"fanzaNumbers,omitempty"`
-	Title        string           `json:"title"`
-	TitleSource  metadata.Source  `json:"titleSource"`
-	Authors      []metadata.Value `json:"authors"`
-	Circles      []metadata.Value `json:"circles"`
+	PublicationSeries string           `json:"publicationSeries,omitempty"`
+	Publishers        []string         `json:"publishers,omitempty"`
+	FanzaNumbers      []string         `json:"fanzaNumbers,omitempty"`
+	Title             string           `json:"title"`
+	TitleSource       metadata.Source  `json:"titleSource"`
+	Authors           []metadata.Value `json:"authors"`
+	Circles           []metadata.Value `json:"circles"`
 	// Overrides lists the fields an administrator set by hand.
 	Overrides []string `json:"overrides"`
 }
@@ -180,6 +182,9 @@ func (s *Store) applyAuto(ctx context.Context, tx *sql.Tx, id, kind string, r me
 			return err
 		}
 	}
+	if _, err := tx.ExecContext(ctx, restoreTagPeople, id); err != nil {
+		return err
+	}
 	if err := applyAutoTags(ctx, tx, id, r.Tags); err != nil {
 		return err
 	}
@@ -208,8 +213,21 @@ func writePeople(ctx context.Context, tx *sql.Tx, id string, manual bool, author
 // to it.
 func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.TagValue) error {
 	keep := []string{}
+	var evidence *tagEvidence
 	var characters, originals []string
 	for _, t := range tags {
+		if t.Kind == metadata.KindContent {
+			if evidence == nil {
+				var err error
+				evidence, err = loadTagEvidence(ctx, tx, id)
+				if err != nil {
+					return err
+				}
+			}
+			if evidence.confirmed(t.Name) {
+				continue
+			}
+		}
 		// A name removed, renamed or deleted on this work before tag kinds.
 		var legacy bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM auto_tag_suppressions WHERE work_id=? AND name=?)`, id, t.Name).Scan(&legacy); err != nil {
@@ -230,6 +248,9 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 				return err
 			}
 			if (kind == metadata.KindContent || kind == metadata.KindOriginal) && metadata.FanzaNumber(canonical) != "" {
+				continue
+			}
+			if kind == metadata.KindContent && evidence != nil && evidence.confirmed(canonical) {
 				continue
 			}
 		} else {
@@ -286,7 +307,7 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 		return err
 	}
 	const obsolete = ` WHERE book_id=? AND segment_id='' AND origin='auto'
- AND group_id NOT IN (SELECT value FROM json_each(?))` + excludeFanza
+ AND group_id NOT IN (SELECT value FROM json_each(?))` + excludeFanza + excludeTagReview
 	if _, err := tx.ExecContext(ctx, `UPDATE group_members SET origin='suggestion'`+obsolete+acceptedMembership, id, string(kept)); err != nil {
 		return err
 	}
@@ -322,8 +343,8 @@ func (s *Store) prepareLayouts(ctx context.Context) error {
 			`DELETE FROM work_people WHERE manual=0`,
 			`DELETE FROM work_fanza WHERE migrated=0`,
 			`UPDATE work_meta SET auto_title='', auto_title_source='', version=''`,
-			`UPDATE group_members SET origin='suggestion' WHERE origin='auto'` + excludeFanza + acceptedMembership,
-			`DELETE FROM group_members WHERE origin='auto'` + excludeFanza,
+			`UPDATE group_members SET origin='suggestion' WHERE origin='auto'` + excludeFanza + excludeTagReview + acceptedMembership,
+			`DELETE FROM group_members WHERE origin='auto'` + excludeFanza + excludeTagReview,
 		} {
 			if _, err := tx.ExecContext(ctx, q); err != nil {
 				return err
@@ -590,18 +611,34 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	query = `SELECT work_id, number FROM work_fanza WHERE work_id IN (` + in + `) ORDER BY number`
+	query = `WITH requested AS (SELECT work_id,CASE WHEN json_valid(comicinfo) THEN comicinfo END AS comicinfo FROM work_meta WHERE work_id IN (` + in + `))
+ SELECT work_id, number, 'fanza' FROM work_fanza JOIN requested USING(work_id)
+ UNION SELECT work_id, name, role FROM work_tag_moves JOIN requested USING(work_id) WHERE role='publisher'
+ UNION SELECT requested.work_id, COALESCE(NULLIF(json_extract(comicinfo,'$.series'),''),fallback.name), 'series'
+ FROM requested LEFT JOIN work_tag_moves fallback ON fallback.work_id=requested.work_id
+ AND fallback.role='series' AND fallback.source='comicinfo'
+ WHERE COALESCE(NULLIF(json_extract(comicinfo,'$.series'),''),fallback.name) IS NOT NULL AND NOT EXISTS (
+ SELECT 1 FROM books b JOIN series s ON b.series_id=s.id LEFT JOIN work_meta sm ON sm.work_id=s.id
+ WHERE b.id=requested.work_id AND COALESCE(NULLIF(sm.manual_title,''),NULLIF(sm.auto_title,''),public_name(s.title)) NOT IN ('','/'))
+ UNION SELECT work_id, value, 'publisher' FROM requested,json_each(comicinfo,'$.publishers') ORDER BY 2`
 	rows, err = s.DB.QueryContext(ctx, query, ids...)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
-		var id, number string
-		if err := rows.Scan(&id, &number); err != nil {
+		var id, number, field string
+		if err := rows.Scan(&id, &number, &field); err != nil {
 			rows.Close()
 			return err
 		}
-		out[id].FanzaNumbers = append(out[id].FanzaNumbers, number)
+		switch field {
+		case "series":
+			out[id].PublicationSeries = number
+		case "publisher":
+			out[id].Publishers = append(out[id].Publishers, number)
+		default:
+			out[id].FanzaNumbers = append(out[id].FanzaNumbers, number)
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

@@ -3,9 +3,14 @@ import type { HttpClient } from "../api/http";
 import type { MetaValue, WorkMeta, WorkMetaEdit } from "../api/types";
 import { ErrorNote, useAsync } from "./common";
 
-export function FanzaNumbers({ meta }: { meta?: WorkMeta }) {
-  if (!meta?.fanzaNumbers?.length) return null;
-  return <p>FANZA商品番号 {meta.fanzaNumbers.join("、")}</p>;
+export function PublicationDetails({ meta }: { meta?: WorkMeta }) {
+  return (
+    <>
+      {meta?.publicationSeries && <p>シリーズ {meta.publicationSeries}</p>}
+      {!!meta?.publishers?.length && <p>出版社・レーベル {meta.publishers.join("、")}</p>}
+      {!!meta?.fanzaNumbers?.length && <p>FANZA商品番号 {meta.fanzaNumbers.join("、")}</p>}
+    </>
+  );
 }
 
 export const sourceLabels: Record<MetaValue["source"], string> = {

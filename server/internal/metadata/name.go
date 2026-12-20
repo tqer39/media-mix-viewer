@@ -35,7 +35,10 @@ type Extract struct {
 	Title   string   `json:"title,omitempty"`
 	Authors []string `json:"authors,omitempty"`
 	Circles []string `json:"circles,omitempty"`
-	Tags    []string `json:"tags,omitempty"`
+	// Older cached extracts combined Teams and Publisher in Circles.
+	PublisherFields bool     `json:"publisherFields,omitempty"`
+	Publishers      []string `json:"publishers,omitempty"`
+	Tags            []string `json:"tags,omitempty"`
 	// Series is only filled from ComicInfo.xml and used for series titles.
 	Series string `json:"series,omitempty"`
 	// Originals are original works of a derivative work: trailing round

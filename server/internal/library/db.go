@@ -149,6 +149,10 @@ func Open(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate FANZA numbers: %w", err)
 	}
+	if _, err := migrateTagFields(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate tag fields: %w", err)
+	}
 	return db, nil
 }
 

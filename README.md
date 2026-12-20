@@ -275,7 +275,8 @@ API は `/api/v1/groups`（一覧・作成）、`/api/v1/groups/{groupId}`（改
 本の作者・サークルを多い順に最大 30 件まとめます。
 
 ComicInfo.xml は cbz の直下のものを読みます。Writer・Penciller・Inker・Colorist・Letterer・CoverArtist を作者、
-Teams・Publisher をサークル、Tags・Genre・LanguageISO（`ja` は「日本語」など）をタグにし、Title（なければ Series と Number）をタイトルにします。
+Teams をサークル、Publisher・Imprint を出版社・レーベル、Tags・Genre・LanguageISO（`ja` は「日本語」など）をタグにし、Title（なければ Series と Number）をタイトルにします。
+旧版からの更新前に [自動タグの移行と非公開の確認方法](docs/tag-fields.md) を確認してください。
 Characters は保存だけ、末尾の丸括弧は原作の候補として区別して読んでおき、どちらもタグの種類を入れるときに使います。
 
 ### いつ取るか

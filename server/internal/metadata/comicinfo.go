@@ -39,8 +39,8 @@ var languages = map[string]string{
 }
 
 // ParseComicInfo reads the fields used for metadata. Writer, Penciller,
-// Inker, Colorist, Letterer and CoverArtist are authors; Teams and Publisher
-// are circles; Tags, Genre and LanguageISO become tags.
+// Inker, Colorist, Letterer and CoverArtist are authors. Teams are circles.
+// Publisher and Imprint are distinct from Teams in newly read archives.
 func ParseComicInfo(data []byte) (Extract, error) {
 	var e Extract
 	if len(data) > MaxComicInfo {
@@ -62,9 +62,13 @@ func ParseComicInfo(data []byte) (Extract, error) {
 			e.Authors = appendUnique(e.Authors, name, MaxName)
 		}
 	}
-	for _, field := range []string{x.Teams, x.Publisher} {
+	e.PublisherFields = true
+	for _, name := range SplitNames(x.Teams) {
+		e.Circles = appendUnique(e.Circles, name, MaxName)
+	}
+	for _, field := range []string{x.Publisher, x.Imprint} {
 		for _, name := range SplitNames(field) {
-			e.Circles = appendUnique(e.Circles, name, MaxName)
+			e.Publishers = appendUnique(e.Publishers, name, MaxName)
 		}
 	}
 	for _, field := range []string{x.Tags, x.Genre} {

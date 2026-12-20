@@ -141,23 +141,23 @@ BEGIN SELECT RAISE(ABORT,'failure'); END;`)
 	if err := s.PrepareMetadata(ctx); err != nil {
 		t.Fatal(err)
 	}
-	check(2, 2) // manual and missing metadata
+	check(2, 3) // manual, missing metadata and the unclassified content tag
 	exec("UPDATE meta_state SET value='different' WHERE key='layouts'")
 	if err := s.PrepareMetadata(ctx); err != nil {
 		t.Fatal(err)
 	}
-	check(2, 2)
+	check(2, 3)
 	if err := s.inTx(ctx, func(tx *sql.Tx) error {
 		return s.applyAuto(ctx, tx, "missing", "book", metadata.Resolved{})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	check(2, 2)
+	check(2, 3)
 	exec("INSERT INTO tag_aliases(group_id,tag_kind,alias) VALUES ('z','content','old label')")
 	db.Close()
 	db = open()
 	s.DB = db
-	check(3, 1)
+	check(3, 2)
 	if err := s.inTx(ctx, func(tx *sql.Tx) error {
 		return s.applyAuto(ctx, tx, "a", "book", s.resolveBook("Demo [old label].cbz", nil))
 	}); err != nil {
