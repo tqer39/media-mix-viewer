@@ -30,13 +30,63 @@
 .page-actions dialog::backdrop {
   background: rgb(0 0 0 / 70%);
 }
-.page-grid button {
-  min-width: 0;
-  white-space: normal;
+.page-choice {
+  position: relative;
+  text-align: center;
+  border-radius: 6px;
+  background: var(--card);
 }
-.page-grid button[aria-pressed="true"] {
-  outline: 3px solid currentColor;
-  background: var(--accent);
+.page-choice label {
+  display: block;
+  cursor: pointer;
+  padding: 0.25rem;
+  min-height: 44px;
+}
+.page-choice:has(:checked) {
+  outline: 3px solid var(--accent);
+  background: #203c57;
+}
+.page-choice input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 10px solid transparent;
+  appearance: none;
+  background: white content-box;
+  cursor: pointer;
+}
+.page-choice input::before {
+  content: "";
+  display: block;
+  height: 100%;
+  border: 2px solid #38485a;
+  box-sizing: border-box;
+}
+.page-choice input:checked::before {
+  content: "✓";
+  font: bold 18px / 20px system-ui;
+  color: white;
+  background: #06559b;
+  text-align: center;
+}
+.page-choice input:focus-visible {
+  outline: 3px solid #ffbf47;
+}
+.page-choice button,
+.page-actions button {
+  min-height: 44px;
+}
+.page-choice button {
+  width: 100%;
+  padding-inline: 2px;
+  font-size: 0.875rem;
+}
+.page-choice button:disabled {
+  visibility: hidden;
 }
 .page-grid a {
   text-align: center;

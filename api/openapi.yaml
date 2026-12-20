@@ -2415,7 +2415,13 @@ components:
       additionalProperties: false
       required: [action, version, first, last]
       properties:
-        action: { type: string, enum: [delete, restore, empty] }
+        action: { type: string, enum: [delete, deleteSelected, restore, empty] }
+        pages:
+          description: Strictly increasing zero-based indices for deleteSelected only. First and last must match the endpoints.
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: integer, minimum: 0 }
         version: { type: string }
         first: { type: integer, minimum: 0 }
         last: { type: integer, minimum: 0 }

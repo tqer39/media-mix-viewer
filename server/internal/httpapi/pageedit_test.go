@@ -55,7 +55,7 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 	}
 	in := library.PageAction{Action: "delete", Version: first.PageEdit.Version, First: 1, Last: 2}
 	h.auth = token
-	for _, op := range []string{"delete", "restore", "empty"} {
+	for _, op := range []string{"delete", "deleteSelected", "restore", "empty"} {
 		denied := in
 		denied.Action = op
 		if h.do("POST", path, denied).Code != http.StatusForbidden {
@@ -96,12 +96,18 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 	}
 	restored := detail()
 	checkWrites(restored, updated.PageRevision)
-	in.Action = "delete"
+	in.Action = "deleteSelected"
+	in.Pages = []int{1, 3}
+	in.Last = 3
 	in.Version = restored.PageEdit.Version
 	if h.do("POST", path, in).Code != 204 {
 		t.Fatal("second delete")
 	}
 	latest := detail()
+	if latest.PageCount != 3 || latest.PageEdit.Depth != 1 {
+		t.Fatal("selected pages were not deleted together")
+	}
+	in.Pages = nil
 	in.Action = "empty"
 	in.Version = latest.PageEdit.Version
 	for attempt := range 2 {

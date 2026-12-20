@@ -65,7 +65,7 @@ export function PageList({
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (!editRequest || !edit || !(client instanceof HttpClient)) return;
-    if (edit.count >= 2) setRange((current) => current ?? { anchor: -1 });
+    if (edit.count >= 2) setRange((current) => current ?? { pages: new Set() });
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView?.({ block: "start" });
   }, [editRequest, edit, client]);
@@ -99,9 +99,6 @@ export function PageList({
       cells.push(<hr key={`gap-${page}`} />);
     }
     const active = page === position.page;
-    const end = range?.end ?? range?.anchor ?? -1;
-    const chosen =
-      range && page >= Math.min(range.anchor, end) && page <= Math.max(range.anchor, end);
     const preview = (
       <>
         <Thumb
@@ -116,29 +113,56 @@ export function PageList({
       </>
     );
     if (range) {
+      const chosen = range.pages.has(page);
+      const anchor = range.anchor;
+      const add = anchor !== undefined && range.pages.has(anchor);
+      const verb = add ? "選択" : "解除";
+      const toggle = (extend: boolean) => {
+        const pages = new Set(range.pages);
+        if (extend && anchor !== undefined) {
+          for (let i = Math.min(anchor, page); i <= Math.max(anchor, page); i++) {
+            if (add) pages.add(i);
+            else pages.delete(i);
+          }
+        } else if (chosen) pages.delete(page);
+        else pages.add(page);
+        setRange({ pages, anchor: page });
+      };
       cells.push(
-        <button
-          type="button"
-          key={page}
-          aria-pressed={!!chosen}
-          ref={
-            active
-              ? (node) => {
-                  selected.current = node;
+        <div class="page-choice" key={page}>
+          <label>
+            <input
+              type="checkbox"
+              checked={chosen}
+              ref={
+                active
+                  ? (node) => {
+                      selected.current = node;
+                    }
+                  : undefined
+              }
+              aria-label={`${page + 1} ページを選択`}
+              onClick={(e) => toggle(e.shiftKey)}
+              onKeyDown={(e) => {
+                if (e.shiftKey && e.key === " ") {
+                  e.preventDefault();
+                  if (!e.repeat) toggle(true);
                 }
-              : undefined
-          }
-          aria-label={`${page + 1} ページを選択`}
-          onClick={(e) =>
-            setRange(
-              range.anchor < 0 || (!e.shiftKey && range.end !== undefined)
-                ? { anchor: page }
-                : { ...range, end: page },
-            )
-          }
-        >
-          {preview}
-        </button>,
+              }}
+            />
+            {preview}
+          </label>
+          {anchor !== undefined && (
+            <button
+              type="button"
+              disabled={anchor === page}
+              aria-label={`${page + 1} ページまで${verb}`}
+              onClick={() => toggle(true)}
+            >
+              ここまで{verb}
+            </button>
+          )}
+        </div>,
       );
       continue;
     }
@@ -211,7 +235,7 @@ export function PageList({
       </div>
       <p aria-live="polite">
         {start + 1}〜{end} ページ ·{" "}
-        {range ? "削除する範囲を選択してください" : "選ぶとそのページから読めます"}
+        {range ? "削除するページを選んでください" : "選ぶとそのページから読めます"}
       </p>
       {edit && client instanceof HttpClient && (
         <PageActions {...{ client, bookId, serverId, edit, range, setRange }} />
