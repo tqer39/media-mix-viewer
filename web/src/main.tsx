@@ -88,6 +88,30 @@ export function RoutedViews() {
     if (route.name !== "settings") openSettings();
   });
   useShortcut("back", leaveSettings, { enabled: route.name === "settings" });
+  // Mark only entries reached inside this app. Volume switches replace the
+  // current entry, while Back from settings restores its original state.
+  const previous = useRef<Route | undefined>(undefined);
+  const canReturn = useRef(false);
+  useLayoutEffect(() => {
+    if (route.name === "reader") {
+      if (history.state?.mmvReaderReturn === undefined) {
+        const from = previous.current;
+        const back = from?.name === "reader" ? canReturn.current : !!from;
+        history.replaceState({ ...history.state, mmvReaderReturn: back }, "");
+      }
+      canReturn.current = history.state.mmvReaderReturn === true;
+    }
+    previous.current = route;
+  }, [route]);
+  useShortcut(
+    "back",
+    () => {
+      if (route.name !== "reader") return false;
+      if (canReturn.current) history.back();
+      else location.replace(href({ ...route, name: "book" }));
+    },
+    { enabled: route.name === "reader", priority: -1 },
+  );
   useShortcut("fullscreen", () => {
     if (fullscreenElement()) {
       void exitFullscreen();

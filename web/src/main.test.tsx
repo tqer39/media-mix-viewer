@@ -91,7 +91,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await vi.waitFor(() => expect(root.querySelector(".menu")).not.toBeNull());
     expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
     await vi.waitFor(() => expect(root.querySelector(".menu")).toBeNull());
-    expect(press({ key: "Escape" }).defaultPrevented).toBe(false);
+    expect(press({ key: "Escape", repeat: true }).defaultPrevented).toBe(false);
     press({ key: "ArrowLeft" });
     await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 8"));
     // Settings is shown over the reader, which stays mounted but hidden. Opening settings
