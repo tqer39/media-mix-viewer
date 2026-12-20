@@ -10,7 +10,7 @@ import { Upload } from "./Upload";
 
 const el = document.createElement("div");
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-let release: () => void = () => {};
+let release: (() => void) | undefined;
 let confirm: ReturnType<typeof vi.spyOn>;
 let unguard = () => {};
 function Screen() {
@@ -52,11 +52,13 @@ async function startSending() {
       (b) => b.textContent === "取り込み・再開",
     );
   await vi.waitFor(() => expect(start()?.disabled).toBe(false));
+  release = undefined;
   start()?.click();
+  await vi.waitFor(() => expect(release).toBeDefined());
   await vi.waitFor(() => expect(el.textContent).toContain("ファイルを照合中"));
 }
 async function finish() {
-  release();
+  release?.();
   await vi.waitFor(() => expect(el.textContent).toContain("取り込みました"));
 }
 const click = (selector: string) => {
@@ -83,10 +85,10 @@ beforeEach(async () => {
   await tick();
 });
 afterEach(async () => {
-  release();
+  render(null, el);
+  release?.();
   // Let navigations started by the test finish before the next one begins.
   await new Promise((resolve) => setTimeout(resolve, 20));
-  render(null, el);
   el.remove();
   unguard();
   confirm.mockRestore();
