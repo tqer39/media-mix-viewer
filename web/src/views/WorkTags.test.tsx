@@ -7,6 +7,7 @@ import { WorkTags } from "./WorkTags";
 const root = document.createElement("div");
 afterEach(() => {
   render(null, root);
+  root.remove();
   vi.unstubAllGlobals();
 });
 
@@ -31,6 +32,29 @@ const groups = [
 function serve(admin: boolean, calls: { url: string; body?: unknown }[]) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url.includes("/suggestions") && !init?.body)
+      return Response.json({
+        open: [
+          {
+            key: "g:o",
+            name: "架空原作",
+            tagKind: "original",
+            new: false,
+            strength: 0.9,
+            reasons: [{ text: "キャラクターの原作" }],
+          },
+          {
+            key: "n:content/候補",
+            name: "候補",
+            tagKind: "content",
+            new: true,
+            strength: 0.5,
+            reasons: [],
+          },
+        ],
+        accepted: [{ key: "g:t", name: "日常", tagKind: "content", new: false }],
+        hidden: [{ key: "g:c", name: "人物", tagKind: "character", new: false }],
+      });
     if (url.endsWith("/api/v1/tag-kinds")) return Response.json(kinds);
     if (url.endsWith("/api/v1/groups")) return Response.json(groups);
     if (url.endsWith("/api/v1/scan")) return Response.json({ admin });
@@ -58,15 +82,15 @@ it("groups tags by kind and offers a character's original", async () => {
   expect(text("content")).toContain("自動 ・ 日常");
   expect(text("character")).toContain("架空の主人公");
   // The character's original is offered, not attached.
-  const offer = root.querySelector(".tag-kind-original .suggest") as HTMLButtonElement;
-  expect(offer.textContent).toContain("架空原作");
-  offer.click();
-  await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith("/groups/o/books"))).toBe(true));
-  expect(calls.find((c) => c.url.endsWith("/groups/o/books"))?.body).toEqual({
-    action: "add",
-    bookId: "w",
-    segmentId: "",
-  });
+  await vi.waitFor(() => expect(root.textContent).toContain("キャラクターの原作"));
+  expect(root.textContent).toContain("新規の候補");
+  root.querySelector<HTMLButtonElement>('[aria-label="架空原作を採用"]')?.click();
+  await vi.waitFor(() =>
+    expect(calls.find((c) => c.url.includes("/suggestions") && c.body)?.body).toEqual({
+      action: "accept",
+      items: [{ key: "g:o", segmentId: "" }],
+    }),
+  );
 });
 
 it("adds through an alias instead of creating a variant", async () => {
@@ -85,9 +109,55 @@ it("adds through an alias instead of creating a variant", async () => {
 });
 
 it("shows viewers links, not editing controls", async () => {
-  serve(false, []);
+  const calls: { url: string }[] = [];
+  serve(false, calls);
   render(<WorkTags client={new HttpClient("http://localhost", "t")} workId="w" />, root);
   await vi.waitFor(() => expect(root.querySelectorAll("a.chip")).toHaveLength(2));
+  expect(calls.some((c) => c.url.includes("/suggestions"))).toBe(false);
   expect(root.querySelector("input")).toBeNull();
   expect(root.querySelector("button")).toBeNull();
+});
+
+it.each([
+  ["今後出さない", "hide", "g:o"],
+  ["採用を取り消す", "undo", "g:t"],
+  ["再表示", "show", "g:c"],
+])("sends %s for its candidate", async (label, action, key) => {
+  const calls: { url: string; body?: unknown }[] = [];
+  serve(true, calls);
+  render(<WorkTags client={new HttpClient("http://localhost", "t")} workId="w" />, root);
+  await vi.waitFor(() => expect(root.textContent).toContain(label));
+  [...root.querySelectorAll("button")].find((b) => b.textContent === label)?.click();
+  await vi.waitFor(() =>
+    expect(calls.find((c) => c.body)?.body).toEqual({ action, items: [{ key, segmentId: "" }] }),
+  );
+});
+
+it("accepts selected tags and maps a new term to an existing tag", async () => {
+  const calls: { url: string; body?: unknown }[] = [];
+  serve(true, calls);
+  render(<WorkTags client={new HttpClient("http://localhost", "t")} workId="w" />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(2));
+  document.body.append(root);
+  const select = root.querySelector<HTMLSelectElement>('[aria-label="候補の登録先"]');
+  if (!select) throw Error("missing select");
+  select.value = "t";
+  select.dispatchEvent(new Event("change"));
+  for (const box of root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
+    box.click();
+    await Promise.resolve();
+  }
+  await vi.waitFor(() => expect(root.textContent).toContain("選択したタグを採用（2）"));
+  [...root.querySelectorAll("button")]
+    .find((b) => b.textContent?.includes("選択したタグ"))
+    ?.click();
+  await vi.waitFor(() =>
+    expect(calls.find((c) => c.body)?.body).toEqual({
+      action: "accept",
+      items: [
+        { key: "g:o", segmentId: "" },
+        { key: "n:content/候補", name: "候補", tagKind: "content", segmentId: "", into: "t" },
+      ],
+    }),
+  );
 });

@@ -51,7 +51,7 @@ it("applies a page from the URL only on the endpoint it was chosen on", async ()
     );
   const put = vi.mocked(proto.putProgress as ApiClient["putProgress"]);
   const img = () => root.querySelector(".page-img")?.getAttribute("alt");
-  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
   // A segment link made on this endpoint.
   const link = href({
     name: "reader",
@@ -73,12 +73,18 @@ it("applies a page from the URL only on the endpoint it was chosen on", async ()
       `mmv.progress.v2.${contentKey(moved, "b1")}`,
       JSON.stringify({ page: 1, completed: false, updatedAt: "2999-01-01T00:00:00Z" }),
     );
-    put.mockClear();
+    // The previous reader can flush page 5 after unmount. Both clients share
+    // the prototype spy, so count only calls made on the new endpoint.
+    const movedClient = clientFor(moved);
+    const savedPages = () =>
+      put.mock.calls
+        .filter(([id], i) => put.mock.contexts[i] === movedClient && id === "b1")
+        .map(([, progress]) => progress.page);
     location.hash = link;
     await vi.waitFor(() => expect(img()).toBe("ページ 2"));
     expect(location.hash).toBe(link);
-    await wait(400);
-    expect(put.mock.calls.map((c) => c[1].page)).not.toContain(5);
+    await vi.waitFor(() => expect(savedPages()).toContain(1));
+    expect(savedPages()).not.toContain(5);
     // A link made on the new endpoint, or one without a tag (typed by hand), still opens
     // at its page.
     location.hash = href({
@@ -91,6 +97,7 @@ it("applies a page from the URL only on the endpoint it was chosen on", async ()
     await vi.waitFor(() => expect(img()).toBe("ページ 8"));
     location.hash = "#/s/self/read/b1?page=9";
     await vi.waitFor(() => expect(img()).toBe("ページ 10"));
+    expect(savedPages()).not.toContain(5);
   } finally {
     render(null, root);
     // Let Preact finish its pending after-paint callback while jsdom still owns rAF.
