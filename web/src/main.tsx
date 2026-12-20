@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 
-import { type Route, useRoute } from "./router";
+import { guardLinks, type Route, useRoute } from "./router";
 import { contentKey, findServer, serversChanged } from "./servers";
 import { Dock } from "./views/Dock";
 import "./style.css";
@@ -89,6 +89,7 @@ export function RoutedViews() {
   );
 }
 applyLayout();
+guardLinks();
 const root = document.getElementById("app");
 if (root)
   render(
