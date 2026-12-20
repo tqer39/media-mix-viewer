@@ -61,3 +61,53 @@ func TestGroups(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupChapterMatches(t *testing.T) {
+	const admin = "admin-fixture"
+	h := newHarness(t, func(s *config.Settings) { s.AdminToken = admin })
+	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
+	books := decodeJSON[library.SeriesDetail](t, h.do("GET", "/api/v1/series/"+series[0].ID, nil)).Books
+	h.auth = admin
+	id := decodeJSON[library.Group](t, h.do("POST", "/api/v1/groups", map[string]string{"kind": "tag", "name": "旅"})).ID
+	path := "/api/v1/groups/" + id + "/books"
+	add := func(book, segment string) {
+		t.Helper()
+		if r := h.do("PUT", path, map[string]string{"bookId": book, "segmentId": segment, "action": "add"}); r.Code != 204 {
+			t.Fatal(r.Code)
+		}
+	}
+	book := books[0].ID
+	chapter := func(title string, page int) library.Segment {
+		return decodeJSON[library.Segment](t, h.do("POST", "/api/v1/books/"+book+"/segments", map[string]any{"title": title, "startPage": page, "endPage": page}))
+	}
+	last := chapter("帰り道", 2)
+	first := chapter("出発", 0)
+	chapter("別の話", 1)
+	add(book, last.ID)
+	add(book, first.ID)
+	type hit struct {
+		ID      string            `json:"id"`
+		Matches []library.Segment `json:"matchedSegments"`
+	}
+	check := func() {
+		t.Helper()
+		got := decodeJSON[[]hit](t, h.do("GET", path+"?limit=1", nil))
+		if len(got) != 1 || got[0].ID != book || len(got[0].Matches) != 2 || got[0].Matches[0] != first || got[0].Matches[1] != last {
+			t.Fatalf("chapter matches: %+v", got)
+		}
+	}
+	check()
+	add(book, "")
+	h.auth = token
+	check()
+	if h.do("PUT", path, map[string]string{"bookId": book, "segmentId": first.ID, "action": "remove"}).Code != 403 {
+		t.Fatal("viewer changed chapter tag")
+	}
+	h.auth = admin
+	add(books[1].ID, "")
+	h.auth = token
+	got := decodeJSON[[]hit](t, h.do("GET", path+"?limit=1&offset=1", nil))
+	if len(got) != 1 || got[0].ID != books[1].ID || len(got[0].Matches) != 0 {
+		t.Fatalf("other book: %+v", got)
+	}
+}

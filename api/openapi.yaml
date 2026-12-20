@@ -1725,6 +1725,11 @@ components:
       additionalProperties: false
       required: [id, title, seriesId, seriesTitle, pageCount, progress]
       properties:
+        matchedSegments:
+          type: array
+          description: Segments carrying the selected tag, ordered by first page. A whole-book match does not duplicate the book.
+          items:
+            $ref: "#/components/schemas/Segment"
         linked: { type: boolean }
         id:
           type: string

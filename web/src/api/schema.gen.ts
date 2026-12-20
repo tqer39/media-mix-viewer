@@ -1125,6 +1125,8 @@ export interface components {
       meta?: components["schemas"]["WorkMeta"];
     };
     BookSummary: {
+      /** @description Segments carrying the selected tag, ordered by first page. A whole-book match does not duplicate the book. */
+      matchedSegments?: components["schemas"]["Segment"][];
       linked?: boolean;
       id: string;
       title: string;
