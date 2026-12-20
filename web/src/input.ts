@@ -1,15 +1,10 @@
-// Maps user input to reader actions. Right-to-left reading: the next page is on the
-// left, so the left arrow and a tap on the left side go forward. A swipe goes forward
+// Maps pointer input to reader actions (keys are in shortcuts.ts). Right-to-left
+// reading: the next page is on the left, so the left arrow and a tap on the left side
+// go forward. A swipe goes forward
 // when the finger moves from left to right, like turning a paper page of a
 // right-bound book.
 
 export type Action = "next" | "prev" | "menu" | null;
-
-export function keyAction(key: string): Action {
-  if (key === "ArrowLeft" || key === "PageDown" || key === " ") return "next";
-  if (key === "ArrowRight" || key === "PageUp") return "prev";
-  return null;
-}
 
 /** x is the tap position relative to the reader width (0 = left edge, 1 = right edge). */
 export function tapAction(x: number): Action {

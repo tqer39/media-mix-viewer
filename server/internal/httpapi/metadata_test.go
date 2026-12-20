@@ -168,7 +168,7 @@ func TestGroupWithSearchSortAndPaging(t *testing.T) {
 		t.Fatalf("search outside the tag leaked: %s %s", got, n)
 	}
 	// A collection keeps the administrator's order whatever the sort.
-	col := decodeJSON[map[string]string](t, h.do("POST", "/api/v1/groups", map[string]string{"name": "棚順", "kind": "collection"}))["id"]
+	col := decodeJSON[map[string]any](t, h.do("POST", "/api/v1/groups", map[string]string{"name": "棚順", "kind": "collection"}))["id"].(string)
 	all := decodeJSON[[]library.BookSummary](t, h.do("GET", "/api/v1/books?sort=title", nil))
 	for _, i := range []int{2, 0, 1} {
 		if h.do("PUT", "/api/v1/groups/"+col+"/books", map[string]string{"action": "add", "bookId": all[i].ID}).Code != 204 {
