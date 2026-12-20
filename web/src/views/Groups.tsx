@@ -8,6 +8,7 @@ import { findServer } from "../servers";
 import { ErrorNote, LinkMark, useAsync } from "./common";
 import { Pager } from "./Pager";
 import { dockRequests, OpenPair, useLinkData, useLinkRevision } from "./pairs";
+import { narrows } from "./Search";
 import { TagAdmin } from "./TagAdmin";
 
 export function Groups({
@@ -46,7 +47,7 @@ export function Groups({
   const filterKey = JSON.stringify(filter ?? {});
   // Up and down swap neighbours in the whole collection, so they only make
   // sense while every book of it is listed.
-  const narrowed = !!(filter?.q || filter?.author || filter?.circle);
+  const narrowed = narrows(filter);
   const [ownId, setId] = useState("");
   const id = onSelect ? (selected ?? "") : ownId;
   const page = list?.page ?? 1;
@@ -330,7 +331,7 @@ export function Groups({
           )}
           {admin && group?.kind === "collection" && narrowed && (
             <p class="muted">
-              検索や作者・サークルで絞り込んでいる間は順番を入れ替えられません。絞り込みを解除してから並べ替えてください。
+              検索や作者・サークル・タグで絞り込んでいる間は順番を入れ替えられません。絞り込みを解除してから並べ替えてください。
             </p>
           )}
           {books.data && total === 0 && playback.data?.length === 0 && (
