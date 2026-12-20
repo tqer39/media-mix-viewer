@@ -64,8 +64,9 @@ func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, pr
 		} else {
 			total = result
 		}
-		if err == nil || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrReplacement) {
-			err = errors.Join(err, s.setLinkAvailability(ctx, m.ID, err == nil))
+		available := err == nil || errors.Is(err, errIncompleteOnline)
+		if available || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrReplacement) {
+			err = errors.Join(err, s.setLinkAvailability(ctx, m.ID, available))
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("mount %s: %w", m.ID, err))

@@ -3,6 +3,7 @@ import type { HttpClient } from "../api/http";
 import type { Segment } from "../api/types";
 import { href } from "../router";
 import { ErrorNote, LinkMark, useAsync } from "./common";
+import { useLinkRevision } from "./pairs";
 
 export function Groups({
   client,
@@ -31,9 +32,10 @@ export function Groups({
     ]);
     return { groups, admin: status.admin, members };
   }, [client, version, bookId]);
+  const linkRevision = useLinkRevision(client);
   const books = useAsync(
     () => (id && !bookId ? client.groupBooks(id) : Promise.resolve([])),
-    [client, id, version, bookId],
+    [client, id, version, bookId, linkRevision],
   );
   const group = data.data?.groups.find((g) => g.id === id);
   const admin = data.data?.admin;

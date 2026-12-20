@@ -67,6 +67,7 @@ export function Dock() {
   const [duration, length] = useState(0);
   const [error, fail] = useState("");
   const sequence = useRef(0);
+  const pendingPair = useRef<{ request: number; book: string } | null>(null);
   const renewingSeek = useRef<{ request: number; play: boolean } | null>(null);
   const issued = useRef(0);
   const lastSave = useRef(0);
@@ -218,7 +219,7 @@ export function Dock() {
     addEventListener("pagehide", flush);
     return () => removeEventListener("pagehide", flush);
   }, [item]);
-  async function start(next: Item, at = 0, auto: boolean | "preserve" = true) {
+  async function start(next: Item, at = 0, auto: boolean | "preserve" = true, book?: string) {
     const request = ++sequence.current;
     fail("");
     const el = player.current;
@@ -236,6 +237,7 @@ export function Dock() {
       issued.current = Date.now();
       resume.current = at;
       autoplay.current = shouldPlay;
+      pendingPair.current = book ? { request, book } : null;
       current(next);
       time(at);
       length(0);
@@ -249,7 +251,12 @@ export function Dock() {
       if (renewingSeek.current === seek) renewingSeek.current = null;
     }
   }
-  async function continueWork(s: ServerConfig, w: Work, selectedTrack?: Work["tracks"][number]) {
+  async function continueWork(
+    s: ServerConfig,
+    w: Work,
+    selectedTrack?: Work["tracks"][number],
+    book?: string,
+  ) {
     const entry = connection(s);
     if (!entry) return;
     const signal = entry.controller.signal;
@@ -258,7 +265,10 @@ export function Dock() {
         if (selectedTrack) return start({ server: s, work: w, track: selectedTrack });
         sequence.current++;
         open(null);
-        if (player.current.paused) toggle();
+        const el = player.current;
+        if (el.paused) toggle(book);
+        else if (book && el.readyState >= 3 && !el.ended && !el.error) remember(s, book, w.id);
+        else if (book) pendingPair.current = { request: sequence.current, book };
         return;
       }
       // Detach the stale media before a fresh base can authorize any saves.
@@ -275,7 +285,12 @@ export function Dock() {
       const track =
         w.tracks.find((t) => t.id === pos.trackId && t.mime) || w.tracks.find((t) => t.mime);
       if (track)
-        void start({ server: s, work: w, track }, track.id === pos.trackId ? pos.seconds : 0);
+        void start(
+          { server: s, work: w, track },
+          track.id === pos.trackId ? pos.seconds : 0,
+          true,
+          book,
+        );
     } catch {
       if (!signal.aborted && sequence.current === request) fail("再生位置を取得できません");
     }
@@ -297,12 +312,11 @@ export function Dock() {
           return;
         }
         if (book) {
-          remember(s, book, media);
           if (route.name !== "reader" || route.serverId !== s.id || route.bookId !== book) {
             location.hash = href({ name: "reader", serverId: s.id, bookId: book });
           }
         }
-        await continueWork(s, w);
+        await continueWork(s, w, undefined, book);
       } catch {
         if (!signal.aborted && request === sequence.current) fail("作品を取得できません");
       }
@@ -316,7 +330,7 @@ export function Dock() {
     const next = tracks[tracks.indexOf(item.track) + delta];
     if (next) void start({ ...item, track: next });
   }
-  function toggle() {
+  function toggle(book?: string) {
     const el = player.current;
     if (!el || !item) return;
     if (!el.paused) {
@@ -332,9 +346,10 @@ export function Dock() {
       return;
     }
     if (el.error || Date.now() - issued.current > 570000) {
-      void start(item, el.ended ? 0 : el.currentTime);
+      void start(item, el.ended ? 0 : el.currentTime, true, book);
       return;
     }
+    if (book) pendingPair.current = { request: sequence.current, book };
     void el.play().catch(() => fail("再生できません"));
   }
   function tracks() {
@@ -431,6 +446,13 @@ export function Dock() {
         onDurationChange={(e) =>
           length(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)
         }
+        onPlaying={() => {
+          const pending = pendingPair.current;
+          if (pending && pending.request === sequence.current && item && connection(item.server)) {
+            remember(item.server, pending.book, item.work.id);
+            pendingPair.current = null;
+          }
+        }}
         onPlay={() => {
           autoplay.current = true;
           playState(true);
@@ -501,7 +523,11 @@ export function Dock() {
             <button type="button" aria-label="前へ" onClick={() => move(-1)}>
               ⏮
             </button>
-            <button type="button" aria-label={playing ? "一時停止" : "再生"} onClick={toggle}>
+            <button
+              type="button"
+              aria-label={playing ? "一時停止" : "再生"}
+              onClick={() => toggle()}
+            >
               {playing ? "Ⅱ" : "▶"}
             </button>
             <button type="button" aria-label="次へ" onClick={() => move(1)}>

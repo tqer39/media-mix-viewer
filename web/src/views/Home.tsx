@@ -6,6 +6,7 @@ import { href } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
+import { useLinkRevision } from "./pairs";
 
 interface ContinueEntry {
   server: ServerConfig;
@@ -69,7 +70,8 @@ function ServerSeries(props: { server: ServerConfig; showName: boolean }) {
 
 export function Home() {
   const servers = loadServers();
-  const cont = useAsync(() => loadContinue(servers), []);
+  const linkRevision = useLinkRevision(...servers.map(clientFor));
+  const cont = useAsync(() => loadContinue(servers), [linkRevision]);
   return (
     <main class="page">
       <header class="bar">

@@ -2,7 +2,7 @@ import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { contentKey, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Dock } from "./Dock";
-import { dockRequests, OpenPair } from "./pairs";
+import { dockRequests, OpenPair, preferred, remember } from "./pairs";
 import { readPreference, writePreference } from "./playback";
 
 const root = document.createElement("div");
@@ -440,6 +440,35 @@ it("measures a reversed vertical pane from the bottom", async () => {
   divider.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
   await tick();
   expect(localStorage.getItem("mmv.ratio")).toBe("50");
+});
+
+it.each(["position", "ticket"])("preserves the previous pair on failed %s", async (failure) => {
+  remember(DEFAULT_SERVER, "demo", "old");
+  remember(DEFAULT_SERVER, "previous", work.id);
+  fetchMock.mockResolvedValueOnce(reply(work));
+  if (failure === "ticket")
+    fetchMock.mockResolvedValueOnce(reply({ trackId: "one", seconds: 0, revision: "" }));
+  fetchMock.mockRejectedValueOnce(new Error("unavailable"));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeTruthy());
+  expect(preferred(DEFAULT_SERVER, "demo", [work.id, "old"])).toBe("old");
+  expect(preferred(DEFAULT_SERVER, work.id, ["demo", "previous"])).toBe("previous");
+});
+
+it("remembers only after playback starts or is already playing", async () => {
+  remember(DEFAULT_SERVER, "demo", "old");
+  fetchMock.mockResolvedValueOnce(reply(work));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await vi.waitFor(() => expect(video().getAttribute("src")).toBe("/stream"));
+  expect(preferred(DEFAULT_SERVER, "demo", [work.id, "old"])).toBe("old");
+  Object.defineProperty(video(), "paused", { value: false });
+  Object.defineProperty(video(), "readyState", { value: 4 });
+  video().dispatchEvent(new Event("playing"));
+  expect(preferred(DEFAULT_SERVER, "demo", ["old", work.id])).toBe(work.id);
+  expect(preferred(DEFAULT_SERVER, work.id, ["old", "demo"])).toBe("demo");
+  fetchMock.mockResolvedValueOnce(reply(work));
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "next"));
+  await vi.waitFor(() => expect(preferred(DEFAULT_SERVER, work.id, ["demo", "next"])).toBe("next"));
 });
 
 it("keeps a page-specific reader route when playing its partner", async () => {

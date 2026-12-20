@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { components } from "../api/schema.gen";
+import { ApiError } from "../api/types";
 import { href } from "../router";
 import { clientFor, type ServerConfig } from "../servers";
 import { ErrorNote, Thumb, useAsync } from "./common";
-import { dockRequests, OpenPair, preferred } from "./pairs";
+import { dockRequests, OpenPair, preferred, useLinkRevision } from "./pairs";
 import "./links.css";
 
 type Work = components["schemas"]["LinkedWork"];
@@ -23,18 +24,14 @@ export function Links(props: Props) {
 }
 
 function Section({ server, id, media, reader, playing, client }: Props & { client: HttpClient }) {
-  const [version, reload] = useState(0);
+  const version = useLinkRevision(client);
+  const [choice, choose] = useState<string>();
   const [editing, edit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState<unknown>();
-  useLayoutEffect(() => {
-    const changed = (event: Event) => {
-      if (event instanceof CustomEvent && event.detail === client) reload((n) => n + 1);
-    };
-    dockRequests.addEventListener("linksChanged", changed);
-    return () => dockRequests.removeEventListener("linksChanged", changed);
-  }, [client]);
   const state = useAsync(() => client.links(id), [client, id, version]);
+  if (state.error instanceof ApiError && state.error.status === 404)
+    return <p class="muted">作品または置き場を確認できないため、紐付けを表示できません。</p>;
   if (state.error) return <ErrorNote error={state.error} />;
   if (!state.data) return null;
   const { works, admin } = state.data;
@@ -44,7 +41,7 @@ function Section({ server, id, media, reader, playing, client }: Props & { clien
     id,
     pairs.map((w) => w.id),
   );
-  const primary = pairs.find((w) => w.id === last);
+  const primary = pairs.find((w) => w.id === choice) ?? pairs.find((w) => w.id === last);
   function open(w: Work) {
     if (!media && w.kind === "manga") {
       location.hash = href({ name: "book", serverId: server.id, bookId: w.id });
@@ -84,10 +81,7 @@ function Section({ server, id, media, reader, playing, client }: Props & { clien
             <select
               aria-label="一緒に開く作品を選び直す"
               value={primary.id}
-              onChange={(e) => {
-                const w = pairs.find((w) => w.id === e.currentTarget.value);
-                if (w) open(w);
-              }}
+              onChange={(e) => choose(e.currentTarget.value)}
             >
               {pairs.map((w) => (
                 <option key={w.id} value={w.id}>

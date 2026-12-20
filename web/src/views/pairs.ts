@@ -1,3 +1,5 @@
+import { useLayoutEffect, useState } from "preact/hooks";
+import type { ApiClient } from "../api/types";
 import { readDevice, writeDevice } from "../deviceStorage";
 import { contentKey, type Endpoint, type ServerConfig } from "../servers";
 
@@ -17,6 +19,18 @@ export function preferred(s: Endpoint, id: string, ids: string[]) {
 }
 
 export const dockRequests = new EventTarget();
+export function useLinkRevision(...clients: (ApiClient | undefined)[]) {
+  const [revision, refresh] = useState(0);
+  useLayoutEffect(() => {
+    const changed = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail && clients.includes(event.detail))
+        refresh((n) => n + 1);
+    };
+    dockRequests.addEventListener("linksChanged", changed);
+    return () => dockRequests.removeEventListener("linksChanged", changed);
+  }, clients);
+  return revision;
+}
 export class OpenPair extends Event {
   constructor(
     readonly server: ServerConfig,

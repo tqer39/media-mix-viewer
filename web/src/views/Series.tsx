@@ -2,15 +2,17 @@ import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, findServer } from "../servers";
 import { ErrorNote, LinkMark, Thumb, useAsync } from "./common";
+import { useLinkRevision } from "./pairs";
 
 export function Series(props: { serverId: string; seriesId: string }) {
   const server = findServer(props.serverId);
+  const linkRevision = useLinkRevision(server && clientFor(server));
   const state = useAsync(
     () =>
       server
         ? clientFor(server).getSeries(props.seriesId)
         : Promise.reject(new Error("接続先が見つかりません")),
-    [props.serverId, props.seriesId],
+    [props.serverId, props.seriesId, linkRevision],
   );
   return (
     <main class="page">

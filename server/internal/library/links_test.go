@@ -109,6 +109,43 @@ func TestLinkVisibility(t *testing.T) {
 	check(0)
 }
 
+func TestReconnectedRootWithBrokenArchive(t *testing.T) {
+	s, root := setup(t)
+	ctx := t.Context()
+	refresh := func() error { _, err := s.ScanRoots(ctx, RootLibrary, quiet, nil, false); return err }
+	if err := refresh(); err != nil {
+		t.Fatal(err)
+	}
+	a, b := ID("book", RootLibrary, "loose.cbz"), ID("book", RootLibrary, "series-a/vol 2.cbz")
+	if err := s.EditLink(ctx, a, b, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "broken.cbz"), []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(root, root+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(refresh(), ErrUnavailable) {
+		t.Fatal("expected offline root")
+	}
+	if _, err := s.Links(ctx, a, false, "", ""); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if err := os.Rename(root+"-away", root); err != nil {
+		t.Fatal(err)
+	}
+	if err := refresh(); !errors.Is(err, ErrIncomplete) {
+		t.Fatal(err)
+	}
+	if works, err := s.Links(ctx, a, false, "", ""); err != nil || len(works) != 1 {
+		t.Fatal(works, err)
+	}
+	if book, err := s.GetBook(ctx, a); err != nil || !book.Linked {
+		t.Fatal("missing link mark", err)
+	}
+}
+
 func TestIncompleteScanKeepsLinks(t *testing.T) {
 	s, root := setup(t)
 	scan(t, s)
@@ -125,6 +162,44 @@ func TestIncompleteScanKeepsLinks(t *testing.T) {
 	}
 	if works, err := s.Links(ctx, a, false, "", ""); err != nil || len(works) != 1 {
 		t.Fatal(works, err)
+	}
+}
+
+func TestPlaybackWalkFailure(t *testing.T) {
+	for _, disconnect := range []bool{false, true} {
+		t.Run(fmt.Sprint(disconnect), func(t *testing.T) {
+			s, _ := setup(t)
+			parent := filepath.Join(t.TempDir(), "mount")
+			root := filepath.Join(parent, "media")
+			sub := filepath.Join(root, "sub")
+			if err := os.MkdirAll(sub, 0700); err != nil {
+				t.Fatal(err)
+			}
+			m := config.Mount{ID: "test", Kind: "audio", Name: "Sample", Path: root}
+			pulses := 0
+			_, err := s.scanPlayback(t.Context(), m, func(ScanResult) {
+				pulses++
+				if pulses != 2 {
+					return
+				}
+				// Fail descent after enumeration, optionally disconnecting the whole mount.
+				if err := os.Remove(sub); err != nil {
+					t.Fatal(err)
+				}
+				if disconnect {
+					if err := os.Rename(parent, parent+"-away"); err != nil {
+						t.Skipf("cannot rename open mount: %v", err)
+					}
+				}
+			}, ScanResult{}, false)
+			want := ErrIncomplete
+			if disconnect {
+				want = ErrUnavailable
+			}
+			if !errors.Is(err, want) {
+				t.Fatalf("got %v, want %v", err, want)
+			}
+		})
 	}
 }
 

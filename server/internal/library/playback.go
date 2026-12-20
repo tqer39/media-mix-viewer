@@ -105,13 +105,14 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		folders[folder] = append(folders[folder], Track{playbackID(m.ID, rel), d.Name(), mime})
 		return nil
 	})
-	if err != nil {
-		return res, ErrIncomplete
-	}
+	walkErr := err
 	// The open handle can outlive a disconnected or replaced mount.
 	after, err := os.Stat(m.Path)
 	if err != nil || !os.SameFile(before, after) {
 		return res, ErrUnavailable
+	}
+	if walkErr != nil {
+		return res, ErrIncomplete
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
