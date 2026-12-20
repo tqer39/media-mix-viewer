@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS work_meta (
  manual_authors INTEGER NOT NULL DEFAULT 0,
  manual_circles INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS work_fanza (
+ work_id TEXT NOT NULL,
+ number TEXT NOT NULL,
+ migrated INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(work_id, number)
+);
 CREATE TABLE IF NOT EXISTS work_people (
  work_id TEXT NOT NULL,
  role TEXT NOT NULL CHECK(role IN ('author','circle')),
@@ -74,10 +80,11 @@ func (s *Store) metaVersion() string {
 
 // WorkMeta follows the WorkMeta schema in api/openapi.yaml.
 type WorkMeta struct {
-	Title       string           `json:"title"`
-	TitleSource metadata.Source  `json:"titleSource"`
-	Authors     []metadata.Value `json:"authors"`
-	Circles     []metadata.Value `json:"circles"`
+	FanzaNumbers []string         `json:"fanzaNumbers,omitempty"`
+	Title        string           `json:"title"`
+	TitleSource  metadata.Source  `json:"titleSource"`
+	Authors      []metadata.Value `json:"authors"`
+	Circles      []metadata.Value `json:"circles"`
 	// Overrides lists the fields an administrator set by hand.
 	Overrides []string `json:"overrides"`
 }
@@ -165,6 +172,14 @@ func (s *Store) applyAuto(ctx context.Context, tx *sql.Tx, id, kind string, r me
 	if kind == "series" {
 		return nil
 	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM work_fanza WHERE work_id=? AND migrated=0", id); err != nil {
+		return err
+	}
+	for _, number := range r.FanzaNumbers {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO work_fanza(work_id,number) VALUES (?,?) ON CONFLICT DO NOTHING", id, number); err != nil {
+			return err
+		}
+	}
 	if err := applyAutoTags(ctx, tx, id, r.Tags); err != nil {
 		return err
 	}
@@ -207,7 +222,17 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 		if err != nil {
 			return err
 		}
-		if group == "" {
+		kind := t.Kind
+		if group != "" {
+			// An unrelated alias can resolve to an old product tag.
+			var canonical string
+			if err := tx.QueryRowContext(ctx, "SELECT name,tag_kind FROM library_groups WHERE id=?", group).Scan(&canonical, &kind); err != nil {
+				return err
+			}
+			if (kind == metadata.KindContent || kind == metadata.KindOriginal) && metadata.FanzaNumber(canonical) != "" {
+				continue
+			}
+		} else {
 			var deleted bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM deleted_tags WHERE tag_kind=? AND name=?)`, t.Kind, t.Name).Scan(&deleted); err != nil {
 				return err
@@ -233,12 +258,6 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 			return err
 		}
 		keep = append(keep, group)
-		// The tag's own kind: a name may resolve to a tag of another kind
-		// after a kind change or a merge.
-		var kind string
-		if err := tx.QueryRowContext(ctx, `SELECT tag_kind FROM library_groups WHERE id=?`, group).Scan(&kind); err != nil {
-			return err
-		}
 		switch kind {
 		case metadata.KindCharacter:
 			characters = append(characters, group)
@@ -301,6 +320,7 @@ func (s *Store) prepareLayouts(ctx context.Context) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		for _, q := range []string{
 			`DELETE FROM work_people WHERE manual=0`,
+			`DELETE FROM work_fanza WHERE migrated=0`,
 			`UPDATE work_meta SET auto_title='', auto_title_source='', version=''`,
 			`UPDATE group_members SET origin='suggestion' WHERE origin='auto'` + acceptedMembership,
 			`DELETE FROM group_members WHERE origin='auto'`,
@@ -565,6 +585,23 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 		if mc {
 			m.Overrides = append(m.Overrides, "circles")
 		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	query = `SELECT work_id, number FROM work_fanza WHERE work_id IN (` + in + `) ORDER BY number`
+	rows, err = s.DB.QueryContext(ctx, query, ids...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id, number string
+		if err := rows.Scan(&id, &number); err != nil {
+			rows.Close()
+			return err
+		}
+		out[id].FanzaNumbers = append(out[id].FanzaNumbers, number)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

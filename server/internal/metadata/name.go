@@ -248,8 +248,19 @@ var labels = map[string]bool{
 	"無修正": true, "カラー": true, "フルカラー": true, "修正版": true, "完全版": true, "新装版": true,
 }
 
+// FanzaNumber recognizes a complete product label, including the legacy
+// space separator. Keep short labels like "D 2" and titles untouched.
+func FanzaNumber(s string) string {
+	if fanzaLabel.MatchString(s) {
+		return "d_" + s[2:]
+	}
+	return ""
+}
+
+var fanzaLabel = regexp.MustCompile(`^[dD][_ ][0-9]{6,48}$`)
+
 func isLabel(s string) bool {
-	return labels[strings.ToLower(Clean(s))]
+	return FanzaNumber(s) != "" || labels[strings.ToLower(Clean(s))]
 }
 
 // Trailing round brackets that describe the copy rather than its original

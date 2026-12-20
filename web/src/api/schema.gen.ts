@@ -888,6 +888,7 @@ export interface components {
       /** @description Display title. Never contains a mount name or a path outside the library. */
       title: string;
       titleSource: components["schemas"]["MetaSource"];
+      fanzaNumbers?: string[];
       authors: components["schemas"]["MetaValue"][];
       circles: components["schemas"]["MetaValue"][];
       /** @description Fields an administrator corrected by hand */
