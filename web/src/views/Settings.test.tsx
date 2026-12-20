@@ -285,11 +285,12 @@ it("does not announce success when storage denies a checked edit", async () => {
   expect(root.textContent).not.toContain("保存しました");
 });
 
-it("opens home after the checked save", async () => {
+it("opens home even when a pasted assignment matches the stored value", async () => {
+  saveServers([{ ...DEFAULT_SERVER, token: "example" }, other]);
   vi.stubGlobal("fetch", async () => Response.json([]));
   history.replaceState(null, "", "#/settings");
   render(<Settings />, root);
-  submitToken("example");
+  submitToken("MMV_API_TOKEN=example");
   await tick();
   root
     .querySelector("form")

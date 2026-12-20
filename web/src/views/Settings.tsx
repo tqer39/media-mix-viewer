@@ -65,7 +65,10 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
       if (!Array.isArray(series)) throw new Error();
       if (testing.current !== client) return;
       setStatus(save ? "" : "接続できました");
-      if (save) props.onSave(next);
+      if (save) {
+        setS(next);
+        props.onSave(next);
+      }
     } catch (err) {
       if (testing.current !== client) return;
       setStatus("");
