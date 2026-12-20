@@ -241,7 +241,7 @@ export function Dock() {
     }
     const request = ++sequence.current;
     try {
-      const pos = await entry.writer.resume(w.id);
+      const pos = await entry.writer.resume(w.id, () => sequence.current === request);
       if (signal.aborted || sequence.current !== request) return;
       if (selectedTrack) return start({ server: s, work: w, track: selectedTrack });
       const track =

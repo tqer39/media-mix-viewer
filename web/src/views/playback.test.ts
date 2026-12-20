@@ -9,6 +9,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
 });
+it("keeps the accepted base when overlapping position GETs finish in reverse order", async () => {
+  saveServers([DEFAULT_SERVER]);
+  const accepted = { trackId: "one", seconds: 12, revision: `${"a".repeat(32)}:000000000001` };
+  const other = { trackId: "two", seconds: 99, revision: `${"b".repeat(32)}:000000000001` };
+  let release!: (response: Response) => void;
+  const delayed = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  const fetch = vi
+    .fn(async (_url: string, _init: RequestInit) => Response.json(other))
+    .mockReturnValueOnce(delayed)
+    .mockResolvedValueOnce(Response.json(accepted));
+  vi.stubGlobal("fetch", fetch);
+  const writer = new PositionWriter(DEFAULT_SERVER, new AbortController().signal);
+  const earlier = writer.resume("mix");
+  expect(await writer.resume("mix")).toEqual({ trackId: "one", seconds: 12 });
+  release(Response.json(other));
+  await earlier;
+  await expect(writer.save("mix", { trackId: "one", seconds: 17 })).rejects.toThrow(
+    "changed elsewhere",
+  );
+  expect(fetch.mock.calls.map(([, init]) => init.method ?? "GET")).toEqual(["GET", "GET", "PUT"]);
+  expect(JSON.parse(String(fetch.mock.calls[2]?.[1].body))).toMatchObject({
+    base: accepted.revision,
+    trackId: "one",
+    seconds: 17,
+  });
+});
+it("does not start a saving session for a read cancelled by the dock", async () => {
+  saveServers([DEFAULT_SERVER]);
+  vi.stubGlobal("fetch", async () => Response.json({ trackId: "one", seconds: 12, revision: "" }));
+  const writer = new PositionWriter(DEFAULT_SERVER, new AbortController().signal);
+  await writer.resume("mix", () => false);
+  await expect(writer.save("mix", { trackId: "one", seconds: 17 })).rejects.toThrow(
+    "Position not loaded",
+  );
+});
 it("does not replay a checkpoint to a different endpoint with identical IDs", async () => {
   const a = { ...DEFAULT_SERVER, baseUrl: "https://example.test/a" };
   const b = { ...a, baseUrl: "https://example.test/b" };

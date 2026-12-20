@@ -11,6 +11,7 @@ export type Item = { server: ServerConfig; work: Work; track: Track };
 // Keep one in-flight PUT per work. A later seek supersedes all pending values.
 export class PositionWriter {
   private pending = new Map<string, Update>();
+  private latestResume = new Map<string, symbol>();
   private sessions = new Map<string, { base: string; writer: string; sequence: number }>();
   constructor(
     private server: ServerConfig,
@@ -39,7 +40,9 @@ export class PositionWriter {
       writePreference(`${key}.ack`, update.revision);
     return stored;
   }
-  async resume(id: string): Promise<Position> {
+  async resume(id: string, isCurrent = () => true): Promise<Position> {
+    const request = Symbol();
+    this.latestResume.set(id, request);
     const pending = this.pending.get(id);
     if (pending) return pending;
     discardDevice(`mmv.playback-recovery.${this.server.id}/${id}`);
@@ -67,6 +70,9 @@ export class PositionWriter {
           return current;
         })
       : await clientFor(this.server).playbackPosition(id, this.signal);
+    // A superseded read must never lend its revision to the active track.
+    if (this.signal.aborted || this.latestResume.get(id) !== request || !isCurrent())
+      return { trackId: stored.trackId, seconds: stored.seconds };
     const writer = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
       n.toString(16).padStart(2, "0"),
     ).join("");
