@@ -493,6 +493,7 @@ h3 {
 }
 .grid[aria-busy="true"] {
   opacity: 0.6;
+}
 .shortcut-help {
   max-height: calc(100% - 2rem);
   padding: 0;
