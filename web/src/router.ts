@@ -3,7 +3,8 @@
 import { useEffect, useState } from "preact/hooks";
 
 export type Route =
-  | { name: "home" }
+  /** `params` holds the list state (page, page size, filter) so that going back restores it. */
+  | { name: "home"; params?: Record<string, string> }
   | { name: "settings" }
   | { name: "series"; serverId: string; seriesId: string }
   | { name: "book"; serverId: string; bookId: string }
@@ -15,6 +16,10 @@ export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "settings") return { name: "settings" };
+  if (parts.length === 0 && query) {
+    const params = Object.fromEntries(new URLSearchParams(query));
+    if (Object.keys(params).length > 0) return { name: "home", params };
+  }
   if (parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
     if (parts[2] === "book") return { name: "book", serverId: parts[1], bookId: parts[3] };
@@ -33,8 +38,10 @@ export function parseRoute(hash: string): Route {
 export function href(route: Route): string {
   const e = encodeURIComponent;
   switch (route.name) {
-    case "home":
-      return "#/";
+    case "home": {
+      const query = new URLSearchParams(route.params).toString();
+      return query ? `#/?${query}` : "#/";
+    }
     case "settings":
       return "#/settings";
     case "series":

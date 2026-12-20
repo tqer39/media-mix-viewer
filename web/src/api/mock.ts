@@ -5,7 +5,9 @@ import type {
   BookDetail,
   BookSettings,
   ContinueItem,
+  ListWindow,
   Page,
+  Paged,
   PlaybackPosition,
   PlaybackUpdate,
   PlaybackWork,
@@ -17,7 +19,7 @@ import type {
   SeriesDetail,
   SeriesSummary,
 } from "./types";
-import { ApiError } from "./types";
+import { ApiError, pageOf } from "./types";
 
 interface MockBook {
   id: string;
@@ -157,12 +159,13 @@ export class MockClient implements ApiClient {
     };
   }
 
-  async listSeries(): Promise<SeriesSummary[]> {
+  async listSeries(window?: ListWindow): Promise<Paged<SeriesSummary>> {
     await this.wait();
-    return this.lib.series.map((s) => {
+    const all = this.lib.series.map((s) => {
       const books = this.lib.books.filter((b) => b.seriesId === s.id);
       return { id: s.id, title: s.title, bookCount: books.length, coverBookId: books[0]?.id ?? "" };
     });
+    return pageOf(all, null, window);
   }
 
   async getSeries(id: string): Promise<SeriesDetail> {

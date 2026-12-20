@@ -5,6 +5,7 @@ import { type Route, useRoute } from "./router";
 import { contentKey, findServer, serversChanged } from "./servers";
 import { Dock } from "./views/Dock";
 import "./style.css";
+import { applyLayout } from "./layout";
 import { Book } from "./views/Book";
 import { Home } from "./views/Home";
 import { Reader } from "./views/Reader";
@@ -33,7 +34,7 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
         />
       );
     default:
-      return <Home />;
+      return <Home params={route.params} />;
   }
 }
 
@@ -67,6 +68,7 @@ function RoutedViews() {
   }, [route, page]);
   return <App key={revision} route={route} page={page} />;
 }
+applyLayout();
 const root = document.getElementById("app");
 if (root)
   render(

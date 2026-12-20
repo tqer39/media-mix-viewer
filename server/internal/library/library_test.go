@@ -52,7 +52,7 @@ func TestScanAndQuery(t *testing.T) {
 		t.Fatalf("second scan should skip unchanged: %+v", res)
 	}
 
-	series, err := s.ListSeries(ctx)
+	series, _, err := s.ListSeries(ctx, Window{})
 	if err != nil || len(series) != 2 {
 		t.Fatalf("series: %v %+v", err, series)
 	}
@@ -103,7 +103,7 @@ func TestProgressSettingsAndContinue(t *testing.T) {
 	s, _ := setup(t)
 	ctx := context.Background()
 	scan(t, s)
-	series, _ := s.ListSeries(ctx)
+	series, _, _ := s.ListSeries(ctx, Window{})
 	id := series[len(series)-1].CoverBookID
 
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -150,7 +150,7 @@ func TestRemovedBooksAndKeptProgress(t *testing.T) {
 	if res := scan(t, s); res.Removed != 1 {
 		t.Fatalf("removed: %+v", res)
 	}
-	if series, _ := s.ListSeries(ctx); len(series) != 1 {
+	if series, _, _ := s.ListSeries(ctx, Window{}); len(series) != 1 {
 		t.Fatalf("empty series should go: %+v", series)
 	}
 	if _, err := s.GetBook(ctx, loose); !errors.Is(err, ErrNotFound) {

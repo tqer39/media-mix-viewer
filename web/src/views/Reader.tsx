@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import type { ApiClient, BookDetail } from "../api/types";
 import { pageCache } from "../images";
 import { type Action, keyAction, swipeAction, tapAction } from "../input";
+import { listHref } from "../listing";
 import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
 import { href } from "../router";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
@@ -267,7 +268,7 @@ export function Reader(props: {
   if (state.error !== undefined) {
     return (
       <main class="page">
-        <a href={href({ name: "home" })}>← 戻る</a>
+        <a href={listHref()}>← 戻る</a>
         <ErrorNote error={state.error} />
       </main>
     );

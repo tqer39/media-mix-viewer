@@ -77,14 +77,33 @@ type Store struct {
 	Root  string // filesystem path of RootLibrary
 }
 
-func (s *Store) ListSeries(ctx context.Context) ([]SeriesSummary, error) {
-	rows, err := s.DB.QueryContext(ctx, `
-		SELECT s.root,s.id, s.title, COUNT(b.id),
-		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = s.id ORDER BY b2.rel_path LIMIT 1)
-		FROM visible_series s JOIN visible_books b ON b.series_id = s.id
-		GROUP BY s.id ORDER BY s.title`)
+// visible_series covers exactly the configured, enabled mounts (ConfigureMounts).
+const seriesWithBooks = ` FROM visible_series s
+	WHERE EXISTS(SELECT 1 FROM visible_books b WHERE b.series_id = s.id)`
+
+// ListSeries returns one window of the series that have visible books, ordered by
+// title and then ID so that pages of an unchanged library never overlap, and the
+// number of such series.
+func (s *Store) ListSeries(ctx context.Context, w Window) ([]SeriesSummary, int, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var total int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*)`+seriesWithBooks).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit, offset := w.sql()
+	// Window first, so the per-series count and cover run only for the rows returned.
+	rows, err := tx.QueryContext(ctx, `
+		SELECT v.root, v.id, v.title,
+		  (SELECT COUNT(*) FROM visible_books b WHERE b.series_id = v.id),
+		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = v.id ORDER BY b2.rel_path LIMIT 1)
+		FROM (SELECT s.root, s.id, s.title`+seriesWithBooks+` ORDER BY s.title, s.id LIMIT ? OFFSET ?) v
+		ORDER BY v.title, v.id`, limit, offset)
+	if err != nil {
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := []SeriesSummary{}
@@ -92,18 +111,14 @@ func (s *Store) ListSeries(ctx context.Context) ([]SeriesSummary, error) {
 		var x SeriesSummary
 		var root string
 		if err := rows.Scan(&root, &x.ID, &x.Title, &x.BookCount, &x.CoverBookID); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		m, ok := s.Mount(root)
-		if !ok {
-			continue
-		}
-		if len(s.Extra) > 0 {
+		if m, ok := s.Mount(root); ok && len(s.Extra) > 0 {
 			x.MountName = m.Name
 		}
 		out = append(out, x)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 const bookSummarySelect = `

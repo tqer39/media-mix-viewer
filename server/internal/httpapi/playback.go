@@ -72,13 +72,20 @@ func (s *Server) playbackRoutes(api, mux *http.ServeMux) {
 }
 func (s *Server) playback(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("workId")
+	var win library.Window
+	if id == "" {
+		var ok bool
+		if win, ok = window(w, r); !ok {
+			return
+		}
+	}
 	works, err := s.Store.Playback(r.Context(), id)
 	if err != nil {
 		writeError(w, 500, "catalogue unavailable")
 		return
 	}
 	if id == "" {
-		writeJSON(w, works)
+		writeList(w, library.Slice(works, win), len(works))
 		return
 	}
 	if len(works) == 0 {

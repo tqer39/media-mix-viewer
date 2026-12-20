@@ -5,11 +5,14 @@ import {
   type BookDetail,
   type BookSettings,
   type ContinueItem,
+  type ListWindow,
   type Mount,
+  type Paged,
   type PlaybackPosition,
   type PlaybackUpdate,
   type PlaybackWork,
   type ProgressInput,
+  pageOf,
   type ScanStatus,
   type Segment,
   type SegmentInput,
@@ -67,6 +70,18 @@ export class HttpClient implements ApiClient {
 
   private async json<T>(path: Path, params: Record<string, string> = {}): Promise<T> {
     return (await this.request(path, params)).json() as Promise<T>;
+  }
+
+  private async page<T>(
+    path: Path,
+    params: Record<string, string>,
+    window?: ListWindow,
+  ): Promise<Paged<T>> {
+    const query = window
+      ? `?${new URLSearchParams({ offset: String(window.offset), limit: String(window.limit) })}`
+      : "";
+    const res = await this.request(path, params, {}, query);
+    return pageOf((await res.json()) as T[], res.headers.get("X-Total-Count"), window);
   }
 
   private async put(path: Path, bookId: string, body: unknown, keepalive = false) {
@@ -164,8 +179,8 @@ export class HttpClient implements ApiClient {
     );
     return response.json();
   }
-  listSeries() {
-    return this.json<SeriesSummary[]>("/api/v1/series");
+  listSeries(window?: ListWindow) {
+    return this.page<SeriesSummary>("/api/v1/series", {}, window);
   }
   getSeries(id: string) {
     return this.json<SeriesDetail>("/api/v1/series/{seriesId}", { seriesId: id });
@@ -259,10 +274,12 @@ export class HttpClient implements ApiClient {
       bookId,
     });
   }
-  groupBooks(groupId: string) {
-    return this.json<components["schemas"]["BookSummary"][]>("/api/v1/groups/{groupId}/books", {
-      groupId,
-    });
+  groupBooks(groupId: string, window?: ListWindow) {
+    return this.page<components["schemas"]["BookSummary"]>(
+      "/api/v1/groups/{groupId}/books",
+      { groupId },
+      window,
+    );
   }
   async saveGroup(input: components["schemas"]["GroupInput"], groupId?: string) {
     const res = await this.request(

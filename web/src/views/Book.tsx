@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { Segment } from "../api/types";
+import { listHref } from "../listing";
 import { localProgress, newestProgress } from "../progress";
 import { href } from "../router";
 import { clientFor, findServer } from "../servers";
@@ -36,7 +37,7 @@ export function Book(props: { serverId: string; bookId: string }) {
             ← {book.seriesTitle}
           </a>
         ) : (
-          <a href={href({ name: "home" })}>← 戻る</a>
+          <a href={listHref()}>← 戻る</a>
         )}
         <h1>{book?.title ?? ""}</h1>
       </header>
