@@ -1,0 +1,62 @@
+package library
+
+import (
+ "bytes"
+ "os"
+ "path/filepath"
+ "testing"
+ "time"
+
+ "github.com/tqer39/media-mix-viewer/server/internal/config"
+ "github.com/tqer39/media-mix-viewer/server/internal/testcbz"
+)
+
+func TestPageEdit(t *testing.T) {
+ s,_:=setup(t)
+ ctx:=t.Context()
+ root,trash:=t.TempDir(),t.TempDir()
+ path:=filepath.Join(root,"test.cbz")
+ testcbz.Write(t,path,testcbz.Mixed())
+ original,err:=os.ReadFile(path)
+ check:=func(err error){t.Helper();if err!=nil{t.Fatal(err)}}
+ check(err)
+ s.Extra=[]config.Mount{{ID:"extra",Name:"test",Path:root,PageEdit:true}}
+ check(s.ConfigureMounts())
+ check(s.Register(ctx,"extra",true))
+ _,err=s.ScanRoots(ctx,"extra",quiet,nil,false)
+ check(err)
+ var id string
+ check(s.DB.QueryRow("SELECT id FROM books WHERE root='extra'").Scan(&id))
+ check(s.SaveProgress(ctx,id,3,false,time.Now()))
+ check(s.SaveSettings(ctx,id,BookSettings{SinglePages:[]int{1,4}}))
+ seg,err:=s.CreateSegment(ctx,id,SegmentInput{Title:"chapter",StartPage:1,EndPage:2},time.Now())
+ check(err)
+ _,err=s.DB.Exec("INSERT INTO library_groups(id,kind,name) VALUES('g','tag','test');")
+ check(err)
+ _,err=s.DB.Exec("INSERT INTO group_members(group_id,book_id,segment_id) VALUES('g',?,?)",id,seg.ID)
+ check(err)
+ state:=func()EditState{v,e:=s.PageEditState(ctx,id);check(e);return v}
+ action:=func(op string,a,b int)PageAction{return PageAction{Action:op,Version:state().Version,First:a,Last:b}}
+ run:=func(in PageAction)error{return s.EditPages(ctx,id,trash,in)}
+ stale:=action("delete",1,2)
+ if run(action("delete",0,4))==nil{t.Fatal("removed every page")}
+ check(run(stale))
+ if run(stale)==nil{t.Fatal("stale version accepted")}
+ d,err:=s.GetBook(ctx,id);check(err)
+ if d.PageCount!=3||len(d.Segments)!=0||d.Progress.Page!=1||len(d.Settings.SinglePages)!=1||d.Settings.SinglePages[0]!=2{t.Fatalf("after delete %+v",d)}
+ check(run(action("delete",0,0)))
+ check(run(action("restore",0,0)))
+ check(run(action("restore",0,0)))
+ restored,err:=os.ReadFile(path);check(err)
+ if !bytes.Equal(original,restored){t.Fatal("archive differs")}
+ d,err=s.GetBook(ctx,id);check(err)
+ if len(d.Segments)!=1||d.Segments[0].ID!=seg.ID||d.Progress.Page!=3||len(d.Settings.SinglePages)!=2{t.Fatalf("after restore %+v",d)}
+ var n int
+ check(s.DB.QueryRow("SELECT count(*) FROM group_members WHERE segment_id=?",seg.ID).Scan(&n))
+ if n!=1{t.Fatal("lost tag")}
+ check(run(action("delete",4,4)))
+ check(run(action("empty",0,0)))
+ if state().Depth!=0||run(action("restore",0,0))==nil{t.Fatal("empty")}
+ s.Extra[0].PageEdit=false
+ if run(stale)==nil{t.Fatal("readonly")}
+}

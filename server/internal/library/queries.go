@@ -84,6 +84,7 @@ type Store struct {
 	// Layouts gives folder levels a meaning for automatic metadata.
 	Layouts metadata.Layouts
 
+	editMu sync.Mutex
 	metaMu sync.Mutex
 }
 
