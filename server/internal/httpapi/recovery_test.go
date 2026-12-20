@@ -229,6 +229,9 @@ func TestPendingRollback(t *testing.T) {
 					t.Fatal(err)
 				}
 				f.begin("pending.zip", data, 503)
+				if a.active.file != nil {
+					t.Fatal("writer still held while rollback pending")
+				}
 				if err = lock.Close(); err != nil {
 					t.Fatal(err)
 				}
@@ -244,6 +247,9 @@ func TestPendingRollback(t *testing.T) {
 			if mode == "resume" || mode == "locked" {
 				if retry := f.begin("pending.zip", data, 200); retry.ID != u.ID {
 					t.Fatal("lost retry")
+				}
+				if a.active.file == nil || !a.active.intact() {
+					t.Fatal("writer not restored")
 				}
 			}
 			if r := f.do("DELETE", recoveryURL+"/"+u.ID, nil); r.Code != 204 {

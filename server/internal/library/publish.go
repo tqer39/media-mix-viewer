@@ -223,14 +223,14 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	if err != nil || !os.SameFile(pinned, currentRoot) {
 		return ErrUnavailable
 	}
-	if err = dir.Link(part, target); err != nil {
+	if err = s.recordPublication(ctx, dir, id, part, target, file); err != nil {
 		return err
 	}
+	if err = dir.Link(part, target); err != nil {
+		return errors.Join(err, ErrRollbackPending)
+	}
 	if err = indexBook(ctx, s.DB, id, target, size, st.ModTime().UnixNano(), pages, false); err != nil {
-		if cleanupErr := UndoPublication(dir, target, st); cleanupErr != nil {
-			return errors.Join(err, ErrRollbackPending, cleanupErr)
-		}
-		return err
+		return errors.Join(err, ErrRollbackPending)
 	}
 	return nil
 }

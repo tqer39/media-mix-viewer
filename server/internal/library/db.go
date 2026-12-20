@@ -19,6 +19,10 @@ import (
 const RootLibrary = "library"
 
 const schema = `
+CREATE TABLE IF NOT EXISTS pending_publications (
+ root TEXT PRIMARY KEY, directory_id TEXT NOT NULL, file_id TEXT NOT NULL,
+ part TEXT NOT NULL, target TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mount_identity (id TEXT PRIMARY KEY, identity TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mounts (
   id TEXT PRIMARY KEY,

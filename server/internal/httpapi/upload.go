@@ -87,6 +87,8 @@ type transfer struct {
 	part, target string
 	cleanup      bool
 	rollback     *scanState
+	store        *library.Store
+	mountID      string
 	original     os.FileInfo
 	timer        *time.Timer
 	expires      time.Time
@@ -170,16 +172,18 @@ func (u *transfer) intact() bool {
 }
 
 // Keep the publication reservation while an unindexed link could be
-// mistaken for a new book by a scan. The staging handle pins its identity.
+// mistaken for a new book by a scan. Close the writer before unlinking on Windows.
 func (u *transfer) retryRollback() error {
 	if u.rollback == nil {
 		return nil
 	}
-	info, err := u.file.Stat()
-	if err != nil {
+	if err := u.closeWriter(); err != nil {
 		return err
 	}
-	if err = library.UndoPublication(u.dir, u.target, info); err != nil {
+	if err := library.UndoPublication(u.dir, u.target, u.original); err != nil {
+		return err
+	}
+	if err := u.store.ClearPublication(context.Background(), u.mountID, u.part); err != nil {
 		return err
 	}
 	u.rollback.releasePublish()
@@ -207,7 +211,7 @@ func (a *mountUploads) discard() error {
 	return u.dir.Close()
 }
 
-func (u *transfer) removePart() error {
+func (u *transfer) closeWriter() error {
 	if u.file != nil {
 		info, err := u.file.Stat()
 		if err != nil {
@@ -219,6 +223,34 @@ func (u *transfer) removePart() error {
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (u *transfer) reopenWriter() error {
+	if u.file != nil {
+		return nil
+	}
+	st, err := u.dir.Lstat(u.part)
+	if err != nil || !st.Mode().IsRegular() || !os.SameFile(st, u.original) {
+		return library.ErrUnavailable
+	}
+	f, err := u.dir.OpenFile(u.part, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	info, err := f.Stat()
+	if err != nil || !os.SameFile(info, u.original) || !fsid.SingleLink(f) {
+		_ = f.Close()
+		return library.ErrUnavailable
+	}
+	u.file = f
+	return nil
+}
+
+func (u *transfer) removePart() error {
+	if err := u.closeWriter(); err != nil {
+		return err
 	}
 	current, err := u.dir.Lstat(u.part)
 	if errors.Is(err, os.ErrNotExist) {
@@ -424,6 +456,9 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		return uploadFailure(503, "rollback pending")
 	}
 	if u != nil {
+		if err := u.reopenWriter(); err != nil {
+			return uploadFailure(409, "staging changed")
+		}
 		original, err := fsid.RootID(u.dir)
 		if err != nil || original != actual || !u.intact() || !fsid.SingleLink(u.file) {
 			return uploadFailure(409, "staging changed")
@@ -448,6 +483,13 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		return uploadFailure(507, "insufficient storage")
 	}
 	if u == nil {
+		if !s.scan.reservePublish() {
+			return uploadFailure(409, "scan busy")
+		}
+		defer s.scan.releasePublish()
+		if err := s.Store.RecoverPublication(ctx, m); err != nil {
+			return uploadFailure(503, "publication recovery pending")
+		}
 		if _, err := dir.Lstat(in.target()); !errors.Is(err, os.ErrNotExist) {
 			return uploadFailure(409, "name exists")
 		}
@@ -458,7 +500,7 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 			return uploadFailure(507, "cannot stage")
 		}
 		keep = true
-		u = &transfer{manifest: in, uploadResult: uploadResult{ID: key}, part: part, target: in.target(), dir: dir, file: file}
+		u = &transfer{store: s.Store, mountID: id, manifest: in, uploadResult: uploadResult{ID: key}, part: part, target: in.target(), dir: dir, file: file}
 
 		a.active = u
 		if err := s.Store.CheckImportTarget(ctx, id, u.target, dir, part); err != nil {
@@ -484,13 +526,14 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 	}
 	a.touch(u)
 	var info os.FileInfo
+	reservationTransferred := false
 	final := int64(len(data)) == remaining
 	if final {
 		if !s.scan.reservePublish() {
 			return uploadFailure(409, "scan busy")
 		}
 		defer func() {
-			if u.rollback == nil {
+			if !reservationTransferred {
 				s.scan.releasePublish()
 			}
 		}()
@@ -511,7 +554,11 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		}
 		if err = s.Store.Publish(ctx, dir, id, u.part, u.target, u.file, u.Size); err != nil {
 			if errors.Is(err, library.ErrRollbackPending) {
+				reservationTransferred = true
 				u.rollback = &s.scan
+				if err := u.retryRollback(); err == nil {
+					return uploadFailure(409, "cannot publish")
+				}
 				a.schedule(u, time.Minute)
 				return uploadFailure(503, "rollback pending")
 			}

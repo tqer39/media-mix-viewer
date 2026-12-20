@@ -307,3 +307,93 @@ func TestPublishChecksConfiguredRoot(t *testing.T) {
 		t.Fatal("published on old root")
 	}
 }
+
+func TestInterruptedPublicationBeforeScan(t *testing.T) {
+	for _, mode := range []string{"linked", "beforeLink", "replacement", "readonly", "committed"} {
+		t.Run(mode, func(t *testing.T) {
+			s, _ := setup(t)
+			root := t.TempDir()
+			s.Extra = []config.Mount{{ID: "extra", Name: "Books", Path: root, Writable: true}}
+			if err := s.ConfigureMounts(); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Register(t.Context(), "extra", true); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := os.OpenRoot(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = dir.Close() }()
+			const part = ".mmv-test.part"
+			const target = "upload.cbz"
+			testcbz.WriteEntries(t, filepath.Join(root, part), []testcbz.Entry{{Name: "1.png", Data: testcbz.Image(t, "1.png", 2, 3)}})
+			file, err := dir.Open(part)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = s.recordPublication(t.Context(), dir, "extra", part, target, file); err != nil {
+				t.Fatal(err)
+			}
+			if err = file.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "replacement" {
+				testcbz.Write(t, filepath.Join(root, target), testcbz.Mixed()[:1])
+			} else if mode != "beforeLink" {
+				if err = dir.Link(part, target); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "readonly" {
+				s.Extra[0].Writable = false
+			}
+			if mode == "committed" {
+				st, err := dir.Stat(target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = indexBook(t.Context(), s.DB, "extra", target, st.Size(), st.ModTime().UnixNano(), []pageRow{{"1.png", 2, 3}}, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Drop all in-memory state before the startup scan.
+			if err := s.DB.Close(); err != nil {
+				t.Fatal(err)
+			}
+			db, err := Open(filepath.Join(filepath.Dir(s.Root), "state", "test.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			s = &Store{Root: s.Root, DB: db, Extra: s.Extra}
+			if err = s.ConfigureMounts(); err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.ScanRoots(t.Context(), "extra", quiet, nil, false)
+			if mode == "readonly" {
+				if !errors.Is(err, ErrUnavailable) {
+					t.Fatal("read-only mount allowed orphan", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var books, pending int
+			if err = s.DB.QueryRow("SELECT (SELECT count(*) FROM books WHERE root='extra'),(SELECT count(*) FROM pending_publications)").Scan(&books, &pending); err != nil {
+				t.Fatal(err)
+			}
+			if pending != 0 {
+				t.Fatal("pending record retained")
+			}
+			want := mode == "replacement" || mode == "committed"
+			if _, err = dir.Stat(target); (err == nil) != want || (books == 1) != want {
+				t.Fatal("wrong recovery", books, err)
+			}
+			if _, err = dir.Stat(part); !os.IsNotExist(err) {
+				t.Fatal("part remains", err)
+			}
+		})
+	}
+}

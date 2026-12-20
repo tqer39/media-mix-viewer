@@ -302,6 +302,11 @@ func indexBook(ctx context.Context, db *sql.DB, id, rel string, size, mtimeNs in
 	if err := saveBook(ctx, tx, id, rel, size, mtimeNs, pages, allowUpdate); err != nil {
 		return err
 	}
+	if !allowUpdate {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM pending_publications WHERE root=? AND target=?", id, rel); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
