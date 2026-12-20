@@ -174,6 +174,29 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await vi.waitFor(() => expect(img()).toBe("ページ 9"));
     await wait(400);
     expect(pages()).toEqual([[8, false]]);
+    // A save the server did not take is sent again at the next chance (here: settings
+    // opening), even without a new page; once it is accepted it is not sent again.
+    put.mockClear();
+    put.mockRejectedValueOnce(new Error("offline"));
+    press({ key: "ArrowLeft" });
+    await vi.waitFor(() => expect(img()).toBe("ページ 10"));
+    await wait(400);
+    expect(pages()).toEqual([[9, false]]);
+    await settings();
+    await vi.waitFor(() =>
+      expect(pages()).toEqual([
+        [9, false],
+        [9, false],
+      ]),
+    );
+    dispatchEvent(new Event("pagehide"));
+    press({ key: "Escape" });
+    await vi.waitFor(() => expect(img()).toBe("ページ 10"));
+    await wait(400);
+    expect(pages()).toEqual([
+      [9, false],
+      [9, false],
+    ]);
     // Hidden under settings the reader is inert: leaving the page (pagehide) sends
     // nothing, so a position another tab saved meanwhile is not overwritten.
     await settings();
@@ -203,6 +226,27 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await vi.waitFor(() => expect(title()).toBe("接続先"));
     await wait(500);
     expect(location.hash).toBe("#/settings");
+    // A reader hidden under settings before it was ever shown loads no pages and saves
+    // nothing (so an unseen book is not marked as read) until it is shown.
+    const slow = new MockClient();
+    get.mockImplementation(async (id) => {
+      await wait(150);
+      return slow.getBook(id);
+    });
+    acquired.mockClear();
+    location.hash = "#/s/self/read/b1?page=23";
+    await vi.waitFor(() => expect(root.querySelector(".reader")).not.toBeNull());
+    put.mockClear();
+    press({ key: ",", ctrlKey: true });
+    await vi.waitFor(() => expect(title()).toBe("接続先"));
+    await wait(500);
+    expect(get).toHaveBeenCalledWith("b1");
+    expect(acquired.mock.calls.filter((c) => c[2] === "b1")).toEqual([]);
+    expect(put).not.toHaveBeenCalled();
+    press({ key: "Escape" });
+    await vi.waitFor(() => expect(img()).toBe("ページ 24"));
+    await wait(400);
+    expect(pages()).toEqual([[23, true]]);
   } finally {
     render(null, root);
     // Let Preact finish its pending after-paint callback while jsdom still owns rAF.

@@ -107,13 +107,23 @@ function ReaderBody(props: {
   // saved elsewhere.
   const latest = useRef({ page, last });
   latest.current = { page: current[0] ?? 0, last };
-  const saved = useRef<{ page: number; last: boolean } | null>(null);
+  // "confirmed" is what the server accepted. A failed save stays unconfirmed, so the next
+  // chance (settings opening, pagehide, leaving) sends it again even without a new page.
+  type Position = { page: number; last: boolean };
+  const same = (a: Position | null, b: Position) => a?.page === b.page && a.last === b.last;
+  const confirmed = useRef<Position | null>(null);
+  const sending = useRef<Position | null>(null);
   const persist = useRef((_opts?: { keepalive?: boolean }) => {});
   persist.current = (opts) => {
-    const { page: p, last: l } = latest.current;
-    if (saved.current?.page === p && saved.current.last === l) return;
-    saved.current = { page: p, last: l };
-    void saveProgress(client, server, book.id, p, l, opts);
+    const pos = { ...latest.current };
+    if (same(confirmed.current, pos)) return;
+    // A keepalive send (page closing) goes out even if a normal one is still running.
+    if (!opts?.keepalive && same(sending.current, pos)) return;
+    sending.current = pos;
+    void saveProgress(client, server, book.id, pos.page, pos.last, opts).then((ok) => {
+      if (ok) confirmed.current = pos;
+      if (sending.current === pos) sending.current = null;
+    });
   };
   useEffect(() => {
     if (!active) {
@@ -301,7 +311,12 @@ export function Reader(props: {
       </main>
     );
   }
-  if (!state.data || !client || !server) return <div class="reader" />;
+  // A reader hidden under settings before its book was ever on screen waits: no page
+  // images, no saves, nothing marked as read until it is seen.
+  const active = useActiveScreen();
+  const seen = useRef(false);
+  if (active && state.data) seen.current = true;
+  if (!state.data || !client || !server || !seen.current) return <div class="reader" />;
   return (
     <ReaderBody
       key={`${props.bookId}/${startAt ?? ""}`}
