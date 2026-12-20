@@ -1,9 +1,9 @@
 import { render } from "preact";
-import { useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
-import { type Route, useRoute } from "./router";
+import { href, type Route, useRoute } from "./router";
 import { contentKey, findServer, serversChanged } from "./servers";
-import { leaveSettings, openSettings, takeReturn, useShortcut } from "./shortcuts";
+import { leaveSettings, openSettings, useShortcut } from "./shortcuts";
 import { Dock } from "./views/Dock";
 import "./style.css";
 import { applyLayout } from "./layout";
@@ -42,22 +42,24 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
 
 function RoutedViews() {
   const route = useRoute();
-  const page = useMemo(() => {
-    // The first screen after settings takes the page Ctrl + , left from, for the same
-    // endpoint and book only.
-    if (route.name === "settings") return { current: undefined };
-    const server = "serverId" in route ? findServer(route.serverId) : undefined;
-    const back = takeReturn(
-      route.name === "reader" && server ? contentKey(server, route.bookId) : null,
-    );
-    return { current: route.name === "reader" ? (back ?? route.page) : undefined };
+  const previous = useRef<Route | undefined>(undefined);
+  // Coming back from settings (Esc or the browser's Back), the reader opens at the newest
+  // saved position, never at a page carried over or written in the URL. Settings may have
+  // changed the endpoint, and another tab may have read further in the meantime.
+  const fromSettings = previous.current?.name === "settings";
+  const page = useMemo(
+    () => ({ current: route.name === "reader" && !fromSettings ? route.page : undefined }),
+    [route],
+  );
+  useLayoutEffect(() => {
+    previous.current = route;
+    // Drop the page from the URL too, so a reload resumes from the saved position.
+    if (fromSettings && route.name === "reader" && route.page !== undefined)
+      history.replaceState(history.state, "", href({ ...route, page: undefined }));
   }, [route]);
   const [revision, setRevision] = useState(0);
   useShortcut("settings", () => {
-    if (route.name === "settings") return;
-    const server = route.name === "reader" ? findServer(route.serverId) : undefined;
-    const key = route.name === "reader" && server ? contentKey(server, route.bookId) : null;
-    openSettings(key && page.current !== undefined ? { key, page: page.current } : undefined);
+    if (route.name !== "settings") openSettings();
   });
   useShortcut("back", leaveSettings, { enabled: route.name === "settings" });
   useLayoutEffect(() => {

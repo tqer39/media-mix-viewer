@@ -2,7 +2,7 @@ import { render } from "preact";
 import { expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
 import { pageCache } from "./images";
-import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
+import { clientFor, contentKey, DEFAULT_SERVER, saveServers } from "./servers";
 
 vi.mock("./views/Dock", () => ({ Dock: () => null }));
 vi.mock("./images", () => ({
@@ -107,6 +107,37 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 3"));
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(put.mock.calls.map((c) => c[1].page)).not.toContain(8);
+    // Another tab reads further while this one is in settings: coming back opens at the
+    // newer position and never saves the older one over it.
+    const moved = { ...DEFAULT_SERVER, baseUrl: "/moved" };
+    press({ key: ",", ctrlKey: true });
+    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("接続先"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await mock.putProgress("b2", { page: 9, completed: false });
+    localStorage.setItem(
+      `mmv.progress.v2.${contentKey(moved, "b2")}`,
+      JSON.stringify({ page: 9, completed: false, updatedAt: new Date().toISOString() }),
+    );
+    put.mockClear();
+    press({ key: "Escape" });
+    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 10"));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(put.mock.calls.map((c) => c[1].page)).not.toContain(2);
+    // A page written in the URL (a direct link) is not reused after settings either: the
+    // URL loses it, and a changed endpoint opens at its own position.
+    location.hash = "#/s/self/read/b2?page=3";
+    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 4"));
+    press({ key: ",", ctrlKey: true });
+    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("接続先"));
+    saveServers([DEFAULT_SERVER, other]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await mock.putProgress("b2", { page: 1, completed: false });
+    put.mockClear();
+    press({ key: "Escape" });
+    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2"));
+    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 2"));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(put.mock.calls.map((c) => c[1].page)).not.toContain(3);
   } finally {
     render(null, root);
     // Let Preact finish its pending after-paint callback while jsdom still owns rAF.

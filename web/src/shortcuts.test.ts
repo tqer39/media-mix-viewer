@@ -11,7 +11,6 @@ import {
   registerShortcut,
   SHORTCUTS,
   type ShortcutId,
-  takeReturn,
 } from "./shortcuts";
 
 const key = (init: Partial<KeyLike> & { key: string }): KeyLike => ({
@@ -213,27 +212,16 @@ describe("settings return", () => {
     vi.restoreAllMocks();
     history.replaceState(null, "", "#/");
   });
-  it("keeps the live reader page out of the URL and goes back", () => {
+  it("carries no page into settings and goes back", () => {
     history.replaceState(null, "", "#/s/self/read/b1?page=1");
     const before = history.length;
-    openSettings({ key: "k1", page: 5 });
+    openSettings();
     expect(location.hash).toBe("#/settings");
-    // The reader entry is untouched: Back and reload see the URL it was opened with.
+    // The reader entry is untouched here; main.tsx drops its page on the way back.
     expect(history.length).toBe(before + 1);
     const back = vi.spyOn(history, "back").mockImplementation(() => {});
     leaveSettings();
     expect(back).toHaveBeenCalled();
-    expect(takeReturn("k1")).toBe(5);
-    // Used once.
-    expect(takeReturn("k1")).toBeUndefined();
-  });
-  it("drops the return page for another endpoint or book", () => {
-    openSettings({ key: "k1", page: 5 });
-    expect(takeReturn("k2")).toBeUndefined();
-    expect(takeReturn("k1")).toBeUndefined();
-    openSettings({ key: "k1", page: 5 });
-    expect(takeReturn(null)).toBeUndefined();
-    expect(takeReturn("k1")).toBeUndefined();
   });
   it("goes home when settings was opened directly", () => {
     history.replaceState(null, "", "#/settings");

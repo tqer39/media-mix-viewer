@@ -294,27 +294,14 @@ export function openShortcutHelp(): void {
 
 const RETURN = "mmvReturn";
 
-let pendingReturn: { key: string; page: number } | undefined;
-
 /**
- * Opens settings so that Esc comes back to the same screen. `returnTo` is the live reader
- * page, keyed by endpoint and book (contentKey). It stays in this tab's memory and is used
- * at most once, so the URL, a reload and other tabs never see it.
+ * Opens settings so that Esc comes back to the same screen. No page is carried along: the
+ * reader saved its position when it closed, and on the way back it opens at the newest
+ * saved position (see RoutedViews in main.tsx).
  */
-export function openSettings(returnTo?: { key: string; page: number }): void {
-  pendingReturn = returnTo;
+export function openSettings(): void {
   location.hash = "#/settings";
   history.replaceState({ [RETURN]: true }, "");
-}
-
-/**
- * Takes the reader page saved by openSettings. Call it on the first screen after settings:
- * it is cleared either way, and only returned for the same endpoint and book.
- */
-export function takeReturn(key: string | null): number | undefined {
-  const r = pendingReturn;
-  pendingReturn = undefined;
-  return r && key !== null && r.key === key ? r.page : undefined;
 }
 
 export function leaveSettings(): void {
