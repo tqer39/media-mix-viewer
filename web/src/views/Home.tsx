@@ -201,16 +201,11 @@ function useListScroll(hash: string, ready: boolean) {
     const stop = () => {
       touched.current = true;
     };
-    let frame = 0;
-    const save = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => saveListPosition(hash, scrollY));
-    };
+    const save = () => saveListPosition(hash, scrollY);
     const events = ["wheel", "touchstart", "keydown"] as const;
     for (const e of events) addEventListener(e, stop, { passive: true });
     addEventListener("scroll", save, { passive: true });
     return () => {
-      cancelAnimationFrame(frame);
       for (const e of events) removeEventListener(e, stop);
       removeEventListener("scroll", save);
     };
