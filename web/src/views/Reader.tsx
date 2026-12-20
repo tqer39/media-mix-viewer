@@ -362,6 +362,9 @@ function ReaderBody(props: {
     if (inDock(e)) return false;
     void open(d);
   };
+  useShortcut("up", () => {
+    location.hash = href({ name: "book", serverId, bookId: book.id });
+  });
   useShortcut("nextVolume", volume("next"));
   useShortcut("prevVolume", volume("prev"));
 

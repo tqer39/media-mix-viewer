@@ -1,6 +1,12 @@
 import { render } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
+import {
+  enterPageFullscreen,
+  exitFullscreen,
+  fullscreenElement,
+  pageFullscreenAvailable,
+} from "./fullscreen";
 import { guardLinks, href, type Route, useRoute } from "./router";
 import { ActiveScreen } from "./screen";
 import { contentKey, findServer, loadServers, serversChanged } from "./servers";
@@ -80,6 +86,14 @@ export function RoutedViews() {
     if (route.name !== "settings") openSettings();
   });
   useShortcut("back", leaveSettings, { enabled: route.name === "settings" });
+  useShortcut("fullscreen", () => {
+    if (fullscreenElement()) {
+      void exitFullscreen();
+      return;
+    }
+    if (route.name !== "reader" || !pageFullscreenAvailable()) return false;
+    void enterPageFullscreen().catch(() => {});
+  });
   useLayoutEffect(() => {
     if (!shown || shown.name === "admin") return;
     if (settings) {

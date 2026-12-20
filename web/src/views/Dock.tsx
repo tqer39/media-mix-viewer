@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { enterVideoFullscreen, fullscreenElement } from "../fullscreen";
 import { navigate, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { focusKey, useShortcut } from "../shortcuts";
@@ -394,6 +395,31 @@ export function Dock() {
     toggle();
   });
   useShortcut("back", () => open(null), { enabled: !!panel, priority: 20 });
+  async function fullscreenVideo() {
+    const el = player.current;
+    if (!el) return;
+    el.controls = true;
+    try {
+      await enterVideoFullscreen(el, () => {
+        el.controls = false;
+      });
+    } catch {
+      el.controls = false;
+      fail("全画面にできません");
+    }
+  }
+  // F shows only the video when there is no reader, or when the dock has focus. In the
+  // reader the page handler (main.tsx) takes the whole screen, dock included.
+  useShortcut(
+    "fullscreen",
+    (e) => {
+      if (!video || !item || fullscreenElement()) return false;
+      const fromDock = e.target instanceof Element && !!e.target.closest(".dock");
+      if (reading && !fromDock) return false;
+      void fullscreenVideo();
+    },
+    { priority: 10 },
+  );
   function tracks() {
     if (item) {
       select(item);
@@ -649,33 +675,7 @@ export function Dock() {
                     たたむ
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const el = player.current as
-                      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
-                      | null;
-                    if (!el) return;
-                    el.controls = true;
-                    try {
-                      if (el.requestFullscreen) await el.requestFullscreen();
-                      else if (el.webkitEnterFullscreen) {
-                        el.addEventListener(
-                          "webkitendfullscreen",
-                          () => {
-                            el.controls = false;
-                          },
-                          { once: true },
-                        );
-                        el.webkitEnterFullscreen();
-                      } else throw new Error("unsupported");
-                    } catch {
-                      el.controls = false;
-                      fail("全画面にできません");
-                    }
-                  }}
-                  aria-label="全画面"
-                >
+                <button type="button" onClick={fullscreenVideo} aria-label="全画面">
                   ⛶
                 </button>
               </>
