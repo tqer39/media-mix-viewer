@@ -9,7 +9,7 @@ import { useShortcut } from "../shortcuts";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { Groups } from "./Groups";
 import { Links } from "./Links";
-import { FanzaNumbers, MetaEditor } from "./MetaPanel";
+import { MetaEditor, PublicationDetails } from "./MetaPanel";
 import { Byline } from "./Search";
 import { SegmentEditor } from "./SegmentEditor";
 import { WorkTags } from "./WorkTags";
@@ -59,7 +59,7 @@ export function Book(props: { serverId: string; bookId: string }) {
         <span aria-current="page">{(meta ?? book?.meta)?.title ?? book?.title ?? ""}</span>
       </nav>
       <h1>{(meta ?? book?.meta)?.title ?? book?.title ?? ""}</h1>
-      <FanzaNumbers meta={meta ?? book?.meta} />
+      <PublicationDetails meta={meta ?? book?.meta} />
       {book && (
         <p>
           <Byline meta={meta ?? book.meta} />

@@ -80,11 +80,13 @@ func (s *Store) metaVersion() string {
 
 // WorkMeta follows the WorkMeta schema in api/openapi.yaml.
 type WorkMeta struct {
-	FanzaNumbers []string         `json:"fanzaNumbers,omitempty"`
-	Title        string           `json:"title"`
-	TitleSource  metadata.Source  `json:"titleSource"`
-	Authors      []metadata.Value `json:"authors"`
-	Circles      []metadata.Value `json:"circles"`
+	PublicationSeries string           `json:"publicationSeries,omitempty"`
+	Publishers        []string         `json:"publishers,omitempty"`
+	FanzaNumbers      []string         `json:"fanzaNumbers,omitempty"`
+	Title             string           `json:"title"`
+	TitleSource       metadata.Source  `json:"titleSource"`
+	Authors           []metadata.Value `json:"authors"`
+	Circles           []metadata.Value `json:"circles"`
 	// Overrides lists the fields an administrator set by hand.
 	Overrides []string `json:"overrides"`
 }
@@ -95,24 +97,30 @@ func bookStamp(size, mtimeNs int64) string {
 	return string(b)
 }
 
-// storeComicInfo records what a book's archive said. A nil extract means the
-// archive has no usable ComicInfo.xml. Automatic values are recomputed by the
-// next refresh.
+// A successful read, including confirmed absence, supersedes migration
+// fallbacks. Failed reads keep the last known extract and its provenance.
 func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, size, mtimeNs int64, e *metadata.Extract) error {
 	var raw sql.NullString
 	stamp := bookStamp(size, mtimeNs)
 	if e == unreadComic {
 		stamp = "" // still pending
-	} else if e != nil {
+	} else if e != nil && e != invalidComic {
 		b, err := json.Marshal(e)
 		if err != nil {
 			return err
 		}
 		raw = sql.NullString{String: string(b), Valid: true}
 	}
+	failed := e == unreadComic || e == invalidComic
+	if !failed {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO superseded_tag_fields(work_id,role,name)
+ SELECT work_id,role,name FROM work_tag_moves WHERE work_id=? AND source IN ('comicinfo','filename')`, bookID); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO work_meta(work_id,kind,comicinfo,comic_stamp) VALUES (?,'book',?,?)
- ON CONFLICT(work_id) DO UPDATE SET comicinfo=excluded.comicinfo, comic_stamp=excluded.comic_stamp, version=''`,
-		bookID, raw, stamp); err != nil {
+ ON CONFLICT(work_id) DO UPDATE SET comicinfo=CASE WHEN ? THEN work_meta.comicinfo ELSE excluded.comicinfo END, comic_stamp=excluded.comic_stamp, version=''`,
+		bookID, raw, stamp, failed); err != nil {
 		return err
 	}
 	return markStale(ctx, tx, seriesID, "series")
@@ -180,6 +188,9 @@ func (s *Store) applyAuto(ctx context.Context, tx *sql.Tx, id, kind string, r me
 			return err
 		}
 	}
+	if _, err := tx.ExecContext(ctx, restoreTagPeople, id); err != nil {
+		return err
+	}
 	if err := applyAutoTags(ctx, tx, id, r.Tags); err != nil {
 		return err
 	}
@@ -208,8 +219,21 @@ func writePeople(ctx context.Context, tx *sql.Tx, id string, manual bool, author
 // to it.
 func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.TagValue) error {
 	keep := []string{}
+	var evidence *tagEvidence
 	var characters, originals []string
 	for _, t := range tags {
+		if t.Kind == metadata.KindContent {
+			if evidence == nil {
+				var err error
+				evidence, err = loadTagEvidence(ctx, tx, id)
+				if err != nil {
+					return err
+				}
+			}
+			if evidence.confirmed(t.Name) {
+				continue
+			}
+		}
 		// A name removed, renamed or deleted on this work before tag kinds.
 		var legacy bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM auto_tag_suppressions WHERE work_id=? AND name=?)`, id, t.Name).Scan(&legacy); err != nil {
@@ -230,6 +254,9 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 				return err
 			}
 			if (kind == metadata.KindContent || kind == metadata.KindOriginal) && metadata.FanzaNumber(canonical) != "" {
+				continue
+			}
+			if kind == metadata.KindContent && evidence != nil && evidence.confirmed(canonical) {
 				continue
 			}
 		} else {
@@ -286,7 +313,7 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 		return err
 	}
 	const obsolete = ` WHERE book_id=? AND segment_id='' AND origin='auto'
- AND group_id NOT IN (SELECT value FROM json_each(?))` + excludeFanza
+ AND group_id NOT IN (SELECT value FROM json_each(?))` + excludeFanza + excludeTagReview
 	if _, err := tx.ExecContext(ctx, `UPDATE group_members SET origin='suggestion'`+obsolete+acceptedMembership, id, string(kept)); err != nil {
 		return err
 	}
@@ -318,12 +345,15 @@ func (s *Store) prepareLayouts(ctx context.Context) error {
 		return err
 	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := withdrawLayoutTags(ctx, tx, stored, s.Layouts); err != nil {
+			return err
+		}
 		for _, q := range []string{
 			`DELETE FROM work_people WHERE manual=0`,
 			`DELETE FROM work_fanza WHERE migrated=0`,
 			`UPDATE work_meta SET auto_title='', auto_title_source='', version=''`,
-			`UPDATE group_members SET origin='suggestion' WHERE origin='auto'` + excludeFanza + acceptedMembership,
-			`DELETE FROM group_members WHERE origin='auto'` + excludeFanza,
+			`UPDATE group_members SET origin='suggestion' WHERE origin='auto'` + excludeFanza + excludeTagReview + acceptedMembership,
+			`DELETE FROM group_members WHERE origin='auto'` + excludeFanza + excludeTagReview,
 		} {
 			if _, err := tx.ExecContext(ctx, q); err != nil {
 				return err
@@ -590,18 +620,34 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	query = `SELECT work_id, number FROM work_fanza WHERE work_id IN (` + in + `) ORDER BY number`
+	query = `WITH requested AS (SELECT work_id,CASE WHEN json_valid(comicinfo) THEN comicinfo END AS comicinfo FROM work_meta WHERE work_id IN (` + in + `))
+ SELECT work_id, number, 'fanza' FROM work_fanza JOIN requested USING(work_id)
+ UNION SELECT work_id, name, role FROM tag_field_fallback JOIN requested USING(work_id) WHERE role='publisher'
+ UNION SELECT requested.work_id, COALESCE(NULLIF(json_extract(comicinfo,'$.series'),''),fallback.name), 'series'
+ FROM requested LEFT JOIN tag_field_fallback fallback ON fallback.work_id=requested.work_id
+ AND fallback.role='series' AND fallback.source='comicinfo'
+ WHERE COALESCE(NULLIF(json_extract(comicinfo,'$.series'),''),fallback.name) IS NOT NULL AND NOT EXISTS (
+ SELECT 1 FROM books b JOIN series s ON b.series_id=s.id LEFT JOIN work_meta sm ON sm.work_id=s.id
+ WHERE b.id=requested.work_id AND COALESCE(NULLIF(sm.manual_title,''),NULLIF(sm.auto_title,''),public_name(s.title)) NOT IN ('','/'))
+ UNION SELECT work_id, value, 'publisher' FROM requested,json_each(comicinfo,'$.publishers') ORDER BY 2`
 	rows, err = s.DB.QueryContext(ctx, query, ids...)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
-		var id, number string
-		if err := rows.Scan(&id, &number); err != nil {
+		var id, number, field string
+		if err := rows.Scan(&id, &number, &field); err != nil {
 			rows.Close()
 			return err
 		}
-		out[id].FanzaNumbers = append(out[id].FanzaNumbers, number)
+		switch field {
+		case "series":
+			out[id].PublicationSeries = number
+		case "publisher":
+			out[id].Publishers = append(out[id].Publishers, number)
+		default:
+			out[id].FanzaNumbers = append(out[id].FanzaNumbers, number)
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

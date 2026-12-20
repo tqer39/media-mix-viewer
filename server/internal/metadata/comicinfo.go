@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"errors"
+	"io"
 	"strings"
 )
 
@@ -14,22 +15,23 @@ const MaxComicInfo = 1 << 20
 var ErrComicInfo = errors.New("invalid ComicInfo.xml")
 
 type comicInfoXML struct {
-	Title       string `xml:"Title"`
-	Series      string `xml:"Series"`
-	Number      string `xml:"Number"`
-	Writer      string `xml:"Writer"`
-	Penciller   string `xml:"Penciller"`
-	Inker       string `xml:"Inker"`
-	Colorist    string `xml:"Colorist"`
-	Letterer    string `xml:"Letterer"`
-	CoverArtist string `xml:"CoverArtist"`
-	Publisher   string `xml:"Publisher"`
-	Imprint     string `xml:"Imprint"`
-	Teams       string `xml:"Teams"`
-	Tags        string `xml:"Tags"`
-	Genre       string `xml:"Genre"`
-	Language    string `xml:"LanguageISO"`
-	Characters  string `xml:"Characters"`
+	XMLName     xml.Name `xml:"ComicInfo"`
+	Title       string   `xml:"Title"`
+	Series      string   `xml:"Series"`
+	Number      string   `xml:"Number"`
+	Writer      string   `xml:"Writer"`
+	Penciller   string   `xml:"Penciller"`
+	Inker       string   `xml:"Inker"`
+	Colorist    string   `xml:"Colorist"`
+	Letterer    string   `xml:"Letterer"`
+	CoverArtist string   `xml:"CoverArtist"`
+	Publisher   string   `xml:"Publisher"`
+	Imprint     string   `xml:"Imprint"`
+	Teams       string   `xml:"Teams"`
+	Tags        string   `xml:"Tags"`
+	Genre       string   `xml:"Genre"`
+	Language    string   `xml:"LanguageISO"`
+	Characters  string   `xml:"Characters"`
 }
 
 // Language codes shown as Japanese tag names. Other codes are kept as written.
@@ -39,18 +41,42 @@ var languages = map[string]string{
 }
 
 // ParseComicInfo reads the fields used for metadata. Writer, Penciller,
-// Inker, Colorist, Letterer and CoverArtist are authors; Teams and Publisher
-// are circles; Tags, Genre and LanguageISO become tags.
+// Inker, Colorist, Letterer and CoverArtist are authors. Teams are circles.
+// Publisher and Imprint are distinct from Teams in newly read archives.
 func ParseComicInfo(data []byte) (Extract, error) {
 	var e Extract
 	if len(data) > MaxComicInfo {
 		return e, ErrComicInfo
 	}
 	var x comicInfoXML
-	dec := xml.NewDecoder(bytes.NewReader(data))
-	dec.Strict = false
-	if err := dec.Decode(&x); err != nil {
-		return e, errors.Join(ErrComicInfo, err)
+	// Decode alone stops after the first element. Require exactly one
+	// complete ComicInfo document before treating empty fields as deletions.
+	dec := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\uFEFF"))))
+	for {
+		token, err := dec.Token()
+		if errors.Is(err, io.EOF) && x.XMLName.Local != "" {
+			break
+		}
+		if err != nil {
+			return e, errors.Join(ErrComicInfo, err)
+		}
+		switch v := token.(type) {
+		case xml.StartElement:
+			if x.XMLName.Local != "" {
+				return e, ErrComicInfo
+			}
+			if err := dec.DecodeElement(&x, &v); err != nil {
+				return e, errors.Join(ErrComicInfo, err)
+			}
+		case xml.CharData:
+			if len(bytes.TrimSpace(v)) != 0 {
+				return e, ErrComicInfo
+			}
+		case xml.Directive:
+			if x.XMLName.Local != "" {
+				return e, ErrComicInfo
+			}
+		}
 	}
 	e.Series = limit(Clean(x.Series), MaxName)
 	e.Title = limit(Clean(x.Title), MaxName)
@@ -62,9 +88,13 @@ func ParseComicInfo(data []byte) (Extract, error) {
 			e.Authors = appendUnique(e.Authors, name, MaxName)
 		}
 	}
-	for _, field := range []string{x.Teams, x.Publisher} {
+	e.PublisherFields = true
+	for _, name := range SplitNames(x.Teams) {
+		e.Circles = appendUnique(e.Circles, name, MaxName)
+	}
+	for _, field := range []string{x.Publisher, x.Imprint} {
 		for _, name := range SplitNames(field) {
-			e.Circles = appendUnique(e.Circles, name, MaxName)
+			e.Publishers = appendUnique(e.Publishers, name, MaxName)
 		}
 	}
 	for _, field := range []string{x.Tags, x.Genre} {
