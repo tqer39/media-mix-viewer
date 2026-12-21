@@ -212,3 +212,55 @@ func TestGroupWithSearchSortAndPaging(t *testing.T) {
 		t.Fatal("administrators still open hidden groups")
 	}
 }
+
+func TestComicInfoLimit(t *testing.T) {
+	const job = "/api/v1/admin/metadata/comicinfo"
+	const admin = "admin-fixture-0123456789"
+	h := newHarnessWithLog(t, func(s *config.Settings) { s.AdminToken = admin }, io.Discard, func(root string) {
+		// The harness already supplies two books.
+		for i := range 49 {
+			testcbz.Write(t, filepath.Join(root, fmt.Sprintf("%d.cbz", i)), testcbz.Mixed()[:1])
+		}
+	})
+	h.auth = admin
+	if _, err := h.srv.Store.DB.Exec("UPDATE work_meta SET comic_stamp=''"); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"", "0", "-1", "51", "1.5", "5&limit=2", "%xx"} {
+		req := httptest.NewRequest("POST", job+"?limit="+value, nil)
+		req.Header.Set("Authorization", "Bearer "+admin)
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("limit %q: status %d", value, rec.Code)
+		}
+	}
+	run := func(query string, done, pending int) {
+		t.Helper()
+		if h.do("POST", job+query, nil).Code != http.StatusAccepted {
+			t.Fatal("start")
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			state := decodeJSON[ComicInfoJob](t, h.do("GET", job, nil))
+			if !state.Running {
+				if state.Done != done || state.Pending != pending || state.Failed != 0 || state.Error != nil {
+					t.Fatalf("unexpected state: %+v", state)
+				}
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("job did not finish")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	run("?limit=5", 5, 46)
+	run("?limit=1", 1, 45)
+	run("", 45, 0)
+	if _, err := h.srv.Store.DB.Exec("UPDATE work_meta SET comic_stamp=''"); err != nil {
+		t.Fatal(err)
+	}
+	run("?limit=50", 50, 1)
+	run("", 1, 0)
+}

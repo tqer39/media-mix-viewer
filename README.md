@@ -313,6 +313,8 @@ API は `GET /api/v1/series` と `GET /api/v1/books`（`q` `target` `author` `ci
 `GET /api/v1/facets?field=author|circle|genre|character|series|publisher|label|original|fanza&q=...&offset=0&limit=25`、`GET /api/v1/people?role=author|circle`（件数つき。シリーズに手で付けた作者も本の件数に入る）、`GET /api/v1/works/{workId}/metadata`、
 `GET /api/v1/works/{workId}/groups`（音声・動画のタグも）、管理者だけの `PUT /api/v1/admin/works/{workId}/metadata`
 と `GET|POST|DELETE /api/v1/admin/metadata/comicinfo` です。
+管理者が `POST /api/v1/admin/metadata/comicinfo?limit=5` を実行すると、未処理の本を最大5冊読み、結果を保存して自動停止します。
+`limit` は1〜50の整数で、読めなかった本も冊数に含みます。省略すると、未処理の本を50冊ずつ続けて読みます。
 音声・動画の作品にも漫画と同じタグを付けられます（`PUT /api/v1/groups/{groupId}/books` の `bookId` に作品 ID。コレクションは漫画だけ）。
 
 起動時に SQLite へ `work_meta` `work_people` `meta_state` の3表とビュー `effective_people` を追加し、
