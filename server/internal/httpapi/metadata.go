@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
@@ -215,6 +217,20 @@ func (s *Server) comicInfoJob(w http.ResponseWriter, r *http.Request) {
 		st.mu.Unlock()
 		writeJSON(w, out)
 	case http.MethodPost:
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid query")
+			return
+		}
+		batch := comicInfoBatch
+		values, limited := query["limit"]
+		if limited {
+			batch, err = strconv.Atoi(values[0])
+			if len(values) != 1 || err != nil || batch < 1 || batch > comicInfoBatch {
+				writeError(w, http.StatusBadRequest, "invalid limit")
+				return
+			}
+		}
 		st.mu.Lock()
 		if st.running {
 			st.mu.Unlock()
@@ -224,7 +240,7 @@ func (s *Server) comicInfoJob(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 		st.running, st.cancel, st.started, st.finished, st.done, st.failed, st.err = true, cancel, s.Now(), time.Time{}, 0, 0, ""
 		st.mu.Unlock()
-		go s.runComicInfo(ctx)
+		go s.runComicInfo(ctx, batch, limited)
 		w.WriteHeader(http.StatusAccepted)
 	case http.MethodDelete:
 		st.mu.Lock()
@@ -238,7 +254,7 @@ func (s *Server) comicInfoJob(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) runComicInfo(ctx context.Context) {
+func (s *Server) runComicInfo(ctx context.Context, batch int, limited bool) {
 	st := &s.comicInfo
 	reader := s.Store.NewComicInfoReader()
 	defer reader.Close()
@@ -247,7 +263,11 @@ func (s *Server) runComicInfo(ctx context.Context) {
 	var err error
 	for more := true; more && err == nil; {
 		var done, failed int
-		done, failed, more, err = reader.Next(ctx, comicInfoBatch)
+		done, failed, more, err = reader.Next(ctx, batch)
+		// A limited run attempts one batch, including unreadable books.
+		if limited {
+			more = false
+		}
 		st.mu.Lock()
 		st.done += done
 		st.failed += failed

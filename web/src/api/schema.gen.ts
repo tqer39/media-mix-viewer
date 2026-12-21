@@ -3435,7 +3435,10 @@ export interface operations {
   };
   startComicInfoJob: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Maximum books to attempt, including read failures. Omit to continue in batches of 50 until finished or stopped. */
+        limit?: number;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -3444,6 +3447,13 @@ export interface operations {
     responses: {
       /** @description Started */
       202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid limit or malformed query */
+      400: {
         headers: {
           [name: string]: unknown;
         };

@@ -879,9 +879,16 @@ paths:
     post:
       operationId: startComicInfoJob
       summary: Start or resume reading ComicInfo.xml of pending books (administrator only)
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum books to attempt, including read failures. Omit to continue in batches of 50 until finished or stopped.
+          schema: { type: integer, minimum: 1, maximum: 50 }
       responses:
         "202":
           description: Started
+        "400":
+          description: Invalid limit or malformed query
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
