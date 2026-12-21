@@ -50,6 +50,9 @@ it("offers the book to continue and marks each volume", async () => {
   const next = root.querySelector(".read-actions a");
   expect(next?.textContent).toBe("「Vol 2」の続きから読む（4 ページ）");
   expect(next?.getAttribute("href")).toBe("#/s/self/read/2");
+  expect(
+    Array.from(root.querySelectorAll(".quick-read"), (link) => link.getAttribute("href")),
+  ).toEqual(["#/s/self/read/1", "#/s/self/read/2", "#/s/self/read/3"]);
   expect(texts(".state")).toEqual(["読了", "読書中", "未読"]);
   // 漫画 leads back to the list as last seen: its page, size and filter.
   expect(root.querySelector(".crumbs a")?.getAttribute("href")).toBe(
@@ -93,11 +96,39 @@ it("shows what to continue as a card with its page and a button", async () => {
     expect(root.querySelector(".grid progress")?.getAttribute("value")).toBe("4"),
   );
   expect(root.querySelector(".grid .cover-details")?.textContent).toContain("Vol 2");
+  for (const selector of [".resume-cover", ".grid"]) {
+    const link = root.querySelector(`${selector} .quick-read`);
+    expect(link?.getAttribute("href")).toBe("#/s/self/read/2");
+    expect(link?.parentElement?.closest("a")).toBeNull();
+  }
   expect(root.querySelectorAll(".resume")).toHaveLength(1);
   expect(root.querySelector(".resume-head button")).toBeNull();
   expect(root.querySelector(".resume-cover progress")?.getAttribute("value")).toBe("4");
   expect(root.querySelector(".resume-pages")?.textContent).toBe("4/10 ページ");
   expect(root.querySelector(".resume .button")?.getAttribute("href")).toBe("#/s/self/read/2");
+});
+
+it("previews a cover on the first touch before allowing the reader link", async () => {
+  serve((url) =>
+    url.includes("/series?") ? [{ id: "s", title: "Series", bookCount: 1, coverBookId: "1" }] : [],
+  );
+  render(<Home shelf={false} />, root);
+  await vi.waitFor(() => expect(root.querySelector(".grid .quick-read")).toBeTruthy());
+  const link = root.querySelector(".grid .quick-read");
+  if (!link) throw Error("reader link missing");
+  expect(link.getAttribute("href")).toBe("#/s/self/read/1");
+  function tap() {
+    for (const type of ["pointerdown", "pointerup"])
+      link?.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "touch" }));
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 });
+    link?.dispatchEvent(click);
+    return click.defaultPrevented;
+  }
+  expect(tap()).toBe(true);
+  await vi.waitFor(() =>
+    expect(root.querySelector(".cover-info")?.getAttribute("aria-expanded")).toBe("true"),
+  );
+  expect(tap()).toBe(false);
 });
 
 it("shows a saved page past the end as the last page, as the reader opens it", async () => {
@@ -138,6 +169,7 @@ it("shows reading progress from the series page without fetching the continue sh
     expect(root.querySelector(".grid progress")?.getAttribute("value")).toBe("4"),
   );
   expect(root.querySelector(".cover-details")?.textContent).toContain("Vol 2");
+  expect(root.querySelector(".grid .quick-read")?.getAttribute("href")).toBe("#/s/self/read/2");
   expect(urls.some((url) => url.includes("/continue") || url.includes("/series/"))).toBe(false);
 });
 

@@ -102,6 +102,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
               return (
                 <li key={b.id}>
                   <CoverCard
+                    readHref={href({ name: "reader", serverId: server.id, bookId: b.id })}
                     href={href({ name: "book", serverId: server.id, bookId: b.id })}
                     title={b.meta?.title ?? b.title}
                     meta={b.meta}

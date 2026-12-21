@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useId, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { WorkMeta } from "../api/types";
 import { filterFromParams, homeHref } from "./Search";
 
@@ -11,7 +11,7 @@ export function PageProgress({ at, total }: { at: number; total: number }) {
 
 // Older servers omit labels and originals. Only link filters the current list understands.
 type CoverMeta = WorkMeta & { labels?: string[]; originals?: string[] };
-function Metadata({ meta, series }: { meta?: CoverMeta; series?: string }) {
+function Metadata({ meta, series, copy }: { copy?: boolean; meta?: CoverMeta; series?: string }) {
   const rows: [string, string, string[] | undefined][] = [
     ["author", "作者", meta?.authors.map((v) => v.name)],
     ["circle", "サークル", meta?.circles.map((v) => v.name)],
@@ -35,7 +35,13 @@ function Metadata({ meta, series }: { meta?: CoverMeta; series?: string }) {
             {names.slice(0, 2).map((name, i) => (
               <span key={name}>
                 {i > 0 && "、"}
-                {supported ? <a href={homeHref({ [field]: name })}>{name}</a> : name}
+                {supported ? (
+                  <a tabIndex={copy ? -1 : undefined} href={homeHref({ [field]: name })}>
+                    {name}
+                  </a>
+                ) : (
+                  name
+                )}
               </span>
             ))}
             {names.length > 2 && ` ほか ${names.length - 2} 件`}
@@ -48,6 +54,8 @@ function Metadata({ meta, series }: { meta?: CoverMeta; series?: string }) {
 
 export function CoverCard(props: {
   href: string;
+  readHref: string;
+  copy?: boolean;
   title: string;
   cover: ComponentChildren;
   meta?: CoverMeta;
@@ -57,6 +65,16 @@ export function CoverCard(props: {
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  const preview = useRef(false);
+  const detail = useRef<HTMLAnchorElement>(null);
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const cancelHold = () => clearTimeout(hold.current);
+  useEffect(() => cancelHold, []);
+  function showDetails() {
+    detail.current?.focus({ preventScroll: true });
+    setOpen(true);
+  }
+  const tabIndex = props.copy ? -1 : undefined;
   return (
     <div
       class="cover-tile card"
@@ -65,8 +83,32 @@ export function CoverCard(props: {
       }}
     >
       {props.cover}
-      <div id={id} class="cover-details">
-        <a class="cover-open" href={props.href}>
+      <section
+        id={id}
+        aria-label={props.title}
+        class="cover-details"
+        onPointerDown={(event) => {
+          cancelHold();
+          preview.current = !open && event.pointerType === "touch";
+          if (preview.current) hold.current = setTimeout(showDetails, 500);
+        }}
+        onPointerUp={cancelHold}
+        onPointerCancel={cancelHold}
+        onPointerMove={cancelHold}
+        onContextMenu={(event) => {
+          if (!preview.current) return;
+          event.preventDefault();
+          showDetails();
+        }}
+        onClickCapture={(event) => {
+          if (!preview.current || event.detail === 0) return;
+          preview.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+          showDetails();
+        }}
+      >
+        <a ref={detail} class="cover-open" tabIndex={tabIndex} href={props.href}>
           {props.children}
           {props.progress && (
             <span class="card-sub">
@@ -75,12 +117,21 @@ export function CoverCard(props: {
             </span>
           )}
         </a>
-        <Metadata meta={props.meta} series={props.series} />
-      </div>
+        <a
+          class="quick-read button primary"
+          tabIndex={tabIndex}
+          href={props.readHref}
+          aria-label={`すぐ読む · ${props.title}`}
+        >
+          すぐ読む
+        </a>
+        <Metadata copy={props.copy} meta={props.meta} series={props.series} />
+      </section>
       {props.progress && <PageProgress {...props.progress} />}
       <button
         type="button"
         class="cover-info"
+        tabIndex={tabIndex}
         aria-label={`${props.title} の詳細`}
         aria-expanded={open}
         aria-controls={id}
