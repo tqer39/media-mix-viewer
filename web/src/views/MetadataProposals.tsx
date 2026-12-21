@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
 import type { components } from "../api/schema.gen";
 import { ApiError } from "../api/types";
+import { href } from "../router";
 import { ErrorNote, useAsync } from "./common";
 
 type Field = components["schemas"]["MetadataField"];
@@ -25,15 +26,58 @@ const labels: Record<Field, string> = {
   fanza: "FANZA 商品番号",
 };
 
+function CollectionTargets({ client, serverId }: { client: HttpClient; serverId: string }) {
+  const [offset, setOffset] = useState(0);
+  const limit = 25;
+  const page = useAsync(() => client.metadataTargets(offset, limit), [client, offset], true);
+  return (
+    <section>
+      <p>FANZA 商品番号が1件の巻を先に表示します。巻を開いて調べる欄を選んでください。</p>
+      {page.loading && <p>読み込み中…</p>}
+      {page.error !== undefined && <ErrorNote error={page.error} />}
+      {page.data?.items.length === 0 && <p>このページに収集対象はありません。</p>}
+      <ul>
+        {page.data?.items.map((v) => (
+          <li key={v.workId}>
+            <a href={href({ name: "book", serverId, bookId: v.workId })}>{v.title || v.workId}</a>{" "}
+            {v.singleNumber && <strong>商品番号1件 </strong>}
+            {v.missing.map((f) => labels[f]).join("、")}
+          </li>
+        ))}
+      </ul>
+      <div class="actions">
+        <button
+          type="button"
+          disabled={page.loading || offset === 0}
+          onClick={() => setOffset(offset - limit)}
+        >
+          前へ
+        </button>
+        <span>{1 + offset / limit} ページ</span>
+        <button
+          type="button"
+          disabled={page.loading || !page.data?.more}
+          onClick={() => setOffset(offset + limit)}
+        >
+          次へ
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export function MetadataProposals({
+  serverId,
   client,
   workId,
   onAccepted,
 }: {
+  serverId: string;
   client: HttpClient;
   workId: string;
   onAccepted: () => void | Promise<void>;
 }) {
+  const [showTargets, setShowTargets] = useState(false);
   const [reload, setReload] = useState(0);
   const review = useAsync(
     async () => ((await client.getScanStatus()).admin ? client.reviewMetadata(workId) : null),
@@ -88,8 +132,16 @@ export function MetadataProposals({
           >
             候補を更新
           </button>
+          <button
+            type="button"
+            aria-expanded={showTargets}
+            onClick={() => setShowTargets(!showTargets)}
+          >
+            {showTargets ? "収集対象を閉じる" : "収集対象を表示"}
+          </button>
           <small class="muted">公式連携は無効です</small>
         </div>
+        {showTargets && <CollectionTargets key={reload} client={client} serverId={serverId} />}
         <p class="muted">
           出典 URL は ASCII ホストのみです。国際化ドメイン名は Unicode・Punycode ともに使えません。
         </p>

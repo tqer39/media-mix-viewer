@@ -18,8 +18,19 @@ func TestProposalWorkflow(t *testing.T) {
 	if h.do("GET", review, nil).Code != 403 {
 		t.Fatal("viewer read private review")
 	}
+	const targets = "/api/v1/admin/metadata-targets"
+	if h.do("GET", targets, nil).Code != 403 {
+		t.Fatal("viewer listed targets")
+	}
 	h.auth = admin
 	db := h.srv.Store.DB
+	if _, err := db.Exec(`INSERT INTO work_fanza(work_id,number) VALUES (?1,'d_000001'),(?2,'d_000002'),(?2,'d_000003')`, id, books[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	page := decodeJSON[library.TargetPage](t, h.do("GET", targets+"?limit=1", nil))
+	if len(page.Items) != 1 || page.Items[0].WorkID != id || !page.Items[0].SingleNumber || !page.More {
+		t.Fatal(page)
+	}
 	if _, err := db.Exec(`INSERT INTO library_groups(id,kind,name) VALUES('held','tag','Example');
  INSERT INTO group_members(group_id,book_id,origin) VALUES('held',?1,'auto');
  INSERT INTO tag_field_review(group_id,book_id,role,reason) VALUES('held',?1,'unknown','no_evidence')`, id); err != nil {
@@ -43,6 +54,16 @@ func TestProposalWorkflow(t *testing.T) {
 	}
 	if submit("author", "https://localhost/info") != 400 || submit("author", "https://example.org/item") != 204 || submit("genre", "https://example.org/item") != 204 {
 		t.Fatal("validation")
+	}
+	if h.do("GET", targets, nil).Code != 401 {
+		t.Fatal("grant listed library")
+	}
+	remaining := decodeJSON[struct {
+		Remaining    []string
+		SingleNumber bool
+	}](t, h.do("GET", base+"agent", nil))
+	if !remaining.SingleNumber || len(remaining.Remaining) != 1 || remaining.Remaining[0] != "circle" {
+		t.Fatal(remaining)
 	}
 	h.auth = admin
 	// Simulate a row saved before strict hostname validation. It must still

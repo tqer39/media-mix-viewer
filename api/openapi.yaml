@@ -68,7 +68,7 @@ paths:
           description: Private response, never cache
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/MetadataScope' }
+              schema: { $ref: '#/components/schemas/MetadataAgentScope' }
         "400": { description: Invalid input }
         "401": { description: Missing credentials }
         "403": { description: Wrong scope or expired grant }
@@ -91,6 +91,22 @@ paths:
         "404": { description: Work unavailable }
         "409": { description: Duplicate or stale state }
         "429": { description: Grant exhausted }
+  /api/v1/admin/metadata-targets:
+    get:
+      operationId: listMetadataTargets
+      description: Inspect visible volumes (default 25) in single-number-first order. Offset counts inspected volumes including those without missing fields.
+      parameters:
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        "200":
+          description: Private collection targets
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetadataTargets' }
+        "400": { description: Invalid window }
+        "401": { description: Missing credentials }
+        "403": { description: Admin required }
   /api/v1/admin/works/{workId}/metadata-proposals:
     parameters:
       - { in: path, name: workId, required: true, schema: { type: string } }
@@ -1730,6 +1746,29 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    MetadataTargets:
+      type: object
+      required: [items, more]
+      properties:
+        more: { type: boolean }
+        items:
+          type: array
+          items:
+            type: object
+            required: [workId, title, singleNumber, missing]
+            properties:
+              workId: { type: string }
+              title: { type: string }
+              singleNumber: { type: boolean }
+              missing: { type: array, items: { $ref: '#/components/schemas/MetadataField' } }
+    MetadataAgentScope:
+      allOf:
+        - $ref: '#/components/schemas/MetadataScope'
+        - type: object
+          required: [remaining, singleNumber]
+          properties:
+            remaining: { type: array, items: { $ref: '#/components/schemas/MetadataField' } }
+            singleNumber: { type: boolean }
     MetadataScope:
       type: object
       required: [terms, fields, version]

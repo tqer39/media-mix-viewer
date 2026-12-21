@@ -12,7 +12,8 @@ description: Media Mix Viewer で利用者が指定した漫画1冊について�
 
 1. 接続先を固定し、リダイレクトを禁止する。
    `/api/v1/works/{workId}/metadata-agent` だけに `Authorization: Bearer <一時トークン>` を付ける。
-   GET で terms、fields、version を取得する。対象はこの1冊、15分以内、POST は最大20回。
+   GET で terms、fields、version、remaining、singleNumber を取得する。
+   remaining に残る欄だけを調べる。singleNumber は商品番号が1件かどうかを示す。対象はこの1冊、15分以内、POST は最大20回。
 2. 検索には terms の語だけを使う。作品 ID、版識別子、ファイル名、パス、鍵、画像を外部に送らない。
    閲覧と検索は認証ヘッダーのない別のクライアントで行う。公開された出版社・作者の情報を優先する。
    利用条件を守り、同じホストへのアクセスは最低5秒空ける。1依頼5ページまで、同じ URL は再取得しない。

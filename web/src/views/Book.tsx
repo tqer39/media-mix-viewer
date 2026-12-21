@@ -129,6 +129,7 @@ function BookDetail(props: { serverId: string; bookId: string; editPages?: boole
           </section>
           {client instanceof HttpClient && (
             <MetadataProposals
+              serverId={props.serverId}
               key={JSON.stringify(meta)}
               client={client}
               workId={book.id}

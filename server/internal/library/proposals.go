@@ -67,11 +67,12 @@ type HeldLink struct {
 	Name string `json:"name"`
 }
 type ProposalReview struct {
-	Version  string     `json:"version"`
-	Missing  []string   `json:"missing"`
-	Held     []HeldLink `json:"held"`
-	Items    []Proposal `json:"items"`
-	identity string
+	Version      string     `json:"version"`
+	Missing      []string   `json:"missing"`
+	Held         []HeldLink `json:"held"`
+	Items        []Proposal `json:"items"`
+	SingleNumber bool       `json:"-"`
+	identity     string
 }
 
 func digest(parts ...any) string {
@@ -103,9 +104,10 @@ func proposalState(ctx context.Context, tx *sql.Tx, id string) (ProposalReview, 
 	if e.invalid || e.missing {
 		return r, ErrProposalConflict
 	}
-	var fanza, genre, character, content, series, publisher bool
+	var numbers int
+	var genre, character, content, series, publisher bool
 	err = tx.QueryRowContext(ctx, `SELECT
- EXISTS(SELECT 1 FROM work_fanza WHERE work_id=?1),
+ (SELECT COUNT(*) FROM work_fanza WHERE work_id=?1),
  EXISTS(SELECT 1 FROM work_facets WHERE work_id=?1 AND role='genre'),
  EXISTS(SELECT 1 FROM work_facets WHERE work_id=?1 AND role='character'),
  EXISTS(SELECT 1 FROM group_members m JOIN library_groups g ON m.group_id=g.id
@@ -115,10 +117,11 @@ func proposalState(ctx context.Context, tx *sql.Tx, id string) (ProposalReview, 
  OR EXISTS(SELECT 1 FROM tag_suppressions s JOIN library_groups g ON g.id=s.group_id WHERE s.work_id=?1 AND g.tag_kind='content')
  OR EXISTS(SELECT 1 FROM auto_tag_suppressions WHERE work_id=?1),
  EXISTS(SELECT 1 FROM tag_field_fallback WHERE work_id=?1 AND role='series'),
- EXISTS(SELECT 1 FROM tag_field_fallback WHERE work_id=?1 AND role='publisher')`, id).Scan(&fanza, &genre, &character, &content, &series, &publisher)
+ EXISTS(SELECT 1 FROM tag_field_fallback WHERE work_id=?1 AND role='publisher')`, id).Scan(&numbers, &genre, &character, &content, &series, &publisher)
 	if err != nil {
 		return r, err
 	}
+	r.SingleNumber = numbers == 1
 	for _, f := range []struct {
 		name   string
 		filled bool
@@ -126,7 +129,7 @@ func proposalState(ctx context.Context, tx *sql.Tx, id string) (ProposalReview, 
 		{"author", e.manualAuthor || len(e.people["author"]) > 0 || len(e.comic.Authors) > 0},
 		{"circle", e.manualCircle || len(e.people["circle"]) > 0 || len(e.comic.Circles) > 0},
 		{"series", series || e.series != "" || e.comic.Series != ""}, {"publisher", publisher || len(e.comic.Publishers) > 0},
-		{"genre", genre}, {"character", character}, {"fanza", fanza}, {"content", content},
+		{"genre", genre}, {"character", character}, {"fanza", numbers > 0}, {"content", content},
 	} {
 		if !f.filled {
 			r.Missing = append(r.Missing, f.name)
@@ -158,31 +161,35 @@ func proposalState(ctx context.Context, tx *sql.Tx, id string) (ProposalReview, 
 func (s *Store) ReviewProposals(ctx context.Context, id string) (ProposalReview, error) {
 	var r ProposalReview
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		var err error
-		r, err = proposalState(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT id,field,value,url,reason,observed_at,source FROM metadata_proposals
- WHERE work_id=? AND status='pending' AND identity=? ORDER BY created_at,id`, id, r.identity)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var p Proposal
-			if err := rows.Scan(&p.ID, &p.Field, &p.Value, &p.URL, &p.Reason, &p.ObservedAt, &p.Source); err != nil {
-				return err
-			}
-			if slices.Contains(r.Missing, p.Field) {
-				p.EvidenceValid = validEvidence(p.URL)
-				r.Items = append(r.Items, p)
-				r.Missing = slices.DeleteFunc(r.Missing, func(f string) bool { return f == p.Field })
-			}
-		}
-		return rows.Err()
+		return readReview(ctx, tx, id, &r)
 	})
 	return r, err
+}
+
+func readReview(ctx context.Context, tx *sql.Tx, id string, r *ProposalReview) error {
+	var err error
+	*r, err = proposalState(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id,field,value,url,reason,observed_at,source FROM metadata_proposals
+ WHERE work_id=? AND status='pending' AND identity=? ORDER BY created_at,id`, id, r.identity)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p Proposal
+		if err := rows.Scan(&p.ID, &p.Field, &p.Value, &p.URL, &p.Reason, &p.ObservedAt, &p.Source); err != nil {
+			return err
+		}
+		if slices.Contains(r.Missing, p.Field) {
+			p.EvidenceValid = validEvidence(p.URL)
+			r.Items = append(r.Items, p)
+			r.Missing = slices.DeleteFunc(r.Missing, func(f string) bool { return f == p.Field })
+		}
+	}
+	return rows.Err()
 }
 
 func validEvidence(raw string) bool {

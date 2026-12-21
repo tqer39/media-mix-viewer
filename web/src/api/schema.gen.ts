@@ -40,6 +40,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/metadata-targets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Inspect visible volumes (default 25) in single-number-first order. Offset counts inspected volumes including those without missing fields. */
+    get: operations["listMetadataTargets"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/works/{workId}/metadata-proposals": {
     parameters: {
       query?: never;
@@ -1101,6 +1118,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    MetadataTargets: {
+      more: boolean;
+      items: {
+        workId: string;
+        title: string;
+        singleNumber: boolean;
+        missing: components["schemas"]["MetadataField"][];
+      }[];
+    };
+    MetadataAgentScope: components["schemas"]["MetadataScope"] & {
+      remaining: components["schemas"]["MetadataField"][];
+      singleNumber: boolean;
+    };
     MetadataScope: {
       terms: string[];
       fields: components["schemas"]["MetadataField"][];
@@ -1785,7 +1815,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["MetadataScope"];
+          "application/json": components["schemas"]["MetadataAgentScope"];
         };
       };
       /** @description Invalid input */
@@ -1891,6 +1921,55 @@ export interface operations {
       };
       /** @description Grant exhausted */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listMetadataTargets: {
+    parameters: {
+      query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Private collection targets */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MetadataTargets"];
+        };
+      };
+      /** @description Invalid window */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Missing credentials */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Admin required */
+      403: {
         headers: {
           [name: string]: unknown;
         };
