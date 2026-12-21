@@ -116,7 +116,8 @@ h2 {
   display: block;
   color: white;
 }
-.card .thumb {
+.card .thumb,
+.resume .thumb {
   border-radius: 0;
 }
 .cover-details {
@@ -128,7 +129,10 @@ h2 {
   gap: 0.25rem;
   overflow: auto;
   overflow-wrap: anywhere;
-  background: linear-gradient(#000c, #000f);
+  background: linear-gradient(#0003, #0009 45%, #000b);
+  text-shadow:
+    0 1px 3px black,
+    0 0 2px black;
   opacity: 0;
   scrollbar-width: thin;
 }
@@ -151,7 +155,7 @@ h2 {
 }
 .cover-field a {
   text-decoration: underline;
-  color: #b2d8ff;
+  color: #def;
 }
 .card-title {
   margin-top: auto;
@@ -771,6 +775,9 @@ a.button.primary {
   min-height: 32px;
   padding: 0.15rem;
 }
+.resume-shelf {
+  container-type: inline-size;
+}
 .resume-list {
   scrollbar-width: none;
   list-style: none;
@@ -778,23 +785,29 @@ a.button.primary {
   margin: 0;
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: min(100%, 340px);
-  gap: 0.8rem;
+  grid-auto-columns: min(var(--card-min, 130px), var(--card-limit, 33.333%));
+  gap: 0;
   overflow-x: auto;
 }
+/* Match the number of whole columns in the auto-fill grid where length division is supported. */
+@supports (width: calc(100% / (1px / 1px))) {
+  .resume-list {
+    --columns: round(down, 100cqw / var(--card-min, 130px), 1);
+    grid-auto-columns: min(var(--card-limit, 33.333%), 100% / max(1, var(--columns)));
+  }
+}
 .resume {
-  display: grid;
-  grid-template-columns: 54px 1fr;
-  gap: 0.45rem;
-  padding: 0.25rem;
-  border-radius: 10px;
+  position: relative;
+  min-width: 0;
   background: var(--card);
 }
 .resume-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-content: center;
-  gap: 0.25rem;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.25rem;
+  font-size: 0.75rem;
   min-width: 0;
 }
 .resume-body .card-sub,
@@ -804,6 +817,7 @@ a.button.primary {
   text-overflow: ellipsis;
 }
 .resume-title {
+  grid-column: 1 / -1;
   color: var(--fg);
   font-weight: bold;
 }
@@ -816,12 +830,22 @@ a.button.primary {
   height: 6px;
   accent-color: var(--accent);
 }
+.resume-body .card-sub,
+.resume-pages {
+  color: var(--muted);
+  font-size: 0.6875rem;
+}
 .resume .button {
-  grid-column: 2;
-  grid-row: 1 / 4;
-  align-self: center;
-  padding: 0.5rem;
-  font-size: 0.8rem;
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 0.25rem 0;
+  font-size: 0.75rem;
+}
+.resume .button::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  aspect-ratio: 5 / 7;
 }
 
 .shortcut-help {
