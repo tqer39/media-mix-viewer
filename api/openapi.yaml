@@ -1765,10 +1765,9 @@ components:
       allOf:
         - $ref: '#/components/schemas/MetadataScope'
         - type: object
-          required: [remaining, singleNumber]
+          required: [remaining]
           properties:
             remaining: { type: array, items: { $ref: '#/components/schemas/MetadataField' } }
-            singleNumber: { type: boolean }
     MetadataScope:
       type: object
       required: [terms, fields, version]

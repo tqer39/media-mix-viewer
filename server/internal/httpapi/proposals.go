@@ -179,9 +179,8 @@ func (s *Server) metadataAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, struct {
 			proposalScope
-			Remaining    []string `json:"remaining"`
-			SingleNumber bool     `json:"singleNumber"`
-		}{g.scope, remaining, review.SingleNumber})
+			Remaining []string `json:"remaining"`
+		}{g.scope, remaining})
 		return
 	}
 	if !slices.Contains(g.scope.Fields, p.Field) || p.Version != g.scope.Version {

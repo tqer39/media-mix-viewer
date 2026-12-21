@@ -1129,7 +1129,6 @@ export interface components {
     };
     MetadataAgentScope: components["schemas"]["MetadataScope"] & {
       remaining: components["schemas"]["MetadataField"][];
-      singleNumber: boolean;
     };
     MetadataScope: {
       terms: string[];

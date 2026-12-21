@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -38,6 +39,17 @@ func TestProposalWorkflow(t *testing.T) {
 	}
 	list := func() library.ProposalReview { return decodeJSON[library.ProposalReview](t, h.do("GET", review, nil)) }
 	r := list()
+	authorGrant := decodeJSON[map[string]string](t, h.do("POST", base+"grant", map[string]any{"terms": []string{"Example"}, "fields": []string{"author"}, "version": r.Version}))
+	h.auth = authorGrant["token"]
+	if h.do("GET", "/api/v1/works/"+books[1].ID+"/metadata-agent", nil).Code != 403 {
+		t.Fatal("author grant accessed another volume")
+	}
+	got := decodeJSON[map[string]any](t, h.do("GET", base+"agent", nil))
+	want := map[string]any{"terms": []any{"Example"}, "fields": []any{"author"}, "remaining": []any{"author"}, "version": r.Version}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected author grant response: %v", got)
+	}
+	h.auth = admin
 	grant := decodeJSON[map[string]string](t, h.do("POST", base+"grant", map[string]any{"terms": []string{"Example"}, "fields": []string{"author", "genre", "circle"}, "version": r.Version}))
 	if h.do("GET", base+"agent", nil).Code != 403 {
 		t.Fatal("admin used agent route")
@@ -59,10 +71,9 @@ func TestProposalWorkflow(t *testing.T) {
 		t.Fatal("grant listed library")
 	}
 	remaining := decodeJSON[struct {
-		Remaining    []string
-		SingleNumber bool
+		Remaining []string
 	}](t, h.do("GET", base+"agent", nil))
-	if !remaining.SingleNumber || len(remaining.Remaining) != 1 || remaining.Remaining[0] != "circle" {
+	if len(remaining.Remaining) != 1 || remaining.Remaining[0] != "circle" {
 		t.Fatal(remaining)
 	}
 	h.auth = admin
