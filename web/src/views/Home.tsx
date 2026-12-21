@@ -16,7 +16,7 @@ import { localProgress, newestProgress, startPage } from "../progress";
 import { href, parseRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { Connect } from "./Connect";
-import { CoverCard, PageProgress } from "./CoverCard";
+import { CoverCard } from "./CoverCard";
 import { LinkMark, LoadFailure, Thumb, useAsync } from "./common";
 import { EmptyLibrary } from "./Empty";
 import { Groups } from "./Groups";
@@ -210,6 +210,7 @@ function ServerSeries(props: {
             {books?.items.map((b) => (
               <li key={b.id}>
                 <CoverCard
+                  readHref={href({ name: "reader", serverId: server.id, bookId: b.id })}
                   href={href({ name: "book", serverId: server.id, bookId: b.id })}
                   title={b.meta?.title ?? b.title}
                   meta={b.meta}
@@ -236,6 +237,11 @@ function ServerSeries(props: {
               return (
                 <li key={s.id}>
                   <CoverCard
+                    readHref={href({
+                      name: "reader",
+                      serverId: server.id,
+                      bookId: reading?.id ?? recent?.book.id ?? s.coverBookId,
+                    })}
                     href={href({ name: "series", serverId: server.id, seriesId: s.id })}
                     title={s.meta?.title ?? s.title}
                     meta={s.meta}
@@ -362,13 +368,25 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                 class="resume"
               >
                 <div class="resume-cover">
-                  <Thumb
-                    client={clientFor(server)}
-                    serverId={server.id}
-                    bookId={item.book.id}
-                    alt=""
-                  />
-                  <PageProgress at={at} total={item.book.pageCount} />
+                  <CoverCard
+                    copy={copy}
+                    href={href({ name: "book", serverId: server.id, bookId: item.book.id })}
+                    readHref={read}
+                    title={item.book.meta?.title ?? item.book.title}
+                    meta={item.book.meta}
+                    series={item.book.seriesTitle}
+                    progress={{ at, total: item.book.pageCount }}
+                    cover={
+                      <Thumb
+                        client={clientFor(server)}
+                        serverId={server.id}
+                        bookId={item.book.id}
+                        alt=""
+                      />
+                    }
+                  >
+                    <span class="card-title">{item.book.meta?.title ?? item.book.title}</span>
+                  </CoverCard>
                 </div>
                 <div class="resume-body">
                   <a

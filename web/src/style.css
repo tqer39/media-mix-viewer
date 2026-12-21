@@ -136,6 +136,20 @@ h2 {
   opacity: 0;
   scrollbar-width: thin;
 }
+.cover-details .quick-read {
+  order: -1;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0.25rem;
+  padding: 0.5rem 0.1rem;
+  text-align: center;
+  text-shadow: none;
+  font-size: 0.85rem;
+}
+.quick-read:focus-visible {
+  outline: 3px solid white;
+}
 .cover-open {
   flex: 1 0 auto;
   padding: 0.4rem;
@@ -835,17 +849,11 @@ a.button.primary {
   color: var(--muted);
   font-size: 0.6875rem;
 }
-.resume .button {
+.resume-body .button {
   grid-column: 1 / -1;
   text-align: center;
   padding: 0.25rem 0;
   font-size: 0.75rem;
-}
-.resume .button::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  aspect-ratio: 5 / 7;
 }
 
 .shortcut-help {
