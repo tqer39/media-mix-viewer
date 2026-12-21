@@ -268,6 +268,18 @@ export class HttpClient implements ApiClient {
     );
     return res.json();
   }
+  async metadataTargets(
+    offset: number,
+    limit: number,
+  ): Promise<components["schemas"]["MetadataTargets"]> {
+    const response = await this.request(
+      "/api/v1/admin/metadata-targets",
+      {},
+      {},
+      `?offset=${offset}&limit=${limit}`,
+    );
+    return response.json();
+  }
   reviewMetadata(workId: string) {
     return this.json<components["schemas"]["MetadataReview"]>(
       "/api/v1/admin/works/{workId}/metadata-proposals",

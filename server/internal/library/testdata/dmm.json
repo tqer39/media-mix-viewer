@@ -1,0 +1,17 @@
+{
+  "result": {
+    "status": 200,
+    "total_count": 1,
+    "items": [{
+      "content_id": "fixture-cid",
+      "floor_code": "fixture-floor",
+      "URL": "https://example.org/item",
+      "iteminfo": {
+        "author": [{"name": "Example A"}, {"name": "Example B"}],
+        "genre": [{"name": "Example G"}],
+        "publisher": [{"name": "Example P"}],
+        "maker": [{"name": "Example M"}]
+      }
+    }]
+  }
+}

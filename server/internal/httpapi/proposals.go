@@ -31,6 +31,7 @@ type metadataGrants struct {
 }
 
 func (s *Server) proposalRoutes(api, mux *http.ServeMux) {
+	api.HandleFunc("GET /api/v1/admin/metadata-targets", s.proposalAdmin)
 	const review = "/api/v1/admin/works/{workId}/metadata-proposals"
 	const base = "/api/v1/works/{workId}/metadata-"
 	for _, route := range []string{"GET " + review, "POST " + review + "/{id}/accept", "POST " + review + "/{id}/reject", "POST " + base + "grant", "DELETE " + base + "grant"} {
@@ -54,6 +55,22 @@ func (s *Server) proposalAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	work := r.PathValue("workId")
+	if work == "" {
+		win, ok := window(w, r)
+		if !ok {
+			return
+		}
+		if win.Limit == 0 {
+			win.Limit = 25
+		}
+		page, err := s.Store.ProposalTargets(r.Context(), win)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		writeJSON(w, page)
+		return
+	}
 	if id := r.PathValue("id"); id != "" {
 		var in struct {
 			Version string `json:"version"`
@@ -154,7 +171,16 @@ func (s *Server) metadataAgent(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 409, "scope changed")
 			return
 		}
-		writeJSON(w, g.scope)
+		remaining := []string{}
+		for _, field := range review.Missing {
+			if slices.Contains(g.scope.Fields, field) {
+				remaining = append(remaining, field)
+			}
+		}
+		writeJSON(w, struct {
+			proposalScope
+			Remaining []string `json:"remaining"`
+		}{g.scope, remaining})
 		return
 	}
 	if !slices.Contains(g.scope.Fields, p.Field) || p.Version != g.scope.Version {

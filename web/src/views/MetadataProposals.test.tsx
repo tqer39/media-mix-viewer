@@ -42,7 +42,10 @@ it.each(
           },
     ),
   );
-  render(<MetadataProposals client={client} workId="w" onAccepted={() => {}} />, root);
+  render(
+    <MetadataProposals serverId="self" client={client} workId="w" onAccepted={() => {}} />,
+    root,
+  );
   await vi.waitFor(() => expect(root.textContent).toContain("Legacy evidence"));
   expect(root.querySelector("article a")).toBeNull();
   expect(root.querySelector<HTMLButtonElement>("article button.primary")?.disabled).toBe(true);
@@ -88,6 +91,7 @@ it("shares only typed terms and selected fields; detaching a held tag is opt-in"
   });
   render(
     <MetadataProposals
+      serverId="self"
       client={new HttpClient("https://example.org", "dummy")}
       workId="w"
       onAccepted={() => {}}
@@ -111,4 +115,36 @@ it("shares only typed terms and selected fields; detaching a held tag is opt-in"
   await vi.waitFor(() => expect(button("採用").matches(":disabled")).toBe(false));
   button("採用").click();
   await vi.waitFor(() => expect(calls[1]).toEqual({ version: "v" }));
+});
+
+it("loads collection targets only on request and links to the volume", async () => {
+  const client = new HttpClient("https://example.org", "dummy");
+  vi.stubGlobal("fetch", async (path: string) =>
+    Response.json(
+      path.endsWith("/scan") ? { admin: true } : { version: "v", missing: [], held: [], items: [] },
+    ),
+  );
+  const load = vi
+    .spyOn(client, "metadataTargets")
+    .mockResolvedValueOnce({
+      items: [{ workId: "b", title: "Example", singleNumber: true, missing: ["genre"] }],
+      more: true,
+    })
+    .mockResolvedValueOnce({ items: [], more: false });
+  render(
+    <MetadataProposals serverId="self" client={client} workId="w" onAccepted={() => {}} />,
+    root,
+  );
+  const click = (label: string) =>
+    [...root.querySelectorAll("button")].find((b) => b.textContent === label)?.click();
+  await vi.waitFor(() => expect(root.textContent).toContain("収集対象を表示"));
+  expect(load).not.toHaveBeenCalled();
+  click("収集対象を表示");
+  await vi.waitFor(() =>
+    expect(root.querySelector('a[href="#/s/self/book/b"]')?.textContent).toBe("Example"),
+  );
+  expect(root.textContent).toContain("商品番号1件");
+  expect(root.textContent).toContain("ジャンル");
+  click("次へ");
+  await vi.waitFor(() => expect(load).toHaveBeenLastCalledWith(25, 25));
 });
