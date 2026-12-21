@@ -383,8 +383,9 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                     {item.book.linked && <LinkMark />}
                     {servers.length > 1 && ` · ${server.name}`}
                   </span>
-                  <span class="card-sub">
-                    {at} / {item.book.pageCount} ページ
+                  <span class="resume-pages">
+                    {at}/{item.book.pageCount}
+                    <span class="visually-hidden"> ページ</span>
                   </span>
                   <a
                     tabIndex={copy ? -1 : undefined}

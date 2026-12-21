@@ -96,7 +96,7 @@ it("shows what to continue as a card with its page and a button", async () => {
   expect(root.querySelectorAll(".resume")).toHaveLength(1);
   expect(root.querySelector(".resume-head button")).toBeNull();
   expect(root.querySelector(".resume-cover progress")?.getAttribute("value")).toBe("4");
-  expect(root.querySelector(".resume")?.textContent).toContain("4 / 10 ページ");
+  expect(root.querySelector(".resume-pages")?.textContent).toBe("4/10 ページ");
   expect(root.querySelector(".resume .button")?.getAttribute("href")).toBe("#/s/self/read/2");
 });
 
@@ -122,7 +122,7 @@ it("shows a saved page past the end as the last page, as the reader opens it", a
   render(null, root);
   render(<Home />, root);
   await vi.waitFor(() => expect(root.querySelector(".resume")).toBeTruthy());
-  expect(root.querySelector(".resume")?.textContent).toContain("5 / 5 ページ");
+  expect(root.querySelector(".resume-pages")?.textContent).toBe("5/5 ページ");
 });
 
 it("shows reading progress from the series page without fetching the continue shelf", async () => {
