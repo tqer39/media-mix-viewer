@@ -84,3 +84,46 @@ it("holds a looping shelf while one of its works is chosen, in both copies", asy
     expect(list.scrollLeft).not.toBe(100);
   });
 });
+
+it("gives the mouse a scrollbar only for details that do not fit, and starts over on leaving", async () => {
+  const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(50);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(50);
+  render(
+    <CoverCard selectKey="a" href="#d" readHref="#r" title="A" cover={null}>
+      A
+    </CoverCard>,
+    root,
+  );
+  const tile = root.querySelector(".cover-tile");
+  const text = root.querySelector(".cover-text");
+  if (!tile || !text) throw Error("cover missing");
+  const pointer = async (type: string, pointerType = "mouse", buttons = 0) => {
+    const target = type === "pointermove" ? window : tile;
+    target.dispatchEvent(new PointerEvent(type, { pointerType, buttons }));
+    await new Promise((resolve) => setTimeout(resolve));
+  };
+  await pointer("pointerenter");
+  expect(root.querySelector(".cover-scroll")).toBeNull();
+  height.mockReturnValue(200);
+  await pointer("pointerenter");
+  const bar = root.querySelector(".cover-scroll");
+  if (!bar) throw Error("scrollbar missing");
+  expect(bar.querySelector("div")?.style.height).toBe("200px");
+  bar.scrollTop = 40;
+  bar.dispatchEvent(new Event("scroll"));
+  expect(text.scrollTop).toBe(40);
+  // Lifting a finger is not leaving.
+  await pointer("pointerleave", "touch");
+  expect(text.scrollTop).toBe(40);
+  // Nor is dragging the scrollbar past the cover, until the button is released.
+  await pointer("pointerleave", "mouse", 1);
+  await pointer("pointermove", "mouse", 1);
+  expect(text.scrollTop).toBe(40);
+  await pointer("pointermove");
+  expect(text.scrollTop).toBe(0);
+  expect(root.querySelector(".cover-scroll")).toBeNull();
+  await pointer("pointerenter");
+  text.scrollTop = 40;
+  await pointer("pointerleave");
+  expect(text.scrollTop).toBe(0);
+});

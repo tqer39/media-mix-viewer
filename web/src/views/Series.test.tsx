@@ -130,7 +130,11 @@ it.each([".quick-read", ".cover-select", ".cover-shade"])(
       link?.dispatchEvent(click);
       return click.defaultPrevented;
     }
+    const text = root.querySelector(".grid .cover-text");
+    if (!text) throw Error("details missing");
+    text.scrollTop = 20;
     expect(tap()).toBe(true);
+    expect(text.scrollTop).toBe(0);
     await vi.waitFor(() =>
       expect(root.querySelector(".cover-info")?.getAttribute("aria-expanded")).toBe("true"),
     );
@@ -179,7 +183,10 @@ it("keeps a choice across lists, tells folders from volumes and clears it", asyn
   expect(root.querySelector(".cover-select:checked")).toBeNull();
 });
 
-it("drops choices on a server whose address changed", async () => {
+it.each([
+  ["address", { baseUrl: "http://other.example" }],
+  ["token", { token: "another" }],
+])("drops choices on a server whose %s changed", async (_, change) => {
   serve(() => ({ id: "s", title: "Series", books: [book("1", done)] }));
   render(<Series serverId="self" seriesId="s" />, root);
   await vi.waitFor(() => expect(root.querySelector(".grid .cover-select")).toBeTruthy());
@@ -187,7 +194,7 @@ it("drops choices on a server whose address changed", async () => {
   await vi.waitFor(() => expect(root.querySelector(".selection-bar")).toBeTruthy());
   saveServers([DEFAULT_SERVER, { ...DEFAULT_SERVER, id: "other" }]);
   expect(root.querySelector(".selection-bar")).toBeTruthy();
-  saveServers([{ ...DEFAULT_SERVER, baseUrl: "http://other.example" }]);
+  saveServers([{ ...DEFAULT_SERVER, ...change }]);
   await vi.waitFor(() => expect(root.querySelector(".selection-bar")).toBeNull());
 });
 

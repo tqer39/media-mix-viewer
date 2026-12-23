@@ -87,10 +87,23 @@ export function CoverCard(props: {
   const tapped = useRef(false);
   const selected = useSelection().has(props.selectKey);
   const detail = useRef<HTMLAnchorElement>(null);
+  const text = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  // Height of text that does not fit, measured when the mouse arrives.
+  const [overflow, setOverflow] = useState(0);
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
   const cancelHold = () => clearTimeout(hold.current);
   useEffect(() => cancelHold, []);
+  // Details always start at the title, wherever they were left.
+  function toTop() {
+    if (text.current) text.current.scrollTop = 0;
+  }
+  function leave(tile: Element) {
+    setOverflow(0);
+    if (!tile.contains(document.activeElement)) toTop();
+  }
   function showDetails() {
+    toTop();
     detail.current?.focus({ preventScroll: true });
     setOpen(true);
   }
@@ -98,8 +111,27 @@ export function CoverCard(props: {
   return (
     <div
       class="cover-tile card"
+      onPointerEnter={(event) => {
+        const el = text.current;
+        if (event.pointerType !== "mouse" || !el) return;
+        setOverflow(el.scrollHeight > el.clientHeight + 1 ? el.scrollHeight : 0);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType !== "mouse") return;
+        const tile = event.currentTarget;
+        if (!event.buttons) return leave(tile);
+        // The scrollbar may be dragged past the cover: wait until the button is released.
+        const released = (move: PointerEvent) => {
+          if (move.buttons) return;
+          removeEventListener("pointermove", released);
+          if (!tile.matches(":hover")) leave(tile);
+        };
+        addEventListener("pointermove", released);
+      }}
       onFocusOut={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        setOpen(false);
+        toTop();
       }}
     >
       {props.cover}
@@ -159,7 +191,13 @@ export function CoverCard(props: {
         >
           <BookIcon />
         </a>
-        <div class="cover-text">
+        <div
+          ref={text}
+          class="cover-text"
+          onScroll={(event) => {
+            if (bar.current) bar.current.scrollTop = event.currentTarget.scrollTop;
+          }}
+        >
           <a ref={detail} class="cover-open" tabIndex={tabIndex} href={props.href}>
             {props.children}
             {props.progress && (
@@ -171,6 +209,19 @@ export function CoverCard(props: {
           </a>
           <Metadata copy={props.copy} meta={props.meta} series={props.series} />
         </div>
+        {overflow > 0 && (
+          <div
+            ref={bar}
+            class="cover-scroll"
+            tabIndex={-1}
+            aria-hidden="true"
+            onScroll={(event) => {
+              if (text.current) text.current.scrollTop = event.currentTarget.scrollTop;
+            }}
+          >
+            <div style={{ height: `${overflow}px` }} />
+          </div>
+        )}
       </section>
       {props.progress && <PageProgress {...props.progress} />}
       <button
@@ -182,6 +233,7 @@ export function CoverCard(props: {
         aria-controls={id}
         onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
+          if (!open) toTop();
           setOpen(!open);
         }}
         onKeyDown={(event) => {

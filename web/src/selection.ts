@@ -5,6 +5,9 @@ import { type Endpoint, endpointTag, loadServers, serversChanged } from "./serve
 
 let selected: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
+/** Token of each server when the choice was last valid, by endpoint tag. */
+let access = new Map<string, string>();
+const currentAccess = () => new Map(loadServers().map((s) => [endpointTag(s), s.token]));
 
 function replace(next: ReadonlySet<string>) {
   selected = next;
@@ -17,6 +20,7 @@ export function selectionKey(server: Endpoint, kind: "series" | "book", id: stri
 }
 
 export function toggleSelection(key: string) {
+  if (!selected.size) access = currentAccess();
   const next = new Set(selected);
   if (!next.delete(key)) next.add(key);
   replace(next);
@@ -26,10 +30,14 @@ export function clearSelection() {
   if (selected.size) replace(new Set());
 }
 
-// Works of a removed or changed server can no longer be shown or deselected one by one.
+// Another address or token may show other works, so its choices are dropped.
 globalThis.addEventListener?.(serversChanged, () => {
-  const tags = new Set(loadServers().map(endpointTag));
-  const next = [...selected].filter((key) => tags.has(JSON.parse(key)[0]));
+  const before = access;
+  access = currentAccess();
+  const next = [...selected].filter((key) => {
+    const tag = JSON.parse(key)[0];
+    return access.has(tag) && access.get(tag) === before.get(tag);
+  });
   if (next.length !== selected.size) replace(new Set(next));
 });
 

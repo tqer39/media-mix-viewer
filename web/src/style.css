@@ -143,17 +143,31 @@ h2 {
   inset: 0;
   background: linear-gradient(#0004, #0004 50%, #000c 75%);
 }
-/* The text has its own area between the read button and the progress bar, and scrolls there. */
+/* The text has its own area between the read button and the progress bar. It scrolls only by
+   touch while open, so neither a closed cover nor the mouse wheel stops the page. */
 .cover-text {
   inset: auto 0 6px;
   max-height: calc(50% - var(--read-size) / 2 - 10px);
-  overflow: auto;
+  overflow: hidden;
   overflow-wrap: anywhere;
   line-height: 1.3;
-  scrollbar-width: thin;
   text-shadow:
     0 1px 3px black,
     0 0 2px black;
+}
+.card:has(.cover-info[aria-expanded="true"]) .cover-text {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+/* The text's scrollbar for the mouse, beside it so that the wheel over the text moves the page. */
+.cover-scroll {
+  position: absolute;
+  inset: auto 0 6px auto;
+  width: 12px;
+  height: calc(50% - var(--read-size) / 2 - 10px);
+  overflow: hidden scroll;
+  scrollbar-width: thin;
+  scrollbar-color: #ddd #0008;
 }
 .quick-read {
   top: 50%;
@@ -223,8 +237,8 @@ input.cover-select {
   color: white;
 }
 .cover-field {
+  display: block;
   padding-inline: 0.4rem;
-  display: none;
   color: #eee;
   font-size: 0.75rem;
 }
@@ -235,6 +249,18 @@ input.cover-select {
 .card-title {
   font-size: 0.85rem;
   font-weight: bold;
+}
+/* Leave room for the volume count; the link keeps the whole title for screen readers. */
+.cover-open .card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+@container (max-width: 120px) {
+  .cover-open .card-title {
+    -webkit-line-clamp: 1;
+  }
 }
 .cover-details .card-sub {
   color: #eee;
@@ -269,17 +295,17 @@ input.cover-select {
     & :is(.cover-shade, .cover-text, .cover-select, .quick-read) {
       opacity: 1;
     }
-    & .cover-field {
-      display: block;
-    }
+  }
+  .cover-text {
+    padding-right: 10px;
   }
 }
-.card:has(:focus-visible, .cover-info[aria-expanded="true"]) {
+/* focus-within holds while Tab moves inside; :has(:focus-visible) drops out in between. */
+.cover-details:focus-within,
+.card:has(.cover-scroll),
+.card:has(.cover-info[aria-expanded="true"]) {
   & :is(.cover-shade, .cover-text, .cover-select, .quick-read) {
     opacity: 1;
-  }
-  & .cover-field {
-    display: block;
   }
 }
 .card:has(.thumb-missing) :is(.cover-shade, .cover-text),
@@ -289,7 +315,7 @@ input.cover-select {
 .selection-bar {
   position: fixed;
   z-index: 30;
-  bottom: calc(var(--nav-height, 0px) + 10px);
+  bottom: calc(var(--nav-height, 0px) + var(--window-lift, 0px) + 10px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -309,13 +335,12 @@ input.cover-select {
 body:has(.dock.bar) .selection-bar {
   bottom: calc(var(--dock-height, 48px) + var(--nav-height, 0px) + 10px);
 }
-/* A video window in a bottom corner would cover the count. */
-body:has(.dock.float:is(.left-bottom, .right-bottom)) .selection-bar {
-  top: calc(var(--nav-top, 0px) + 10px);
-  bottom: auto;
+/* Place the count above a video window in a bottom corner (16:9, see .dock.float). */
+body:has(.dock.float:is(.left-bottom, .right-bottom)) {
+  --window-lift: calc(min(var(--window), 94vw, 92dvh) * 9 / 16 + 10px);
 }
 .list-page:has(.selection-bar) {
-  padding-bottom: 5rem;
+  padding-bottom: calc(5rem + var(--window-lift, 0px));
 }
 .thumb-box {
   width: 100%;
