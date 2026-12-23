@@ -1,11 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useSelection } from "../selection";
 
 export function ResumeShelf<T>({
   items,
+  keyOf,
   children,
 }: {
   items: T[];
+  keyOf: (item: T) => string;
   children: (item: T, copy: boolean) => ComponentChildren;
 }) {
   const list = useRef<HTMLUListElement>(null);
@@ -20,6 +23,9 @@ export function ResumeShelf<T>({
   );
   const [index, setIndex] = useState(0);
   const cycle = step * items.length;
+  // Keep a chosen work where the reader left it instead of moving it out of view.
+  const selection = useSelection();
+  const held = items.some((item) => selection.has(keyOf(item)));
   useLayoutEffect(() => {
     const el = list.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -49,7 +55,7 @@ export function ResumeShelf<T>({
   }, []);
   useEffect(() => {
     const el = list.current;
-    if (!el || !cycle || paused || hover || focus || touch || hidden || reduced) return;
+    if (!el || !cycle || held || paused || hover || focus || touch || hidden || reduced) return;
     let frame = 0,
       previous = performance.now(),
       fraction = 0;
@@ -65,7 +71,7 @@ export function ResumeShelf<T>({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [cycle, paused, hover, focus, touch, hidden, reduced]);
+  }, [cycle, held, paused, hover, focus, touch, hidden, reduced]);
   function move(delta: number) {
     const el = list.current;
     if (el && cycle)
@@ -103,7 +109,10 @@ export function ResumeShelf<T>({
             {!reduced && (
               <button
                 type="button"
-                aria-label={paused ? "自動送りを再開" : "自動送りを一時停止"}
+                disabled={held}
+                aria-label={
+                  held ? "選択中は自動送りを停止" : paused ? "自動送りを再開" : "自動送りを一時停止"
+                }
                 onClick={(event) => {
                   setPaused(!paused);
                   // Touch activation can leave focus on the button in Chromium.
@@ -111,7 +120,7 @@ export function ResumeShelf<T>({
                     event.currentTarget.blur();
                 }}
               >
-                {paused ? "▶" : "Ⅱ"}
+                {paused || held ? "▶" : "Ⅱ"}
               </button>
             )}
           </>

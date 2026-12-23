@@ -120,70 +120,156 @@ h2 {
 .resume .thumb {
   border-radius: 0;
 }
+.cover-tile {
+  isolation: isolate;
+  container-type: inline-size;
+  /* Resolved against the tile where it is used. */
+  --read-size: clamp(48px, 40cqw, 80px);
+}
 .cover-details {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  gap: 0.25rem;
-  overflow: auto;
+  z-index: 0;
+}
+.cover-shade,
+.cover-text,
+.cover-select,
+.quick-read {
+  position: absolute;
+  opacity: 0;
+}
+/* Dark only behind the text, so the picture stays visible. */
+.cover-shade {
+  inset: 0;
+  background: linear-gradient(#0004, #0004 50%, #000c 75%);
+}
+/* The text has its own area between the read button and the progress bar. It scrolls only by
+   touch while open, so neither a closed cover nor the mouse wheel stops the page. */
+.cover-text {
+  inset: auto 0 6px;
+  max-height: calc(50% - var(--read-size) / 2 - 10px);
+  overflow: hidden;
   overflow-wrap: anywhere;
-  background: linear-gradient(#0003, #0009 45%, #000b);
+  line-height: 1.3;
   text-shadow:
     0 1px 3px black,
     0 0 2px black;
-  opacity: 0;
-  scrollbar-width: thin;
 }
-.cover-details .quick-read {
-  order: -1;
-  position: sticky;
+.card:has(.cover-info[aria-expanded="true"]) .cover-text {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+/* The text's scrollbar for the mouse, beside it so that the wheel over the text moves the page. */
+.cover-scroll {
+  position: absolute;
+  inset: auto 0 6px auto;
+  width: 12px;
+  height: calc(50% - var(--read-size) / 2 - 10px);
+  overflow: hidden scroll;
+  scrollbar-width: thin;
+  scrollbar-color: #ddd #0008;
+}
+.quick-read {
+  top: 50%;
+  left: 50%;
+  width: var(--read-size);
+  height: var(--read-size);
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #0b1a2a;
+  box-shadow: 0 1px 6px #000a;
+}
+.quick-read svg {
+  width: 54%;
+}
+.quick-read:hover {
+  background: #a5cfff;
+}
+input.cover-select {
   top: 0;
-  z-index: 1;
-  margin: 0.25rem;
-  padding: 0.5rem 0.1rem;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+}
+.cover-select::before {
+  content: "";
+  display: block;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #0008;
+  box-shadow: 0 0 3px #000a;
+}
+.cover-select:hover::before {
+  background: #000c;
+}
+.cover-select:checked::before {
+  content: "✓";
+  background: var(--accent);
+  color: #0b1a2a;
+  font: bold 20px / 24px system-ui;
   text-align: center;
-  text-shadow: none;
-  font-size: 0.85rem;
 }
 .quick-read:focus-visible {
   outline: 3px solid white;
+  outline-offset: 2px;
+}
+.cover-select:focus-visible {
+  outline: 3px solid white;
+  outline-offset: -4px;
+  border-radius: 50%;
 }
 .cover-open {
-  flex: 1 0 auto;
-  padding: 0.4rem;
+  padding: 0 0.4rem;
   display: flex;
   flex-direction: column;
   color: white;
-  gap: 0.2rem;
 }
 .cover-field {
+  display: block;
   padding-inline: 0.4rem;
-  display: none;
   color: #eee;
   font-size: 0.75rem;
-}
-.cover-field:last-child {
-  padding-bottom: 0.5rem;
 }
 .cover-field a {
   text-decoration: underline;
   color: #def;
 }
 .card-title {
-  margin-top: auto;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   font-weight: bold;
+}
+/* Leave room for the volume count; the link keeps the whole title for screen readers. */
+.cover-open .card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+@container (max-width: 120px) {
+  .cover-open .card-title {
+    -webkit-line-clamp: 1;
+  }
 }
 .cover-details .card-sub {
   color: #eee;
 }
 .cover-open:focus-visible {
-  outline: 3px solid white;
-  outline-offset: -4px;
+  outline: 2px solid white;
+  outline-offset: -2px;
 }
-:where(.card:has(.cover-open:focus-visible)) .cover-details {
+.card:has(.cover-open:focus-visible) .cover-shade {
   box-shadow: inset 0 0 0 3px var(--accent);
 }
 .cover-info {
@@ -203,26 +289,58 @@ h2 {
   .cover-info {
     display: block;
   }
-  .card:has(.cover-info[aria-expanded="true"]) .cover-details {
-    top: 38px;
-    box-shadow: 0 -38px #000c;
-  }
 }
 @media (hover: hover) {
-  .card:hover .cover-details {
-    opacity: 1;
-    & .cover-field {
-      display: block;
+  .card:hover {
+    & :is(.cover-shade, .cover-text, .cover-select, .quick-read) {
+      opacity: 1;
     }
   }
-}
-.card:has(.thumb-missing) .cover-details,
-.card .cover-details:focus-within,
-.card:has(.cover-info[aria-expanded="true"]) .cover-details {
-  opacity: 1;
-  & .cover-field {
-    display: block;
+  .cover-text {
+    padding-right: 10px;
   }
+}
+/* focus-within holds while Tab moves inside; :has(:focus-visible) drops out in between. */
+.cover-details:focus-within,
+.card:has(.cover-scroll),
+.card:has(.cover-info[aria-expanded="true"]) {
+  & :is(.cover-shade, .cover-text, .cover-select, .quick-read) {
+    opacity: 1;
+  }
+}
+.card:has(.thumb-missing) :is(.cover-shade, .cover-text),
+.cover-select:checked {
+  opacity: 1;
+}
+.selection-bar {
+  position: fixed;
+  z-index: 30;
+  bottom: calc(var(--nav-height, 0px) + var(--window-lift, 0px) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.4rem 0.4rem 0.4rem 1rem;
+  border: 1px solid #4a6076;
+  border-radius: 999px;
+  background: #1a2129;
+  box-shadow: 0 4px 18px #000a;
+  white-space: nowrap;
+}
+.selection-bar button {
+  min-height: 44px;
+  border-radius: 999px;
+}
+body:has(.dock.bar) .selection-bar {
+  bottom: calc(var(--dock-height, 48px) + var(--nav-height, 0px) + 10px);
+}
+/* Place the count above a video window in a bottom corner (16:9, see .dock.float). */
+body:has(.dock.float:is(.left-bottom, .right-bottom)) {
+  --window-lift: calc(min(var(--window), 94vw, 92dvh) * 9 / 16 + 10px);
+}
+.list-page:has(.selection-bar) {
+  padding-bottom: calc(5rem + var(--window-lift, 0px));
 }
 .thumb-box {
   width: 100%;
@@ -788,6 +906,10 @@ a.button.primary {
   min-width: 32px;
   min-height: 32px;
   padding: 0.15rem;
+}
+.resume-head button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .resume-shelf {
   container-type: inline-size;

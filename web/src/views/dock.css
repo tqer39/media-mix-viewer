@@ -187,13 +187,16 @@ body:has(.dock.split.reverse) .reader {
   aspect-ratio: 16 / 9;
   border-radius: 10px;
 }
-.dock.size0 {
+.dock.size0,
+body:has(.dock.float.size0) {
   --window: 240px;
 }
-.dock.size1 {
+.dock.size1,
+body:has(.dock.float.size1) {
   --window: clamp(280px, 36vw, 440px);
 }
-.dock.size2 {
+.dock.size2,
+body:has(.dock.float.size2) {
   --window: clamp(340px, 52vw, 680px);
 }
 .dock.float video {

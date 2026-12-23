@@ -14,6 +14,7 @@ import {
 } from "../listing";
 import { localProgress, newestProgress, startPage } from "../progress";
 import { href, parseRoute } from "../router";
+import { selectionKey } from "../selection";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
 import { Connect } from "./Connect";
 import { CoverCard } from "./CoverCard";
@@ -25,6 +26,7 @@ import { Pager } from "./Pager";
 import { useLinkData, useLinkRevision } from "./pairs";
 import { ResumeShelf } from "./ResumeShelf";
 import { FacetBrowser, FilterBar, filterFromParams, narrows } from "./Search";
+import { SelectionBar } from "./SelectionBar";
 
 interface ContinueEntry {
   server: ServerConfig;
@@ -210,6 +212,7 @@ function ServerSeries(props: {
             {books?.items.map((b) => (
               <li key={b.id}>
                 <CoverCard
+                  selectKey={selectionKey(server, "book", b.id)}
                   readHref={href({ name: "reader", serverId: server.id, bookId: b.id })}
                   href={href({ name: "book", serverId: server.id, bookId: b.id })}
                   title={b.meta?.title ?? b.title}
@@ -237,6 +240,7 @@ function ServerSeries(props: {
               return (
                 <li key={s.id}>
                   <CoverCard
+                    selectKey={selectionKey(server, "series", s.id)}
                     readHref={href({
                       name: "reader",
                       serverId: server.id,
@@ -356,7 +360,10 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
         <p role="alert">接続先を読み込めません。設定から再読み込みしてください。</p>
       )}
       {cont.data && cont.data.length > 0 && (
-        <ResumeShelf items={cont.data}>
+        <ResumeShelf
+          items={cont.data}
+          keyOf={({ server, item }) => selectionKey(server, "book", item.book.id)}
+        >
           {({ server, item }, copy) => {
             const read = href({ name: "reader", serverId: server.id, bookId: item.book.id });
             // The page the reader will open at (a saved page past the end is clamped).
@@ -370,6 +377,7 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                 <div class="resume-cover">
                   <CoverCard
                     copy={copy}
+                    selectKey={selectionKey(server, "book", item.book.id)}
                     href={href({ name: "book", serverId: server.id, bookId: item.book.id })}
                     readHref={read}
                     title={item.book.meta?.title ?? item.book.title}
@@ -440,6 +448,7 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
           onAccess={onAccess}
         />
       ))}
+      <SelectionBar />
     </main>
   );
 }

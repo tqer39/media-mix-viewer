@@ -2,6 +2,7 @@ import { render } from "preact";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { openList } from "../listing";
 import { parseRoute } from "../router";
+import { clearSelection } from "../selection";
 import { DEFAULT_SERVER, endpointTag, saveServers } from "../servers";
 import { Book } from "./Book";
 import { Home } from "./Home";
@@ -11,6 +12,7 @@ import { Series } from "./Series";
 const root = document.createElement("div");
 afterEach(() => {
   render(null, root);
+  clearSelection();
   vi.unstubAllGlobals();
   localStorage.clear();
   dispatchEvent(new StorageEvent("storage", { key: null }));
@@ -108,27 +110,92 @@ it("shows what to continue as a card with its page and a button", async () => {
   expect(root.querySelector(".resume .button")?.getAttribute("href")).toBe("#/s/self/read/2");
 });
 
-it("previews a cover on the first touch before allowing the reader link", async () => {
+it.each([".quick-read", ".cover-select", ".cover-shade"])(
+  "previews a cover on the first touch before allowing %s",
+  async (selector) => {
+    serve((url) =>
+      url.includes("/series?")
+        ? [{ id: "s", title: "Series", bookCount: 1, coverBookId: "1" }]
+        : [],
+    );
+    render(<Home shelf={false} />, root);
+    await vi.waitFor(() => expect(root.querySelector(`.grid ${selector}`)).toBeTruthy());
+    const link = root.querySelector(`.grid ${selector}`);
+    if (!link) throw Error("reader link missing");
+    expect(root.querySelector(".grid .quick-read")?.getAttribute("href")).toBe("#/s/self/read/1");
+    function tap() {
+      for (const type of ["pointerdown", "pointerup"])
+        link?.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "touch" }));
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 });
+      link?.dispatchEvent(click);
+      return click.defaultPrevented;
+    }
+    const text = root.querySelector(".grid .cover-text");
+    if (!text) throw Error("details missing");
+    text.scrollTop = 20;
+    expect(tap()).toBe(true);
+    expect(text.scrollTop).toBe(0);
+    await vi.waitFor(() =>
+      expect(root.querySelector(".cover-info")?.getAttribute("aria-expanded")).toBe("true"),
+    );
+    expect(tap()).toBe(false);
+  },
+);
+
+const box = (selector: string) => {
+  const input = root.querySelector<HTMLInputElement>(`${selector} .cover-select`);
+  if (!input) throw Error("select control missing");
+  return input;
+};
+
+it("keeps a choice across lists, tells folders from volumes and clears it", async () => {
   serve((url) =>
-    url.includes("/series?") ? [{ id: "s", title: "Series", bookCount: 1, coverBookId: "1" }] : [],
+    url.includes("/continue")
+      ? [{ book: book("2", reading), progress: reading }]
+      : url.includes("/series?")
+        ? [{ id: "s", title: "Series", bookCount: 2, coverBookId: "1" }]
+        : url.includes("/series/")
+          ? { id: "s", title: "Series", books: [book("1", done), book("2", reading)] }
+          : [],
   );
-  render(<Home shelf={false} />, root);
-  await vi.waitFor(() => expect(root.querySelector(".grid .quick-read")).toBeTruthy());
-  const link = root.querySelector(".grid .quick-read");
-  if (!link) throw Error("reader link missing");
-  expect(link.getAttribute("href")).toBe("#/s/self/read/1");
-  function tap() {
-    for (const type of ["pointerdown", "pointerup"])
-      link?.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "touch" }));
-    const click = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 });
-    link?.dispatchEvent(click);
-    return click.defaultPrevented;
-  }
-  expect(tap()).toBe(true);
+  render(<Home />, root);
+  await vi.waitFor(() => expect(root.querySelector(".resume")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".grid .cover-select")).toBeTruthy());
+  const at = location.hash;
+  expect(root.querySelector(".selection-bar")).toBeNull();
+  expect(box(".resume").getAttribute("aria-label")).toBe("Vol 2 を選択");
+  box(".resume").click();
+  await vi.waitFor(() => expect(texts("[role=status]")).toEqual(["1 件を選択中"]));
+  expect(box(".resume").checked).toBe(true);
+  expect(box(".grid").checked).toBe(false);
+  expect(location.hash).toBe(at);
+  box(".grid").click();
+  await vi.waitFor(() => expect(texts("[role=status]")).toEqual(["2 件を選択中"]));
+  render(<Series serverId="self" seriesId="s" />, root);
   await vi.waitFor(() =>
-    expect(root.querySelector(".cover-info")?.getAttribute("aria-expanded")).toBe("true"),
+    expect(
+      Array.from(root.querySelectorAll<HTMLInputElement>(".cover-select"), (i) => i.checked),
+    ).toEqual([false, true]),
   );
-  expect(tap()).toBe(false);
+  root.querySelector<HTMLButtonElement>(".selection-bar button")?.click();
+  await vi.waitFor(() => expect(root.querySelector(".selection-bar")).toBeNull());
+  expect(box(".grid").checked).toBe(false);
+  expect(root.querySelector(".cover-select:checked")).toBeNull();
+});
+
+it.each([
+  ["address", { baseUrl: "http://other.example" }],
+  ["token", { token: "another" }],
+])("drops choices on a server whose %s changed", async (_, change) => {
+  serve(() => ({ id: "s", title: "Series", books: [book("1", done)] }));
+  render(<Series serverId="self" seriesId="s" />, root);
+  await vi.waitFor(() => expect(root.querySelector(".grid .cover-select")).toBeTruthy());
+  box(".grid").click();
+  await vi.waitFor(() => expect(root.querySelector(".selection-bar")).toBeTruthy());
+  saveServers([DEFAULT_SERVER, { ...DEFAULT_SERVER, id: "other" }]);
+  expect(root.querySelector(".selection-bar")).toBeTruthy();
+  saveServers([{ ...DEFAULT_SERVER, ...change }]);
+  await vi.waitFor(() => expect(root.querySelector(".selection-bar")).toBeNull());
 });
 
 it("shows a saved page past the end as the last page, as the reader opens it", async () => {
