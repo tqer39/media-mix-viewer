@@ -5,6 +5,7 @@ import { listHref } from "../listing";
 import { localProgress, newestProgress, startPage } from "../progress";
 import { nextToRead, readingState, stateLabel } from "../reading";
 import { href } from "../router";
+import { selectionKey } from "../selection";
 import { clientFor, endpointTagOf, findServer } from "../servers";
 import { useShortcut } from "../shortcuts";
 import { CoverCard } from "./CoverCard";
@@ -12,6 +13,7 @@ import { ErrorNote, LinkMark, Thumb } from "./common";
 import { MetaEditor } from "./MetaPanel";
 import { useLinkData, useLinkRevision } from "./pairs";
 import { Byline, homeHref } from "./Search";
+import { SelectionBar } from "./SelectionBar";
 
 export function Series(props: { serverId: string; seriesId: string }) {
   const server = findServer(props.serverId);
@@ -102,6 +104,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
               return (
                 <li key={b.id}>
                   <CoverCard
+                    selectKey={selectionKey(server, "book", b.id)}
                     readHref={href({ name: "reader", serverId: server.id, bookId: b.id })}
                     href={href({ name: "book", serverId: server.id, bookId: b.id })}
                     title={b.meta?.title ?? b.title}
@@ -131,6 +134,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
           </ul>
         </>
       )}
+      <SelectionBar />
     </main>
   );
 }

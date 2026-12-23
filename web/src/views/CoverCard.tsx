@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { WorkMeta } from "../api/types";
+import { toggleSelection, useSelection } from "../selection";
 import { filterFromParams, homeHref } from "./Search";
 
 export function PageProgress({ at, total }: { at: number; total: number }) {
@@ -52,8 +53,25 @@ function Metadata({ meta, series, copy }: { copy?: boolean; meta?: CoverMeta; se
   );
 }
 
+function BookIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linejoin="round"
+    >
+      <path d="M12 7C9.5 5 6.5 4.5 2.5 4.8v13.4c4-.3 7 .2 9.5 2.1 2.5-1.9 5.5-2.4 9.5-2.1V4.8C17.5 4.5 14.5 5 12 7zv13.3" />
+    </svg>
+  );
+}
+
 export function CoverCard(props: {
   href: string;
+  /** Names this work in the selection (selectionKey). */
+  selectKey: string;
   readHref: string;
   copy?: boolean;
   title: string;
@@ -66,6 +84,8 @@ export function CoverCard(props: {
   const [open, setOpen] = useState(false);
   const id = useId();
   const preview = useRef(false);
+  const tapped = useRef(false);
+  const selected = useSelection().has(props.selectKey);
   const detail = useRef<HTMLAnchorElement>(null);
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
   const cancelHold = () => clearTimeout(hold.current);
@@ -89,7 +109,9 @@ export function CoverCard(props: {
         class="cover-details"
         onPointerDown={(event) => {
           cancelHold();
-          preview.current = !open && event.pointerType === "touch";
+          const touch = event.pointerType !== "mouse";
+          preview.current = !open && touch;
+          tapped.current = open && touch;
           if (preview.current) hold.current = setTimeout(showDetails, 500);
         }}
         onPointerUp={cancelHold}
@@ -108,24 +130,47 @@ export function CoverCard(props: {
           showDetails();
         }}
       >
-        <a ref={detail} class="cover-open" tabIndex={tabIndex} href={props.href}>
-          {props.children}
-          {props.progress && (
-            <span class="card-sub">
-              {props.progress.volume && `${props.progress.volume} · `}
-              {props.progress.at}/{props.progress.total} ページ
-            </span>
-          )}
-        </a>
+        {/* biome-ignore lint/a11y/useAnchorContent: the title below is this link for the keyboard and screen readers. */}
+        <a class="cover-shade" tabIndex={-1} aria-hidden="true" href={props.href} />
+        <input
+          type="checkbox"
+          class="cover-select"
+          tabIndex={tabIndex}
+          aria-label={`${props.title} を選択`}
+          checked={selected}
+          onClick={(event) => {
+            toggleSelection(props.selectKey);
+            const box = event.currentTarget;
+            if (tapped.current) {
+              // Safari does not focus a tapped checkbox, which would close the details.
+              box.focus({ preventScroll: true });
+              setOpen(true);
+            } else if (event.detail > 0 && !box.matches(":focus-visible")) {
+              // Focus left by a mouse click would keep the shelf from moving again.
+              box.blur();
+            }
+          }}
+        />
         <a
-          class="quick-read button primary"
+          class="quick-read"
           tabIndex={tabIndex}
           href={props.readHref}
           aria-label={`すぐ読む · ${props.title}`}
         >
-          すぐ読む
+          <BookIcon />
         </a>
-        <Metadata copy={props.copy} meta={props.meta} series={props.series} />
+        <div class="cover-text">
+          <a ref={detail} class="cover-open" tabIndex={tabIndex} href={props.href}>
+            {props.children}
+            {props.progress && (
+              <span class="card-sub">
+                {props.progress.volume && `${props.progress.volume} · `}
+                {props.progress.at}/{props.progress.total} ページ
+              </span>
+            )}
+          </a>
+          <Metadata copy={props.copy} meta={props.meta} series={props.series} />
+        </div>
       </section>
       {props.progress && <PageProgress {...props.progress} />}
       <button
