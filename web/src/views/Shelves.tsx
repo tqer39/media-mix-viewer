@@ -288,11 +288,13 @@ export function ShelfActions(props: {
 
 /**
  * Closes a panel with Esc, wherever the focus is, unless the key ends a conversion of typed
- * text. Asks before dropping an unsaved name. Returns the handler for the panel itself, whose
+ * text. Asks before dropping an unsaved name. While the name is being saved Esc does nothing: the
+ * panel closes itself, or shows why it could not. Returns the handler for the panel itself, whose
  * text fields keep their keys from the shared shortcuts.
  */
-function useEscape(close: () => void, unsaved: boolean, enabled = true) {
+function useEscape(close: () => void, unsaved: boolean, busy: boolean, enabled = true) {
   const leave = () => {
+    if (busy) return;
     if (!unsaved || window.confirm("書きかけの棚の名前を捨てて閉じますか？")) close();
   };
   useShortcut("back", leave, { enabled, priority: 4 });
@@ -329,7 +331,12 @@ export function SaveShelf(props: {
     [target?.client, filter.tag],
   );
   const value = name ?? neutralName(filter);
-  const onKeyDown = useEscape(props.onClose, value !== neutralName(filter), !!target);
+  const onKeyDown = useEscape(
+    props.onClose,
+    !!value.trim() && value !== neutralName(filter),
+    busy,
+    !!target,
+  );
   if (!target) return null;
   const full = target.shelves.length >= MAX_SHELVES;
   return (
@@ -441,14 +448,18 @@ export function EditShelves(props: {
   const unsaved = admins.some(({ server, shelves }) =>
     shelves.some((shelf) => {
       const name = names[`${server.id}/${shelf.id}`];
-      return name?.from === shelf.name && name.to !== shelf.name;
+      return name?.from === shelf.name && !!name.to.trim() && name.to !== shelf.name;
     }),
   );
-  const onKeyDown = useEscape(() => {
-    if (!confirm) return props.onClose();
-    last.current = [`${confirm}/delete`];
-    setConfirm("");
-  }, unsaved && !confirm);
+  const onKeyDown = useEscape(
+    () => {
+      if (!confirm) return props.onClose();
+      last.current = [`${confirm}/delete`];
+      setConfirm("");
+    },
+    unsaved && !confirm,
+    busy,
+  );
   return (
     <section class="shelf-panel" aria-label="棚を編集" ref={panel} onKeyDown={onKeyDown}>
       <div class="shelf-row">

@@ -365,6 +365,79 @@ it.each([
   },
 );
 
+const type = async (field: string, text: string) => {
+  await vi.waitFor(() => expect(named(field)).toBeTruthy());
+  const input = named(field) as HTMLInputElement;
+  input.value = text;
+  input.dispatchEvent(new Event("input"));
+  await new Promise((r) => setTimeout(r));
+};
+
+it.each([
+  ["棚を編集", "棚「途中の本」の名前"],
+  ["棚に保存", "棚の名前"],
+])("does not ask about an emptied name in %s", async (button, field) => {
+  const ask = vi.fn(() => false);
+  vi.stubGlobal("confirm", ask);
+  await open("#/manga?size=24&read=unread");
+  await click(button);
+  await type(field, "");
+  esc();
+  await vi.waitFor(() => expect(panel()).toBeNull());
+  expect(ask).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["棚を編集", "棚「途中の本」の名前"],
+  ["棚に保存", "棚の名前"],
+])("ignores Esc in %s while the name is being saved", async (button, field) => {
+  const ask = vi.fn(() => false);
+  vi.stubGlobal("confirm", ask);
+  await open("#/manga?size=24&read=unread");
+  await click(button);
+  await type(field, "新しい名前");
+  let answer = (_: Response) => {};
+  const others = fetch;
+  vi.stubGlobal("fetch", (url: string, init: RequestInit = {}) =>
+    /PUT|POST/.test(init.method ?? "")
+      ? new Promise<Response>((resolve) => {
+          answer = resolve;
+        })
+      : others(url, init),
+  );
+  const form = named(field)?.closest("form");
+  form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r));
+  esc();
+  esc(named(field));
+  await new Promise((r) => setTimeout(r));
+  expect(ask).not.toHaveBeenCalled();
+  expect(panel()).toBeTruthy();
+  // Not saved after all: the name is still there, and leaving asks again.
+  answer(new Response(null, { status: 500 }));
+  await vi.waitFor(() => expect(panel()?.querySelector("[role=alert]")).toBeTruthy());
+  expect((named(field) as HTMLInputElement).value).toBe("新しい名前");
+  const submit = () => form?.querySelector<HTMLButtonElement>("[type=submit]");
+  await vi.waitFor(() => expect(submit()?.disabled).toBe(false));
+  esc();
+  expect(ask).toHaveBeenCalledTimes(1);
+});
+
+it("takes back the question about deleting a shelf without asking about a typed name", async () => {
+  const ask = vi.fn(() => false);
+  vi.stubGlobal("confirm", ask);
+  await open("#/manga?size=24");
+  await click("棚を編集");
+  await type("棚「途中の本」の名前", "書きかけ");
+  const remove = () => panel()?.querySelector<HTMLElement>('[aria-expanded][data-key$="/delete"]');
+  remove()?.click();
+  await vi.waitFor(() => expect(remove()?.getAttribute("aria-expanded")).toBe("true"));
+  esc();
+  await vi.waitFor(() => expect(remove()?.getAttribute("aria-expanded")).toBe("false"));
+  expect(ask).not.toHaveBeenCalled();
+  expect((named("棚「途中の本」の名前") as HTMLInputElement).value).toBe("書きかけ");
+});
+
 it("folds the display menu with Esc before clearing the choice", async () => {
   await open("#/manga?size=24");
   const bar = document.createElement("div");

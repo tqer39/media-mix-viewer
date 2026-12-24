@@ -809,8 +809,9 @@ paths:
       summary: Add one tag or collection to every chosen volume, or remove it (administrator only)
       description: |
         Applies to all volumes or to none. Volumes that already are as asked stay
-        untouched, including how their tag was attached, so repeating a request changes
-        nothing. New members of a collection go to its end in the order chosen, a series
+        untouched, so repeating a request changes nothing. Adding a tag that a volume has
+        automatically, undecided or not, keeps it as if added by hand, so that a later read
+        does not take it away. New members of a collection go to its end in the order chosen, a series
         in volume order. A removed tag stays off on later rescans. Chapters keep their
         tags. Automatic tags whose role is undecided stay unless includeHeld is true.
       requestBody:
@@ -2576,12 +2577,13 @@ components:
     GroupSelection:
       type: object
       additionalProperties: false
-      required: [revision, books, missing, groups]
+      required: [revision, books, seriesBooks, missing, groups]
       properties:
         revision:
           type: string
           description: Names the exact volumes; send it back with an edit
         books: { type: integer, description: Volumes the works stand for }
+        seriesBooks: { type: integer, description: Volumes the chosen series stand for }
         missing:
           type: array
           items: { $ref: "#/components/schemas/SelectedWork" }
@@ -2620,12 +2622,13 @@ components:
     GroupSelectionResult:
       type: object
       additionalProperties: false
-      required: [groupId, created, books, changed, unchanged, held]
+      required: [groupId, created, books, changed, confirmed, unchanged, held]
       properties:
         groupId: { type: string }
         created: { type: boolean, description: The group was created by this edit }
         books: { type: integer }
-        changed: { type: integer }
+        changed: { type: integer, description: Volumes that gained or lost the group }
+        confirmed: { type: integer, description: Volumes whose automatic tag is now kept as a manual one }
         unchanged: { type: integer }
         held: { type: integer, description: "Undecided tags left on, part of unchanged" }
         undo: { type: string, description: Token for undoGroupSelection; absent if nothing changed }

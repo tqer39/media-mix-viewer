@@ -1,0 +1,124 @@
+dialog.bulk {
+  width: min(38rem, 100vw - 16px);
+  max-width: none;
+  max-height: calc(100dvh - 16px);
+  padding: 0 1rem 1rem;
+  overflow: auto;
+  border: 1px solid #4a6076;
+  border-radius: 0.8rem;
+  background: var(--card);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+dialog.bulk::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+.bulk header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0;
+  background: var(--card);
+}
+.bulk h2 {
+  margin: 0;
+  color: var(--fg);
+  font-size: 1.1rem;
+}
+.bulk :is(h2, .bulk-ask):focus {
+  outline: none;
+}
+.bulk p {
+  margin: 0.6rem 0;
+}
+.bulk :is(button, select, input:not([type="checkbox"])) {
+  min-height: 44px;
+}
+.bulk header button {
+  flex: none;
+}
+.bulk-scope small,
+.bulk-held small {
+  display: block;
+  margin-top: 0.2rem;
+  color: #b5b5b5;
+}
+.bulk-new,
+.bulk-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+.bulk-new select {
+  max-width: 100%;
+}
+.bulk-list {
+  margin: 0.6rem 0;
+  padding: 0;
+  list-style: none;
+}
+.bulk-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 0.8rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid #383838;
+}
+.bulk-name {
+  grid-column: 1;
+}
+.bulk-list small {
+  color: #b5b5b5;
+}
+.bulk-count {
+  grid-column: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.7rem;
+  font-size: 0.9rem;
+}
+.bulk-buttons {
+  grid-area: 1 / 2 / span 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+.bulk-ask {
+  font-size: 1.1rem;
+  font-weight: bold;
+}
+.bulk-held {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 0.8rem 0;
+}
+.bulk-held input {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: 0;
+}
+.bulk button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* Large text or a very narrow screen: the buttons go below the name. */
+@media (max-width: 24em) {
+  .bulk-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bulk-buttons {
+    grid-area: auto;
+    justify-content: flex-start;
+    margin-top: 0.3rem;
+  }
+}

@@ -626,8 +626,9 @@ export interface paths {
     /**
      * Add one tag or collection to every chosen volume, or remove it (administrator only)
      * @description Applies to all volumes or to none. Volumes that already are as asked stay
-     *     untouched, including how their tag was attached, so repeating a request changes
-     *     nothing. New members of a collection go to its end in the order chosen, a series
+     *     untouched, so repeating a request changes nothing. Adding a tag that a volume has
+     *     automatically, undecided or not, keeps it as if added by hand, so that a later read
+     *     does not take it away. New members of a collection go to its end in the order chosen, a series
      *     in volume order. A removed tag stays off on later rescans. Chapters keep their
      *     tags. Automatic tags whose role is undecided stay unless includeHeld is true.
      */
@@ -1704,6 +1705,8 @@ export interface components {
       revision: string;
       /** @description Volumes the works stand for */
       books: number;
+      /** @description Volumes the chosen series stand for */
+      seriesBooks: number;
       missing: components["schemas"]["SelectedWork"][];
       /** @description Groups at least one of the volumes carries */
       groups: {
@@ -1738,7 +1741,10 @@ export interface components {
       /** @description The group was created by this edit */
       created: boolean;
       books: number;
+      /** @description Volumes that gained or lost the group */
       changed: number;
+      /** @description Volumes whose automatic tag is now kept as a manual one */
+      confirmed: number;
       unchanged: number;
       /** @description Undecided tags left on, part of unchanged */
       held: number;

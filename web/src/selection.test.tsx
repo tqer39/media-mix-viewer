@@ -139,6 +139,46 @@ it("returns the keyboard to the last chosen cover after clearing from the bar", 
   expect(document.activeElement).toBe(box(1));
 });
 
+it("leaves the focus alone when cleared with the mouse", async () => {
+  show(["a", "b"]);
+  box(1).click();
+  await shows(1);
+  const button = root.querySelector<HTMLButtonElement>(".selection-bar button");
+  // A pressed button is focused, but not as with the keyboard.
+  const matches = vi.spyOn(HTMLElement.prototype, "querySelector");
+  matches.mockImplementation(function (this: HTMLElement, selector: string) {
+    return selector === ":focus-visible"
+      ? null
+      : Element.prototype.querySelector.call(this, selector);
+  });
+  try {
+    button?.focus();
+    button?.click();
+    await shows();
+    expect(document.activeElement).not.toBe(box(1));
+  } finally {
+    matches.mockRestore();
+  }
+});
+
+it("keeps the result of an action until it is closed, also without a choice", async () => {
+  const close = vi.fn();
+  render(
+    <SelectionBar noted note={<p>済み</p>} onCloseNote={close}>
+      <button type="button">操作</button>
+    </SelectionBar>,
+    root,
+  );
+  toggleSelection(key("a"));
+  await vi.waitFor(() => expect(root.textContent).toContain("操作"));
+  pressEsc();
+  await vi.waitFor(() => expect(root.textContent).toBe("済み"));
+  expect(close).not.toHaveBeenCalled();
+  expect(root.querySelector(".selection-bar")).toBeTruthy();
+  pressEsc();
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
 it("takes Shift+click anywhere on a cover without opening it or selecting text", async () => {
   show(["a", "b", "c", "d"]);
   press(box(0));

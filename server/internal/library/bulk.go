@@ -52,10 +52,12 @@ type BulkGroup struct {
 
 type BulkState struct {
 	// Revision names the exact volumes the choice stands for.
-	Revision string         `json:"revision"`
-	Books    int            `json:"books"`
-	Missing  []SelectedWork `json:"missing"`
-	Groups   []BulkGroup    `json:"groups"`
+	Revision string `json:"revision"`
+	Books    int    `json:"books"`
+	// SeriesBooks counts the volumes the chosen series stand for.
+	SeriesBooks int            `json:"seriesBooks"`
+	Missing     []SelectedWork `json:"missing"`
+	Groups      []BulkGroup    `json:"groups"`
 }
 
 type BulkNewGroup struct {
@@ -76,11 +78,14 @@ type BulkEdit struct {
 }
 
 type BulkResult struct {
-	GroupID   string `json:"groupId"`
-	Created   bool   `json:"created"`
-	Books     int    `json:"books"`
-	Changed   int    `json:"changed"`
-	Unchanged int    `json:"unchanged"`
+	GroupID string `json:"groupId"`
+	Created bool   `json:"created"`
+	Books   int    `json:"books"`
+	// Changed volumes gained or lost the group; Confirmed ones had it
+	// automatically and now keep it as if added by hand.
+	Changed   int `json:"changed"`
+	Confirmed int `json:"confirmed"`
+	Unchanged int `json:"unchanged"`
 	// Held counts undecided tags that were left on; part of Unchanged.
 	Held int `json:"held"`
 	// Undo is empty when nothing changed.
@@ -150,14 +155,15 @@ func (h *bulkHistory) drop(token string) {
 
 // expandSelection lists the visible volumes of the choice once each, in the
 // order chosen and, within a series, in the order of the series screen.
-func expandSelection(ctx context.Context, tx *sql.Tx, items []SelectedWork) (books []string, missing []SelectedWork, err error) {
+func expandSelection(ctx context.Context, tx *sql.Tx, items []SelectedWork) (books []string, inSeries int, missing []SelectedWork, err error) {
 	if len(items) == 0 {
-		return nil, nil, ErrGroup
+		return nil, 0, nil, ErrGroup
 	}
 	if len(items) > MaxBulkItems {
-		return nil, nil, ErrBulkLimit
+		return nil, 0, nil, ErrBulkLimit
 	}
 	seen := map[string]bool{}
+	ofSeries := map[string]bool{}
 	missing = []SelectedWork{}
 	for _, item := range items {
 		var query string
@@ -167,26 +173,29 @@ func expandSelection(ctx context.Context, tx *sql.Tx, items []SelectedWork) (boo
 		case "book":
 			query = `SELECT id FROM visible_books WHERE id=?`
 		default:
-			return nil, nil, ErrGroup
+			return nil, 0, nil, ErrGroup
 		}
 		ids, err := column(ctx, tx, query, item.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, 0, nil, err
 		}
 		if len(ids) == 0 {
 			missing = append(missing, item)
 		}
 		for _, id := range ids {
+			if item.Kind == "series" {
+				ofSeries[id] = true
+			}
 			if !seen[id] {
 				seen[id] = true
 				books = append(books, id)
 			}
 		}
 		if len(books) > MaxBulkBooks {
-			return nil, nil, ErrBulkLimit
+			return nil, 0, nil, ErrBulkLimit
 		}
 	}
-	return books, missing, nil
+	return books, len(ofSeries), missing, nil
 }
 
 func column(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {
@@ -218,11 +227,11 @@ func bulkRevision(books []string) string {
 func (s *Store) BulkState(ctx context.Context, items []SelectedWork) (BulkState, error) {
 	out := BulkState{Groups: []BulkGroup{}}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		books, missing, err := expandSelection(ctx, tx, items)
+		books, inSeries, missing, err := expandSelection(ctx, tx, items)
 		if err != nil {
 			return err
 		}
-		out.Revision, out.Books, out.Missing = bulkRevision(books), len(books), missing
+		out.Revision, out.Books, out.SeriesBooks, out.Missing = bulkRevision(books), len(books), inSeries, missing
 		list, err := json.Marshal(books)
 		if err != nil {
 			return err
@@ -251,8 +260,9 @@ func (s *Store) BulkState(ctx context.Context, items []SelectedWork) (BulkState,
 }
 
 // EditBulk adds a group to every chosen volume or removes it from them.
-// Volumes already as asked are not touched: an automatic tag stays automatic
-// and a held one stays held, so repeating an edit changes nothing.
+// Volumes already as asked are not touched, so repeating an edit changes
+// nothing. Adding also turns an automatic membership, held ones included, into
+// a manual one: a later read or cleanup must not take away what was asked for.
 func (s *Store) EditBulk(ctx context.Context, in BulkEdit) (BulkResult, error) {
 	var out BulkResult
 	undo := &bulkUndo{token: newSegmentID(), action: in.Action}
@@ -260,7 +270,7 @@ func (s *Store) EditBulk(ctx context.Context, in BulkEdit) (BulkResult, error) {
 		return out, ErrGroup
 	}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		books, missing, err := expandSelection(ctx, tx, in.Items)
+		books, _, missing, err := expandSelection(ctx, tx, in.Items)
 		if err != nil {
 			return err
 		}
@@ -295,14 +305,20 @@ func (s *Store) EditBulk(ctx context.Context, in BulkEdit) (BulkResult, error) {
 		} else {
 			out.Held, err = s.bulkRemove(ctx, tx, undo, before, kind == "tag", in.IncludeHeld)
 		}
-		out.Changed = len(undo.books)
-		out.Unchanged = len(books) - out.Changed
+		for _, b := range undo.books {
+			if in.Action == "add" && b.origin != "" {
+				out.Confirmed++
+			} else {
+				out.Changed++
+			}
+		}
+		out.Unchanged = len(books) - len(undo.books)
 		return err
 	})
 	if err != nil {
 		return BulkResult{}, err
 	}
-	if out.Changed > 0 {
+	if len(undo.books) > 0 {
 		out.Undo = undo.token
 		s.bulk.add(undo)
 	}
@@ -380,6 +396,12 @@ func bulkAdd(ctx context.Context, tx *sql.Tx, undo *bulkUndo, before []bulkBook)
 		return err
 	}
 	for _, b := range before {
+		if b.origin == "auto" {
+			if _, err := tx.ExecContext(ctx, `UPDATE group_members SET origin='manual' WHERE group_id=? AND book_id=? AND segment_id=''`, undo.group, b.id); err != nil {
+				return err
+			}
+			undo.books = append(undo.books, b)
+		}
 		if b.origin != "" {
 			continue
 		}
@@ -519,6 +541,9 @@ func changedOne(res sql.Result, err error) error {
 }
 
 func undoAdd(ctx context.Context, tx *sql.Tx, group string, b bulkBook) error {
+	if b.origin != "" {
+		return changedOne(tx.ExecContext(ctx, `UPDATE group_members SET origin=? WHERE group_id=? AND book_id=? AND segment_id='' AND origin='manual'`, b.origin, group, b.id))
+	}
 	if err := changedOne(tx.ExecContext(ctx, `DELETE FROM group_members WHERE group_id=? AND book_id=? AND segment_id='' AND origin='manual'`, group, b.id)); err != nil {
 		return err
 	}

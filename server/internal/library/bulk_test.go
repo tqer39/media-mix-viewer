@@ -124,14 +124,14 @@ func TestBulkSeriesStandsForItsVolumes(t *testing.T) {
 	s, _ := bulkSetup(t)
 	exec(t, s, `INSERT INTO group_members(group_id,book_id,position,origin) VALUES ('tag','v2',1,'auto')`)
 	before := tables(t, s)
-	// v2 is chosen twice and counts once; an existing automatic tag stays automatic.
+	// v2 is chosen twice and counts once; its automatic tag becomes a manual one.
 	in := BulkEdit{Items: []SelectedWork{volume("v2"), series("s"), volume("solo")}, Action: "add", GroupID: "tag"}
 	first := edit(t, s, in)
-	if first.Books != 4 || first.Changed != 3 || first.Unchanged != 1 || first.Undo == "" {
+	if first.Books != 4 || first.Changed != 3 || first.Confirmed != 1 || first.Unchanged != 0 || first.Undo == "" {
 		t.Fatalf("%+v", first)
 	}
 	after := tables(t, s)
-	if again := edit(t, s, in); again.Changed != 0 || again.Unchanged != 4 || again.Undo != "" {
+	if again := edit(t, s, in); again.Changed != 0 || again.Confirmed != 0 || again.Unchanged != 4 || again.Undo != "" {
 		t.Fatalf("repeat: %+v", again)
 	}
 	same(t, "repeat", tables(t, s), after)
@@ -139,7 +139,10 @@ func TestBulkSeriesStandsForItsVolumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, "state", state.Groups, []BulkGroup{{GroupID: "tag", Attached: 4, Auto: 1}})
+	same(t, "state", state.Groups, []BulkGroup{{GroupID: "tag", Attached: 4}})
+	if state.Books != 4 || state.SeriesBooks != 3 {
+		t.Fatalf("%+v", state)
+	}
 	undo(t, s, first)
 	same(t, "undo", tables(t, s), before)
 	if _, err := s.UndoBulk(context.Background(), first.Undo); !errors.Is(err, ErrNotFound) {
@@ -324,6 +327,45 @@ func TestBulkUndoConflict(t *testing.T) {
 	}
 	if _, err := s.UndoBulk(ctx, removed.Undo); !errors.Is(err, ErrBulkChanged) {
 		t.Fatal(err)
+	}
+}
+
+// Adding by hand must outlast whatever the automatic side does later, and
+// must not take a held tag away or into another field.
+func TestBulkAddedTagOutlastsAutomatic(t *testing.T) {
+	s := tagSetup(t)
+	with, held := ID("book", RootLibrary, withCIx), ID("book", RootLibrary, parody)
+	tag := kindTag{"original", "架空原作"}
+	group := tagByName(t, s, tag.kind, tag.name).ID
+	exec(t, s, `DELETE FROM tag_field_review; INSERT INTO tag_field_review(group_id,book_id,role,reason) VALUES (?,?,'unknown','no_evidence')`, group, held)
+	before := tables(t, s)
+	in := BulkEdit{Items: []SelectedWork{volume(with), volume(held)}, Action: "add", GroupID: group}
+	r := edit(t, s, in)
+	if r.Changed != 0 || r.Confirmed != 2 || r.Undo == "" {
+		t.Fatalf("%+v", r)
+	}
+	undo(t, s, r)
+	same(t, "undo", tables(t, s), before)
+	// Control: once its source is gone, an automatic tag goes with it.
+	lose := func() {
+		t.Helper()
+		if _, err := migrateTagFields(s.DB); err != nil {
+			t.Fatal(err)
+		}
+		exec(t, s, `UPDATE books SET rel_path=replace(rel_path,' (架空原作)',''); UPDATE work_meta SET version=''`)
+		refresh(t, s)
+	}
+	edit(t, s, in)
+	lose()
+	for _, id := range []string{with, held} {
+		if auto, ok := kindsOf(t, s, id)[tag]; !ok || auto {
+			t.Fatal("tag added by hand is gone or automatic again", id, ok, auto)
+		}
+	}
+	exec(t, s, `UPDATE group_members SET origin='auto'; DELETE FROM tag_field_review; UPDATE work_meta SET version=''`)
+	refresh(t, s)
+	if _, ok := kindsOf(t, s, with)[tag]; ok {
+		t.Fatal("the control kept its automatic tag, so this test shows nothing")
 	}
 }
 
