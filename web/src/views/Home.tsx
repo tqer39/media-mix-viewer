@@ -33,7 +33,6 @@ import { Pager } from "./Pager";
 import { useLinkData, useLinkRevision } from "./pairs";
 import { ResumeShelf } from "./ResumeShelf";
 import { FacetBrowser, FilterBar, filterFromParams, narrows } from "./Search";
-import { SelectionBar } from "./SelectionBar";
 import {
   EditShelves,
   SaveShelf,
@@ -589,7 +588,6 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
           onAccess={onAccess}
         />
       ))}
-      <SelectionBar />
     </main>
   );
 }

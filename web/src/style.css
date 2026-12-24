@@ -314,33 +314,60 @@ input.cover-select {
 }
 .selection-bar {
   position: fixed;
-  z-index: 30;
-  bottom: calc(var(--nav-height, 0px) + var(--window-lift, 0px) + 10px);
-  left: 50%;
-  transform: translateX(-50%);
+  /* Above the dock and its list, below the connect screen. */
+  z-index: 55;
+  /* Above whatever is at the bottom, but never outside the part of the page on screen: a
+     short window, or a page enlarged by pinching (--view-*, set by SelectionBar). */
+  --size: calc((var(--bar-height, 60px) + 8px) * var(--view-scale, 1));
+  bottom: clamp(
+    var(--view-bottom, 0px),
+    var(--lift, var(--window-lift, 0px)) +
+    var(--nav-height, 0px) +
+    10px,
+    max(var(--view-bottom, 0px), var(--view-bottom, 0px) + var(--view-height, 100dvh) - var(--size))
+  );
+  left: var(--view-center, 50%);
+  width: max-content;
+  max-width: calc(100vw - 8px);
+  flex-wrap: wrap;
+  justify-content: center;
+  transform: translateX(-50%) scale(var(--view-scale, 1));
+  transform-origin: bottom;
   display: flex;
   align-items: center;
-  gap: 0.8rem;
+  gap: 0.2rem 0.8rem;
   padding: 0.4rem 0.4rem 0.4rem 1rem;
   border: 1px solid #4a6076;
-  border-radius: 999px;
+  border-radius: 1.9rem;
   background: #1a2129;
   box-shadow: 0 4px 18px #000a;
   white-space: nowrap;
 }
 .selection-bar button {
   min-height: 44px;
+  border-color: var(--accent);
   border-radius: 999px;
+  background: #2a4a6a;
+}
+:where(.selection-bar) button:hover {
+  background: #35608b;
 }
 body:has(.dock.bar) .selection-bar {
-  bottom: calc(var(--dock-height, 48px) + var(--nav-height, 0px) + 10px);
+  --lift: var(--dock-height, 48px);
 }
 /* Place the count above a video window in a bottom corner (16:9, see .dock.float). */
 body:has(.dock.float:is(.left-bottom, .right-bottom)) {
-  --window-lift: calc(min(var(--window), 94vw, 92dvh) * 9 / 16 + 10px);
+  --window-lift: calc(min(var(--window, 440px), 94vw, 92dvh) * 9 / 16 + 10px);
 }
-.list-page:has(.selection-bar) {
+body:has(.selection-bar) .page {
   padding-bottom: calc(5rem + var(--window-lift, 0px));
+}
+/* Where the two would meet, the dock's list ends above the count. */
+@media (max-width: 1100px) {
+  body:has(.app-nav):has(.selection-bar) :is(.dock .catalog, .dockError) {
+    bottom: calc(var(--dock-height, 48px) + var(--nav-height, 0px) + 78px);
+    max-height: min(68dvh, 100dvh - var(--dock-height, 48px) - var(--nav-height, 0px) - 88px);
+  }
 }
 .thumb-box {
   width: 100%;
