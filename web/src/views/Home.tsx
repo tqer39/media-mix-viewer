@@ -365,7 +365,6 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
           keyOf={({ server, item }) => selectionKey(server, "book", item.book.id)}
         >
           {({ server, item }, copy) => {
-            const read = href({ name: "reader", serverId: server.id, bookId: item.book.id });
             // The page the reader will open at (a saved page past the end is clamped).
             const at = startPage(item.progress, item.book.pageCount) + 1;
             return (
@@ -379,7 +378,12 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                     copy={copy}
                     selectKey={selectionKey(server, "book", item.book.id)}
                     href={href({ name: "book", serverId: server.id, bookId: item.book.id })}
-                    readHref={read}
+                    readHref={href({
+                      name: "reader",
+                      serverId: server.id,
+                      bookId: item.book.id,
+                    })}
+                    readLabel={`続きから読む · ${item.book.seriesTitle} · ${item.book.meta?.title ?? item.book.title}（${at} ページ）`}
                     title={item.book.meta?.title ?? item.book.title}
                     meta={item.book.meta}
                     series={item.book.seriesTitle}
@@ -413,14 +417,6 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                     {at}/{item.book.pageCount}
                     <span class="visually-hidden"> ページ</span>
                   </span>
-                  <a
-                    tabIndex={copy ? -1 : undefined}
-                    class="button primary"
-                    href={read}
-                    aria-label={`続きから読む · ${item.book.seriesTitle} · ${item.book.meta?.title ?? item.book.title}`}
-                  >
-                    続きから読む
-                  </a>
                 </div>
               </li>
             );
