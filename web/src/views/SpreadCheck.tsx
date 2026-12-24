@@ -1,4 +1,4 @@
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ApiClient, BookDetail } from "../api/types";
 import { href } from "../router";
 import { clientFor, endpointTagOf, findServer } from "../servers";
@@ -17,8 +17,13 @@ function sameSet(a: readonly number[], b: Set<number>): boolean {
   return a.length === b.size && a.every((x) => b.has(x));
 }
 
-function CheckBody(props: { serverId: string; client: ApiClient; book: BookDetail }) {
-  const { serverId, client, book } = props;
+function CheckBody(props: {
+  serverId: string;
+  client: ApiClient;
+  book: BookDetail;
+  page?: number;
+}) {
+  const { serverId, client, book, page } = props;
   const [saved, setSaved] = useState(book.settings);
   const [shift, setShift] = useState(book.settings.shift);
   const [single, setSingle] = useState(() => new Set(book.settings.singlePages));
@@ -31,6 +36,12 @@ function CheckBody(props: { serverId: string; client: ApiClient; book: BookDetai
     [book.pages, shift, single],
   );
   const dirty = shift !== saved.shift || !sameSet(saved.singlePages, single);
+
+  // Coming from the reader: show the spread that was on screen, not the start of the book.
+  const here = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (page !== undefined) here.current?.scrollIntoView?.({ block: "center" });
+  }, [page]);
 
   const toggle = (i: number) => {
     setSingle((prev) => {
@@ -68,8 +79,11 @@ function CheckBody(props: { serverId: string; client: ApiClient; book: BookDetai
               setMessage("");
             }}
           />
-          ずらし
+          1ページずらす
         </label>
+        <span class="muted">
+          最初に2ページの組になるところから組を1ページずらします。表紙・横長・単独のページが優先で、その後は組み直します。
+        </span>
         <span class="muted">ページを押すと「単独で表示」を切り替えます</span>
         <button type="button" onClick={save} disabled={!dirty || busy}>
           保存
@@ -88,58 +102,67 @@ function CheckBody(props: { serverId: string; client: ApiClient; book: BookDetai
         <span class="muted">{message || (dirty ? "未保存の変更があります" : "")}</span>
       </div>
       <ol class="check-grid">
-        {spreads.map((spread) => (
-          <li key={spread.join("-")} class={`check-spread ${spread.length > 1 ? "two" : "one"}`}>
-            <div class="check-pages">
-              {spread.map((i) => {
-                const reason = inherentReason(book, i);
-                const forced = single.has(i);
-                return (
-                  <button
-                    type="button"
-                    key={i}
-                    class={`check-page${forced ? " forced" : ""}`}
-                    disabled={reason !== null}
-                    aria-pressed={forced}
-                    title={reason ?? (forced ? "単独表示をやめる" : "単独で表示する")}
-                    onClick={() => toggle(i)}
-                  >
-                    <Thumb
-                      client={client}
-                      serverId={serverId}
-                      bookId={book.id}
-                      page={i}
-                      alt={`ページ ${i + 1}`}
-                    />
-                    <span class="check-label">
-                      {i + 1}
-                      {reason ? `・${reason}` : forced ? "・単独" : ""}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <a
-              class="check-read"
-              href={href({
-                name: "reader",
-                serverId,
-                bookId: book.id,
-                page: spread[0] ?? 0,
-                at: endpointTagOf(serverId),
-              })}
+        {spreads.map((spread) => {
+          const reading = page !== undefined && spread.includes(page);
+          return (
+            <li
+              key={spread.join("-")}
+              ref={reading ? here : undefined}
+              aria-current={reading ? "location" : undefined}
+              class={`check-spread ${spread.length > 1 ? "two" : "one"}`}
             >
-              ここから読む
-            </a>
-          </li>
-        ))}
+              {reading && <span class="check-here">読んでいたページ</span>}
+              <div class="check-pages">
+                {spread.map((i) => {
+                  const reason = inherentReason(book, i);
+                  const forced = single.has(i);
+                  return (
+                    <button
+                      type="button"
+                      key={i}
+                      class={`check-page${forced ? " forced" : ""}`}
+                      disabled={reason !== null}
+                      aria-pressed={forced}
+                      title={reason ?? (forced ? "単独表示をやめる" : "単独で表示する")}
+                      onClick={() => toggle(i)}
+                    >
+                      <Thumb
+                        client={client}
+                        serverId={serverId}
+                        bookId={book.id}
+                        page={i}
+                        alt={`ページ ${i + 1}`}
+                      />
+                      <span class="check-label">
+                        {i + 1}
+                        {reason ? `・${reason}` : forced ? "・単独" : ""}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <a
+                class="check-read"
+                href={href({
+                  name: "reader",
+                  serverId,
+                  bookId: book.id,
+                  page: spread[0] ?? 0,
+                  at: endpointTagOf(serverId),
+                })}
+              >
+                ここから読む
+              </a>
+            </li>
+          );
+        })}
       </ol>
     </>
   );
 }
 
 /** Lists the book's spreads as thumbnails so mismatched pairs can be fixed in place. */
-export function SpreadCheck(props: { serverId: string; bookId: string }) {
+export function SpreadCheck(props: { serverId: string; bookId: string; page?: number }) {
   const server = findServer(props.serverId);
   const client = server ? clientFor(server) : null;
   useShortcut("up", () => {
@@ -161,7 +184,7 @@ export function SpreadCheck(props: { serverId: string; bookId: string }) {
       {state.loading && <p class="muted">読み込み中…</p>}
       {state.error !== undefined && <ErrorNote error={state.error} />}
       {state.data && client && (
-        <CheckBody serverId={props.serverId} client={client} book={state.data} />
+        <CheckBody serverId={props.serverId} client={client} book={state.data} page={props.page} />
       )}
     </main>
   );

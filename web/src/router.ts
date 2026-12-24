@@ -17,7 +17,8 @@ export type Route =
   | { name: "settings" }
   | { name: "series"; serverId: string; seriesId: string }
   | { name: "book"; editPages?: boolean; serverId: string; bookId: string }
-  | { name: "spreads"; serverId: string; bookId: string }
+  /** `page` (zero-based) scrolls to the spread holding that page. */
+  | { name: "spreads"; serverId: string; bookId: string; page?: number }
   /**
    * `page` (zero-based) opens the reader at that page instead of the saved position.
    * `list` is the ordered collection the reader was opened from; otherwise the series.
@@ -63,7 +64,9 @@ export function parseRoute(hash: string): Route {
         bookId: parts[3],
         ...(params.edit === "pages" ? { editPages: true } : {}),
       };
-    if (parts[2] === "spreads") return { name: "spreads", serverId: parts[1], bookId: parts[3] };
+    const page = /^\d+$/.test(params.page ?? "") ? { page: Number(params.page) } : {};
+    if (parts[2] === "spreads")
+      return { name: "spreads", serverId: parts[1], bookId: parts[3], ...page };
     if (parts[2] === "read") {
       const params = new URLSearchParams(query);
       const page = Number(params.get("page"));
@@ -107,7 +110,9 @@ export function href(route: Route): string {
     case "book":
       return `#/s/${e(route.serverId)}/book/${e(route.bookId)}${route.editPages ? "?edit=pages" : ""}`;
     case "spreads":
-      return `#/s/${e(route.serverId)}/spreads/${e(route.bookId)}`;
+      return `#/s/${e(route.serverId)}/spreads/${e(route.bookId)}${
+        route.page === undefined ? "" : `?page=${route.page}`
+      }`;
     case "reader": {
       const query = new URLSearchParams();
       if (route.page !== undefined) query.set("page", String(route.page));

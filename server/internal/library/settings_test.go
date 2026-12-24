@@ -59,6 +59,14 @@ func TestSinglePages(t *testing.T) {
 			t.Errorf("%v: want invalid, got %v", bad, err)
 		}
 	}
+	// A book without a settings row gets one; the list stays empty.
+	other := ID("book", RootLibrary, "series-a/vol 2.cbz")
+	if err := s.SaveShift(ctx, other, true); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = s.GetBook(ctx, other); err != nil || !b.Settings.Shift || b.Settings.SinglePages == nil || len(b.Settings.SinglePages) != 0 {
+		t.Fatalf("shift only: %+v %v", b.Settings, err)
+	}
 	if err := s.SaveSettings(ctx, "nope", BookSettings{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown book: %v", err)
 	}
