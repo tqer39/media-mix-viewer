@@ -504,17 +504,23 @@ export class HttpClient implements ApiClient {
     );
     return res.json();
   }
-  async deleteShelf(shelfId: string) {
-    await this.request("/api/v1/shelves/{shelfId}", { shelfId }, { method: "DELETE" });
+  /** Refused (409) when the conditions are no longer the ones of this revision. */
+  async deleteShelf(shelfId: string, revision = "") {
+    await this.request(
+      "/api/v1/shelves/{shelfId}",
+      { shelfId },
+      { method: "DELETE" },
+      `?${new URLSearchParams({ revision })}`,
+    );
   }
-  async orderShelves(ids: string[]) {
+  async orderShelves(from: string[], ids: string[]) {
     await this.request(
       "/api/v1/shelf-order",
       {},
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids }),
+        body: JSON.stringify({ from, ids }),
       },
     );
   }

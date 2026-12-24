@@ -18,7 +18,7 @@ func TestShelvesAPI(t *testing.T) {
 			t.Fatal("viewer changed a shelf", r)
 		}
 	}
-	if h.do("DELETE", base+"/x", nil).Code != http.StatusForbidden || h.do("PUT", "/api/v1/shelf-order", map[string]any{"ids": []string{}}).Code != http.StatusForbidden {
+	if h.do("DELETE", base+"/x?revision=x", nil).Code != http.StatusForbidden || h.do("PUT", "/api/v1/shelf-order", map[string]any{"from": []string{}, "ids": []string{}}).Code != http.StatusForbidden {
 		t.Fatal("viewer changed a shelf")
 	}
 	h.auth = admin
@@ -29,17 +29,21 @@ func TestShelvesAPI(t *testing.T) {
 	input["name"] = "不足"
 	input["filter"] = map[string]any{"missing": []string{"author", "fanza"}, "sort": "path", "order": "desc"}
 	second := decodeJSON[library.Shelf](t, h.do("POST", base, input))
-	if rec := h.do("PUT", base+"/"+first.ID, map[string]any{"name": "途中"}); rec.Code != 200 || decodeJSON[library.Shelf](t, rec).Filter.Read != "reading" {
+	if rec := h.do("PUT", base+"/"+first.ID, map[string]any{"name": "途中", "from": "読みかけ"}); rec.Code != 200 || decodeJSON[library.Shelf](t, rec).Filter.Read != "reading" {
 		t.Fatal(rec.Body)
 	}
-	if h.do("PUT", "/api/v1/shelf-order", map[string]any{"ids": []string{second.ID, first.ID}}).Code != http.StatusNoContent {
+	if h.do("PUT", "/api/v1/shelf-order", map[string]any{"from": []string{first.ID, second.ID}, "ids": []string{second.ID, first.ID}}).Code != http.StatusNoContent {
 		t.Fatal("order")
 	}
-	if h.do("PUT", "/api/v1/shelf-order", map[string]any{"ids": []string{second.ID}}).Code != http.StatusConflict {
+	if h.do("PUT", "/api/v1/shelf-order", map[string]any{"from": []string{second.ID, first.ID}, "ids": []string{second.ID}}).Code != http.StatusConflict {
 		t.Fatal("partial order")
 	}
 	if h.do("POST", base, map[string]any{"name": "空", "filter": map[string]any{}}).Code != http.StatusBadRequest {
 		t.Fatal("empty filter")
+	}
+	stale := map[string]any{"filter": map[string]any{"read": "unread"}, "revision": "old"}
+	if h.do("PUT", base+"/"+first.ID, stale).Code != http.StatusConflict || h.do("DELETE", base+"/"+first.ID+"?revision=old", nil).Code != http.StatusConflict {
+		t.Fatal("a change from an old view must be refused")
 	}
 	if h.do("PUT", base+"/nope", map[string]any{"name": "x"}).Code != http.StatusNotFound {
 		t.Fatal("unknown shelf")
@@ -69,7 +73,8 @@ func TestShelvesAPI(t *testing.T) {
 	}
 
 	h.auth = admin
-	if h.do("DELETE", base+"/"+first.ID, nil).Code != http.StatusNoContent || h.do("DELETE", base+"/"+first.ID, nil).Code != http.StatusNotFound {
+	one := base + "/" + first.ID + "?revision=" + first.Revision
+	if h.do("DELETE", one, nil).Code != http.StatusNoContent || h.do("DELETE", one, nil).Code != http.StatusNotFound {
 		t.Fatal("delete")
 	}
 	if len(open("")) != len(books) {

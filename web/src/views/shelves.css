@@ -32,6 +32,26 @@
   color: var(--fg);
   white-space: nowrap;
 }
+.shelf-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shelf-strip a > :not(.shelf-name) {
+  flex: none;
+  max-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Only for the keyboard: over the row, so that it takes no room. */
+.shelf-skip:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .shelf-strip a[aria-current] {
   background: #23445a;
   border-color: var(--accent);
@@ -47,6 +67,13 @@
 .shelf-strip > button {
   flex: none;
   font-size: 0.85rem;
+}
+.filter-bar > .chips > .notice {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.list-page section > h2 {
+  overflow-wrap: anywhere;
 }
 .shelf-panel {
   margin: 0.4rem 0;

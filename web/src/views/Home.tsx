@@ -22,7 +22,7 @@ import { localProgress, newestProgress, startPage } from "../progress";
 import { href, parseRoute } from "../router";
 import { selectionKey } from "../selection";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
-import { openProblems, shelfAt, shelfParams } from "../shelves";
+import { openProblems, shelfAt, shelfParams, shownFilter } from "../shelves";
 import { Connect } from "./Connect";
 import { CoverCard } from "./CoverCard";
 import { LinkMark, LoadFailure, Thumb, useAsync } from "./common";
@@ -100,6 +100,8 @@ function ServerSeries(props: {
   params?: ListParams;
   /** Heading in place of 漫画, such as the open shelf. */
   title?: string;
+  /** With a shelf open: its tag or collection is gone. Never drop it silently. */
+  onGroupGone?: () => void;
   /** The list URL; a section reports when it has loaded what that URL asks for. */
   listKey: string;
   onSettled: (id: string, listKey: string) => void;
@@ -188,7 +190,15 @@ function ServerSeries(props: {
           client={client}
           serverId={server.id}
           selected={group}
-          onSelect={(id, replace) => go((p) => withList(p, server.id, { group: id }), replace)}
+          onSelect={(id, replace) => {
+            if (replace && props.onGroupGone) props.onGroupGone();
+            // An open shelf is not in the URL as conditions yet: start from what it shows.
+            else
+              go(
+                (p) => withList(props.onGroupGone && params ? params : p, server.id, { group: id }),
+                replace,
+              );
+          }}
           tools={tools}
           onUnauthorized={() => setDenied(true)}
           filter={filter}
@@ -380,9 +390,16 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
   const shelves = useShelves(servers, at?.id, attempt);
   const entry = at && shelves.list.find((s) => s.server.id === at.serverId);
   const open = shelves.stale ? undefined : entry?.shelves.find((s) => s.id === at?.id);
+  const problems = open && at ? [...openProblems(open, params, at.serverId)] : [];
+  // A tag the list could not find any more, although the shelf had it.
+  const [gone, setGone] = useState("");
+  let view = at ? shelfParams(params, open, at.serverId) : params;
+  const tag = at && shownFilter(view, at.serverId).tag;
+  if (open && tag && gone === `${open.id}/${tag}` && !problems.some((p) => p.field === "tag"))
+    problems.push({ field: "tag", reason: "unavailable" });
   // An open shelf stands for its conditions: the lists and links below see those.
-  const view = shelfParams(params, open);
-  const problems = open ? openProblems(open, params) : [];
+  if (at && problems.some((p) => p.field === "tag"))
+    view = shelfParams(params, open, at.serverId, true);
   // A shelf belongs to one server. Nothing is listed until its conditions are
   // known and usable; they are never dropped to show more.
   const waiting = !!at && !open && (shelves.pending || shelves.stale);
@@ -390,6 +407,24 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
     ? servers.filter((s) => s.id === at.serverId && open && problems.length === 0)
     : servers;
   const [panel, setPanel] = useState<"save" | "edit">();
+  // Closing a panel or changing a shelf removes the focused button: go on from
+  // the button that opened it, or from the shelf, once that is on screen.
+  const strip = useRef<HTMLDivElement>(null);
+  const focusNext = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const next = focusNext.current;
+    if (!next) return;
+    const target = strip.current?.querySelector<HTMLElement>(`[data-focus="${CSS.escape(next)}"]`);
+    // A shelf appears with the next list; the button of a panel is there now or gone.
+    if (!target && next !== "save" && next !== "edit") return;
+    focusNext.current = undefined;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (target ?? strip.current?.querySelector<HTMLElement>("input[type=search]"))?.focus();
+  });
+  const closePanel = () => {
+    focusNext.current = panel;
+    setPanel(undefined);
+  };
   useListScroll(hash, !cont.loading && !waiting && shown.every((s) => settled.get(s.id) === hash));
   return (
     <main class="page list-page">
@@ -466,7 +501,7 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
         </ResumeShelf>
       )}
       {servers.some((server) => !refused.has(server.id)) && (
-        <>
+        <div ref={strip}>
           <ShelfStrip
             list={shelves.list}
             current={at}
@@ -477,7 +512,7 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
             <EditShelves
               list={shelves.list}
               current={at}
-              onClose={() => setPanel(undefined)}
+              onClose={closePanel}
               onChanged={shelves.reload}
             />
           )}
@@ -498,7 +533,13 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                 open={open && entry ? { entry, shelf: open } : undefined}
                 saving={panel === "save"}
                 onSave={() => setPanel(panel === "save" ? undefined : "save")}
-                onChanged={shelves.reload}
+                onChanged={(id) => {
+                  focusNext.current = id;
+                  shelves.reload();
+                }}
+                onRevert={(id) => {
+                  focusNext.current = id;
+                }}
               />
             )}
           </FilterBar>
@@ -506,11 +547,15 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
             <SaveShelf
               list={at ? (entry ? [entry] : []) : shelves.list}
               params={view}
-              onClose={() => setPanel(undefined)}
-              onChanged={shelves.reload}
+              onClose={closePanel}
+              onSaved={(id) => {
+                focusNext.current = id;
+                setPanel(undefined);
+                shelves.reload();
+              }}
             />
           )}
-        </>
+        </div>
       )}
       <FacetBrowser
         servers={servers.filter((s) => !refused.has(s.id) && (!at || s.id === at.serverId))}
@@ -536,6 +581,13 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
           onRetry={() => retry((n) => n + 1)}
           params={view}
           title={open && `棚「${open.name}」`}
+          onGroupGone={
+            open &&
+            (() => {
+              setGone(`${open.id}/${tag}`);
+              shelves.reload();
+            })
+          }
           listKey={hash}
           onSettled={onSettled}
           onAccess={onAccess}

@@ -8,9 +8,17 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
+
+// change edits a shelf from what it holds now, as a device with a fresh list does.
+func change(t *testing.T, s *Store, id string, name *string, filter *ShelfFilter) (Shelf, error) {
+	t.Helper()
+	now := shelf(t, s, id, true)
+	return s.SaveShelf(context.Background(), id, ShelfInput{Name: name, Filter: filter, From: now.Name, Revision: now.Revision})
+}
 
 func ptr[T any](v T) *T { return &v }
 
@@ -127,59 +135,192 @@ func TestShelfLifecycle(t *testing.T) {
 	s := tagSetup(t)
 	ctx := context.Background()
 	before := bookIDs(t, s, Filter{})
-	reading, err := s.SaveShelf(ctx, "", ptr(" 読みかけ "), &ShelfFilter{Read: "reading", Target: "author", Sort: "title", Order: "asc"})
+	reading, err := s.SaveShelf(ctx, "", ShelfInput{Name: ptr(" 読みかけ "), Filter: &ShelfFilter{Read: "reading", Target: "author", Sort: "title", Order: "asc"}})
 	if err != nil || reading.Name != "読みかけ" || reading.Filter.Read != "reading" || reading.Filter.Target != "" || reading.Filter.Sort != "" {
 		t.Fatalf("%+v %v", reading, err)
 	}
-	second, err := s.SaveShelf(ctx, "", ptr("作者"), &ShelfFilter{Author: []string{"山田花子"}, Sort: "path", Order: "desc"})
+	second, err := s.SaveShelf(ctx, "", ShelfInput{Name: ptr("作者"), Filter: &ShelfFilter{Author: []string{"山田花子"}, Sort: "path", Order: "desc"}})
 	if err != nil || len(second.Problems) != 0 {
 		t.Fatal(second, err)
 	}
 	for _, bad := range []*ShelfFilter{nil, {}, {Q: "  "}, {Sort: "author"}, {Read: "x"}, {Missing: []string{"x"}}, {Tag: "nope"}, {Q: "a", Sort: "x"}, {Q: "a", Order: "x"}, {Author: []string{""}}} {
-		if _, err := s.SaveShelf(ctx, "", ptr("別"), bad); !errors.Is(err, ErrShelf) {
+		if _, err := s.SaveShelf(ctx, "", ShelfInput{Name: ptr("別"), Filter: bad}); !errors.Is(err, ErrShelf) {
 			t.Fatalf("%+v: %v", bad, err)
 		}
 	}
-	if _, err := s.SaveShelf(ctx, "", ptr("作者"), &ShelfFilter{Q: "a"}); !errors.Is(err, ErrShelfConflict) {
+	if _, err := s.SaveShelf(ctx, "", ShelfInput{Name: ptr("作者"), Filter: &ShelfFilter{Q: "a"}}); !errors.Is(err, ErrShelfConflict) {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveShelf(ctx, reading.ID, ptr("作者"), nil); !errors.Is(err, ErrShelfConflict) {
+	if _, err := change(t, s, reading.ID, ptr("作者"), nil); !errors.Is(err, ErrShelfConflict) {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveShelf(ctx, "nope", ptr("x"), nil); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SaveShelf(ctx, "nope", ShelfInput{Name: ptr("x")}); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 	list, err := s.Shelves(ctx, false)
 	if err != nil || len(list) != 2 { // failed creations leave nothing behind
 		t.Fatal(list, err)
 	}
-	renamed, err := s.SaveShelf(ctx, reading.ID, ptr("途中"), nil)
+	renamed, err := change(t, s, reading.ID, ptr("途中"), nil)
 	if err != nil || renamed.Filter.Read != "reading" {
 		t.Fatal(renamed, err)
 	}
-	changed, err := s.SaveShelf(ctx, reading.ID, nil, &ShelfFilter{Read: "finished"})
+	changed, err := change(t, s, reading.ID, nil, &ShelfFilter{Read: "finished"})
 	if err != nil || changed.Name != "途中" || changed.Filter.Read != "finished" {
 		t.Fatal(changed, err)
 	}
 	for _, ids := range [][]string{{second.ID}, {second.ID, second.ID}, {second.ID, "nope"}} {
-		if err := s.OrderShelves(ctx, ids); !errors.Is(err, ErrShelfConflict) {
+		if err := s.OrderShelves(ctx, []string{reading.ID, second.ID}, ids); !errors.Is(err, ErrShelfConflict) {
 			t.Fatal(ids, err)
 		}
 	}
-	if err := s.OrderShelves(ctx, []string{second.ID, reading.ID}); err != nil {
+	if err := s.OrderShelves(ctx, []string{reading.ID, second.ID}, []string{second.ID, reading.ID}); err != nil {
+		t.Fatal(err)
+	}
+	// The old order was already replaced: a second device must reload first.
+	if err := s.OrderShelves(ctx, []string{reading.ID, second.ID}, []string{reading.ID, second.ID}); !errors.Is(err, ErrShelfConflict) {
 		t.Fatal(err)
 	}
 	if list, _ = s.Shelves(ctx, true); list[0].ID != second.ID {
 		t.Fatal(list)
 	}
-	if err := s.DeleteShelf(ctx, second.ID); err != nil {
+	if err := s.DeleteShelf(ctx, second.ID, second.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteShelf(ctx, second.ID); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteShelf(ctx, second.ID, second.Revision); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 	if !slices.Equal(before, bookIDs(t, s, Filter{})) {
 		t.Fatal("deleting a shelf changed the works")
+	}
+}
+
+// A change made from an old view must not undo what another device saved.
+func TestShelfChangesFromAnOldViewAreRefused(t *testing.T) {
+	s := tagSetup(t)
+	ctx := context.Background()
+	old, err := s.SaveShelf(ctx, "", ShelfInput{Name: ptr("途中"), Filter: &ShelfFilter{Read: "reading"}})
+	if err != nil || old.Revision == "" {
+		t.Fatal(old, err)
+	}
+	if v := shelf(t, s, old.ID, false); v.Revision != "" {
+		t.Fatal("viewers must not get a digest of the conditions", v)
+	}
+	other, err := s.SaveShelf(ctx, old.ID, ShelfInput{Filter: &ShelfFilter{Read: "reading", Missing: []string{"any"}}, Revision: old.Revision})
+	if err != nil || other.Revision == old.Revision {
+		t.Fatal(other, err)
+	}
+	for _, in := range []ShelfInput{
+		{Filter: &ShelfFilter{Read: "unread"}, Revision: old.Revision},
+		{Filter: &ShelfFilter{Read: "unread"}},
+		{Name: ptr("別"), From: "ほか"},
+		{Name: ptr("別")},
+	} {
+		if _, err := s.SaveShelf(ctx, old.ID, in); !errors.Is(err, ErrShelfConflict) {
+			t.Fatalf("%+v: %v", in, err)
+		}
+	}
+	if err := s.DeleteShelf(ctx, old.ID, old.Revision); !errors.Is(err, ErrShelfConflict) {
+		t.Fatal(err)
+	}
+	// The name and the conditions are separate: changing one keeps the other valid.
+	if _, err := s.SaveShelf(ctx, old.ID, ShelfInput{Name: ptr("別"), From: "途中"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.SaveShelf(ctx, old.ID, ShelfInput{Filter: &ShelfFilter{Read: "unread"}, Revision: other.Revision})
+	if err != nil || got.Name != "別" || got.Filter.Read != "unread" || len(got.Filter.Missing) != 0 {
+		t.Fatal(got, err)
+	}
+}
+
+func TestShelfLimits(t *testing.T) {
+	s := tagSetup(t)
+	ctx := context.Background()
+	save := func(name string) error {
+		_, err := s.SaveShelf(ctx, "", ShelfInput{Name: &name, Filter: &ShelfFilter{Read: "reading"}})
+		return err
+	}
+	for _, bad := range []string{"", " \u3000", "\u200b", "\u200b \ufeff\u2060", "\u3164", "\u2800", "\u0301", strings.Repeat("あ", 81)} {
+		if err := save(bad); !errors.Is(err, ErrShelf) {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	for i := range MaxShelves {
+		name := fmt.Sprint(i, strings.Repeat("あ", 80))
+		if err := save(string([]rune(name)[:80])); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if err := save("101個目"); !errors.Is(err, ErrShelf) {
+		t.Fatal(err)
+	}
+	if list, err := s.Shelves(ctx, true); err != nil || len(list) != MaxShelves {
+		t.Fatal(len(list), err)
+	}
+}
+
+// What counts as filled where the rows alone do not tell.
+func TestMissingFilterCountsDecisions(t *testing.T) {
+	s := tagSetup(t)
+	ctx := context.Background()
+	book := ID("book", RootLibrary, unsure)
+	missing := func(field string) bool {
+		return slices.Contains(bookIDs(t, s, Filter{Missing: []string{field}}), book)
+	}
+	var series string
+	if err := s.DB.QueryRow(`SELECT series_id FROM books WHERE id=?`, book).Scan(&series); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`DELETE FROM work_people WHERE work_id IN (?,?)`, book, series); err != nil {
+		t.Fatal(err)
+	}
+	if !missing("author") || !missing("circle") {
+		t.Fatal("no people")
+	}
+	if _, err := s.EditMetadata(ctx, series, MetaEdit{Authors: &[]string{"架空シリーズ作者"}, Circles: &[]string{"架空シリーズの集まり"}}); err != nil {
+		t.Fatal(err)
+	}
+	if missing("author") || missing("circle") {
+		t.Fatal("people set by hand on the series count")
+	}
+
+	if _, err := s.DB.Exec(`DELETE FROM group_members WHERE book_id=?`, book); err != nil {
+		t.Fatal(err)
+	}
+	if !missing("content") {
+		t.Fatal("no content tag")
+	}
+	add := func(g Group) string {
+		id, err := s.SaveGroup(ctx, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.EditMember(ctx, id.ID, MemberEdit{Action: "add", BookID: book}); err != nil {
+			t.Fatal(err)
+		}
+		return id.ID
+	}
+	add(Group{Kind: "tag", Name: "架空の人物", TagKind: "character"})
+	add(Group{Kind: "collection", Name: "架空の集まり"})
+	if !missing("content") {
+		t.Fatal("other kinds of tags and collections are not content tags")
+	}
+	tag := add(Group{Kind: "tag", Name: "架空の内容", TagKind: "content"})
+	if missing("content") {
+		t.Fatal("a content tag set by hand counts")
+	}
+	// An automatic tag waiting for review is still missing.
+	if _, err := s.DB.Exec(`UPDATE group_members SET origin='auto' WHERE group_id=?`, tag); err != nil {
+		t.Fatal(err)
+	}
+	if missing("content") {
+		t.Fatal("an accepted automatic tag counts")
+	}
+	if _, err := s.DB.Exec(`INSERT INTO tag_field_review(group_id,book_id,role,reason) VALUES(?,?,'original','unconfirmed')`, tag, book); err != nil {
+		t.Fatal(err)
+	}
+	if !missing("content") {
+		t.Fatal("a held tag is still missing")
 	}
 }
 
@@ -188,7 +329,7 @@ func TestShelfConditionsThatStopMatching(t *testing.T) {
 	ctx := context.Background()
 	tag := tagByName(t, s, "original", "架空原作")
 	hero := manualHero(t, s)
-	h, err := s.SaveShelf(ctx, "", ptr("原作"), &ShelfFilter{Tag: tag.ID, Circle: []string{"別サークル"}})
+	h, err := s.SaveShelf(ctx, "", ShelfInput{Name: ptr("原作"), Filter: &ShelfFilter{Tag: tag.ID, Circle: []string{"別サークル"}}})
 	if err != nil || h.TagName != "架空原作" || len(h.Problems) != 0 {
 		t.Fatal(h, err)
 	}
@@ -222,10 +363,10 @@ func TestShelfConditionsThatStopMatching(t *testing.T) {
 		t.Fatalf("viewer: %+v", v)
 	}
 	// Renaming does not touch the conditions; saving a gone tag is refused.
-	if _, err := s.SaveShelf(ctx, h.ID, nil, h.Filter); !errors.Is(err, ErrShelf) {
+	if _, err := change(t, s, h.ID, nil, h.Filter); !errors.Is(err, ErrShelf) {
 		t.Fatal(err)
 	}
-	if fixed, err := s.SaveShelf(ctx, h.ID, nil, &ShelfFilter{Circle: []string{"改名した集まり"}}); err != nil || len(fixed.Problems) != 0 {
+	if fixed, err := change(t, s, h.ID, nil, &ShelfFilter{Circle: []string{"改名した集まり"}}); err != nil || len(fixed.Problems) != 0 {
 		t.Fatal(fixed, err)
 	}
 	// Conditions of a newer build survive a rename and are never run in part.
@@ -233,7 +374,7 @@ func TestShelfConditionsThatStopMatching(t *testing.T) {
 	if _, err := s.DB.Exec(`UPDATE shelves SET filter=?`, newer); err != nil {
 		t.Fatal(err)
 	}
-	h, err = s.SaveShelf(ctx, h.ID, ptr("新しい版"), nil)
+	h, err = change(t, s, h.ID, ptr("新しい版"), nil)
 	if err != nil || h.Filter != nil || !slices.Equal(h.Problems, []ShelfProblem{{"filter", "", "unsupported"}}) {
 		t.Fatal(h, err)
 	}
@@ -252,7 +393,7 @@ func TestShelfHidesNamesOfHiddenWorks(t *testing.T) {
 		t.Fatal(series, err)
 	}
 	for i, f := range []ShelfFilter{{Tag: tagByName(t, s, "original", "架空原作").ID}, {Author: []string{"山田花子"}}, {Series: []string{series[0].Name}}} {
-		h, err := s.SaveShelf(ctx, "", ptr(fmt.Sprint("棚", i)), &f)
+		h, err := s.SaveShelf(ctx, "", ShelfInput{Name: ptr(fmt.Sprint("棚", i)), Filter: &f})
 		if err != nil || len(h.Problems) != 0 {
 			t.Fatal(h, err)
 		}
@@ -314,7 +455,7 @@ func TestShelfScale(t *testing.T) {
 	for i := range MaxShelves {
 		f := ShelfFilter{Author: []string{fmt.Sprintf("Author %d", i+1)}, Circle: []string{fmt.Sprintf("Circle %d", i+1)}, Genre: []string{fmt.Sprintf("Genre %d", i%40)},
 			Publisher: []string{fmt.Sprintf("Press %d", i%60)}, Series: []string{fmt.Sprintf("Series %d", i)}, Fanza: []string{fmt.Sprintf("d_%06d", i*2+1)}, Tag: fmt.Sprintf("t%04d", i)}
-		if _, err := s.SaveShelf(ctx, "", ptr(fmt.Sprintf("Shelf %d", i)), &f); err != nil {
+		if _, err := s.SaveShelf(ctx, "", ShelfInput{Name: ptr(fmt.Sprintf("Shelf %d", i)), Filter: &f}); err != nil {
 			t.Fatal(err)
 		}
 	}

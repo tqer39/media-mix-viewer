@@ -100,6 +100,21 @@ export function conditions(
   return out;
 }
 
+/**
+ * A name for the conditions without their values: a name stays visible to
+ * everyone, even when the works that carried a value are hidden later.
+ */
+export function neutralName(f: ListFilter): string {
+  const parts = [
+    f.q ? "検索" : "",
+    f.read ? readLabels[f.read] : "",
+    ...[f.missing ?? []].flat().map((v) => missingLabels[v] ?? ""),
+    ...fields.filter((field) => selected(f, field).length > 0).map((field) => labels[field]),
+    f.tag ? "タグ・コレクション" : "",
+  ];
+  return parts.filter(Boolean).join("・").slice(0, 80);
+}
+
 /** True when something besides the order is chosen. */
 export function hasConditions(f: ListFilter): boolean {
   return conditions(f).length > 0;
@@ -178,17 +193,25 @@ export function homeRoute(route: Route) {
   };
 }
 
+const shelfKey = (params: Record<string, string> = {}) =>
+  Object.keys(params).find((k) => k.startsWith("shelf."));
+
 /**
  * The home list with only this search (page size and other lists as they are).
- * It leaves an open shelf, unless `inShelf` changes the conditions of that shelf.
+ * It leaves an open shelf, unless `open` gives the state that shelf stands for:
+ * then the conditions of the shelf change.
  */
-export function homeHref(filter: ListFilter, inShelf = false) {
+export function homeHref(filter: ListFilter, open?: Record<string, string>) {
   const { name, params } = homeRoute(parseRoute(location.hash));
+  if (open && shelfKey(open))
+    return href({ name, params: { draft: "1", ...withFilter(open, filter) } });
   const next = withFilter(params, filter);
-  const shelf = Object.keys(next).find((k) => k.startsWith("shelf."));
-  delete next.draft;
-  if (shelf && inShelf) next.draft = "1";
-  else if (shelf) delete next[shelf];
+  const shelf = shelfKey(next);
+  if (shelf) {
+    delete next[shelf];
+    delete next.draft;
+    delete next[shelf.replace("shelf.", "group.")];
+  }
   return href({ name, params: next });
 }
 
@@ -225,8 +248,15 @@ async function loadPeople(
     .map(([name, books]) => ({ name, books, playback: 0 }));
 }
 
-function go(filter: ListFilter) {
-  location.hash = homeHref(filter, true);
+/** How the two conditions count, where that differs from what one may expect. */
+function countNotes(f: ListFilter): string[] {
+  const missing = [f.missing ?? []].flat();
+  return [
+    f.read === "reading" &&
+      "「読みかけ」は読んでいる途中の本をすべて出します。ホームの「続きから読む」は、そのうち最新の20冊までです。",
+    missing.some((v) => v === "any" || v === "author" || v === "circle") &&
+      "シリーズに手で付けた作者・サークルは、その中の本にも「ある」と数えます。",
+  ].filter((v): v is string => !!v);
 }
 
 /**
@@ -243,6 +273,11 @@ export function FilterBar(props: {
   children?: ComponentChildren;
 }) {
   const current = filterFromParams(props.params);
+  const go = (filter: ListFilter) => {
+    location.hash = homeHref(filter, props.params);
+  };
+  const notes = countNotes(current);
+  const [explained, explain] = useState(false);
   const [q, setQ] = useState(current.q ?? "");
   const [target, setTarget] = useState<NonNullable<ListFilter["target"]>>(current.target ?? "all");
   const role = target === "author" || target === "circle" ? target : null;
@@ -292,32 +327,6 @@ export function FilterBar(props: {
           </datalist>
         )}
         <button type="submit">検索</button>
-        <select
-          aria-label="読書状況"
-          value={current.read ?? ""}
-          onChange={(e) =>
-            go({ ...current, read: (e.currentTarget.value || undefined) as ListFilter["read"] })
-          }
-        >
-          <option value="">読書状況</option>
-          {Object.entries(readLabels).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="足りない作品情報"
-          value=""
-          onChange={(e) => go({ ...current, missing: [...missing, e.currentTarget.value] })}
-        >
-          <option value="">足りない情報</option>
-          {Object.entries(missingLabels).map(([value, label]) => (
-            <option key={value} value={value} disabled={missing.includes(value)}>
-              {label}
-            </option>
-          ))}
-        </select>
       </div>
       <div class="line">
         <select
@@ -344,6 +353,32 @@ export function FilterBar(props: {
           )}
         </select>
         <FacetLinks params={props.params} />
+        <select
+          class="more-conditions"
+          aria-label="読書状況・足りない情報で絞り込む"
+          value=""
+          onChange={(e) => {
+            const [kind, value = ""] = e.currentTarget.value.split(":");
+            if (kind === "read") go({ ...current, read: value as ListFilter["read"] });
+            else go({ ...current, missing: [...missing, value] });
+          }}
+        >
+          <option value="">ほかの条件</option>
+          <optgroup label="読書状況">
+            {Object.entries(readLabels).map(([value, label]) => (
+              <option key={value} value={`read:${value}`} disabled={current.read === value}>
+                {label}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="足りない情報">
+            {Object.entries(missingLabels).map(([value, label]) => (
+              <option key={value} value={`missing:${value}`} disabled={missing.includes(value)}>
+                {label}
+              </option>
+            ))}
+          </optgroup>
+        </select>
       </div>
       <div class="chips">
         {chips.map(({ label, without: next }) => (
@@ -360,7 +395,18 @@ export function FilterBar(props: {
         {chips.length > 0 && (
           <a href={homeHref({ sort: current.sort, order: current.order })}>解除</a>
         )}
+        {notes.length > 0 && (
+          <button
+            type="button"
+            class="link"
+            aria-expanded={explained}
+            onClick={() => explain(!explained)}
+          >
+            数え方
+          </button>
+        )}
         {props.children}
+        {explained && notes.length > 0 && <p class="muted">{notes.join("")}</p>}
       </div>
     </form>
   );

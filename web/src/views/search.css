@@ -27,10 +27,6 @@
   .filter-bar .line {
     gap: 0.3rem;
   }
-  /* Keeps the words readable: the two choices go to the next line together. */
-  .filter-bar .line input[type="search"] {
-    flex-basis: 9rem;
-  }
   .filter-bar .line .button {
     font-size: 0.83rem;
     padding-inline: 0.4rem;
@@ -188,7 +184,25 @@ button.link {
 .filter-bar > .chips:empty {
   display: none;
 }
-/* The long choices must not widen the closed control. */
-.filter-bar .line select {
-  max-width: 9rem;
+.filter-bar > .chips > p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+}
+/* The long choices must not widen the closed control, nor add a line. */
+.filter-bar .more-conditions {
+  width: 7.4rem;
+  padding-block: 0.3rem;
+}
+@media (max-width: 480px) {
+  .filter-bar .more-conditions {
+    width: 6.3rem;
+    padding: 0.3rem 0.1rem;
+    font-size: 0.83rem;
+  }
+}
+@media (max-width: 374px) {
+  .filter-bar .line .button {
+    padding-inline: 0.25rem;
+  }
 }

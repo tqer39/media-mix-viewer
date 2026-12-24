@@ -1266,13 +1266,25 @@ export interface components {
       tagName?: string;
       /** @description Conditions that cannot match now. Clients explain them instead of running filter without them. */
       problems: components["schemas"]["ShelfProblem"][];
+      /** @description Changes with the conditions; administrators only */
+      revision?: string;
     };
-    /** @description Creating a shelf needs both; a change may carry only one. */
+    /**
+     * @description Creating a shelf needs name and filter; a change may carry only one. A change of
+     *     the name also needs from, a change of the conditions revision. It is refused when
+     *     another device changed that part in the meantime.
+     */
     ShelfInput: {
       name?: string;
       filter?: components["schemas"]["ShelfFilter"];
+      /** @description The name that name replaces */
+      from?: string;
+      /** @description The revision of the conditions that filter replaces */
+      revision?: string;
     };
     ShelfOrder: {
+      /** @description The order that was shown */
+      from: string[];
       ids: string[];
     };
     MetadataToken: {
@@ -3190,7 +3202,7 @@ export interface operations {
         content?: never;
       };
       404: components["responses"]["NotFound"];
-      /** @description Another shelf has this name */
+      /** @description Another shelf has this name, or from or revision is out of date; reload */
       409: {
         headers: {
           [name: string]: unknown;
@@ -3201,7 +3213,10 @@ export interface operations {
   };
   deleteShelf: {
     parameters: {
-      query?: never;
+      query: {
+        /** @description The revision that was shown */
+        revision: string;
+      };
       header?: never;
       path: {
         shelfId: string;
@@ -3226,6 +3241,13 @@ export interface operations {
         content?: never;
       };
       404: components["responses"]["NotFound"];
+      /** @description The conditions changed in the meantime; reload */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   orderShelves: {
@@ -3257,7 +3279,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The list does not name every shelf exactly once; reload */
+      /** @description from is not the order now, or ids does not name every shelf exactly once; reload */
       409: {
         headers: {
           [name: string]: unknown;

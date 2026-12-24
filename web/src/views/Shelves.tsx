@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { ApiError, type ListFilter, type Shelf } from "../api/types";
-import { listState } from "../listing";
 import type { ServerConfig } from "../servers";
 import { clientFor } from "../servers";
-import { sameFilter, type shelfAt, shelfHref, toShelfFilter } from "../shelves";
+import { sameFilter, type shelfAt, shelfHref, shownFilter, toShelfFilter } from "../shelves";
+import { focusKey } from "../shortcuts";
 import { useAsync } from "./common";
-import { conditions, fieldLabel, filterFromParams, hasConditions, sortLabel } from "./Search";
+import { conditions, fieldLabel, hasConditions, neutralName, sortLabel } from "./Search";
 import "./shelves.css";
 
 export const MAX_SHELVES = 100;
@@ -99,6 +99,20 @@ export function ShelfStrip(props: {
       <span class="shelf-label" aria-hidden="true" title="条件に合う作品を自動で表示します">
         棚
       </span>
+      <button
+        type="button"
+        class="shelf-skip"
+        onClick={(e) => {
+          const list = e.currentTarget
+            .closest("main")
+            ?.querySelector<HTMLElement>(":scope > section h2, :scope > .notice");
+          if (!list) return;
+          list.tabIndex = -1;
+          list.focus();
+        }}
+      >
+        棚を飛ばして一覧へ
+      </button>
       <ul>
         <li>
           <a href={shelfHref()} aria-current={current ? undefined : "true"}>
@@ -114,9 +128,14 @@ export function ShelfStrip(props: {
                   ref={here ? open : undefined}
                   href={shelfHref(server.id, shelf.id)}
                   aria-current={here ? "true" : undefined}
-                  title={shelf.filter && `条件: ${summary(shelf.filter, shelf.tagName)}`}
+                  data-focus={here ? shelf.id : undefined}
+                  title={
+                    shelf.filter
+                      ? `${shelf.name}（条件: ${summary(shelf.filter, shelf.tagName)}）`
+                      : shelf.name
+                  }
                 >
-                  {shelf.name}
+                  <span class="shelf-name">{shelf.name}</span>
                   {several && <small> {server.name}</small>}
                   {shelf.problems.length > 0 && (
                     <span role="img" aria-label="使えない条件あり">
@@ -131,7 +150,12 @@ export function ShelfStrip(props: {
         )}
       </ul>
       {list.some((s) => s.admin) && (
-        <button type="button" aria-expanded={props.editing} onClick={props.onEdit}>
+        <button
+          type="button"
+          data-focus="edit"
+          aria-expanded={props.editing}
+          onClick={props.onEdit}
+        >
           棚を編集
         </button>
       )}
@@ -181,13 +205,6 @@ export function ShelfNotice({ shelf, problems }: { shelf?: Shelf; problems: Shel
   );
 }
 
-/** The search shown for one server, with a tag or collection chosen in its list. */
-export function shownFilter(params: Record<string, string>, serverId: string): ListFilter {
-  const filter = filterFromParams(params);
-  const { group } = listState(params, serverId);
-  return group ? { ...filter, tag: group } : filter;
-}
-
 /** Buttons beside the conditions: keep them as a shelf, or change the open one. */
 export function ShelfActions(props: {
   list: ServerShelves[];
@@ -195,7 +212,9 @@ export function ShelfActions(props: {
   open?: { entry: ServerShelves; shelf: Shelf };
   saving: boolean;
   onSave: () => void;
-  onChanged: () => void;
+  /** The shelf with this ID was changed, here or elsewhere. */
+  onChanged: (id: string) => void;
+  onRevert: (id: string) => void;
 }) {
   const { open, params } = props;
   const [busy, setBusy] = useState(false);
@@ -206,8 +225,16 @@ export function ShelfActions(props: {
   const filter = open && shownFilter(params, open.entry.server.id);
   const changed = !!open?.shelf.filter && !!filter && !sameFilter(filter, open.shelf.filter);
   if (open ? !changed : !savable) return null;
+  // The draft started from conditions that another device has replaced since.
+  const conflict = !!open?.shelf.revision && params.draft !== open.shelf.revision;
   return (
     <>
+      {open?.shelf.filter && conflict && (
+        <p class="notice" role="alert">
+          ほかの端末でこの棚の条件が変わったため、まだ更新していません。棚の今の条件:{" "}
+          {summary(open.shelf.filter, open.shelf.tagName)}
+        </p>
+      )}
       {open && filter && (
         <>
           {open.entry.admin && hasConditions(filter) && (
@@ -219,26 +246,34 @@ export function ShelfActions(props: {
                 setError(undefined);
                 try {
                   await open.entry.client.saveShelf(
-                    { filter: toShelfFilter(filter) },
+                    { filter: toShelfFilter(filter), revision: open.shelf.revision },
                     open.shelf.id,
                   );
-                  props.onChanged();
                   location.hash = shelfHref(open.entry.server.id, open.shelf.id);
+                  props.onChanged(open.shelf.id);
                 } catch (e) {
-                  setError(e);
+                  // Show what the shelf holds now; the choice above stays in the URL.
+                  if (e instanceof ApiError && (e.status === 409 || e.status === 404))
+                    props.onChanged(open.shelf.id);
+                  else setError(e);
                 } finally {
                   setBusy(false);
                 }
               }}
             >
-              棚の条件を更新
+              {conflict ? "この条件で上書き" : "棚の条件を更新"}
             </button>
           )}
-          <a href={shelfHref(open.entry.server.id, open.shelf.id)}>棚の条件に戻す</a>
+          <a
+            href={shelfHref(open.entry.server.id, open.shelf.id)}
+            onClick={() => props.onRevert(open.shelf.id)}
+          >
+            棚の条件に戻す
+          </a>
         </>
       )}
       {savable && (
-        <button type="button" aria-expanded={props.saving} onClick={props.onSave}>
+        <button type="button" data-focus="save" aria-expanded={props.saving} onClick={props.onSave}>
           {open ? "新しい棚に保存" : "棚に保存"}
         </button>
       )}
@@ -251,12 +286,19 @@ export function ShelfActions(props: {
   );
 }
 
+/** Closes a panel with Esc, unless the key ends a conversion of typed text. */
+function onEscape(e: KeyboardEvent, close: () => void) {
+  if (!focusKey("back", e)) return;
+  e.preventDefault();
+  close();
+}
+
 /** Names the conditions on screen and stores them on one server. */
 export function SaveShelf(props: {
   list: ServerShelves[];
   params: Record<string, string>;
   onClose: () => void;
-  onChanged: () => void;
+  onSaved: (id: string) => void;
 }) {
   const targets = props.list.filter(
     (s) => s.admin && hasConditions(shownFilter(props.params, s.server.id)),
@@ -277,13 +319,13 @@ export function SaveShelf(props: {
     [target?.client, filter.tag],
   );
   if (!target) return null;
-  const labels = conditions(filter, tag.data).map((c) => c.label);
-  const value = name ?? labels.join("・").slice(0, 80);
+  const value = name ?? neutralName(filter);
   const full = target.shelves.length >= MAX_SHELVES;
   return (
     <form
       class="shelf-panel"
       aria-label="条件を棚に保存"
+      onKeyDown={(e) => onEscape(e, props.onClose)}
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy || full || !value.trim()) return;
@@ -294,9 +336,8 @@ export function SaveShelf(props: {
             name: value.trim(),
             filter: toShelfFilter(filter),
           });
-          props.onChanged();
-          props.onClose();
           location.hash = shelfHref(target.server.id, shelf.id);
+          props.onSaved(shelf.id);
         } catch (e) {
           setError(e);
           setBusy(false);
@@ -334,7 +375,7 @@ export function SaveShelf(props: {
         </button>
       </div>
       <p class="muted">
-        棚が覚えるのは条件だけです。開くたびに、今の条件に合う作品を表示します。名前と条件は、この接続先を見る全員に表示されます。
+        棚が覚えるのは条件だけです。開くたびに、今の条件に合う作品を表示します。棚の名前と検索語は、この接続先を見る全員に見えます。あとで作品を隠しても残るので、作者名やタグ名は入れないでください。
       </p>
       {full && <p role="alert">棚は{MAX_SHELVES}個までです。使わない棚を削除してください。</p>}
       {error !== undefined && (
@@ -353,7 +394,7 @@ export function EditShelves(props: {
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [names, setNames] = useState<Record<string, string>>({});
+  const [names, setNames] = useState<Record<string, { from: string; to: string }>>({});
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -387,7 +428,18 @@ export function EditShelves(props: {
   useLayoutEffect(() => setBusy(false), [props.list]);
   const admins = props.list.filter((s) => s.admin);
   return (
-    <section class="shelf-panel" aria-label="棚を編集" ref={panel}>
+    <section
+      class="shelf-panel"
+      aria-label="棚を編集"
+      ref={panel}
+      onKeyDown={(e) =>
+        onEscape(e, () => {
+          if (!confirm) return props.onClose();
+          last.current = [`${confirm}/delete`];
+          setConfirm("");
+        })
+      }
+    >
       <div class="shelf-row">
         <p>
           棚は条件で作品を自動で集めます。自分で選んだ作品を好きな順に並べるにはコレクションを使います。条件を変えるには、棚を開いて条件を選び直し「棚の条件を更新」を押します。
@@ -407,7 +459,8 @@ export function EditShelves(props: {
           <ul>
             {shelves.map((shelf, i) => {
               const key = `${server.id}/${shelf.id}`;
-              const name = names[key] ?? shelf.name;
+              // Typed over a name that another device has changed since: show the new one.
+              const name = names[key]?.from === shelf.name ? names[key].to : shelf.name;
               const move = (by: 1 | -1) => {
                 const ids = shelves.map((s) => s.id);
                 ids.splice(i, 1);
@@ -415,7 +468,11 @@ export function EditShelves(props: {
                 const order = by < 0 ? ["up", "down"] : ["down", "up"];
                 return run(
                   order.map((d) => `${key}/${d}`),
-                  () => client.orderShelves(ids),
+                  () =>
+                    client.orderShelves(
+                      shelves.map((s) => s.id),
+                      ids,
+                    ),
                 );
               };
               return (
@@ -426,7 +483,7 @@ export function EditShelves(props: {
                       e.preventDefault();
                       if (busy || !name.trim() || name.trim() === shelf.name) return;
                       void run([`${key}/name`], async () => {
-                        await client.saveShelf({ name: name.trim() }, shelf.id);
+                        await client.saveShelf({ name: name.trim(), from: shelf.name }, shelf.id);
                         setNames(({ [key]: _, ...rest }) => rest);
                       });
                     }}
@@ -436,7 +493,12 @@ export function EditShelves(props: {
                       aria-label={`棚「${shelf.name}」の名前`}
                       maxLength={80}
                       value={name}
-                      onInput={(e) => setNames({ ...names, [key]: e.currentTarget.value })}
+                      onInput={(e) =>
+                        setNames({
+                          ...names,
+                          [key]: { from: shelf.name, to: e.currentTarget.value },
+                        })
+                      }
                     />
                     <button
                       type="submit"
@@ -490,7 +552,7 @@ export function EditShelves(props: {
                         disabled={busy}
                         onClick={() =>
                           void run(["close"], async () => {
-                            await client.deleteShelf(shelf.id);
+                            await client.deleteShelf(shelf.id, shelf.revision);
                             if (
                               props.current?.serverId === server.id &&
                               props.current.id === shelf.id

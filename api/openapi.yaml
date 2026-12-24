@@ -580,10 +580,12 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Another shelf has this name
+          description: Another shelf has this name, or from or revision is out of date; reload
     delete:
       operationId: deleteShelf
       summary: Delete the saved conditions; works are not affected (administrator only)
+      parameters:
+        - { in: query, name: revision, required: true, schema: { type: string }, description: The revision that was shown }
       responses:
         '204':
           description: Deleted
@@ -593,6 +595,8 @@ paths:
           description: Administrator token required
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: The conditions changed in the meantime; reload
   /api/v1/shelf-order:
     put:
       operationId: orderShelves
@@ -612,7 +616,7 @@ paths:
         '403':
           description: Administrator token required
         '409':
-          description: The list does not name every shelf exactly once; reload
+          description: from is not the order now, or ids does not name every shelf exactly once; reload
   /api/v1/groups:
     get:
       operationId: listGroups
@@ -1970,19 +1974,26 @@ components:
           type: array
           description: Conditions that cannot match now. Clients explain them instead of running filter without them.
           items: { $ref: '#/components/schemas/ShelfProblem' }
+        revision: { type: string, description: Changes with the conditions; administrators only }
     ShelfInput:
       type: object
-      description: Creating a shelf needs both; a change may carry only one.
+      description: |
+        Creating a shelf needs name and filter; a change may carry only one. A change of
+        the name also needs from, a change of the conditions revision. It is refused when
+        another device changed that part in the meantime.
       minProperties: 1
       additionalProperties: false
       properties:
         name: { type: string, minLength: 1, maxLength: 80 }
         filter: { $ref: '#/components/schemas/ShelfFilter' }
+        from: { type: string, description: The name that name replaces }
+        revision: { type: string, description: The revision of the conditions that filter replaces }
     ShelfOrder:
       type: object
-      required: [ids]
+      required: [from, ids]
       additionalProperties: false
       properties:
+        from: { type: array, maxItems: 100, items: { type: string }, description: The order that was shown }
         ids: { type: array, maxItems: 100, items: { type: string } }
     MetadataToken:
       type: object

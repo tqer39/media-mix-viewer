@@ -3,11 +3,14 @@ package library
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
 )
@@ -69,6 +72,34 @@ type Shelf struct {
 	Filter   *ShelfFilter   `json:"filter,omitempty"`
 	TagName  string         `json:"tagName,omitempty"`
 	Problems []ShelfProblem `json:"problems"`
+	// Revision changes with the conditions. Only administrators get it: it is
+	// derived from values that viewers may not see.
+	Revision string `json:"revision,omitempty"`
+}
+
+// ShelfInput creates a shelf or changes the given parts of one. A change says
+// what it replaces, so that it never undoes one made on another device.
+type ShelfInput struct {
+	Name   *string      `json:"name"`
+	Filter *ShelfFilter `json:"filter"`
+	// From is the name that Name replaces.
+	From string `json:"from"`
+	// Revision belongs to the conditions that Filter replaces.
+	Revision string `json:"revision"`
+}
+
+func shelfRevision(raw, tag string) string {
+	sum := sha256.Sum256([]byte(raw + "\x00" + tag))
+	return hex.EncodeToString(sum[:8])
+}
+
+// visibleName reports whether a name shows anything: format characters such as
+// a zero width space, combining marks and blank letters do not.
+func visibleName(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsGraphic(r) && !unicode.IsSpace(r) && !unicode.Is(unicode.M, r) &&
+			!unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) && r != '\u2800'
+	})
 }
 
 func (f *ShelfFilter) exact() map[string]*[]string {
@@ -138,6 +169,9 @@ func readShelves(ctx context.Context, tx *sql.Tx, admin bool) ([]Shelf, error) {
 		var deleted, used bool
 		if err := rows.Scan(&h.ID, &h.Name, &raw, &tag, &h.TagName, &deleted, &used); err != nil {
 			return nil, err
+		}
+		if admin {
+			h.Revision = shelfRevision(raw, tag)
 		}
 		dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
 		dec.DisallowUnknownFields()
@@ -239,8 +273,9 @@ func visibleValues(ctx context.Context, tx *sql.Tx, field string, values []strin
 }
 
 // SaveShelf creates a shelf (empty id) or changes the given parts of one.
-func (s *Store) SaveShelf(ctx context.Context, id string, name *string, filter *ShelfFilter) (Shelf, error) {
+func (s *Store) SaveShelf(ctx context.Context, id string, in ShelfInput) (Shelf, error) {
 	var saved Shelf
+	name, filter := in.Name, in.Filter
 	if name == nil && filter == nil || id == "" && (name == nil || filter == nil) {
 		return saved, ErrShelf
 	}
@@ -260,17 +295,17 @@ func (s *Store) SaveShelf(ctx context.Context, id string, name *string, filter *
 				return err
 			}
 		} else {
-			var ok bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM shelves WHERE id=?)`, id).Scan(&ok); err != nil {
+			current, revision, err := shelfNow(ctx, tx, id)
+			if err != nil {
 				return err
 			}
-			if !ok {
-				return ErrNotFound
+			if name != nil && in.From != current || filter != nil && in.Revision != revision {
+				return ErrShelfConflict
 			}
 		}
 		if name != nil {
 			clean := metadata.Clean(*name)
-			if clean == "" || len([]rune(clean)) > 80 {
+			if !visibleName(clean) || len([]rune(clean)) > 80 {
 				return ErrShelf
 			}
 			res, err := tx.ExecContext(ctx, `UPDATE OR IGNORE shelves SET name=? WHERE id=?`, clean, id)
@@ -315,37 +350,48 @@ func (s *Store) SaveShelf(ctx context.Context, id string, name *string, filter *
 	return saved, err
 }
 
-// DeleteShelf removes the saved conditions only; works are never touched.
-func (s *Store) DeleteShelf(ctx context.Context, id string) error {
-	res, err := s.DB.ExecContext(ctx, `DELETE FROM shelves WHERE id=?`, id)
-	if err != nil {
-		return err
+func shelfNow(ctx context.Context, tx *sql.Tx, id string) (name, revision string, err error) {
+	var raw, tag string
+	err = tx.QueryRowContext(ctx, `SELECT name,filter,tag_id FROM shelves WHERE id=?`, id).Scan(&name, &raw, &tag)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", ErrNotFound
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(err, ErrNotFound)
-	}
-	return nil
+	return name, shelfRevision(raw, tag), err
 }
 
-// OrderShelves stores the complete order. A list that misses a shelf or names
-// an unknown one was made from an old view and is refused.
-func (s *Store) OrderShelves(ctx context.Context, ids []string) error {
+// DeleteShelf removes the saved conditions only; works are never touched.
+func (s *Store) DeleteShelf(ctx context.Context, id, revision string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM shelves`).Scan(&n); err != nil {
+		_, now, err := shelfNow(ctx, tx, id)
+		if err != nil {
 			return err
 		}
-		sorted := slices.Sorted(slices.Values(ids))
-		if n != len(ids) || len(slices.Compact(sorted)) != n {
+		if now != revision {
+			return ErrShelfConflict
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM shelves WHERE id=?`, id)
+		return err
+	})
+}
+
+// OrderShelves stores the complete order. It is refused unless from is the
+// order now and ids holds the same shelves: it was made from an old view.
+func (s *Store) OrderShelves(ctx context.Context, from, ids []string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		var now string
+		if err := tx.QueryRowContext(ctx, `SELECT json_group_array(id) FROM (SELECT id FROM shelves ORDER BY position,id)`).Scan(&now); err != nil {
+			return err
+		}
+		var current []string
+		if err := json.Unmarshal([]byte(now), &current); err != nil {
+			return err
+		}
+		if !slices.Equal(current, from) || !slices.Equal(slices.Sorted(slices.Values(current)), slices.Sorted(slices.Values(ids))) {
 			return ErrShelfConflict
 		}
 		for i, id := range ids {
-			res, err := tx.ExecContext(ctx, `UPDATE shelves SET position=? WHERE id=?`, i+1, id)
-			if err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE shelves SET position=? WHERE id=?`, i+1, id); err != nil {
 				return err
-			}
-			if n, err := res.RowsAffected(); err != nil || n == 0 {
-				return errors.Join(err, ErrShelfConflict)
 			}
 		}
 		return nil

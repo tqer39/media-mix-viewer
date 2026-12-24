@@ -24,7 +24,7 @@ func (s *Server) shelfRoutes(api *http.ServeMux) {
 			writeError(w, http.StatusForbidden, "forbidden")
 			return
 		}
-		if err := s.Store.DeleteShelf(r.Context(), r.PathValue("shelfId")); err != nil {
+		if err := s.Store.DeleteShelf(r.Context(), r.PathValue("shelfId"), r.URL.Query().Get("revision")); err != nil {
 			s.fail(w, err)
 			return
 		}
@@ -36,12 +36,13 @@ func (s *Server) shelfRoutes(api *http.ServeMux) {
 			return
 		}
 		var in struct {
-			IDs []string `json:"ids"`
+			From []string `json:"from"`
+			IDs  []string `json:"ids"`
 		}
 		if !decode(w, r, &in) {
 			return
 		}
-		if err := s.Store.OrderShelves(r.Context(), in.IDs); err != nil {
+		if err := s.Store.OrderShelves(r.Context(), in.From, in.IDs); err != nil {
 			s.fail(w, err)
 			return
 		}
@@ -54,15 +55,12 @@ func (s *Server) saveShelf(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
-	var in struct {
-		Name   *string              `json:"name"`
-		Filter *library.ShelfFilter `json:"filter"`
-	}
+	var in library.ShelfInput
 	// Thirty names per field exceed the usual body limit.
 	if !decodeLimited(w, r, &in, 64<<10) {
 		return
 	}
-	v, err := s.Store.SaveShelf(r.Context(), r.PathValue("shelfId"), in.Name, in.Filter)
+	v, err := s.Store.SaveShelf(r.Context(), r.PathValue("shelfId"), in)
 	if err != nil {
 		s.fail(w, err)
 		return
