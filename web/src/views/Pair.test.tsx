@@ -275,7 +275,6 @@ it("cancels the code and drops its picture when the page is left", async () => {
   render(<PairPhone servers={[REMOTE]} />, root);
   await press("QR コードを出す");
   await vi.waitFor(() => expect(root.querySelector(".pair-qr")).toBeTruthy());
-  await new Promise((r) => setTimeout(r, 50)); // the listener is added after drawing
   dispatchEvent(new Event("pagehide"));
   // A page kept for Back is frozen right after this, so the picture must go at once.
   await Promise.resolve();

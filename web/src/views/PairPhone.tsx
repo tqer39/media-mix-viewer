@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import encodeQR from "qr";
 import { HttpClient } from "../api/http";
 import { ApiError, type PairingCode } from "../api/types";
@@ -81,8 +81,9 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
       alive.current = false;
     };
   }, []);
-  // A code outlives neither its picture nor this screen.
-  useEffect(() => {
+  // A code outlives neither its picture nor this screen. A layout effect, so that
+  // there is no moment with the picture on screen and nobody listening for the exit.
+  useLayoutEffect(() => {
     if (!waiting || !id || !(client instanceof HttpClient)) return;
     let over = false;
     let asking = false;
