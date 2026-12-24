@@ -16,7 +16,7 @@ info:
     exception is searchBooks, which returns its first 500 matches without `limit`.
 
     Authentication: when the server has a token configured, every /api/v1 request except a short-lived ticketed stream
-    must send `Authorization: Bearer <token>`. Tokens are never put in URLs; the UI
+    and claimPairing must send `Authorization: Bearer <token>`. Tokens are never put in URLs; the UI
     fetches images with the header and displays them through blob URLs. /healthz
     and the UI files are public. Cross-origin access is allowed only for origins the
     server operator lists.
@@ -1482,6 +1482,66 @@ paths:
                   $ref: "#/components/schemas/ContinueItem"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/pairing:
+    post:
+      operationId: issuePairing
+      summary: Issue a one-time code that connects another device with the viewing token.
+      description: |
+        Any authenticated caller may issue a code; it never yields more than the viewing
+        token. Issuing invalidates the previous code. The code is kept as a hash in
+        memory, so a restart invalidates it too. Never put it in a URL that is sent to a server.
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingCode' }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { description: "No viewing token is configured, so there is nothing to hand over" }
+  /api/v1/pairing/{pairingId}:
+    parameters:
+      - { in: path, name: pairingId, required: true, schema: { type: string } }
+    get:
+      operationId: getPairing
+      summary: What became of an issued code. Unknown, expired and replaced codes are all "ended".
+      responses:
+        "200":
+          description: Status of the code
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingStatus' }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      operationId: cancelPairing
+      summary: Invalidate the code. Does nothing when another code has replaced it.
+      responses:
+        "204": { description: The code can no longer be used }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/pairing/claim:
+    post:
+      operationId: claimPairing
+      summary: Exchange a one-time code for this device's viewing token. Succeeds once.
+      description: |
+        Hands over viewing access only, whoever issued the code. No field for an
+        administrator or proposal credential exists or will be added.
+
+        The token is the viewing token for this device. Today every device gets the same
+        one; later each device may get its own. Do not interpret its contents or assume
+        that it equals another device's token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PairingClaim' }
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingToken' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { description: "Wrong, expired, used, replaced or cancelled code. Wrong codes never affect the issued one." }
   /api/v1/admin/mounts/{mountId}/uploads:
     post:
       operationId: beginUpload
@@ -1884,6 +1944,35 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    PairingCode:
+      type: object
+      required: [id, code, expiresIn]
+      properties:
+        id: { type: string, description: Names the code for its status and cancellation. Not a secret. }
+        code: { type: string, description: One-time secret }
+        expiresIn: { type: integer, description: Seconds until the code expires }
+    PairingStatus:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [waiting, used, ended] }
+    PairingClaim:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string }
+    PairingToken:
+      type: object
+      description: |
+        Viewing access only, never administration. Optional properties may be added
+        later; clients must ignore the ones they do not know.
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: |
+            Opaque viewing token for this device. Shared by all devices today, possibly one
+            per device later: do not parse it or assume other devices hold the same value.
     MetadataTargets:
       type: object
       required: [items, more]

@@ -11,6 +11,9 @@ importers:
       preact:
         specifier: ^11.3.0
         version: 11.3.0
+      qr:
+        specifier: ^0.7.2
+        version: 0.7.2
     devDependencies:
       '@biomejs/biome':
         specifier: ^2.6.11
@@ -789,6 +792,10 @@ packages:
   punycode@2.3.1:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
+
+  qr@0.7.2:
+    resolution: {integrity: sha512-yovYRuacJBJkG9fWSwcB2bKZhr58c04DpOXguDU+rAAoJZdi6/J3DtlomkKqdd1MutIptIK+kigWmT7LKz8y7A==}
+    engines: {node: '>= 20.19.0'}
 
   require-from-string@2.0.2:
     resolution: {integrity: sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==}
@@ -1679,6 +1686,8 @@ snapshots:
   preact@11.3.0: {}
 
   punycode@2.3.1: {}
+
+  qr@0.7.2: {}
 
   require-from-string@2.0.2: {}
 

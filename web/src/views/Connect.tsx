@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { connectionError, secureConnection, tokenValue } from "../connection";
+import { pairingError, parsePairingLink } from "../pairing";
 import { href } from "../router";
 import { loadServers, type ServerConfig, saveServers, serversChanged } from "../servers";
 import { clearConflict, reportConflict } from "./StorageNotice";
@@ -38,9 +39,36 @@ export function Connect(props: { server: ServerConfig; servers: ServerConfig[]; 
   useEffect(() => () => pending.current?.dispose(), []);
   const field = `token-${server.id}`;
   const submit = async () => {
-    const value = tokenValue(token);
+    let value = tokenValue(token);
     if (!value) return;
     pending.current?.dispose();
+    pending.current = undefined;
+    // A link from 「スマホをつなぐ」: a Home Screen app cannot be opened by the camera.
+    const link = parsePairingLink(value);
+    if (link) {
+      const target = new URL(server.baseUrl || "/", document.baseURI).origin;
+      if (link.origin !== target) {
+        fail(`このリンクは ${link.origin} 用です。ここでは ${target} のリンクを使ってください。`);
+        return;
+      }
+      const guest = new HttpClient(server.baseUrl, "");
+      pending.current = guest;
+      setBusy(true);
+      fail("");
+      try {
+        value = await guest.claimPairing(link.code);
+      } catch (err) {
+        if (pending.current === guest) {
+          pending.current = undefined;
+          fail(pairingError(err));
+          setBusy(false);
+        }
+        return;
+      } finally {
+        guest.dispose();
+      }
+      if (pending.current !== guest) return;
+    }
     const client = new HttpClient(server.baseUrl, value);
     pending.current = client;
     setBusy(true);
@@ -82,7 +110,11 @@ export function Connect(props: { server: ServerConfig; servers: ServerConfig[]; 
         {props.alone ? `${server.name}に接続します。` : "トークンを入力すると作品が表示されます。"}
         <a href={href({ name: "settings" })}>接続先を変更</a>
       </p>
-      <label for={field}>閲覧用トークン</label>
+      <p>
+        つながっている PC があれば、入力は要りません。PC の「設定」→「スマホをつなぐ」で QR
+        コードを出し、スマホの標準カメラで読み取ってください。接続用リンクは下の欄に貼り付けられます。
+      </p>
+      <label for={field}>閲覧用トークン、または接続用リンク</label>
       <input
         id={field}
         type="password"

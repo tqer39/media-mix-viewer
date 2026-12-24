@@ -38,6 +38,7 @@ type Server struct {
 	pageGate       sync.RWMutex
 	chapters       chapterState
 	metadataGrants metadataGrants
+	pairing        pairing
 	uploads        uploadState
 	scan           scanState
 	comicInfo      comicInfoState
@@ -113,6 +114,7 @@ func (s *Server) Handler() http.Handler {
 	s.suggestionRoutes(api)
 	s.linkRoutes(api)
 	s.playbackRoutes(api, mux)
+	s.pairingRoutes(api, mux)
 	api.HandleFunc("GET /api/v1/books/{bookId}/chapter-suggestion/{pageIndex}", s.chapterSuggestion)
 	api.HandleFunc("POST /api/v1/books/{bookId}/chapter-grant", s.grantChapter)
 	mux.HandleFunc("GET /api/v1/books/{bookId}/chapter-agent/pages/{pageIndex}", s.chapterAgent)
