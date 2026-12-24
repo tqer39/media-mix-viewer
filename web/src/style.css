@@ -423,6 +423,32 @@ body:has(.dock.float:is(.left-bottom, .right-bottom)) {
   align-items: center;
   justify-content: center;
 }
+/* Above the page, out of the way of taps; only its link takes the pointer. */
+.reader-notice {
+  position: absolute;
+  inset: max(0.8rem, env(safe-area-inset-top)) 1rem auto;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.reader-notice p {
+  margin: 0;
+  padding: 0.6rem 1rem;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.85);
+}
+.reader-notice a {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.menu .shift-spread {
+  min-height: 44px;
+}
+.menu .shift-spread:disabled {
+  opacity: 0.6;
+}
 .menu {
   position: absolute;
   left: 0;
@@ -550,6 +576,14 @@ h3 {
   flex-direction: column;
   align-items: center;
   gap: 0.3rem;
+}
+.check-spread[aria-current] {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.check-here {
+  color: var(--accent);
+  font-size: 0.85rem;
 }
 .check-pages {
   display: flex;

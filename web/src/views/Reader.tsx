@@ -10,7 +10,7 @@ import { useActiveScreen } from "../screen";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
 import { clientFor, contentKey, type Endpoint, findServer } from "../servers";
 import { openShortcutHelp, useShortcut } from "../shortcuts";
-import { buildSpreads, neighbourPages, spreadIndexOf } from "../spread";
+import { buildSpreads, differsFrom, neighbourPages, spreadIndexOf } from "../spread";
 import {
   candidates,
   DIRECT_KEY,
@@ -192,7 +192,19 @@ function ReaderBody(props: {
   const serverId = server.id;
   const landscape = useLandscape();
   const [shift, setShift] = useState(book.settings.shift);
-  const [page, setPage] = useState(() =>
+  // What the last press of the shift control did; closed by the next page turn.
+  const [notice, setNotice] = useState<{ text: string; check?: boolean; brief?: boolean } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!notice?.brief) return;
+    const timer = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  // Shifting regroups the pages without reading on, so the saved position stays as it was
+  // before the shift until the reader moves.
+  const [held, setHeld] = useState<{ page: number; last: boolean } | null>(null);
+  const [page, showPage] = useState(() =>
     props.startAt !== undefined
       ? Math.min(props.startAt, Math.max(0, book.pageCount - 1))
       : startPage(
@@ -201,6 +213,11 @@ function ReaderBody(props: {
         ),
   );
   props.currentPage.current = page;
+  const setPage = useCallback((n: number) => {
+    showPage(n);
+    setHeld(null);
+    setNotice(null);
+  }, []);
   const [menu, setMenu] = useState(false);
   const [segments, setSegments] = useState(book.segments);
   // Hidden under settings the reader is inert: nothing is fetched, preloaded or saved.
@@ -212,15 +229,16 @@ function ReaderBody(props: {
     else if (!active) setChapters(false);
   }, [chapters, active]);
 
-  const spreads = useMemo(
-    () =>
+  const layout = useCallback(
+    (shifted: boolean) =>
       buildSpreads(book.pages, {
         double: landscape,
-        shift,
+        shift: shifted,
         singlePages: book.settings.singlePages,
       }),
-    [book.pages, landscape, shift, book.settings.singlePages],
+    [book.pages, landscape, book.settings.singlePages],
   );
+  const spreads = useMemo(() => layout(shift), [layout, shift]);
   const at = spreadIndexOf(spreads, page);
   const current = spreads[at] ?? [];
   const last = at >= spreads.length - 1;
@@ -310,18 +328,19 @@ function ReaderBody(props: {
   // Save the position on every page turn (debounced), and once more when leaving, as on
   // main. Hidden under settings no save starts: opening settings counts as leaving (one
   // save, as when the reader closes), and showing the reader again saves nothing.
-  const latest = useRef({ page, last });
-  latest.current = { page: current[0] ?? 0, last };
+  const position = held ?? { page: current[0] ?? 0, last };
+  const latest = useRef(position);
+  latest.current = position;
   const shown = useRef(active);
   shown.current = active;
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     if (!shown.current) return;
     pending.current = setTimeout(() => {
-      void saveProgress(client, server, book.id, current[0] ?? 0, last);
+      void saveProgress(client, server, book.id, position.page, position.last);
     }, 300);
     return () => clearTimeout(pending.current);
-  }, [client, server, book.id, current[0], last]);
+  }, [client, server, book.id, position.page, position.last]);
   const flush = useRef(() => {});
   flush.current = () => {
     const { page: p, last: l } = latest.current;
@@ -346,8 +365,11 @@ function ReaderBody(props: {
   const act = useCallback(
     (a: Action) => {
       if (a === "menu") setMenu((m) => !m);
-      else if (!a) return;
-      else if (edge === a) void open(a);
+      if (!a || a === "menu") return;
+      // Reading on: the position counts again, also on the last spread.
+      setHeld(null);
+      setNotice(null);
+      if (edge === a) void open(a);
       else if (edge) setEdge(null);
       else if (a === "next" && !last) setPage(spreads[at + 1]?.[0] ?? page);
       else if (a === "prev" && !first) setPage(spreads[at - 1]?.[0] ?? page);
@@ -355,7 +377,7 @@ function ReaderBody(props: {
       else if (readPreference(DIRECT_KEY, false) && neighbours[a]?.target) void open(a);
       else setEdge(a);
     },
-    [spreads, at, last, first, page, edge, open, sequence, book.id, neighbours],
+    [spreads, at, last, first, page, setPage, edge, open, sequence, book.id, neighbours],
   );
 
   // Keys aimed at the playback dock stay there.
@@ -382,15 +404,50 @@ function ReaderBody(props: {
   const touch = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
 
+  // One save at a time, so quick presses reach the server in order.
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const saves = useRef(0);
   const toggleShift = () => {
+    if (!landscape) {
+      setNotice({ text: "1ページ表示のため、見開きのずらしは効きません", brief: true });
+      return;
+    }
     const next = !shift;
+    // Past a wide or single page the shift would only regroup pages already read, which
+    // may well be right. Leave everything as it is and point to where this can be fixed.
+    if (!differsFrom(spreads, layout(next), page)) {
+      setNotice({
+        text: `ここから先の組は変わらないため、ずらしは${
+          shift ? "オン" : "オフ"
+        }のままです。途中からのずれは、ずれ始めるページを単独にすると直ります。ずらしの切り替えもこちら：`,
+        check: true,
+      });
+      return;
+    }
+    setHeld(position);
     setShift(next);
-    client
-      .putSettings(book.id, { shift: next, singlePages: book.settings.singlePages })
+    setEdge(null);
+    const save = ++saves.current;
+    setNotice({
+      text: `見開きのずらしを${next ? "オン" : "オフ"}にしました`,
+      brief: true,
+    });
+    saving.current = saving.current
+      // Only the shift: single pages may have been changed on another device meanwhile.
+      .then(() => client.putSettings(book.id, { shift: next }))
       .catch((err: unknown) => {
         console.warn("shift setting not saved", err);
+        // A later press is still to be saved and decides the outcome.
+        if (save !== saves.current) return;
+        setNotice({
+          text: "見開きのずらしを保存できませんでした。次に開くと元に戻ります",
+        });
       });
   };
+  useShortcut("shiftSpread", (e) => {
+    if (inDock(e)) return false;
+    toggleShift();
+  });
 
   return (
     <div class="reader">
@@ -438,6 +495,21 @@ function ReaderBody(props: {
               <PageImage key={i} client={client} serverId={serverId} bookId={book.id} index={i} />
             ))}
           </div>
+        )}
+      </div>
+      <div class="reader-notice" role="status">
+        {notice && (
+          <p>
+            {notice.text}
+            {notice.check && (
+              <>
+                {" "}
+                <a href={href({ name: "spreads", serverId, bookId: book.id, page })}>
+                  見開きの確認
+                </a>
+              </>
+            )}
+          </p>
         )}
       </div>
       {chapters && active && (
@@ -499,11 +571,16 @@ function ReaderBody(props: {
           >
             ？
           </button>
-          {landscape && (
-            <button type="button" onClick={toggleShift} aria-pressed={shift}>
-              ずらし {shift ? "オン" : "オフ"}
-            </button>
-          )}
+          <button
+            type="button"
+            class="shift-spread"
+            onClick={toggleShift}
+            aria-pressed={shift}
+            disabled={!landscape}
+          >
+            見開きを1ページずらす：{shift ? "オン" : "オフ"}
+            {!landscape && "（1ページ表示では効きません）"}
+          </button>
           <button type="button" onClick={() => setChapters(true)}>
             チャプター（{segments.length}）
           </button>

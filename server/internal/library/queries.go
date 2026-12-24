@@ -361,6 +361,20 @@ func (s *Store) SaveSettings(ctx context.Context, id string, st BookSettings) er
 	return err
 }
 
+// SaveShift stores only the shift and leaves the single pages of the book as they are.
+func (s *Store) SaveShift(ctx context.Context, id string, shift bool) error {
+	res, err := s.DB.ExecContext(ctx, `
+		INSERT INTO book_settings (book_id, shift) SELECT id, ? FROM visible_books WHERE id = ?
+		ON CONFLICT(book_id) DO UPDATE SET shift = excluded.shift`, shift, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(err, ErrNotFound)
+	}
+	return nil
+}
+
 // ListContinue returns started, unfinished books, most recently read first.
 func (s *Store) ListContinue(ctx context.Context, limit int) ([]ContinueItem, error) {
 	rows, err := s.DB.QueryContext(ctx,

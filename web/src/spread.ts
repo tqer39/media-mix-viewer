@@ -2,11 +2,15 @@
 //
 // A spread is the list of page indices shown together, in reading order: the first
 // one sits on the right. In two-page mode the cover is shown alone, wide pages are
-// shown alone, and the remaining tall pages are paired. "Shift" moves the pairing by
-// one page for books whose spreads would otherwise be split across two screens, and
-// "single pages" force chosen pages to stand alone (pairing restarts after them).
+// shown alone, and the remaining tall pages are paired. "Single pages" force chosen
+// pages to stand alone (pairing restarts after them). "Shift" moves the pairing by one
+// page for books whose spreads would otherwise be split across two screens: the first
+// page that would be paired stands alone instead. Pages that are alone anyway (cover,
+// wide, single) come first in priority, so a shift never lands on one of them and is
+// never lost to them.
 // The reader and the spread check screen both use this, so what is checked is what
-// is read.
+// is read. The server repeats the rule in library/spread.go for page deletion; both are
+// tested with api/spread-cases.json.
 
 export interface PageSize {
   width: number;
@@ -37,12 +41,13 @@ export function buildSpreads(pages: PageSize[], opts: LayoutOptions): Spread[] {
     spreads.push([0]); // cover
     i = 1;
   }
-  if (opts.shift && i < pages.length) {
-    spreads.push([i]);
-    i++;
-  }
+  let shift = opts.shift;
   while (i < pages.length) {
     if (alone(i) || i + 1 >= pages.length || alone(i + 1)) {
+      spreads.push([i]);
+      i++;
+    } else if (shift) {
+      shift = false;
       spreads.push([i]);
       i++;
     } else {
@@ -57,6 +62,15 @@ export function buildSpreads(pages: PageSize[], opts: LayoutOptions): Spread[] {
 export function spreadIndexOf(spreads: Spread[], page: number): number {
   const at = spreads.findIndex((s) => s.includes(page));
   return Math.max(0, at);
+}
+
+/**
+ * False when both layouts show the same spreads from the one holding `page` onwards, for
+ * example past a wide page, where pairing has restarted.
+ */
+export function differsFrom(a: Spread[], b: Spread[], page: number): boolean {
+  const rest = (s: Spread[]) => JSON.stringify(s.slice(spreadIndexOf(s, page)));
+  return rest(a) !== rest(b);
 }
 
 /** Pages worth fetching ahead of time: the spreads just before and after `at`. */

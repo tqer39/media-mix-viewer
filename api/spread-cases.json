@@ -1,0 +1,17 @@
+[
+  {"name": "odd page count", "pages": "TTTTT", "shift": false, "singlePages": [], "spreads": [[0], [1, 2], [3, 4]]},
+  {"name": "odd page count, shifted", "pages": "TTTTT", "shift": true, "singlePages": [], "spreads": [[0], [1], [2, 3], [4]]},
+  {"name": "even page count", "pages": "TTTTTT", "shift": false, "singlePages": [], "spreads": [[0], [1, 2], [3, 4], [5]]},
+  {"name": "even page count, shifted", "pages": "TTTTTT", "shift": true, "singlePages": [], "spreads": [[0], [1], [2, 3], [4, 5]]},
+  {"name": "wide page after the cover, shifted", "pages": "TWTTTT", "shift": true, "singlePages": [], "spreads": [[0], [1], [2], [3, 4], [5]]},
+  {"name": "lone page before a wide page, shifted", "pages": "TTWTTT", "shift": true, "singlePages": [], "spreads": [[0], [1], [2], [3], [4, 5]]},
+  {"name": "single page after the cover, shifted", "pages": "TTTTT", "shift": true, "singlePages": [1], "spreads": [[0], [1], [2], [3, 4]]},
+  {"name": "single page inside the first pair, shifted", "pages": "TTTTTT", "shift": true, "singlePages": [2], "spreads": [[0], [1], [2], [3], [4, 5]]},
+  {"name": "single page further on restarts pairing", "pages": "TTTTTTT", "shift": true, "singlePages": [3], "spreads": [[0], [1], [2], [3], [4, 5], [6]]},
+  {"name": "wide page further on restarts pairing", "pages": "TTTTWTTT", "shift": true, "singlePages": [], "spreads": [[0], [1], [2, 3], [4], [5, 6], [7]]},
+  {"name": "wide cover and a page of unknown size, shifted", "pages": "WUTT", "shift": true, "singlePages": [], "spreads": [[0], [1], [2, 3]]},
+  {"name": "no pair to shift", "pages": "TWTWT", "shift": true, "singlePages": [], "spreads": [[0], [1], [2], [3], [4]]},
+  {"name": "one page", "pages": "T", "shift": true, "singlePages": [], "spreads": [[0]]},
+  {"name": "two pages", "pages": "TT", "shift": true, "singlePages": [], "spreads": [[0], [1]]},
+  {"name": "no pages", "pages": "", "shift": true, "singlePages": [], "spreads": []}
+]

@@ -399,12 +399,18 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if in.Shift == nil || in.SinglePages == nil {
-		writeError(w, http.StatusBadRequest, "shift and singlePages are required")
+	if in.Shift == nil {
+		writeError(w, http.StatusBadRequest, "shift is required")
 		return
 	}
-	st := library.BookSettings{Shift: *in.Shift, SinglePages: *in.SinglePages}
-	if err := s.Store.SaveSettings(r.Context(), r.PathValue("bookId"), st); err != nil {
+	id := r.PathValue("bookId")
+	var err error
+	if in.SinglePages == nil {
+		err = s.Store.SaveShift(r.Context(), id, *in.Shift)
+	} else {
+		err = s.Store.SaveSettings(r.Context(), id, library.BookSettings{Shift: *in.Shift, SinglePages: *in.SinglePages})
+	}
+	if err != nil {
 		s.fail(w, err)
 		return
 	}

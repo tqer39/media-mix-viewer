@@ -482,3 +482,41 @@ it("keeps a continuous drag across preview renders until release or cancellation
   expect(thumb.value).toBe("5");
   render(null, root);
 });
+
+it("shows the shifted pairs with every page once in both binding directions", async () => {
+  const client = new MockClient();
+  const book = await client.getBook("b5"); // 6 tall pages
+  const root = document.createElement("div");
+  document.body.append(root);
+  book.segments = [
+    { id: "x", title: "All", startPage: 0, endPage: 5 } as (typeof book.segments)[number],
+  ];
+  render(
+    <SegmentEditor
+      book={book}
+      serverId="self"
+      client={client}
+      segments={book.segments}
+      shift={true}
+      onChange={() => {}}
+      readHref={(page) => `#p${page}`}
+    />,
+    root,
+  );
+  root.querySelector<HTMLButtonElement>(".segment-row button")?.click();
+  await flush();
+  const preview = () => root.querySelector(".chapter-preview");
+  const pairs = () =>
+    [...root.querySelectorAll(".chapter-pair")].map((pair) =>
+      [...pair.querySelectorAll("button")].map((b) => b.dataset.page),
+    );
+  const shifted = [["1"], ["2"], ["3", "4"], ["5", "6"]];
+  expect(preview()?.getAttribute("dir")).toBe("rtl");
+  expect(pairs()).toEqual(shifted);
+  root.querySelector<HTMLButtonElement>('[aria-label="左綴じ"]')?.click();
+  await flush();
+  expect(preview()?.getAttribute("dir")).toBe("ltr");
+  expect(pairs()).toEqual(shifted);
+  render(null, root);
+  root.remove();
+});

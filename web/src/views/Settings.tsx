@@ -186,7 +186,7 @@ export function Settings() {
           defaultChecked={characterKeys()}
           onChange={(e) => writePreference(CHARACTER_KEYS, e.currentTarget.checked)}
         />{" "}
-        1文字のショートカット（K で再生／一時停止）を使う
+        1文字のショートカット（K で再生／一時停止、F で全画面、S で見開きを1ページずらす）を使う
       </label>
       <label>
         <input

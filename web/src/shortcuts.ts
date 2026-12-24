@@ -33,6 +33,7 @@ export type ShortcutId =
   | "prev"
   | "nextVolume"
   | "prevVolume"
+  | "shiftSpread"
   | "splitResize"
   | "splitReset"
   | "floatMove"
@@ -163,6 +164,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     label: "前の巻を最後のページから開く",
     via: "window",
     match: (e) => plain(e) && e.shiftKey && e.key === "ArrowRight",
+  },
+  {
+    id: "shiftSpread",
+    group: "リーダー",
+    keys: ["S"],
+    label:
+      "見開きの組を1ページずらす・元に戻す（巻ごとに記憶）。左右の組がずれている本に使う。1ページ表示のときは変わらない",
+    via: "window",
+    match: (e) => plain(e) && !e.shiftKey && (e.key === "s" || e.key === "S") && characterKeys(),
   },
   {
     id: "splitResize",
