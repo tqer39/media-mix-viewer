@@ -35,7 +35,7 @@ func TestTagKindsAPI(t *testing.T) {
 	}
 	h.srv.Scan(ctx)
 	kinds := decodeJSON[[]library.TagKind](t, h.do("GET", "/api/v1/tag-kinds", nil))
-	if len(kinds) != 3 || kinds[1].ID != "character" || kinds[1].Weight <= kinds[0].Weight {
+	if len(kinds) != 4 || kinds[1].ID != "character" || kinds[1].Weight <= kinds[0].Weight {
 		t.Fatalf("kinds: %+v", kinds)
 	}
 	originals := decodeJSON[[]library.Group](t, h.do("GET", "/api/v1/groups?tagKind=original", nil))
