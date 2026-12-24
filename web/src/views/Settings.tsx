@@ -127,14 +127,23 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
 /** Removes the token from this device only; the server and other devices are untouched. */
 function Disconnect(props: { name: string; onConfirm: () => void }) {
   const [asking, setAsking] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const question = useRef<HTMLFieldSetElement>(null);
+  const opened = useRef(false);
+  // The control just used disappears, so move the focus to what replaced it.
+  useLayoutEffect(() => {
+    if (asking) question.current?.focus();
+    else if (opened.current) button.current?.focus();
+    opened.current = asking;
+  }, [asking]);
   if (!asking)
     return (
-      <button type="button" onClick={() => setAsking(true)}>
+      <button type="button" ref={button} onClick={() => setAsking(true)}>
         この端末の接続をやめる
       </button>
     );
   return (
-    <fieldset class="notice" aria-label="接続をやめる確認">
+    <fieldset class="notice" ref={question} tabIndex={-1} aria-label="接続をやめる確認">
       <p>
         {props.name}
         のトークンをこの端末から消します。もう一度使うには、つなぎ直しが必要です。サーバーの作品と読書の記録、ほかの端末の接続はそのまま残ります。
@@ -151,10 +160,24 @@ function Disconnect(props: { name: string; onConfirm: () => void }) {
   );
 }
 
+/** Takes the focus when it appears: the button that led here is gone. */
+function Disconnected({ unsaved }: { unsaved: boolean }) {
+  const text = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => text.current?.focus(), []);
+  return (
+    <p role="status" ref={text} tabIndex={-1}>
+      {unsaved
+        ? "このタブの接続をやめました。端末に保存したトークンは消せていません。上の「保存を再試行」を押してください。"
+        : "この端末の接続をやめました。トークンは消しました。"}
+    </p>
+  );
+}
+
 export function Settings() {
   const [{ servers, status }, setState] = useState(serverState);
   const page = useRef<HTMLElement>(null);
   const [saved, setSaved] = useState<string>();
+  const [left, setLeft] = useState<string>();
   // Backspace: like "← 戻る". Text fields (URL, token) keep Backspace for editing.
   useShortcut("up", () => {
     location.hash = href({ name: "home" });
@@ -171,6 +194,7 @@ export function Settings() {
     const result = saveServers(list, servers);
     setState(result);
     setSaved(result.status === "ready" ? checked : undefined);
+    return result.status;
   };
   useLayoutEffect(() => {
     const refresh = () => {
@@ -288,11 +312,15 @@ export function Settings() {
           {s.token && (
             <Disconnect
               name={s.name}
-              onConfirm={() =>
-                update(servers.map((x) => (x.id === s.id ? { ...x, token: "" } : x)))
-              }
+              onConfirm={() => {
+                const result = update(
+                  servers.map((x) => (x.id === s.id ? { ...x, token: "" } : x)),
+                );
+                setLeft(result === "ready" || result === "unsaved" ? s.id : undefined);
+              }}
             />
           )}
+          {left === s.id && !s.token && <Disconnected unsaved={status === "unsaved"} />}
           {servers.length > 1 && (
             <button
               type="button"

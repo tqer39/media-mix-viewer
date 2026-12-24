@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import {
   forgetCode,
+  ownConnection,
   ownServer,
   pairingArrived,
   pairingError,
@@ -10,7 +11,7 @@ import {
   saveOwnToken,
 } from "../pairing";
 import { href } from "../router";
-import { serverState } from "../servers";
+import { loadServers, serverState, serversChanged } from "../servers";
 import { CertificateAdvice } from "./PairPhone";
 import { clearConflict } from "./StorageNotice";
 import "./pair.css";
@@ -24,6 +25,7 @@ export function PairClaim() {
   const [busy, setBusy] = useState(false);
   const [failure, fail] = useState("");
   const [done, setDone] = useState(false);
+  const [, redraw] = useState(0);
   const pending = useRef<HttpClient>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -36,9 +38,13 @@ export function PairClaim() {
       setDone(false);
       setCode(receivedCode());
     };
+    // Another tab may save a connection while this screen waits for the tap.
+    const changed = () => redraw((n) => n + 1);
     addEventListener(pairingArrived, arrived);
+    addEventListener(serversChanged, changed);
     return () => {
       removeEventListener(pairingArrived, arrived);
+      removeEventListener(serversChanged, changed);
       pending.current?.dispose();
     };
   }, []);
@@ -48,6 +54,7 @@ export function PairClaim() {
   const { servers, status } = serverState();
   const blocked = status === "unreadable" || status === "invalid";
   const own = ownServer(servers);
+  const shown = ownConnection(servers);
   const others = servers.filter((s) => s !== own && (s.token || s.baseUrl));
   const home = (label: string, primary = false) => (
     <a
@@ -65,6 +72,12 @@ export function PairClaim() {
   );
   const claim = async () => {
     if (!code || pending.current) return;
+    if (ownConnection(loadServers()) !== shown) {
+      // The code is still unspent: show what would be replaced, and ask again.
+      redraw((n) => n + 1);
+      fail("ほかのタブで接続が変わりました。表示を確かめてから、もう一度押してください。");
+      return;
+    }
     const client = new HttpClient("", "");
     pending.current = client;
     setBusy(true);
@@ -73,13 +86,17 @@ export function PairClaim() {
       const token = await client.claimPairing(code);
       if (pending.current !== client) return;
       forgetCode();
-      const saved = saveOwnToken(token);
+      const saved = saveOwnToken(token, shown);
       if (saved.status === "ready" || saved.status === "unsaved") {
         clearConflict();
         setDone(true);
       } else {
         setCode(undefined);
-        fail("接続先をこの端末に保存できませんでした。PC で QR コードを作り直してください。");
+        fail(
+          saved.status === "changed"
+            ? "つないでいる間に、ほかのタブで接続が変わりました。その接続は置き換えずに残しています。つなぎ直すには、PC で QR コードを作り直してください。"
+            : "接続先をこの端末に保存できませんでした。PC で QR コードを作り直してください。",
+        );
       }
     } catch (error) {
       if (pending.current !== client) return;
@@ -106,7 +123,7 @@ export function PairClaim() {
         {done ? (
           <>
             <p>
-              <strong>{location.host}</strong> に、閲覧だけの権限でつながりました。
+              <strong>{location.host}</strong> に、閲覧用の権限でつながりました。
             </p>
             <details>
               <summary>つながりを保つには</summary>

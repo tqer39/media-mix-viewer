@@ -2,8 +2,16 @@
 import { render } from "preact";
 import decodeQR from "qr/decode.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { HttpClient } from "../api/http";
 import { RoutedViews } from "../main";
-import { capturePairing, pairingTarget, parsePairingLink, receivedCode } from "../pairing";
+import {
+  capturePairing,
+  ownConnection,
+  pairingTarget,
+  parsePairingLink,
+  receivedCode,
+  saveOwnToken,
+} from "../pairing";
 import { DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Connect } from "./Connect";
 import { PairPhone, QrCode } from "./PairPhone";
@@ -13,7 +21,7 @@ vi.mock("./Dock", () => ({ Dock: () => null }));
 const root = document.createElement("div");
 const CODE = "ABCDEFGHIJKLMNOPQRSTUVWX23";
 const REMOTE = { ...DEFAULT_SERVER, baseUrl: "https://viewer.example.test", token: "admin-value" };
-type Call = { url: string; method: string; body: string; auth: string | null };
+type Call = { url: string; method: string; body: string; auth: string | null; redirect?: string };
 let calls: Call[];
 let answer: (call: Call) => Response;
 const button = (label: string) =>
@@ -26,6 +34,7 @@ const says = (text: string) => vi.waitFor(() => expect(root.textContent).toConta
 const claims = () => calls.filter((c) => c.url.endsWith("/pairing/claim"));
 
 beforeEach(() => {
+  document.body.append(root); // focus needs an attached element
   calls = [];
   answer = () => Response.json([]);
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
@@ -34,6 +43,7 @@ beforeEach(() => {
       method: init.method ?? "GET",
       body: String(init.body ?? ""),
       auth: new Headers(init.headers).get("Authorization"),
+      redirect: init.redirect,
     };
     calls.push(call);
     return answer(call);
@@ -41,6 +51,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   render(null, root);
+  root.remove();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -111,10 +123,20 @@ it("judges addresses", () => {
   expect(pairingTarget("https://a.example.test/")).toEqual({
     origin: "https://a.example.test",
     http: false,
-    shortName: false,
+    uncertain: false,
   });
-  expect(pairingTarget("http://192.0.2.4:8080")).toMatchObject({ http: true, shortName: false });
-  expect(pairingTarget("http://my-pc:8080")).toMatchObject({ shortName: true });
+  expect(pairingTarget("http://192.0.2.4:8080")).toMatchObject({ http: true, uncertain: false });
+  for (const host of ["my-pc:8080", "my-pc.", "pc.local", "[fe80::1]", "169.254.1.2"])
+    expect(pairingTarget(`http://${host}`), host).toMatchObject({ uncertain: true });
+  for (const host of [
+    "localhost.",
+    "localhost.localdomain",
+    "[::ffff:127.0.0.1]",
+    "[::ffff:0.0.0.0]",
+    "127.1",
+  ])
+    expect(pairingTarget(`http://${host}`), host).toMatchObject({ problem: "computer" });
+  expect(pairingTarget("http://[::ffff:192.0.2.4]")).toMatchObject({ uncertain: false });
   expect(pairingTarget("https://a.example.test/viewer")).toMatchObject({ problem: "path" });
   expect(pairingTarget("https://")).toMatchObject({ problem: "address" });
   expect(parsePairingLink(`https://a.example.test/#/pair/${CODE}`)?.code).toBe(CODE);
@@ -154,6 +176,7 @@ it("removes the code from the address, waits for a tap, then connects", async ()
       method: "POST",
       body: JSON.stringify({ code: CODE }),
       auth: null,
+      redirect: "error",
     },
   ]);
   expect(loadServers()).toEqual([{ ...DEFAULT_SERVER, token: "viewing" }]);
@@ -231,6 +254,111 @@ it("disconnects this device after asking", async () => {
   expect(loadServers()[0]?.token).toBe("viewing");
   await press("接続をやめる");
   await vi.waitFor(() => expect(loadServers()).toEqual([DEFAULT_SERVER]));
+  // The button is gone; the outcome takes the focus so it is also read out.
+  await vi.waitFor(() => expect(document.activeElement?.getAttribute("role")).toBe("status"));
+  expect(document.activeElement?.textContent).toContain("接続をやめました");
+});
+
+it("keeps the focus while asking about and cancelling a disconnection", async () => {
+  saveServers([{ ...DEFAULT_SERVER, token: "viewing" }]);
+  render(<Settings />, root);
+  await press("この端末の接続をやめる");
+  await vi.waitFor(() => expect(document.activeElement?.tagName).toBe("FIELDSET"));
+  await press("キャンセル");
+  await vi.waitFor(() =>
+    expect(document.activeElement?.textContent).toBe("この端末の接続をやめる"),
+  );
+});
+
+it("cancels the code and drops its picture when the page is left", async () => {
+  answer = issuing;
+  render(<PairPhone servers={[REMOTE]} />, root);
+  await press("QR コードを出す");
+  await vi.waitFor(() => expect(root.querySelector(".pair-qr")).toBeTruthy());
+  await new Promise((r) => setTimeout(r, 50)); // the listener is added after drawing
+  dispatchEvent(new Event("pagehide"));
+  // A page kept for Back is frozen right after this, so the picture must go at once.
+  await Promise.resolve();
+  expect(root.querySelector(".pair-qr")).toBeNull();
+  expect(root.textContent).toContain("取り消しました");
+  render(null, root);
+  expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(1);
+});
+
+it("never follows a redirect with a code or a token", async () => {
+  answer = issuing;
+  const client = new HttpClient("https://viewer.example.test", "viewing");
+  await client.issuePairing();
+  await client.pairingStatus("one");
+  await client.cancelPairing("one");
+  await client.claimPairing(CODE);
+  expect(calls.map((c) => c.redirect)).toEqual(["error", "error", "error", "error"]);
+});
+
+const ADMIN = { ...DEFAULT_SERVER, token: "administrator" };
+/** What another tab does: it writes the storage, and the event arrives later or not yet. */
+const elsewhere = (list: unknown, notify: boolean) => {
+  localStorage.setItem("mmv.servers", JSON.stringify(list));
+  if (notify) dispatchEvent(new StorageEvent("storage", { key: "mmv.servers" }));
+};
+
+it("shows a connection saved by another tab before the tap", async () => {
+  open();
+  render(<RoutedViews />, root);
+  await vi.waitFor(() => expect(button("つなぐ")).toBeTruthy());
+  await new Promise((r) => setTimeout(r, 50));
+  elsewhere([ADMIN], true);
+  await vi.waitFor(() => expect(button("置き換えてつなぐ")).toBeTruthy());
+});
+
+it("asks again instead of replacing a connection it has not shown", async () => {
+  open();
+  answer = () => Response.json({ token: "viewing" });
+  render(<RoutedViews />, root);
+  await vi.waitFor(() => expect(button("つなぐ")).toBeTruthy());
+  elsewhere([ADMIN], false);
+  await press("つなぐ");
+  await says("ほかのタブで接続が変わりました");
+  expect(claims()).toEqual([]);
+  expect(loadServers()).toEqual([ADMIN]);
+  await press("置き換えてつなぐ");
+  await vi.waitFor(() => expect(loadServers()[0]?.token).toBe("viewing"));
+});
+
+it("leaves a connection alone that another tab saved during the exchange", async () => {
+  open();
+  answer = () => {
+    elsewhere([ADMIN], false);
+    return Response.json({ token: "viewing" });
+  };
+  render(<RoutedViews />, root);
+  await press("つなぐ");
+  await says("置き換えずに残しています");
+  expect(loadServers()).toEqual([ADMIN]);
+});
+
+it("saves onto the latest list when another tab changes it at that moment", () => {
+  const added = { ...REMOTE, id: "extra", name: "Extra" };
+  const shown = ownConnection(loadServers());
+  const race = (list: unknown) => {
+    const read = Storage.prototype.getItem;
+    let reads = 0;
+    // The first read picks the list to edit; the other tab writes before the second.
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+      if (++reads === 2) elsewhere(list, false);
+      return read.call(this, key);
+    });
+  };
+  race([DEFAULT_SERVER, added]);
+  expect(saveOwnToken("viewing", shown).status).toBe("ready");
+  vi.restoreAllMocks();
+  expect(loadServers()).toEqual([{ ...DEFAULT_SERVER, token: "viewing" }, added]);
+  // The retry checks again what it would replace.
+  saveServers([DEFAULT_SERVER]);
+  race([ADMIN]);
+  expect(saveOwnToken("viewing", shown).status).toBe("changed");
+  vi.restoreAllMocks();
+  expect(loadServers()).toEqual([ADMIN]);
 });
 
 it("labels the picture", () => {

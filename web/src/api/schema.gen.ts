@@ -1195,7 +1195,7 @@ export interface components {
     };
     PairingStatus: {
       /** @enum {string} */
-      status: "waiting" | "used" | "blocked" | "ended";
+      status: "waiting" | "used" | "ended";
     };
     PairingClaim: {
       code: string;
@@ -4337,15 +4337,8 @@ export interface operations {
         };
       };
       400: components["responses"]["BadRequest"];
-      /** @description Wrong, expired, used, replaced or cancelled code */
+      /** @description Wrong, expired, used, replaced or cancelled code. Wrong codes never affect the issued one. */
       403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Too many wrong codes; a new code must be issued */
-      429: {
         headers: {
           [name: string]: unknown;
         };

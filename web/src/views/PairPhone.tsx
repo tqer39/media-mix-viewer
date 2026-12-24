@@ -69,6 +69,7 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
   const client = clientFor(server);
   const target = pairingTarget(server.baseUrl);
   const alive = useRef(true);
+  const issueButton = useRef<HTMLButtonElement>(null);
   const waiting = phase.name === "waiting" ? phase : undefined;
   const id = waiting?.issued.id;
   const cancel = (pairing: string) => {
@@ -103,11 +104,6 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
         .pairingStatus(id)
         .then((status) => {
           if (status === "used") finish({ name: "used" });
-          if (status === "blocked")
-            finish({
-              name: "ended",
-              message: "まちがったコードが続けて送られたため、無効にしました。",
-            });
           if (status === "ended")
             finish({
               name: "ended",
@@ -120,7 +116,19 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
           asking = false;
         });
     }, 1000);
+    // Closing the tab, reloading or following a link never unmounts this screen. The
+    // request may be lost, but a page restored by Back must not show the old code.
+    const leave = () => {
+      if (over) return;
+      cancel(id);
+      finish({
+        name: "ended",
+        message: "画面を離れたため、QR コードを取り消しました。使うには作り直してください。",
+      });
+    };
+    addEventListener("pagehide", leave);
     return () => {
+      removeEventListener("pagehide", leave);
       clearInterval(timer);
       if (!over) cancel(id);
       over = true;
@@ -193,7 +201,7 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
           <p class="pair-facts">
             つなぐ先: <strong>{target.origin}</strong>
             <br />
-            渡す権限: 閲覧だけ（1台・1回だけ）
+            渡す権限: 閲覧用だけ（1台・1回だけ）
             <br />
             残り {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
           </p>
@@ -203,9 +211,9 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
               です。渡すトークンが暗号化されずに流れるため、信頼できる家庭内のネットワークだけで使ってください。
             </p>
           )}
-          {target.shortName && (
+          {target.uncertain && (
             <p class="notice">
-              このアドレスの名前は、スマホでは見つからないことがあります。開けないときは、IP
+              このアドレスは、スマホからは開けないことがあります。開けないときは、IP
               アドレスか正式な名前のアドレスで PC の画面を開き直してください。
             </p>
           )}
@@ -240,6 +248,7 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
       <div class="actions">
         <button
           type="button"
+          ref={issueButton}
           class={waiting ? undefined : "primary"}
           disabled={phase.name === "busy"}
           onClick={() => void issue()}
@@ -249,7 +258,13 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
             : "QR コードを作り直す"}
         </button>
         {waiting && (
-          <button type="button" onClick={() => setPhase({ name: "idle" })}>
+          <button
+            type="button"
+            onClick={() => {
+              setPhase({ name: "idle" });
+              issueButton.current?.focus();
+            }}
+          >
             閉じて無効にする
           </button>
         )}
@@ -266,7 +281,7 @@ export function PairPhone({ servers }: { servers: ServerConfig[] }) {
       <h2 id="pair-title">スマホをつなぐ</h2>
       <p class="muted">
         QR
-        コードをスマホの標準カメラで読み取ると、トークンを入力せずにつながります。スマホでできるのは閲覧だけです。
+        コードをスマホの標準カメラで読み取ると、トークンを入力せずにつながります。スマホに渡すのは閲覧用の権限だけです。
       </p>
       <CertificateAdvice />
       {servers.map((s) => (

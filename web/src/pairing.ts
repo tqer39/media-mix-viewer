@@ -5,11 +5,11 @@
 // so a link can only ever connect a device to the address it opens.
 import { ApiError } from "./api/types";
 import {
-  loadServers,
   newServerId,
   type ServerConfig,
   type ServerState,
   saveServers,
+  serverState,
 } from "./servers";
 
 const LINK = /^#\/pair\/([^/?]*)/;
@@ -53,7 +53,7 @@ export function parsePairingLink(text: string) {
 }
 
 export type PairingTarget =
-  | { origin: string; http: boolean; shortName: boolean }
+  | { origin: string; http: boolean; uncertain: boolean }
   | { problem: "computer" | "path" | "address"; address: string };
 
 /** Where a phone would open this server, or why it could not. */
@@ -66,10 +66,12 @@ export function pairingTarget(baseUrl: string): PairingTarget {
   }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
     return { problem: "address", address: url.protocol };
-  const host = url.hostname;
+  const host = url.hostname.replace(/\.$/, "");
   if (
-    /(^|\.)localhost\.?$/.test(host) ||
+    /(^|\.)localhost(\.localdomain)?$/.test(host) ||
     /^127\./.test(host) ||
+    // URL writes ::ffff:127.0.0.1 as [::ffff:7f00:1].
+    /^\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]+|0:0)\]$/.test(host) ||
     ["0.0.0.0", "[::1]", "[::]"].includes(host)
   )
     return { problem: "computer", address: url.host };
@@ -79,7 +81,9 @@ export function pairingTarget(baseUrl: string): PairingTarget {
   return {
     origin: url.origin,
     http: url.protocol === "http:",
-    shortName: !/[.:]/.test(host) || host.endsWith(".local"),
+    // Names only some networks resolve, and link-local addresses.
+    uncertain:
+      !/[.:]/.test(host) || host.endsWith(".local") || /^(169\.254\.|\[fe[89ab])/.test(host),
   };
 }
 
@@ -95,10 +99,23 @@ export function ownServer(servers: ServerConfig[]) {
   });
 }
 
-/** Stores the token for this page's own server and leaves every other connection alone. */
-export function saveOwnToken(token: string): ServerState {
+/** Identifies what a screen showed as this server's connection. */
+export function ownConnection(servers: ServerConfig[]) {
+  const own = ownServer(servers);
+  return own ? JSON.stringify([own.id, own.baseUrl, own.token]) : "";
+}
+
+/**
+ * Stores the token for this page's own server and leaves every other connection alone.
+ * `shown` is the ownConnection() the user agreed to replace: if it is another one by
+ * now (say an administrator token saved in another tab), nothing is stored.
+ */
+export function saveOwnToken(token: string, shown: string): ServerState | { status: "changed" } {
   const save = () => {
-    const servers = loadServers();
+    const state = serverState();
+    if (state.status === "invalid" || state.status === "unreadable") return state;
+    const { servers } = state;
+    if (ownConnection(servers) !== shown) return { status: "changed" as const };
     const own = ownServer(servers);
     const added = {
       id: servers.some((s) => s.id === "self") ? newServerId() : "self",
@@ -120,15 +137,13 @@ export function pairingError(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 403 || error.status === 400)
       return "このコードは使えません。期限が切れたか、使用済みか、新しいコードに作り直されています。PC で QR コードを作り直して、もう一度読み取ってください。";
-    if (error.status === 429)
-      return "まちがったコードが続いたため、このコードは無効になりました。PC で QR コードを作り直してください。";
     if (error.status === 404 || error.status === 401)
       return "このサーバーは「スマホをつなぐ」に対応していません。サーバーを更新してください。";
     return `接続できません（HTTP ${error.status}）。`;
   }
   return "サーバーに接続できません。通信状態を確認して、もう一度押してください。";
 }
-/** After these the same code can still work; any answer about the code itself is final. */
+/** The same code may still work, unless the server answered about the code itself. */
 export function retryable(error: unknown) {
-  return !(error instanceof ApiError) || error.status >= 500;
+  return !(error instanceof ApiError && [400, 401, 403, 404].includes(error.status));
 }

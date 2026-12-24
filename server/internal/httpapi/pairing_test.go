@@ -151,19 +151,20 @@ func TestPairingEnds(t *testing.T) {
 	}
 }
 
-func TestPairingLimitsWrongCodes(t *testing.T) {
+// Anyone can send wrong codes, so they must not end the one on the screen.
+func TestPairingSurvivesWrongCodes(t *testing.T) {
 	h, _ := pairingHarness(t)
 	p := h.issue()
-	for range pairingAttempts {
+	for range 50 {
 		if h.claim("AAAAAAAAAAAAAAAAAAAAAAAAAA").Code != http.StatusForbidden {
 			t.Fatal("wrong code")
 		}
 	}
-	if h.claim(p.Code).Code != http.StatusTooManyRequests || h.pairingState(p.ID) != "blocked" {
-		t.Fatal("the code must stop working after too many attempts")
+	if h.pairingState(p.ID) != "waiting" {
+		t.Fatal("wrong codes ended the issued one")
 	}
-	if h.claim(h.issue().Code).Code != http.StatusOK {
-		t.Fatal("a new code starts over")
+	if h.claim(p.Code).Code != http.StatusOK || h.claim(p.Code).Code != http.StatusForbidden {
+		t.Fatal("the right code works exactly once")
 	}
 }
 

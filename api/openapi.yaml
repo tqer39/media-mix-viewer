@@ -1431,8 +1431,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PairingToken' }
         "400": { $ref: "#/components/responses/BadRequest" }
-        "403": { description: "Wrong, expired, used, replaced or cancelled code" }
-        "429": { description: Too many wrong codes; a new code must be issued }
+        "403": { description: "Wrong, expired, used, replaced or cancelled code. Wrong codes never affect the issued one." }
   /api/v1/admin/mounts/{mountId}/uploads:
     post:
       operationId: beginUpload
@@ -1825,7 +1824,7 @@ components:
       type: object
       required: [status]
       properties:
-        status: { type: string, enum: [waiting, used, blocked, ended] }
+        status: { type: string, enum: [waiting, used, ended] }
     PairingClaim:
       type: object
       required: [code]

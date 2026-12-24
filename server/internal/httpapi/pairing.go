@@ -10,22 +10,16 @@ import (
 	"time"
 )
 
-const (
-	pairingLifetime = 5 * time.Minute
-	// The code has 130 random bits, so this only bounds how long a flood of
-	// guesses is even compared; it is not what makes guessing hopeless.
-	pairingAttempts = 10
-)
+const pairingLifetime = 5 * time.Minute
 
 // pairing holds the one code that can connect another device. It lives in memory
 // only: a restart invalidates it, and the code itself is never kept, just its hash.
 type pairing struct {
 	sync.Mutex
-	id       string
-	hash     [32]byte
-	expires  time.Time
-	failures int
-	used     bool
+	id      string
+	hash    [32]byte
+	expires time.Time
+	used    bool
 }
 
 func (s *Server) pairingRoutes(api, mux *http.ServeMux) {
@@ -51,7 +45,6 @@ func (s *Server) issuePairing(w http.ResponseWriter, _ *http.Request) {
 	p.id = rand.Text()
 	p.hash = sha256.Sum256([]byte(code))
 	p.expires = s.Now().Add(pairingLifetime)
-	p.failures = 0
 	p.used = false
 	id := p.id
 	p.Unlock()
@@ -69,8 +62,6 @@ func (s *Server) pairingStatus(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case p.used:
 			status = "used"
-		case p.failures >= pairingAttempts:
-			status = "blocked"
 		case s.Now().Before(p.expires):
 			status = "waiting"
 		}
@@ -83,7 +74,7 @@ func (s *Server) cancelPairing(w http.ResponseWriter, r *http.Request) {
 	p.Lock()
 	// A screen closing late must not cancel the code another screen issued since.
 	if p.id == r.PathValue("pairingId") {
-		p.id, p.hash, p.expires, p.failures, p.used = "", [32]byte{}, time.Time{}, 0, false
+		p.id, p.hash, p.expires, p.used = "", [32]byte{}, time.Time{}, false
 	}
 	p.Unlock()
 	w.WriteHeader(http.StatusNoContent)
@@ -91,6 +82,9 @@ func (s *Server) cancelPairing(w http.ResponseWriter, r *http.Request) {
 
 // claimPairing exchanges the code for the viewing token, once. Every refusal of a
 // code reads the same, and nothing here logs or echoes what was sent.
+//
+// Wrong codes are deliberately not counted: 130 random bits cannot be guessed in
+// five minutes, while a limit would let anyone without a token end every code.
 func (s *Server) claimPairing(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var in struct {
@@ -107,12 +101,7 @@ func (s *Server) claimPairing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "code cannot be used")
 		return
 	}
-	if p.failures >= pairingAttempts {
-		writeError(w, http.StatusTooManyRequests, "too many attempts; issue a new code")
-		return
-	}
 	if subtle.ConstantTimeCompare(got[:], p.hash[:]) != 1 {
-		p.failures++
 		writeError(w, http.StatusForbidden, "code cannot be used")
 		return
 	}
