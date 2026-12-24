@@ -971,23 +971,25 @@ a.button.primary {
   min-width: 0;
   background: var(--card);
 }
+/* The volume and its pages share a line if they fit; a longer name wraps above the pages. */
 .resume-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.15rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.3rem;
   padding: 0.25rem;
   font-size: 0.75rem;
   min-width: 0;
 }
-.resume-body .card-sub,
+.resume-body .card-sub {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .resume-title {
+  flex: 0 0 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.resume-title {
-  grid-column: 1 / -1;
   color: var(--fg);
   font-weight: bold;
 }
@@ -1005,11 +1007,9 @@ a.button.primary {
   color: var(--muted);
   font-size: 0.6875rem;
 }
-.resume-body .button {
-  grid-column: 1 / -1;
-  text-align: center;
-  padding: 0.25rem 0;
-  font-size: 0.75rem;
+.resume-pages {
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .shortcut-help {
