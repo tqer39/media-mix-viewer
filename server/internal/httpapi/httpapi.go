@@ -107,6 +107,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/books/{bookId}/progress", s.pageWrite(s.putProgress))
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.pageWrite(s.putSettings))
 	s.groupRoutes(api)
+	s.bulkRoutes(api)
 	s.metadataRoutes(api)
 	s.proposalRoutes(api, mux)
 	s.suggestionRoutes(api)

@@ -97,6 +97,7 @@ type Store struct {
 
 	editMu sync.Mutex
 	metaMu sync.Mutex
+	bulk   bulkHistory
 }
 
 // ListSeries returns one window of the series that have visible books, by

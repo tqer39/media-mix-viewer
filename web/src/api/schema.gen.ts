@@ -531,6 +531,73 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/group-selection": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Tags and collections of several chosen works (administrator only)
+     * @description Memberships belong to volumes, so a series stands for the volumes it has now.
+     *     Each volume counts once, even when it is also chosen by itself. Works that are
+     *     gone or hidden are listed in missing and not counted.
+     */
+    post: operations["getGroupSelection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/group-selection/edit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add one tag or collection to every chosen volume, or remove it (administrator only)
+     * @description Applies to all volumes or to none. Volumes that already are as asked stay
+     *     untouched, including how their tag was attached, so repeating a request changes
+     *     nothing. New members of a collection go to its end in the order chosen, a series
+     *     in volume order. A removed tag stays off on later rescans. Chapters keep their
+     *     tags. Automatic tags whose role is undecided stay unless includeHeld is true.
+     */
+    post: operations["editGroupSelection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/group-selection/undo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Take back a recent editGroupSelection completely (administrator only)
+     * @description Restores how each tag was attached, its review state and its place in a
+     *     collection. The server remembers the last 20 edits until it restarts.
+     */
+    post: operations["undoGroupSelection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/books/{bookId}/groups": {
     parameters: {
       query?: never;
@@ -1387,6 +1454,61 @@ export interface components {
       auto?: boolean;
       /** @description Added from a suggestion; kept like a manual tag. */
       suggested?: boolean;
+    };
+    SelectedWork: {
+      /** @enum {string} */
+      kind: "series" | "book";
+      id: string;
+    };
+    GroupSelectionInput: {
+      /** @description At most 1000 works standing for at most 5000 volumes */
+      items: components["schemas"]["SelectedWork"][];
+    };
+    GroupSelection: {
+      /** @description Names the exact volumes; send it back with an edit */
+      revision: string;
+      /** @description Volumes the works stand for */
+      books: number;
+      missing: components["schemas"]["SelectedWork"][];
+      /** @description Groups at least one of the volumes carries */
+      groups: {
+        groupId: string;
+        /** @description Volumes carrying the group as a whole */
+        attached: number;
+        /** @description Of these, attached by automatic metadata */
+        auto: number;
+        /** @description Of the automatic ones, those whose role is undecided */
+        held: number;
+        /** @description Volumes with the tag on a chapter */
+        chapters: number;
+      }[];
+    };
+    GroupSelectionEdit: {
+      items: components["schemas"]["SelectedWork"][];
+      revision: string;
+      /** @enum {string} */
+      action: "add" | "remove";
+      /** @description Either groupId or new is required */
+      groupId?: string;
+      /**
+       * @description Only for add. A group of the same kind with this name or alias, ignoring
+       *     case, is used if there is one; otherwise it is created.
+       */
+      new?: components["schemas"]["GroupInput"];
+      /** @default false */
+      includeHeld: boolean;
+    };
+    GroupSelectionResult: {
+      groupId: string;
+      /** @description The group was created by this edit */
+      created: boolean;
+      books: number;
+      changed: number;
+      unchanged: number;
+      /** @description Undecided tags left on, part of unchanged */
+      held: number;
+      /** @description Token for undoGroupSelection; absent if nothing changed */
+      undo?: string;
     };
     /**
      * @description Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down.
@@ -3174,6 +3296,135 @@ export interface operations {
         content?: never;
       };
       404: components["responses"]["NotFound"];
+    };
+  };
+  getGroupSelection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GroupSelectionInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GroupSelection"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  editGroupSelection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GroupSelectionEdit"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GroupSelectionResult"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The group or one of the works is gone or hidden; nothing changed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description The volumes no longer match revision; nothing changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  undoGroupSelection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          undo: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Restored */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GroupSelectionResult"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+      /** @description A membership or the group changed since; nothing was restored */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
     };
   };
   listMemberships: {
