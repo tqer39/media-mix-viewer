@@ -74,6 +74,8 @@ export class HttpClient implements ApiClient {
       destination = endpoint.href;
       init = { ...init, redirect: "error" };
     }
+    // One-time codes and the token they yield must not follow a redirect elsewhere.
+    if (path.startsWith("/api/v1/pairing")) init = { ...init, redirect: "error" };
     const headers = new Headers(init.headers);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
     const res = await fetch(destination, { ...init, headers, signal });
@@ -112,6 +114,37 @@ export class HttpClient implements ApiClient {
         keepalive,
       },
     );
+  }
+
+  async issuePairing(): Promise<components["schemas"]["PairingCode"]> {
+    return (await this.request("/api/v1/pairing", {}, { method: "POST" })).json();
+  }
+  async pairingStatus(pairingId: string) {
+    return (
+      await this.json<components["schemas"]["PairingStatus"]>("/api/v1/pairing/{pairingId}", {
+        pairingId,
+      })
+    ).status;
+  }
+  async cancelPairing(pairingId: string) {
+    await this.request(
+      "/api/v1/pairing/{pairingId}",
+      { pairingId },
+      { method: "DELETE", keepalive: true },
+    );
+  }
+  /** Exchanges a one-time code for the viewing token. Needs no token of its own. */
+  async claimPairing(code: string): Promise<string> {
+    const response = await this.request(
+      "/api/v1/pairing/claim",
+      {},
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      },
+    );
+    return ((await response.json()) as components["schemas"]["PairingToken"]).token;
   }
 
   uploads: UploadApi = {

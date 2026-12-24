@@ -1,0 +1,225 @@
+package httpapi
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
+)
+
+const (
+	issuePath   = "/api/v1/pairing"
+	claimPath   = "/api/v1/pairing/claim"
+	pairingUser = "test-admin-0123456789"
+)
+
+type issued struct {
+	ID        string `json:"id"`
+	Code      string `json:"code"`
+	ExpiresIn int    `json:"expiresIn"`
+}
+
+func pairingHarness(t *testing.T) (*harness, *bytes.Buffer) {
+	t.Helper()
+	logs := &bytes.Buffer{}
+	return newHarnessWithLog(t, func(s *config.Settings) { s.AdminToken = pairingUser }, logs, nil), logs
+}
+
+func (h *harness) issue() issued {
+	h.t.Helper()
+	rec := h.do("POST", issuePath, nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		h.t.Fatalf("issue: %d %v", rec.Code, rec.Header())
+	}
+	return decodeJSON[issued](h.t, rec)
+}
+
+// claim sends no credentials: the new device has none.
+func (h *harness) claim(code string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	saved := h.auth
+	h.auth = ""
+	defer func() { h.auth = saved }()
+	return h.do("POST", claimPath, map[string]string{"code": code})
+}
+
+func (h *harness) pairingState(id string) string {
+	h.t.Helper()
+	return decodeJSON[map[string]string](h.t, h.do("GET", issuePath+"/"+id, nil))["status"]
+}
+
+func TestPairingGivesTheViewingTokenOnce(t *testing.T) {
+	for name, auth := range map[string]string{"viewer": token, "admin": pairingUser} {
+		t.Run(name, func(t *testing.T) {
+			h, logs := pairingHarness(t)
+			h.auth = auth
+			p := h.issue()
+			if len(p.Code) < 26 || p.ExpiresIn != 300 || strings.Contains(p.ID, p.Code) {
+				t.Fatalf("issued: %+v", p)
+			}
+			if h.pairingState(p.ID) != "waiting" {
+				t.Fatal("a new code waits")
+			}
+			rec := h.claim(p.Code)
+			if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("claim: %d", rec.Code)
+			}
+			if got := decodeJSON[map[string]string](t, rec); len(got) != 1 || got["token"] != token {
+				t.Fatalf("a device only ever gets the viewing token: %v", got)
+			}
+			if h.pairingState(p.ID) != "used" {
+				t.Fatal("the issuer sees that the code was used")
+			}
+			again := h.claim(p.Code)
+			if again.Code != http.StatusForbidden || strings.Contains(again.Body.String(), p.Code) {
+				t.Fatalf("second use: %d %s", again.Code, again.Body)
+			}
+			if out := logs.String(); strings.Contains(out, p.Code) || strings.Contains(out, token) {
+				t.Fatal("the code or token was logged")
+			}
+		})
+	}
+}
+
+func TestPairingNeedsAViewingCredential(t *testing.T) {
+	h, _ := pairingHarness(t)
+	for _, auth := range []string{"", "wrong", "Bearer"} {
+		h.auth = auth
+		if code := h.do("POST", issuePath, nil).Code; code != http.StatusUnauthorized {
+			t.Fatalf("issue as %q: %d", auth, code)
+		}
+	}
+	h.auth = token
+	p := h.issue()
+	h.auth = p.Code // the code is not a credential for anything else
+	for _, path := range []string{"/api/v1/series", issuePath + "/" + p.ID} {
+		if code := h.do("GET", path, nil).Code; code != http.StatusUnauthorized {
+			t.Fatalf("code as a token on %s: %d", path, code)
+		}
+	}
+}
+
+func TestPairingWithoutAViewingTokenHandsOverNothing(t *testing.T) {
+	h := newHarness(t, func(s *config.Settings) { s.APIToken, s.AdminToken = "", pairingUser })
+	for _, auth := range []string{"", pairingUser} {
+		h.auth = auth
+		if rec := h.do("POST", issuePath, nil); rec.Code != http.StatusConflict || strings.Contains(rec.Body.String(), pairingUser) {
+			t.Fatalf("issue: %d %s", rec.Code, rec.Body)
+		}
+	}
+	if code := h.claim("").Code; code != http.StatusForbidden {
+		t.Fatalf("empty code: %d", code)
+	}
+}
+
+func TestPairingEnds(t *testing.T) {
+	h, _ := pairingHarness(t)
+	now := h.srv.Now()
+	h.srv.Now = func() time.Time { return now }
+
+	if h.claim("").Code != http.StatusForbidden {
+		t.Fatal("nothing was issued")
+	}
+	first, second := h.issue(), h.issue()
+	if h.claim(first.Code).Code != http.StatusForbidden || h.pairingState(first.ID) != "ended" {
+		t.Fatal("reissuing invalidates the earlier code")
+	}
+	h.do("DELETE", issuePath+"/"+first.ID, nil)
+	if h.pairingState(second.ID) != "waiting" {
+		t.Fatal("closing an old screen must not cancel the newer code")
+	}
+	now = now.Add(pairingLifetime)
+	if h.claim(second.Code).Code != http.StatusForbidden || h.pairingState(second.ID) != "ended" {
+		t.Fatal("expired")
+	}
+	third := h.issue()
+	now = now.Add(pairingLifetime - time.Second)
+	if h.do("DELETE", issuePath+"/"+third.ID, nil).Code != http.StatusNoContent || h.claim(third.Code).Code != http.StatusForbidden {
+		t.Fatal("cancelled")
+	}
+
+	fourth := h.issue()
+	restarted := &Server{Settings: h.srv.Settings, Store: h.srv.Store, Renderer: h.srv.Renderer, UI: h.srv.UI, Log: h.srv.Log, Now: h.srv.Now}
+	h.h = restarted.Handler()
+	if h.claim(fourth.Code).Code != http.StatusForbidden {
+		t.Fatal("a restart invalidates the code")
+	}
+}
+
+func TestPairingLimitsWrongCodes(t *testing.T) {
+	h, _ := pairingHarness(t)
+	p := h.issue()
+	for range pairingAttempts {
+		if h.claim("AAAAAAAAAAAAAAAAAAAAAAAAAA").Code != http.StatusForbidden {
+			t.Fatal("wrong code")
+		}
+	}
+	if h.claim(p.Code).Code != http.StatusTooManyRequests || h.pairingState(p.ID) != "blocked" {
+		t.Fatal("the code must stop working after too many attempts")
+	}
+	if h.claim(h.issue().Code).Code != http.StatusOK {
+		t.Fatal("a new code starts over")
+	}
+}
+
+func TestPairingConcurrentClaims(t *testing.T) {
+	h, _ := pairingHarness(t)
+	body := `{"code":"` + h.issue().Code + `"}`
+	var wg sync.WaitGroup
+	codes := make(chan int, 8)
+	for range cap(codes) {
+		wg.Go(func() {
+			rec := httptest.NewRecorder()
+			h.h.ServeHTTP(rec, httptest.NewRequest("POST", claimPath, strings.NewReader(body)))
+			codes <- rec.Code
+		})
+	}
+	wg.Wait()
+	close(codes)
+	won := 0
+	for code := range codes {
+		if code == http.StatusOK {
+			won++
+		} else if code != http.StatusForbidden {
+			t.Fatalf("loser: %d", code)
+		}
+	}
+	if won != 1 {
+		t.Fatalf("%d devices connected", won)
+	}
+}
+
+// Link previews and prefetching only GET. Neither the page nor the API path may
+// spend the code, and a UI on another listed origin can still claim it.
+func TestPairingIsNotSpentByOpeningTheLink(t *testing.T) {
+	h := newHarness(t, func(s *config.Settings) { s.CORSOrigins = []string{"https://ui.example.test"} })
+	p := h.issue()
+	for _, req := range []*http.Request{
+		httptest.NewRequest("GET", "/", nil), httptest.NewRequest("HEAD", "/", nil), httptest.NewRequest("GET", claimPath, nil),
+	} {
+		h.h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	pre := httptest.NewRequest("OPTIONS", claimPath, nil)
+	pre.Header.Set("Origin", "https://ui.example.test")
+	pre.Header.Set("Access-Control-Request-Method", "POST")
+	rec := httptest.NewRecorder()
+	h.h.ServeHTTP(rec, pre)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("preflight: %d", rec.Code)
+	}
+	if h.pairingState(p.ID) != "waiting" {
+		t.Fatal("opening the link spent the code")
+	}
+	req := httptest.NewRequest("POST", claimPath, strings.NewReader(`{"code":"`+p.Code+`"}`))
+	req.Header.Set("Origin", "https://ui.example.test")
+	rec = httptest.NewRecorder()
+	h.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Access-Control-Allow-Origin") != "https://ui.example.test" {
+		t.Fatalf("cross-origin claim: %d", rec.Code)
+	}
+}

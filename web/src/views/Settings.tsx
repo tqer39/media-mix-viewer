@@ -13,6 +13,7 @@ import {
 } from "../servers";
 import { CHARACTER_KEYS, characterKeys, openShortcutHelp, useShortcut } from "../shortcuts";
 import { DIRECT_KEY } from "../volumes";
+import { PairPhone } from "./PairPhone";
 import { readPreference, writePreference } from "./playback";
 import { ShortcutSummary } from "./ShortcutHelp";
 
@@ -123,6 +124,33 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
   );
 }
 
+/** Removes the token from this device only; the server and other devices are untouched. */
+function Disconnect(props: { name: string; onConfirm: () => void }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking)
+    return (
+      <button type="button" onClick={() => setAsking(true)}>
+        この端末の接続をやめる
+      </button>
+    );
+  return (
+    <fieldset class="notice" aria-label="接続をやめる確認">
+      <p>
+        {props.name}
+        のトークンをこの端末から消します。もう一度使うには、つなぎ直しが必要です。サーバーの作品と読書の記録、ほかの端末の接続はそのまま残ります。
+      </p>
+      <div class="actions">
+        <button type="button" onClick={props.onConfirm}>
+          接続をやめる
+        </button>
+        <button type="button" onClick={() => setAsking(false)}>
+          キャンセル
+        </button>
+      </div>
+    </fieldset>
+  );
+}
+
 export function Settings() {
   const [{ servers, status }, setState] = useState(serverState);
   const page = useRef<HTMLElement>(null);
@@ -169,6 +197,7 @@ export function Settings() {
         置き場の登録・走査・漫画の取り込みは<a href={href({ name: "admin" })}>管理</a>
         にあります。
       </p>
+      {(status === "ready" || status === "unsaved") && <PairPhone servers={servers} />}
       <h2>再生</h2>
       <label>
         <input
@@ -255,6 +284,14 @@ export function Settings() {
             <p role="status">
               接続を確認し、保存しました。<a href={href({ name: "home" })}>ホームへ</a>
             </p>
+          )}
+          {s.token && (
+            <Disconnect
+              name={s.name}
+              onConfirm={() =>
+                update(servers.map((x) => (x.id === s.id ? { ...x, token: "" } : x)))
+              }
+            />
           )}
           {servers.length > 1 && (
             <button

@@ -27,6 +27,7 @@ type Section = "home" | "manga" | "tags" | "admin" | "settings" | "more";
 export function sectionOf(route: Route): Section | null {
   switch (route.name) {
     case "reader":
+    case "pair":
       return null;
     case "series":
     case "book":

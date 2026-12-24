@@ -1,0 +1,134 @@
+// Connecting another device with a one-time code (「スマホをつなぐ」).
+//
+// The link is the server's own UI address with the code in the fragment, which
+// browsers send neither to the server nor in Referer. It names no other server,
+// so a link can only ever connect a device to the address it opens.
+import { ApiError } from "./api/types";
+import {
+  loadServers,
+  newServerId,
+  type ServerConfig,
+  type ServerState,
+  saveServers,
+} from "./servers";
+
+const LINK = /^#\/pair\/([^/?]*)/;
+const CODE = /^[A-Z2-7]{20,64}$/;
+
+export const pairingArrived = "mmv:pairing-arrived";
+let received: string | undefined;
+
+/**
+ * Moves a code from the address bar into memory. Runs before anything is drawn,
+ * so the address (and its history entry) holds the code only while loading.
+ * Nothing is claimed here: previews that run the page must not spend the code.
+ */
+export function capturePairing() {
+  const match = LINK.exec(location.hash);
+  if (!match) return;
+  history.replaceState(history.state, "", `${location.pathname}${location.search}#/pair`);
+  received = CODE.test(match[1] ?? "") ? match[1] : undefined;
+  dispatchEvent(new Event(pairingArrived));
+}
+export const receivedCode = () => received;
+export function forgetCode() {
+  received = undefined;
+}
+capturePairing();
+addEventListener("hashchange", capturePairing);
+
+export function pairingLink(origin: string, code: string) {
+  return `${origin}/#/pair/${code}`;
+}
+
+/** The address and code of a pasted link, or undefined for anything else. */
+export function parsePairingLink(text: string) {
+  try {
+    const url = new URL(text.trim());
+    const code = LINK.exec(url.hash)?.[1];
+    return code && CODE.test(code) ? { origin: url.origin, code } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export type PairingTarget =
+  | { origin: string; http: boolean; shortName: boolean }
+  | { problem: "computer" | "path" | "address"; address: string };
+
+/** Where a phone would open this server, or why it could not. */
+export function pairingTarget(baseUrl: string): PairingTarget {
+  let url: URL;
+  try {
+    url = new URL(baseUrl || "/", document.baseURI);
+  } catch {
+    return { problem: "address", address: baseUrl };
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+    return { problem: "address", address: url.protocol };
+  const host = url.hostname;
+  if (
+    /(^|\.)localhost\.?$/.test(host) ||
+    /^127\./.test(host) ||
+    ["0.0.0.0", "[::1]", "[::]"].includes(host)
+  )
+    return { problem: "computer", address: url.host };
+  // The phone opens the UI at the root of the server; under a path it would load
+  // whatever else lives at the root of that host.
+  if (url.pathname !== "/") return { problem: "path", address: url.host + url.pathname };
+  return {
+    origin: url.origin,
+    http: url.protocol === "http:",
+    shortName: !/[.:]/.test(host) || host.endsWith(".local"),
+  };
+}
+
+/** The saved connection to the server that delivered this page. */
+export function ownServer(servers: ServerConfig[]) {
+  return servers.find((s) => {
+    const target = pairingTarget(s.baseUrl);
+    if ("origin" in target) return target.origin === location.origin;
+    return (
+      target.problem === "computer" &&
+      new URL(s.baseUrl || "/", document.baseURI).href === `${location.origin}/`
+    );
+  });
+}
+
+/** Stores the token for this page's own server and leaves every other connection alone. */
+export function saveOwnToken(token: string): ServerState {
+  const save = () => {
+    const servers = loadServers();
+    const own = ownServer(servers);
+    const added = {
+      id: servers.some((s) => s.id === "self") ? newServerId() : "self",
+      name: location.host,
+      baseUrl: "",
+      token,
+    };
+    return saveServers(
+      own ? servers.map((s) => (s === own ? { ...s, token } : s)) : [...servers, added],
+      servers,
+    );
+  };
+  const first = save();
+  // Another tab changed the list in between: apply the token to the list as it is now.
+  return first.status === "conflict" ? save() : first;
+}
+
+export function pairingError(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 403 || error.status === 400)
+      return "このコードは使えません。期限が切れたか、使用済みか、新しいコードに作り直されています。PC で QR コードを作り直して、もう一度読み取ってください。";
+    if (error.status === 429)
+      return "まちがったコードが続いたため、このコードは無効になりました。PC で QR コードを作り直してください。";
+    if (error.status === 404 || error.status === 401)
+      return "このサーバーは「スマホをつなぐ」に対応していません。サーバーを更新してください。";
+    return `接続できません（HTTP ${error.status}）。`;
+  }
+  return "サーバーに接続できません。通信状態を確認して、もう一度押してください。";
+}
+/** After these the same code can still work; any answer about the code itself is final. */
+export function retryable(error: unknown) {
+  return !(error instanceof ApiError) || error.status >= 500;
+}
