@@ -981,9 +981,14 @@ a.button.primary {
   font-size: 0.75rem;
   min-width: 0;
 }
+/* One long name must not make the whole shelf tall; the details show it in full. */
 .resume-body .card-sub {
+  display: -webkit-box;
   min-width: 0;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .resume-title {
   flex: 0 0 100%;
@@ -1008,8 +1013,10 @@ a.button.primary {
   font-size: 0.6875rem;
 }
 .resume-pages {
+  min-width: 0;
   margin-left: auto;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 
 .shortcut-help {
