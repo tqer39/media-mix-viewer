@@ -6,10 +6,6 @@
   gap: 0.25rem 0.75rem;
   margin: 0.3rem 0;
 }
-.filter-bar > .chips {
-  flex-basis: 100%;
-  margin: 0;
-}
 .filter-bar .line,
 .meta-form .chips {
   display: flex;
@@ -176,4 +172,37 @@ button.link {
   white-space: normal;
   font-size: 0.85rem;
   font-weight: 400;
+}
+
+.filter-bar > .chips {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+.filter-bar > .chips:empty {
+  display: none;
+}
+.filter-bar > .chips > p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+}
+/* The long choices must not widen the closed control, nor add a line. */
+.filter-bar .more-conditions {
+  width: 7.4rem;
+  padding-block: 0.3rem;
+}
+@media (max-width: 480px) {
+  .filter-bar .more-conditions {
+    width: 6.3rem;
+    padding: 0.3rem 0.1rem;
+    font-size: 0.83rem;
+  }
+}
+@media (max-width: 374px) {
+  .filter-bar .line .button {
+    padding-inline: 0.25rem;
+  }
 }

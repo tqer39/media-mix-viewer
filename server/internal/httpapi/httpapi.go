@@ -107,6 +107,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/books/{bookId}/progress", s.pageWrite(s.putProgress))
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.pageWrite(s.putSettings))
 	s.groupRoutes(api)
+	s.shelfRoutes(api)
 	s.metadataRoutes(api)
 	s.proposalRoutes(api, mux)
 	s.suggestionRoutes(api)
@@ -216,7 +217,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, library.ErrPageOutOfRange):
 		writeError(w, http.StatusBadRequest, "page out of range")
-	case errors.Is(err, library.ErrLink), errors.Is(err, library.ErrGroup), errors.Is(err, library.ErrFilter), errors.Is(err, library.ErrInvalidMeta), errors.Is(err, library.ErrTagKind), errors.Is(err, library.ErrSuggestion):
+	case errors.Is(err, library.ErrLink), errors.Is(err, library.ErrGroup), errors.Is(err, library.ErrFilter), errors.Is(err, library.ErrInvalidMeta), errors.Is(err, library.ErrTagKind), errors.Is(err, library.ErrSuggestion), errors.Is(err, library.ErrShelf):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, library.ErrInvalidSettings):
 		writeError(w, http.StatusBadRequest, "singlePages must list pages of the book")
@@ -224,6 +225,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "title must not be empty and pages must lie within the book")
 	case errors.Is(err, library.ErrSegmentChanged):
 		writeError(w, http.StatusConflict, "segment changed; reload before splitting")
+	case errors.Is(err, library.ErrShelfConflict):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, library.ErrSegmentOverlap):
 		writeError(w, http.StatusConflict, "the page range overlaps another segment")
 	default:
