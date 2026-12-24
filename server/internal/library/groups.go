@@ -280,6 +280,11 @@ func (s *Store) DeleteGroup(ctx context.Context, id string) error {
  UNION ALL SELECT tag_kind,alias FROM tag_aliases WHERE group_id=?1`, id); err != nil {
 			return err
 		}
+		// A shelf that used the group can still say which one is gone.
+		if _, err := tx.ExecContext(ctx, `UPDATE shelves SET tag_name=(SELECT name FROM library_groups WHERE id=?1)
+ WHERE tag_id=?1 AND EXISTS(SELECT 1 FROM library_groups WHERE id=?1)`, id); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, "DELETE FROM library_groups WHERE id=?", id)
 		if err != nil {
 			return err

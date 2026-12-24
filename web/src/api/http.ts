@@ -22,6 +22,8 @@ import {
   type SegmentSplit,
   type SeriesDetail,
   type SeriesSummary,
+  type Shelf,
+  type ShelfInput,
   type UploadApi,
   type WorkMeta,
   type WorkMetaEdit,
@@ -74,6 +76,8 @@ export class HttpClient implements ApiClient {
       destination = endpoint.href;
       init = { ...init, redirect: "error" };
     }
+    // One-time codes and the token they yield must not follow a redirect elsewhere.
+    if (path.startsWith("/api/v1/pairing")) init = { ...init, redirect: "error" };
     const headers = new Headers(init.headers);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
     const res = await fetch(destination, { ...init, headers, signal });
@@ -112,6 +116,37 @@ export class HttpClient implements ApiClient {
         keepalive,
       },
     );
+  }
+
+  async issuePairing(): Promise<components["schemas"]["PairingCode"]> {
+    return (await this.request("/api/v1/pairing", {}, { method: "POST" })).json();
+  }
+  async pairingStatus(pairingId: string) {
+    return (
+      await this.json<components["schemas"]["PairingStatus"]>("/api/v1/pairing/{pairingId}", {
+        pairingId,
+      })
+    ).status;
+  }
+  async cancelPairing(pairingId: string) {
+    await this.request(
+      "/api/v1/pairing/{pairingId}",
+      { pairingId },
+      { method: "DELETE", keepalive: true },
+    );
+  }
+  /** Exchanges a one-time code for the viewing token. Needs no token of its own. */
+  async claimPairing(code: string): Promise<string> {
+    const response = await this.request(
+      "/api/v1/pairing/claim",
+      {},
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      },
+    );
+    return ((await response.json()) as components["schemas"]["PairingToken"]).token;
   }
 
   uploads: UploadApi = {
@@ -485,6 +520,42 @@ export class HttpClient implements ApiClient {
   }
   async clearFrequency() {
     await this.request("/api/v1/reading-frequency", {}, { method: "DELETE" });
+  }
+  listShelves() {
+    return this.json<Shelf[]>("/api/v1/shelves");
+  }
+  /** Creates a shelf, or changes the given parts of the one with this ID. */
+  async saveShelf(input: ShelfInput, shelfId?: string): Promise<Shelf> {
+    const res = await this.request(
+      shelfId ? "/api/v1/shelves/{shelfId}" : "/api/v1/shelves",
+      { shelfId: shelfId ?? "" },
+      {
+        method: shelfId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      },
+    );
+    return res.json();
+  }
+  /** Refused (409) when the conditions are no longer the ones of this revision. */
+  async deleteShelf(shelfId: string, revision = "") {
+    await this.request(
+      "/api/v1/shelves/{shelfId}",
+      { shelfId },
+      { method: "DELETE" },
+      `?${new URLSearchParams({ revision })}`,
+    );
+  }
+  async orderShelves(from: string[], ids: string[]) {
+    await this.request(
+      "/api/v1/shelf-order",
+      {},
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from, ids }),
+      },
+    );
   }
   listGroups() {
     return this.json<components["schemas"]["Group"][]>("/api/v1/groups");

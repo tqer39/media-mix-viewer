@@ -1,0 +1,44 @@
+.pair-server {
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.6rem 1rem 1rem;
+  margin: 0.8rem 0;
+  overflow-wrap: anywhere;
+}
+.pair-server h3 {
+  margin: 0.4rem 0;
+}
+.pair-qr {
+  display: block;
+  width: min(18rem, 100%);
+  aspect-ratio: 1;
+  border-radius: 8px;
+}
+.pair-advice {
+  font-size: 0.9rem;
+  line-height: 1.7;
+}
+.pair-facts {
+  line-height: 1.7;
+}
+.pair-server button,
+.connect .actions a.button {
+  min-height: 2.75rem;
+}
+.pair-server summary,
+.connect summary {
+  padding: 0.6rem 0;
+  cursor: pointer;
+}
+.pair-server details input {
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+.pair-host {
+  display: block;
+  font-size: 1.2rem;
+}
+.connect .actions a.button {
+  display: inline-flex;
+  align-items: center;
+}

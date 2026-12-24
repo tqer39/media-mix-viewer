@@ -1,4 +1,4 @@
-import { render } from "preact";
+import { type ComponentChildren, render } from "preact";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { openList } from "../listing";
 import { parseRoute } from "../router";
@@ -7,6 +7,7 @@ import { DEFAULT_SERVER, endpointTag, saveServers } from "../servers";
 import { Book } from "./Book";
 import { Home } from "./Home";
 import { Reader } from "./Reader";
+import { SelectionBar } from "./SelectionBar";
 import { Series } from "./Series";
 
 const root = document.createElement("div");
@@ -84,7 +85,7 @@ it("puts both reading buttons at the top of a book in progress", async () => {
   expect(texts(".crumbs a")).toEqual(["漫画", "Series"]);
 });
 
-it("shows what to continue as a card with its page and a button", async () => {
+it("shows what to continue as a card with its page and a named read button", async () => {
   serve((url) =>
     url.includes("/continue")
       ? [{ book: book("2", reading), progress: reading }]
@@ -107,7 +108,16 @@ it("shows what to continue as a card with its page and a button", async () => {
   expect(root.querySelector(".resume-head button")).toBeNull();
   expect(root.querySelector(".resume-cover progress")?.getAttribute("value")).toBe("4");
   expect(root.querySelector(".resume-pages")?.textContent).toBe("4/10 ページ");
-  expect(root.querySelector(".resume .button")?.getAttribute("href")).toBe("#/s/self/read/2");
+  expect(root.querySelector(".resume .quick-read")?.getAttribute("aria-label")).toBe(
+    "続きから読む · Series · Vol 2（4 ページ）",
+  );
+  expect(root.querySelector(".grid .quick-read")?.getAttribute("aria-label")).toBe(
+    "すぐ読む · Series",
+  );
+  // The cover is the only way into the reader; the text below leads to the volume.
+  expect(
+    Array.from(root.querySelectorAll(".resume-body a"), (link) => link.getAttribute("href")),
+  ).toEqual(["#/s/self/book/2"]);
 });
 
 it.each([".quick-read", ".cover-select", ".cover-shade"])(
@@ -148,6 +158,13 @@ const box = (selector: string) => {
   return input;
 };
 
+const withBar = (screen: ComponentChildren) => (
+  <>
+    {screen}
+    <SelectionBar />
+  </>
+);
+
 it("keeps a choice across lists, tells folders from volumes and clears it", async () => {
   serve((url) =>
     url.includes("/continue")
@@ -158,7 +175,7 @@ it("keeps a choice across lists, tells folders from volumes and clears it", asyn
           ? { id: "s", title: "Series", books: [book("1", done), book("2", reading)] }
           : [],
   );
-  render(<Home />, root);
+  render(withBar(<Home />), root);
   await vi.waitFor(() => expect(root.querySelector(".resume")).toBeTruthy());
   await vi.waitFor(() => expect(root.querySelector(".grid .cover-select")).toBeTruthy());
   const at = location.hash;
@@ -171,7 +188,7 @@ it("keeps a choice across lists, tells folders from volumes and clears it", asyn
   expect(location.hash).toBe(at);
   box(".grid").click();
   await vi.waitFor(() => expect(texts("[role=status]")).toEqual(["2 件を選択中"]));
-  render(<Series serverId="self" seriesId="s" />, root);
+  render(withBar(<Series serverId="self" seriesId="s" />), root);
   await vi.waitFor(() =>
     expect(
       Array.from(root.querySelectorAll<HTMLInputElement>(".cover-select"), (i) => i.checked),
@@ -188,7 +205,7 @@ it.each([
   ["token", { token: "another" }],
 ])("drops choices on a server whose %s changed", async (_, change) => {
   serve(() => ({ id: "s", title: "Series", books: [book("1", done)] }));
-  render(<Series serverId="self" seriesId="s" />, root);
+  render(withBar(<Series serverId="self" seriesId="s" />), root);
   await vi.waitFor(() => expect(root.querySelector(".grid .cover-select")).toBeTruthy());
   box(".grid").click();
   await vi.waitFor(() => expect(root.querySelector(".selection-bar")).toBeTruthy());

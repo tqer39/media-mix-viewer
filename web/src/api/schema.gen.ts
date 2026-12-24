@@ -462,6 +462,67 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/shelves": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the saved searches (shelves) in their order
+     * @description A shelf stores conditions, never a list of works: open it by passing filter to
+     *     searchBooks. Every reader sees the shelves. A condition that matches no visible
+     *     work is reported in problems. For viewers filter and the names are then absent,
+     *     because the value may belong to works they cannot see.
+     */
+    get: operations["listShelves"];
+    put?: never;
+    /** Save conditions as a new shelf at the end (administrator only) */
+    post: operations["createShelf"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/shelves/{shelfId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        shelfId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** Rename a shelf, replace its conditions, or both (administrator only) */
+    put: operations["updateShelf"];
+    post?: never;
+    /** Delete the saved conditions; works are not affected (administrator only) */
+    delete: operations["deleteShelf"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/shelf-order": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Store the order of all shelves (administrator only) */
+    put: operations["orderShelves"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/groups": {
     parameters: {
       query?: never;
@@ -1074,6 +1135,73 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/pairing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Issue a one-time code that connects another device with the viewing token.
+     * @description Any authenticated caller may issue a code; it never yields more than the viewing
+     *     token. Issuing invalidates the previous code. The code is kept as a hash in
+     *     memory, so a restart invalidates it too. Never put it in a URL that is sent to a server.
+     */
+    post: operations["issuePairing"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pairing/{pairingId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pairingId: string;
+      };
+      cookie?: never;
+    };
+    /** What became of an issued code. Unknown, expired and replaced codes are all "ended". */
+    get: operations["getPairing"];
+    put?: never;
+    post?: never;
+    /** Invalidate the code. Does nothing when another code has replaced it. */
+    delete: operations["cancelPairing"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pairing/claim": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Exchange a one-time code for this device's viewing token. Succeeds once.
+     * @description Hands over viewing access only, whoever issued the code. No field for an
+     *     administrator or proposal credential exists or will be added.
+     *
+     *     The token is the viewing token for this device. Today every device gets the same
+     *     one; later each device may get its own. Do not interpret its contents or assume
+     *     that it equals another device's token.
+     */
+    post: operations["claimPairing"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/mounts/{mountId}/uploads": {
     parameters: {
       query?: never;
@@ -1185,6 +1313,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    PairingCode: {
+      /** @description Names the code for its status and cancellation. Not a secret. */
+      id: string;
+      /** @description One-time secret */
+      code: string;
+      /** @description Seconds until the code expires */
+      expiresIn: number;
+    };
+    PairingStatus: {
+      /** @enum {string} */
+      status: "waiting" | "used" | "ended";
+    };
+    PairingClaim: {
+      code: string;
+    };
+    /**
+     * @description Viewing access only, never administration. Optional properties may be added
+     *     later; clients must ignore the ones they do not know.
+     */
+    PairingToken: {
+      /**
+       * @description Opaque viewing token for this device. Shared by all devices today, possibly one
+       *     per device later: do not parse it or assume other devices hold the same value.
+       */
+      token: string;
+    };
     MetadataTargets: {
       more: boolean;
       items: {
@@ -1212,6 +1366,87 @@ export interface components {
       | "character"
       | "fanza"
       | "content";
+    /** @enum {string} */
+    MissingField:
+      | "any"
+      | "author"
+      | "circle"
+      | "series"
+      | "publisher"
+      | "genre"
+      | "character"
+      | "fanza"
+      | "content";
+    /** @enum {string} */
+    ReadState: "unread" | "reading" | "finished";
+    /**
+     * @description The search, filter and sort parameters of searchBooks under the same names.
+     *     At least one condition besides sort and order is required.
+     */
+    ShelfFilter: {
+      q?: string;
+      target?: string;
+      /** @description A tag or collection ID */
+      tag?: string;
+      author?: components["schemas"]["ShelfValues"];
+      circle?: components["schemas"]["ShelfValues"];
+      genre?: components["schemas"]["ShelfValues"];
+      character?: components["schemas"]["ShelfValues"];
+      series?: components["schemas"]["ShelfValues"];
+      publisher?: components["schemas"]["ShelfValues"];
+      label?: components["schemas"]["ShelfValues"];
+      original?: components["schemas"]["ShelfValues"];
+      fanza?: components["schemas"]["ShelfValues"];
+      read?: components["schemas"]["ReadState"];
+      missing?: components["schemas"]["MissingField"][];
+      /** @enum {string} */
+      sort?: "title" | "author" | "circle" | "path";
+      /** @enum {string} */
+      order?: "asc" | "desc";
+    };
+    ShelfValues: string[];
+    ShelfProblem: {
+      /** @description Name of the condition, or filter for all of them */
+      field: string;
+      /** @description The tag name or value; administrators only */
+      value?: string;
+      /**
+       * @description deleted: the tag or collection no longer exists. no_match: no visible work has
+       *     the value now (it may have been renamed). unavailable: either of these, as told
+       *     to viewers. unsupported: this server cannot read the saved conditions.
+       * @enum {string}
+       */
+      reason: "deleted" | "no_match" | "unavailable" | "unsupported";
+    };
+    Shelf: {
+      id: string;
+      name: string;
+      filter?: components["schemas"]["ShelfFilter"];
+      /** @description Current name of the tag or collection in filter */
+      tagName?: string;
+      /** @description Conditions that cannot match now. Clients explain them instead of running filter without them. */
+      problems: components["schemas"]["ShelfProblem"][];
+      /** @description Changes with the conditions; administrators only */
+      revision?: string;
+    };
+    /**
+     * @description Creating a shelf needs name and filter; a change may carry only one. A change of
+     *     the name also needs from, a change of the conditions revision. It is refused when
+     *     another device changed that part in the meantime.
+     */
+    ShelfInput: {
+      name?: string;
+      filter?: components["schemas"]["ShelfFilter"];
+      /** @description The name that name replaces */
+      from?: string;
+      /** @description The revision of the conditions that filter replaces */
+      revision?: string;
+    };
+    ShelfOrder: {
+      /** @description The order that was shown */
+      from: string[];
+      ids: string[];
+    };
     MetadataToken: {
       token: string;
     };
@@ -1781,6 +2016,18 @@ export interface components {
     Publisher: string[];
     /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
     Fanza: string[];
+    /**
+     * @description Keeps books by reading progress: never opened, started but unfinished (what
+     *     listContinue holds) or finished. A series matches through any of its books.
+     */
+    Read: components["schemas"]["ReadState"];
+    /**
+     * @description Keeps books on which this information is empty. Repeat to require every named
+     *     field to be empty; any means at least one of them is. Values an administrator
+     *     emptied on purpose do not count as missing. Books of a mount whose last scan
+     *     failed are left out.
+     */
+    Missing: components["schemas"]["MissingField"][];
     /**
      * @description Works without an author or circle come last when sorting by it. path sorts by the
      *     folder's own name and file name. Every key follows order; ties end with the ID.
@@ -3075,6 +3322,187 @@ export interface operations {
       };
     };
   };
+  listShelves: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Shelf"][];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  createShelf: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ShelfInput"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Shelf"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another shelf has this name */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateShelf: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        shelfId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ShelfInput"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Shelf"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+      /** @description Another shelf has this name, or from or revision is out of date; reload */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteShelf: {
+    parameters: {
+      query: {
+        /** @description The revision that was shown */
+        revision: string;
+      };
+      header?: never;
+      path: {
+        shelfId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+      /** @description The conditions changed in the meantime; reload */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  orderShelves: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ShelfOrder"];
+      };
+    };
+    responses: {
+      /** @description Stored */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description from is not the order now, or ids does not name every shelf exactly once; reload */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listGroups: {
     parameters: {
       query?: {
@@ -3234,6 +3662,18 @@ export interface operations {
         publisher?: components["parameters"]["Publisher"];
         /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
         fanza?: components["parameters"]["Fanza"];
+        /**
+         * @description Keeps books by reading progress: never opened, started but unfinished (what
+         *     listContinue holds) or finished. A series matches through any of its books.
+         */
+        read?: components["parameters"]["Read"];
+        /**
+         * @description Keeps books on which this information is empty. Repeat to require every named
+         *     field to be empty; any means at least one of them is. Values an administrator
+         *     emptied on purpose do not count as missing. Books of a mount whose last scan
+         *     failed are left out.
+         */
+        missing?: components["parameters"]["Missing"];
         /**
          * @description Works without an author or circle come last when sorting by it. path sorts by the
          *     folder's own name and file name. Every key follows order; ties end with the ID.
@@ -3489,6 +3929,18 @@ export interface operations {
         publisher?: components["parameters"]["Publisher"];
         /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
         fanza?: components["parameters"]["Fanza"];
+        /**
+         * @description Keeps books by reading progress: never opened, started but unfinished (what
+         *     listContinue holds) or finished. A series matches through any of its books.
+         */
+        read?: components["parameters"]["Read"];
+        /**
+         * @description Keeps books on which this information is empty. Repeat to require every named
+         *     field to be empty; any means at least one of them is. Values an administrator
+         *     emptied on purpose do not count as missing. Books of a mount whose last scan
+         *     failed are left out.
+         */
+        missing?: components["parameters"]["Missing"];
         /**
          * @description Works without an author or circle come last when sorting by it. path sorts by the
          *     folder's own name and file name. Every key follows order; ties end with the ID.
@@ -3824,6 +4276,18 @@ export interface operations {
         publisher?: components["parameters"]["Publisher"];
         /** @description Exact fanza value. Repeat to require all values on the same book, AND with other fields and tag. */
         fanza?: components["parameters"]["Fanza"];
+        /**
+         * @description Keeps books by reading progress: never opened, started but unfinished (what
+         *     listContinue holds) or finished. A series matches through any of its books.
+         */
+        read?: components["parameters"]["Read"];
+        /**
+         * @description Keeps books on which this information is empty. Repeat to require every named
+         *     field to be empty; any means at least one of them is. Values an administrator
+         *     emptied on purpose do not count as missing. Books of a mount whose last scan
+         *     failed are left out.
+         */
+        missing?: components["parameters"]["Missing"];
         /**
          * @description Works without an author or circle come last when sorting by it. path sorts by the
          *     folder's own name and file name. Every key follows order; ties end with the ID.
@@ -4398,6 +4862,110 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthorized"];
+    };
+  };
+  issuePairing: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Private response, never cache */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PairingCode"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description No viewing token is configured, so there is nothing to hand over */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getPairing: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pairingId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Status of the code */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PairingStatus"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  cancelPairing: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pairingId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The code can no longer be used */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  claimPairing: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PairingClaim"];
+      };
+    };
+    responses: {
+      /** @description Private response, never cache */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PairingToken"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      /** @description Wrong, expired, used, replaced or cancelled code. Wrong codes never affect the issued one. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   beginUpload: {

@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { BookSummary, ContinueItem, Paged, SeriesSummary } from "../api/types";
+import {
+  ApiError,
+  type BookSummary,
+  type ContinueItem,
+  type Paged,
+  type SeriesSummary,
+} from "../api/types";
 import { isUnauthorized } from "../connection";
 import {
   listPosition,
@@ -16,6 +22,7 @@ import { localProgress, newestProgress, startPage } from "../progress";
 import { href, parseRoute } from "../router";
 import { selectionKey } from "../selection";
 import { clientFor, loadServers, type ServerConfig } from "../servers";
+import { openProblems, shelfAt, shelfParams, shownFilter } from "../shelves";
 import { Connect } from "./Connect";
 import { CoverCard } from "./CoverCard";
 import { LinkMark, LoadFailure, Thumb, useAsync } from "./common";
@@ -26,7 +33,14 @@ import { Pager } from "./Pager";
 import { useLinkData, useLinkRevision } from "./pairs";
 import { ResumeShelf } from "./ResumeShelf";
 import { FacetBrowser, FilterBar, filterFromParams, narrows } from "./Search";
-import { SelectionBar } from "./SelectionBar";
+import {
+  EditShelves,
+  SaveShelf,
+  ShelfActions,
+  ShelfNotice,
+  ShelfStrip,
+  useShelves,
+} from "./Shelves";
 
 interface ContinueEntry {
   server: ServerConfig;
@@ -83,6 +97,10 @@ function ServerSeries(props: {
   onRetry: () => void;
   onAccess: (id: string, denied: boolean) => void;
   params?: ListParams;
+  /** Heading in place of 漫画, such as the open shelf. */
+  title?: string;
+  /** With a shelf open: its tag or collection is gone. Never drop it silently. */
+  onGroupGone?: () => void;
   /** The list URL; a section reports when it has loaded what that URL asks for. */
   listKey: string;
   onSettled: (id: string, listKey: string) => void;
@@ -161,7 +179,8 @@ function ServerSeries(props: {
   return (
     <section ref={section}>
       <h2>
-        {servers.length > 1 ? `漫画 · ${server.name}` : "漫画"}
+        {props.title ?? "漫画"}
+        {servers.length > 1 && ` · ${server.name}`}
         {shown !== undefined && <span class="list-count">{shown.toLocaleString()} 件</span>}
       </h2>
       {!(client instanceof HttpClient) && tools}
@@ -170,7 +189,15 @@ function ServerSeries(props: {
           client={client}
           serverId={server.id}
           selected={group}
-          onSelect={(id, replace) => go((p) => withList(p, server.id, { group: id }), replace)}
+          onSelect={(id, replace) => {
+            if (replace && props.onGroupGone) props.onGroupGone();
+            // An open shelf is not in the URL as conditions yet: start from what it shows.
+            else
+              go(
+                (p) => withList(props.onGroupGone && params ? params : p, server.id, { group: id }),
+                replace,
+              );
+          }}
           tools={tools}
           onUnauthorized={() => setDenied(true)}
           filter={filter}
@@ -186,14 +213,20 @@ function ServerSeries(props: {
       {(!group || byBook) && (
         <>
           {state.loading && !data && <p class="muted">読み込み中…</p>}
-          {failure !== undefined && (
-            <LoadFailure
-              error={failure}
-              onRetry={() => {
-                retry((n) => n + 1);
-                props.onRetry();
-              }}
-            />
+          {failure instanceof ApiError && failure.status === 404 && filter.tag ? (
+            <p class="notice" role="alert">
+              条件に使ったタグ・コレクションは削除されたか、今は見られません。上の「×」で条件を外してください。
+            </p>
+          ) : (
+            failure !== undefined && (
+              <LoadFailure
+                error={failure}
+                onRetry={() => {
+                  retry((n) => n + 1);
+                  props.onRetry();
+                }}
+              />
+            )
           )}
           {data &&
             total === 0 &&
@@ -343,6 +376,7 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
       return next;
     });
   }, []);
+  const at = shelfAt(params);
   const clients = servers.map(clientFor);
   const linkRevision = useLinkRevision(...clients);
   const [attempt, retry] = useState(0);
@@ -352,7 +386,45 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
     linkRevision,
     attempt,
   );
-  useListScroll(hash, !cont.loading && servers.every((s) => settled.get(s.id) === hash));
+  const shelves = useShelves(servers, at?.id, attempt);
+  const entry = at && shelves.list.find((s) => s.server.id === at.serverId);
+  const open = shelves.stale ? undefined : entry?.shelves.find((s) => s.id === at?.id);
+  const problems = open && at ? [...openProblems(open, params, at.serverId)] : [];
+  // A tag the list could not find any more, although the shelf had it.
+  const [gone, setGone] = useState("");
+  let view = at ? shelfParams(params, open, at.serverId) : params;
+  const tag = at && shownFilter(view, at.serverId).tag;
+  if (open && tag && gone === `${open.id}/${tag}` && !problems.some((p) => p.field === "tag"))
+    problems.push({ field: "tag", reason: "unavailable" });
+  // An open shelf stands for its conditions: the lists and links below see those.
+  if (at && problems.some((p) => p.field === "tag"))
+    view = shelfParams(params, open, at.serverId, true);
+  // A shelf belongs to one server. Nothing is listed until its conditions are
+  // known and usable; they are never dropped to show more.
+  const waiting = !!at && !open && (shelves.pending || shelves.stale);
+  const shown = at
+    ? servers.filter((s) => s.id === at.serverId && open && problems.length === 0)
+    : servers;
+  const [panel, setPanel] = useState<"save" | "edit">();
+  // Closing a panel or changing a shelf removes the focused button: go on from
+  // the button that opened it, or from the shelf, once that is on screen.
+  const strip = useRef<HTMLDivElement>(null);
+  const focusNext = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const next = focusNext.current;
+    if (!next) return;
+    const target = strip.current?.querySelector<HTMLElement>(`[data-focus="${CSS.escape(next)}"]`);
+    // A shelf appears with the next list; the button of a panel is there now or gone.
+    if (!target && next !== "save" && next !== "edit") return;
+    focusNext.current = undefined;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (target ?? strip.current?.querySelector<HTMLElement>("input[type=search]"))?.focus();
+  });
+  const closePanel = () => {
+    focusNext.current = panel;
+    setPanel(undefined);
+  };
+  useListScroll(hash, !cont.loading && !waiting && shown.every((s) => settled.get(s.id) === hash));
   return (
     <main class="page list-page">
       <h1 class="visually-hidden">{shelf ? "ホーム" : "漫画"}</h1>
@@ -365,7 +437,6 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
           keyOf={({ server, item }) => selectionKey(server, "book", item.book.id)}
         >
           {({ server, item }, copy) => {
-            const read = href({ name: "reader", serverId: server.id, bookId: item.book.id });
             // The page the reader will open at (a saved page past the end is clamped).
             const at = startPage(item.progress, item.book.pageCount) + 1;
             return (
@@ -379,7 +450,12 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                     copy={copy}
                     selectKey={selectionKey(server, "book", item.book.id)}
                     href={href({ name: "book", serverId: server.id, bookId: item.book.id })}
-                    readHref={read}
+                    readHref={href({
+                      name: "reader",
+                      serverId: server.id,
+                      bookId: item.book.id,
+                    })}
+                    readLabel={`続きから読む · ${item.book.seriesTitle} · ${item.book.meta?.title ?? item.book.title}（${at} ページ）`}
                     title={item.book.meta?.title ?? item.book.title}
                     meta={item.book.meta}
                     series={item.book.seriesTitle}
@@ -413,14 +489,6 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                     {at}/{item.book.pageCount}
                     <span class="visually-hidden"> ページ</span>
                   </span>
-                  <a
-                    tabIndex={copy ? -1 : undefined}
-                    class="button primary"
-                    href={read}
-                    aria-label={`続きから読む · ${item.book.seriesTitle} · ${item.book.meta?.title ?? item.book.title}`}
-                  >
-                    続きから読む
-                  </a>
                 </div>
               </li>
             );
@@ -428,27 +496,98 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
         </ResumeShelf>
       )}
       {servers.some((server) => !refused.has(server.id)) && (
-        <FilterBar
-          key={JSON.stringify(filterFromParams(params))}
-          servers={servers}
-          params={params}
-        />
+        <div ref={strip}>
+          <ShelfStrip
+            list={shelves.list}
+            current={at}
+            editing={panel === "edit"}
+            onEdit={() => setPanel(panel === "edit" ? undefined : "edit")}
+          />
+          {panel === "edit" && (
+            <EditShelves
+              list={shelves.list}
+              current={at}
+              onClose={closePanel}
+              onChanged={shelves.reload}
+            />
+          )}
+          <FilterBar
+            key={JSON.stringify(filterFromParams(view))}
+            servers={at ? servers.filter((s) => s.id === at.serverId) : servers}
+            params={view}
+            tagName={
+              open?.filter?.tag && open.filter.tag === filterFromParams(view).tag
+                ? open.tagName
+                : undefined
+            }
+          >
+            {!waiting && (
+              <ShelfActions
+                list={at ? (entry ? [entry] : []) : shelves.list}
+                params={view}
+                open={open && entry ? { entry, shelf: open } : undefined}
+                saving={panel === "save"}
+                onSave={() => setPanel(panel === "save" ? undefined : "save")}
+                onChanged={(id) => {
+                  focusNext.current = id;
+                  shelves.reload();
+                }}
+                onRevert={(id) => {
+                  focusNext.current = id;
+                }}
+              />
+            )}
+          </FilterBar>
+          {panel === "save" && !waiting && (
+            <SaveShelf
+              list={at ? (entry ? [entry] : []) : shelves.list}
+              params={view}
+              onClose={closePanel}
+              onSaved={(id) => {
+                focusNext.current = id;
+                setPanel(undefined);
+                shelves.reload();
+              }}
+            />
+          )}
+        </div>
       )}
-      <FacetBrowser servers={servers.filter((s) => !refused.has(s.id))} params={params} />
-      {servers.map((s) => (
+      <FacetBrowser
+        servers={servers.filter((s) => !refused.has(s.id) && (!at || s.id === at.serverId))}
+        params={view}
+      />
+      {waiting && <p class="muted">読み込み中…</p>}
+      {at && !waiting && shown.length === 0 && entry?.error === undefined && (
+        <ShelfNotice shelf={open} problems={problems} />
+      )}
+      {at &&
+        entry?.error !== undefined &&
+        (isUnauthorized(entry.error) ? (
+          <Connect server={entry.server} servers={servers} alone={servers.length === 1} />
+        ) : (
+          <LoadFailure error={entry.error} onRetry={() => retry((n) => n + 1)} />
+        ))}
+      {shown.map((s) => (
         <ServerSeries
           continuing={cont.data}
           key={s.id}
           server={s}
           servers={servers}
           onRetry={() => retry((n) => n + 1)}
-          params={params}
+          params={view}
+          title={open && `棚「${open.name}」`}
+          onGroupGone={
+            open &&
+            (() => {
+              setGone(`${open.id}/${tag}`);
+              shelves.reload();
+            })
+          }
           listKey={hash}
           onSettled={onSettled}
           onAccess={onAccess}
         />
       ))}
-      <SelectionBar />
     </main>
   );
 }

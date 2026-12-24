@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -34,6 +35,12 @@ type Filter struct {
 	// its books). A collection lists its books in the administrator's order;
 	// Sort and Desc do not apply to it.
 	Group string
+	// Read keeps books by reading progress: "unread" (never opened), "reading"
+	// (what the continue shelf holds) or "finished".
+	Read string
+	// Missing keeps books on which every named MissingFields entry is empty;
+	// "any" stands for at least one of them.
+	Missing []string
 	// Sort is "title" (default), "author", "circle" or "path".
 	Sort string
 	// Desc reverses the order.
@@ -64,6 +71,19 @@ func (f Filter) validate() error {
 	case "", "title", "author", "circle", "path":
 	default:
 		return ErrFilter
+	}
+	switch f.Read {
+	case "", "unread", "reading", "finished":
+	default:
+		return ErrFilter
+	}
+	if len(f.Missing) > len(MissingFields())+1 {
+		return ErrFilter
+	}
+	for _, field := range f.Missing {
+		if field != "any" && !slices.Contains(MissingFields(), field) {
+			return ErrFilter
+		}
 	}
 	if !targetPattern.MatchString(f.Target) {
 		return ErrFilter
@@ -96,7 +116,7 @@ func displayTitle(original string) string {
 func (f Filter) where(self, original string, books bool) (string, []any) {
 	// A facet belongs to a volume. Apply the complete book predicate before
 	// projecting to series, including partial matches and inherited metadata.
-	if books && (len(f.Exact) > 0 || f.Genre != "" || f.Character != "") {
+	if books && (len(f.Exact) > 0 || f.Genre != "" || f.Character != "" || f.Read != "" || len(f.Missing) > 0) {
 		cond, args := f.where("b.id", "b.title", false)
 		return self + ` IN (SELECT b.series_id FROM visible_books b LEFT JOIN work_meta m ON m.work_id=b.id WHERE ` + cond + ")", args
 	}
@@ -211,6 +231,17 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 	}
 	if f.Circle != "" {
 		people("circle", f.Circle)
+	}
+	switch f.Read {
+	case "unread":
+		conds = append(conds, self+` NOT IN (SELECT book_id FROM progress)`)
+	case "reading":
+		conds = append(conds, self+` IN (SELECT book_id FROM progress WHERE NOT completed)`)
+	case "finished":
+		conds = append(conds, self+` IN (SELECT book_id FROM progress WHERE completed)`)
+	}
+	for _, field := range f.Missing {
+		conds = append(conds, missingCondition(self, field))
 	}
 	if len(conds) == 0 {
 		return "1", nil

@@ -16,7 +16,7 @@ info:
     exception is searchBooks, which returns its first 500 matches without `limit`.
 
     Authentication: when the server has a token configured, every /api/v1 request except a short-lived ticketed stream
-    must send `Authorization: Bearer <token>`. Tokens are never put in URLs; the UI
+    and claimPairing must send `Authorization: Bearer <token>`. Tokens are never put in URLs; the UI
     fetches images with the header and displays them through blob URLs. /healthz
     and the UI files are public. Cross-origin access is allowed only for origins the
     server operator lists.
@@ -513,6 +513,110 @@ paths:
           description: Cleared
         '401':
           description: Unauthorized
+  /api/v1/shelves:
+    get:
+      operationId: listShelves
+      summary: List the saved searches (shelves) in their order
+      description: |
+        A shelf stores conditions, never a list of works: open it by passing filter to
+        searchBooks. Every reader sees the shelves. A condition that matches no visible
+        work is reported in problems. For viewers filter and the names are then absent,
+        because the value may belong to works they cannot see.
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Shelf' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createShelf
+      summary: Save conditions as a new shelf at the end (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShelfInput' }
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shelf' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Administrator token required
+        '409':
+          description: Another shelf has this name
+  /api/v1/shelves/{shelfId}:
+    parameters:
+      - { in: path, name: shelfId, required: true, schema: { type: string } }
+    put:
+      operationId: updateShelf
+      summary: Rename a shelf, replace its conditions, or both (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShelfInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shelf' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Administrator token required
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Another shelf has this name, or from or revision is out of date; reload
+    delete:
+      operationId: deleteShelf
+      summary: Delete the saved conditions; works are not affected (administrator only)
+      parameters:
+        - { in: query, name: revision, required: true, schema: { type: string }, description: The revision that was shown }
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Administrator token required
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The conditions changed in the meantime; reload
+  /api/v1/shelf-order:
+    put:
+      operationId: orderShelves
+      summary: Store the order of all shelves (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShelfOrder' }
+      responses:
+        '204':
+          description: Stored
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Administrator token required
+        '409':
+          description: from is not the order now, or ids does not name every shelf exactly once; reload
   /api/v1/groups:
     get:
       operationId: listGroups
@@ -635,6 +739,8 @@ paths:
         - $ref: "#/components/parameters/Series"
         - $ref: "#/components/parameters/Publisher"
         - $ref: "#/components/parameters/Fanza"
+        - $ref: "#/components/parameters/Read"
+        - $ref: "#/components/parameters/Missing"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
       responses:
@@ -811,6 +917,8 @@ paths:
         - $ref: "#/components/parameters/Series"
         - $ref: "#/components/parameters/Publisher"
         - $ref: "#/components/parameters/Fanza"
+        - $ref: "#/components/parameters/Read"
+        - $ref: "#/components/parameters/Missing"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
       responses:
@@ -1031,6 +1139,8 @@ paths:
         - $ref: "#/components/parameters/Series"
         - $ref: "#/components/parameters/Publisher"
         - $ref: "#/components/parameters/Fanza"
+        - $ref: "#/components/parameters/Read"
+        - $ref: "#/components/parameters/Missing"
         - $ref: "#/components/parameters/Sort"
         - $ref: "#/components/parameters/Order"
       responses:
@@ -1460,6 +1570,66 @@ paths:
                   $ref: "#/components/schemas/ContinueItem"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/pairing:
+    post:
+      operationId: issuePairing
+      summary: Issue a one-time code that connects another device with the viewing token.
+      description: |
+        Any authenticated caller may issue a code; it never yields more than the viewing
+        token. Issuing invalidates the previous code. The code is kept as a hash in
+        memory, so a restart invalidates it too. Never put it in a URL that is sent to a server.
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingCode' }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { description: "No viewing token is configured, so there is nothing to hand over" }
+  /api/v1/pairing/{pairingId}:
+    parameters:
+      - { in: path, name: pairingId, required: true, schema: { type: string } }
+    get:
+      operationId: getPairing
+      summary: What became of an issued code. Unknown, expired and replaced codes are all "ended".
+      responses:
+        "200":
+          description: Status of the code
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingStatus' }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      operationId: cancelPairing
+      summary: Invalidate the code. Does nothing when another code has replaced it.
+      responses:
+        "204": { description: The code can no longer be used }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/pairing/claim:
+    post:
+      operationId: claimPairing
+      summary: Exchange a one-time code for this device's viewing token. Succeeds once.
+      description: |
+        Hands over viewing access only, whoever issued the code. No field for an
+        administrator or proposal credential exists or will be added.
+
+        The token is the viewing token for this device. Today every device gets the same
+        one; later each device may get its own. Do not interpret its contents or assume
+        that it equals another device's token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PairingClaim' }
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingToken' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { description: "Wrong, expired, used, replaced or cancelled code. Wrong codes never affect the issued one." }
   /api/v1/admin/mounts/{mountId}/uploads:
     post:
       operationId: beginUpload
@@ -1772,6 +1942,27 @@ components:
         type: array
         maxItems: 30
         items: { type: string, minLength: 1, maxLength: 200 }
+    Read:
+      name: read
+      in: query
+      description: |
+        Keeps books by reading progress: never opened, started but unfinished (what
+        listContinue holds) or finished. A series matches through any of its books.
+      schema: { $ref: "#/components/schemas/ReadState" }
+    Missing:
+      name: missing
+      in: query
+      description: |
+        Keeps books on which this information is empty. Repeat to require every named
+        field to be empty; any means at least one of them is. Values an administrator
+        emptied on purpose do not count as missing. Books of a mount whose last scan
+        failed are left out.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 9
+        items: { $ref: "#/components/schemas/MissingField" }
     Sort:
       name: sort
       in: query
@@ -1841,6 +2032,35 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    PairingCode:
+      type: object
+      required: [id, code, expiresIn]
+      properties:
+        id: { type: string, description: Names the code for its status and cancellation. Not a secret. }
+        code: { type: string, description: One-time secret }
+        expiresIn: { type: integer, description: Seconds until the code expires }
+    PairingStatus:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [waiting, used, ended] }
+    PairingClaim:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string }
+    PairingToken:
+      type: object
+      description: |
+        Viewing access only, never administration. Optional properties may be added
+        later; clients must ignore the ones they do not know.
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: |
+            Opaque viewing token for this device. Shared by all devices today, possibly one
+            per device later: do not parse it or assume other devices hold the same value.
     MetadataTargets:
       type: object
       required: [items, more]
@@ -1873,6 +2093,85 @@ components:
     MetadataField:
       type: string
       enum: [author, circle, series, publisher, genre, character, fanza, content]
+    MissingField:
+      type: string
+      enum: [any, author, circle, series, publisher, genre, character, fanza, content]
+    ReadState:
+      type: string
+      enum: [unread, reading, finished]
+    ShelfFilter:
+      type: object
+      description: |
+        The search, filter and sort parameters of searchBooks under the same names.
+        At least one condition besides sort and order is required.
+      additionalProperties: false
+      properties:
+        q: { type: string, maxLength: 200 }
+        target: { type: string, pattern: '^[a-z]{0,32}$' }
+        tag: { type: string, description: A tag or collection ID }
+        author: { $ref: '#/components/schemas/ShelfValues' }
+        circle: { $ref: '#/components/schemas/ShelfValues' }
+        genre: { $ref: '#/components/schemas/ShelfValues' }
+        character: { $ref: '#/components/schemas/ShelfValues' }
+        series: { $ref: '#/components/schemas/ShelfValues' }
+        publisher: { $ref: '#/components/schemas/ShelfValues' }
+        label: { $ref: '#/components/schemas/ShelfValues' }
+        original: { $ref: '#/components/schemas/ShelfValues' }
+        fanza: { $ref: '#/components/schemas/ShelfValues' }
+        read: { $ref: '#/components/schemas/ReadState' }
+        missing: { type: array, maxItems: 9, items: { $ref: '#/components/schemas/MissingField' } }
+        sort: { type: string, enum: [title, author, circle, path] }
+        order: { type: string, enum: [asc, desc] }
+    ShelfValues:
+      type: array
+      maxItems: 30
+      items: { type: string, minLength: 1, maxLength: 200 }
+    ShelfProblem:
+      type: object
+      required: [field, reason]
+      properties:
+        field: { type: string, description: 'Name of the condition, or filter for all of them' }
+        value: { type: string, description: The tag name or value; administrators only }
+        reason:
+          type: string
+          enum: [deleted, no_match, unavailable, unsupported]
+          description: |
+            deleted: the tag or collection no longer exists. no_match: no visible work has
+            the value now (it may have been renamed). unavailable: either of these, as told
+            to viewers. unsupported: this server cannot read the saved conditions.
+    Shelf:
+      type: object
+      required: [id, name, problems]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        filter: { $ref: '#/components/schemas/ShelfFilter' }
+        tagName: { type: string, description: Current name of the tag or collection in filter }
+        problems:
+          type: array
+          description: Conditions that cannot match now. Clients explain them instead of running filter without them.
+          items: { $ref: '#/components/schemas/ShelfProblem' }
+        revision: { type: string, description: Changes with the conditions; administrators only }
+    ShelfInput:
+      type: object
+      description: |
+        Creating a shelf needs name and filter; a change may carry only one. A change of
+        the name also needs from, a change of the conditions revision. It is refused when
+        another device changed that part in the meantime.
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        filter: { $ref: '#/components/schemas/ShelfFilter' }
+        from: { type: string, description: The name that name replaces }
+        revision: { type: string, description: The revision of the conditions that filter replaces }
+    ShelfOrder:
+      type: object
+      required: [from, ids]
+      additionalProperties: false
+      properties:
+        from: { type: array, maxItems: 100, items: { type: string }, description: The order that was shown }
+        ids: { type: array, maxItems: 100, items: { type: string } }
     MetadataToken:
       type: object
       required: [token]

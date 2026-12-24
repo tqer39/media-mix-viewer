@@ -16,7 +16,8 @@
     "gen:api:check": "openapi-typescript ../api/openapi.yaml -o .schema.check.ts && biome format --write .schema.check.ts && node scripts/same.mjs .schema.check.ts src/api/schema.gen.ts"
   },
   "dependencies": {
-    "preact": "^11.3.0"
+    "preact": "^11.3.0",
+    "qr": "^0.7.2"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

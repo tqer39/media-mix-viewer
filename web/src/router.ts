@@ -15,6 +15,8 @@ export type Route =
   /** Administration, settings and help on narrow screens. */
   | { name: "more" }
   | { name: "settings" }
+  /** Connecting this device with a one-time code; pairing.ts takes the code out of the URL. */
+  | { name: "pair" }
   | { name: "series"; serverId: string; seriesId: string }
   | { name: "book"; editPages?: boolean; serverId: string; bookId: string }
   /** `page` (zero-based) scrolls to the spread holding that page. */
@@ -39,6 +41,7 @@ export function parseRoute(hash: string): Route {
   const params = Object.fromEntries(new URLSearchParams(query));
   const listed = Object.keys(params).length > 0 ? { params } : {};
   if (parts.length === 0) return { name: "home", ...listed };
+  if (parts[0] === "pair") return { name: "pair" };
   if (parts.length === 1) {
     const name = parts[0];
     if (name === "manga" || name === "tags") return { name, ...listed };
@@ -103,6 +106,7 @@ export function href(route: Route): string {
       return query ? `#/admin?${query}` : "#/admin";
     }
     case "more":
+    case "pair":
     case "settings":
       return `#/${route.name}`;
     case "series":

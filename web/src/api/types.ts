@@ -36,6 +36,9 @@ export type ComicInfoJob = S["ComicInfoJob"];
 export type Group = S["Group"];
 export type TagKind = S["TagKind"];
 export type Membership = S["Membership"];
+export type Shelf = S["Shelf"];
+export type ShelfFilter = S["ShelfFilter"];
+export type ShelfInput = S["ShelfInput"];
 
 /** Search and sort shared by the series and book lists. Empty fields are left out. */
 export interface ListFilter {
@@ -53,6 +56,9 @@ export interface ListFilter {
   original?: string | string[];
   label?: string | string[];
   fanza?: string | string[];
+  read?: S["ReadState"];
+  /** Fields that must be empty; "any" is at least one of them. */
+  missing?: string | string[];
   sort?: "title" | "author" | "circle" | "path";
   order?: "asc" | "desc";
 }
@@ -88,6 +94,7 @@ export function pageOf<T>(items: T[], total: string | null, window?: ListWindow)
 }
 
 /** Everything the UI needs from one server. HTTP and mock implementations exist. */
+export type PairingCode = S["PairingCode"];
 export interface ApiClient {
   imageRevision?(bookId: string): string;
   listPlayback(signal?: AbortSignal): Promise<S["PlaybackWork"][]>;

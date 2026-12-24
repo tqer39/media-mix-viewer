@@ -1,6 +1,7 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { CARD_SIZES, type Layout, layoutChanged, readLayout, saveLayout, WIDTHS } from "../layout";
 import { PAGE_SIZES } from "../listing";
+import { useShortcut } from "../shortcuts";
 
 /**
  * Display options above a list: items per page, width and thumbnail size. On
@@ -14,6 +15,18 @@ export function ListTools(props: { size: number; onSize: (size: number) => void 
     addEventListener(layoutChanged, refresh);
     return () => removeEventListener(layoutChanged, refresh);
   }, []);
+  const menu = useRef<HTMLDetailsElement>(null);
+  useShortcut(
+    "back",
+    () => {
+      const el = menu.current;
+      // Left open on a narrow screen, it is out of sight on a wide one.
+      if (!el?.open || getComputedStyle(el).display === "none") return false;
+      el.open = false;
+      el.querySelector("summary")?.focus({ preventScroll: true });
+    },
+    { priority: 4 },
+  );
   const change = (next: Layout) => saveLayout(next);
   const controls = (
     <>
@@ -59,7 +72,7 @@ export function ListTools(props: { size: number; onSize: (size: number) => void 
   return (
     <div class="list-tools">
       <div class="list-tools-wide">{controls}</div>
-      <details class="list-tools-narrow">
+      <details ref={menu} class="list-tools-narrow">
         <summary>表示</summary>
         <div>{controls}</div>
       </details>

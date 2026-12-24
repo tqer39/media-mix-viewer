@@ -7,6 +7,7 @@ import {
   fullscreenElement,
   pageFullscreenAvailable,
 } from "./fullscreen";
+import "./pairing"; // first: takes a one-time code out of the URL before anything is drawn
 import { guardLinks, href, type Route, useRoute } from "./router";
 import { ActiveScreen } from "./screen";
 import { contentKey, endpointTagOf, findServer, loadServers, serversChanged } from "./servers";
@@ -20,7 +21,9 @@ import { Book } from "./views/Book";
 import { Home } from "./views/Home";
 import { More } from "./views/More";
 import { Nav } from "./views/Nav";
+import { PairClaim } from "./views/PairClaim";
 import { Reader } from "./views/Reader";
+import { SelectionBar } from "./views/SelectionBar";
 import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
 import { ShortcutHelp } from "./views/ShortcutHelp";
@@ -40,6 +43,8 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
       return <Admin server={route.server} focus={route.focus} />;
     case "more":
       return <More />;
+    case "pair":
+      return <PairClaim />;
     case "series":
       return <Series serverId={route.serverId} seriesId={route.seriesId} />;
     case "book":
@@ -121,7 +126,8 @@ export function RoutedViews() {
     void enterPageFullscreen().catch(() => {});
   });
   useLayoutEffect(() => {
-    if (!shown || shown.name === "admin") return;
+    // Pairing reports its own result, so saving the token must not rebuild it.
+    if (!shown || shown.name === "admin" || shown.name === "pair") return;
     if (settings) {
       // An endpoint added, changed or removed in settings drops the hidden reader (it
       // saves only to its own endpoint, and only an unsaved page). Esc then goes home:
@@ -167,6 +173,8 @@ export function RoutedViews() {
         </div>
       )}
       {settings && <Settings />}
+      {/* The choice outlives its list, so its count is on every screen but the reader. */}
+      {route.name !== "reader" && <SelectionBar />}
     </>
   );
 }
