@@ -127,3 +127,42 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 		t.Fatal("current chapter", code)
 	}
 }
+
+func TestUnfinishedPageEditIsExplained(t *testing.T) {
+	const admin = "admin-dummy-0123456789"
+	root := t.TempDir()
+	testcbz.Write(t, filepath.Join(root, "dummy.cbz"), testcbz.Mixed())
+	h := newHarness(t, func(s *config.Settings) {
+		s.AdminToken = admin
+		var err error
+		s.PageTrash, err = os.MkdirTemp(t.TempDir(), "private")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Mounts = []config.Mount{{ID: "page-edit", Name: "Dummy", PageEdit: true, Path: root}}
+	})
+	if err := h.srv.Store.Register(t.Context(), "page-edit", true); err != nil {
+		t.Fatal(err)
+	}
+	h.srv.scanMount(t.Context(), "page-edit", false)
+	id := library.ID("book", "page-edit", "dummy.cbz")
+	// The file that is there is neither of the recorded ones.
+	if _, err := h.srv.Store.DB.Exec("INSERT INTO page_swap VALUES(?,'w.old','x','y',0)", id); err != nil {
+		t.Fatal(err)
+	}
+	detail := func() library.BookDetail {
+		return decodeJSON[library.BookDetail](t, h.do("GET", "/api/v1/books/"+id, nil))
+	}
+	if detail().PageEditBlocked != "" {
+		t.Error("viewer saw the reason")
+	}
+	h.auth = admin
+	d := detail()
+	if d.PageEdit != nil || d.PageEditBlocked == "" {
+		t.Fatalf("edit %v, reason %q", d.PageEdit, d.PageEditBlocked)
+	}
+	res := h.do("POST", "/api/v1/admin/books/"+id+"/pages", library.PageAction{Action: "delete", Version: "v", First: 0, Last: 0})
+	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), string(d.PageEditBlocked)) {
+		t.Fatal(res.Code, res.Body)
+	}
+}

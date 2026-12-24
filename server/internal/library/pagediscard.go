@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 
+	"modernc.org/sqlite"
+
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 )
 
@@ -105,35 +107,58 @@ func (s *Store) emptyTrash(dir *os.Root, id, version string) error {
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	return s.recoverDiscards(context.Background())
+	return s.finishDiscards(context.Background(), id)
 }
 
-func (s *Store) recoverDiscards(ctx context.Context) error {
-	rows, err := s.DB.QueryContext(ctx, `SELECT d.token,d.book,d.digest,d.directory_id,b.file_id,b.unlinking
- FROM page_discard d LEFT JOIN page_backup b ON b.token=d.token AND b.directory_id=d.directory_id`)
+// finishDiscards reports only what concerns the given book.
+func (s *Store) finishDiscards(ctx context.Context, id string) error {
+	blocked, err := s.recoverDiscards(ctx)
+	if issue, ok := blocked[id]; ok {
+		return issue
+	}
+	return err
+}
+
+// recoverDiscards leaves every backup of a book in place if any of them is in
+// doubt, or while the swap that would replace them is still unfinished.
+func (s *Store) recoverDiscards(ctx context.Context) (BlockedEdits, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT d.token,d.book,d.digest,d.directory_id,COALESCE(b.file_id,''),COALESCE(b.unlinking,0)
+ FROM page_discard d LEFT JOIN page_backup b ON b.token=d.token AND b.directory_id=d.directory_id
+ WHERE d.book NOT IN (SELECT book FROM page_swap)`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	targets, err := discardTargets(rows)
 	if err != nil || len(targets) == 0 {
-		return err
+		return nil, err
 	}
+	blocked := BlockedEdits{}
 	dir, err := pageRoot(s.PageTrash, true)
 	if err != nil {
-		return err
+		for _, d := range targets {
+			blocked[d.book] = issueTrash
+		}
+		return blocked, nil
 	}
 	defer func() { _ = dir.Close() }()
 	for _, d := range targets {
 		if _, err = d.locate(dir, true); err != nil {
-			return err
+			blocked[d.book] = issueTrash
 		}
 	}
 	for _, d := range targets {
+		if _, ok := blocked[d.book]; ok {
+			continue
+		}
 		if err = s.removeDiscard(ctx, dir, d); err != nil {
-			return err
+			var fault *sqlite.Error
+			if errors.As(err, &fault) {
+				return nil, err
+			}
+			blocked[d.book] = issueTrash
 		}
 	}
-	return nil
+	return blocked, ctx.Err()
 }
 
 func (s *Store) removeDiscard(ctx context.Context, dir *os.Root, d discardTarget) error {

@@ -2582,6 +2582,17 @@ components:
         error:
           type: [string, "null"]
           description: Why the last scan stopped, when it failed as a whole
+        pageEditIssues:
+          type: array
+          description: Books whose page edit was interrupted and could not be cleaned up (administrators only)
+          items:
+            type: object
+            required: [bookId, title, mount, reason]
+            properties:
+              bookId: { type: string }
+              title: { type: string, description: Empty when the book is no longer in the catalogue }
+              mount: { type: string }
+              reason: { type: string }
     UploadManifest:
       type: object
       required: [name, size, hashes]
@@ -2795,6 +2806,9 @@ components:
       required: [id, title, seriesId, seriesTitle, pageCount, pages, settings, progress, segments]
       properties:
         pageRevision: { type: string }
+        pageEditBlocked:
+          type: string
+          description: Why page edits of this book are off until an interrupted one is cleaned up (administrators only)
         pageEdit:
           type: object
           required: [version, depth, count]

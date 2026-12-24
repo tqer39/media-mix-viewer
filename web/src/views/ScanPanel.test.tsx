@@ -107,6 +107,27 @@ it("shows free space and registration only to administrators", async () => {
   render(null, el);
 });
 
+it("lists books whose page edit is unfinished", async () => {
+  const el = document.createElement("div");
+  const client = {
+    getScanStatus: async () => ({
+      ...base,
+      running: false,
+      admin: true,
+      pageEditIssues: [
+        { bookId: "a", title: "見本", mount: "編集用", reason: "理由A" },
+        { bookId: "b", title: "", mount: "", reason: "理由B" },
+      ],
+    }),
+    listMounts: async () => [],
+  } as unknown as ApiClient;
+  render(<ScanPanel serverId="self" client={client} />, el);
+  await vi.waitFor(() => expect(el.querySelectorAll("[role=alert] li")).toHaveLength(2));
+  const items = Array.from(el.querySelectorAll("[role=alert] li"), (li) => li.textContent);
+  expect(items).toEqual(["見本（編集用）: 理由A", "一覧にない本: 理由B"]);
+  render(null, el);
+});
+
 it("asks for catalogue verification before resuming on a changed mount", () => {
   expect(uploadProblem(new ApiError(412, "catalogue"))).toContain("置き場の接続と内容を確認");
 });

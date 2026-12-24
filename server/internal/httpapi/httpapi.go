@@ -136,6 +136,13 @@ func (s *Server) Handler() http.Handler {
 		st := s.scan.snapshot(s.Now())
 		st.CanScan = s.canScan(r)
 		st.Admin = s.admin(r)
+		if st.Admin {
+			var err error
+			if st.PageEditIssues, err = s.unfinishedEdits(r); err != nil {
+				s.fail(w, err)
+				return
+			}
+		}
 		writeJSON(w, st)
 	})
 	api.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -277,6 +284,13 @@ func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 	if err == nil && s.Settings.PageTrash != "" && s.admin(r) {
 		if state, e := s.Store.PageEditState(r.Context(), v.ID); e == nil {
 			v.PageEdit = &state
+		}
+		var issues []library.UnfinishedEdit
+		issues, err = s.Store.UnfinishedEdits(r.Context())
+		for _, issue := range issues {
+			if issue.BookID == v.ID {
+				v.PageEditBlocked = issue.Reason
+			}
 		}
 	}
 	if err != nil {
