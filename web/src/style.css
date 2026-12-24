@@ -329,6 +329,9 @@ input.cover-select {
   left: var(--view-center, 50%);
   width: max-content;
   max-width: calc(100vw - 8px);
+  /* Many actions in large text on a low screen scroll, so that the dock's list keeps room. */
+  max-height: max(76px, 40dvh);
+  overflow: auto;
   flex-wrap: wrap;
   justify-content: center;
   transform: translateX(-50%) scale(var(--view-scale, 1));
@@ -352,7 +355,8 @@ input.cover-select {
 :where(.selection-bar) button:hover {
   background: #35608b;
 }
-body:has(.dock.bar) .selection-bar {
+/* With its list open, a video window counts as the dock's bar: the list needs the room. */
+body:has(:is(.dock.bar, .dock .catalog)) .selection-bar {
   --lift: var(--dock-height, 48px);
 }
 /* Place the count above a video window in a bottom corner (16:9, see .dock.float). */
@@ -360,14 +364,13 @@ body:has(.dock.float:is(.left-bottom, .right-bottom)) {
   --window-lift: calc(min(var(--window, 440px), 94vw, 92dvh) * 9 / 16 + 10px);
 }
 body:has(.selection-bar) .page {
-  padding-bottom: calc(5rem + var(--window-lift, 0px));
+  padding-bottom: calc(var(--bar-height, 60px) + 20px + var(--window-lift, 0px));
 }
-/* Where the two would meet, the dock's list ends above the count. */
-@media (max-width: 1100px) {
-  body:has(.app-nav):has(.selection-bar) :is(.dock .catalog, .dockError) {
-    bottom: calc(var(--dock-height, 48px) + var(--nav-height, 0px) + 78px);
-    max-height: min(68dvh, 100dvh - var(--dock-height, 48px) - var(--nav-height, 0px) - 88px);
-  }
+/* The dock's list ends above the count, whatever its size. */
+body:has(.app-nav):has(.selection-bar) :is(.dock .catalog, .dockError) {
+  --below: calc(var(--dock-height, 48px) + var(--nav-height, 0px) + var(--bar-height, 60px) + 18px);
+  bottom: var(--below);
+  max-height: min(68dvh, 100dvh - var(--below) - 10px);
 }
 .thumb-box {
   width: 100%;

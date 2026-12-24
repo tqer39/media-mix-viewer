@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { clearSelection, selectionKey } from "./selection";
-import { DEFAULT_SERVER } from "./servers";
+import { clearSelection, selectionKey, selectRange, toggleSelection } from "./selection";
+import { DEFAULT_SERVER, saveServers } from "./servers";
 import { registerShortcut } from "./shortcuts";
 import { CoverCard } from "./views/CoverCard";
 import { SelectionBar } from "./views/SelectionBar";
@@ -71,6 +72,73 @@ it("chooses from the last check to a Shift+click, in either direction", async ()
   await shows(3);
 });
 
+it("starts the next range where the last one ended", async () => {
+  show(["a", "b", "c", "d", "e"]);
+  press(box(0));
+  press(box(2), shift);
+  await shows(0, 1, 2);
+  // Filtered since: a is gone, so only a start moved to c is still in the list.
+  show(["c", "d", "e"]);
+  press(box(2), shift);
+  await shows(0, 1, 2);
+});
+
+it("chooses the pressed work when there is nothing to uncheck up to it", async () => {
+  show(["a", "b", "c", "d"]);
+  press(box(0));
+  press(box(0));
+  press(box(2), shift);
+  await shows(2);
+  // It is the new start.
+  press(box(3), shift);
+  await shows(2, 3);
+});
+
+it("forgets a start on a server whose access changed, but not the other choices", async () => {
+  const other = { ...DEFAULT_SERVER, id: "other", baseUrl: "http://other.example" };
+  saveServers([DEFAULT_SERVER, other]);
+  const row = [
+    selectionKey(other, "book", "x"),
+    selectionKey(DEFAULT_SERVER, "book", "y"),
+    selectionKey(DEFAULT_SERVER, "book", "z"),
+  ].map((id) => ({ key: id, place: id }));
+  render(<SelectionBar />, root);
+  toggleSelection(row[1]?.key ?? "");
+  toggleSelection(row[0]?.key ?? "");
+  saveServers([DEFAULT_SERVER, { ...other, token: "changed" }]);
+  selectRange(row, row[2]?.place);
+  // Both volumes here: the range must not run back to x and uncheck y.
+  await vi.waitFor(() =>
+    expect(root.querySelector("[role=status]")?.textContent).toBe("2 件を選択中"),
+  );
+  saveServers([DEFAULT_SERVER]);
+});
+
+it("keeps the bar above the dock and below the connect screen", () => {
+  const css = (file: string) => readFileSync(`src/${file}`, "utf8");
+  const layer = (rules: string, selector: string) =>
+    Number(
+      rules
+        .split("}")
+        .find((rule) => rule.includes(`\n${selector} {`) || rule.startsWith(`${selector} {`))
+        ?.match(/z-index: (\d+)/)?.[1],
+    );
+  const bar = layer(css("style.css"), ".selection-bar");
+  expect(bar).toBeGreaterThan(layer(css("views/dock.css"), ".dock"));
+  expect(bar).toBeLessThan(layer(css("style.css"), ".connect-screen"));
+});
+
+it("returns the keyboard to the last chosen cover after clearing from the bar", async () => {
+  show(["a", "b"]);
+  box(1).click();
+  await shows(1);
+  const button = root.querySelector<HTMLButtonElement>(".selection-bar button");
+  button?.focus();
+  button?.click();
+  await shows();
+  expect(document.activeElement).toBe(box(1));
+});
+
 it("takes Shift+click anywhere on a cover without opening it or selecting text", async () => {
   show(["a", "b", "c", "d"]);
   press(box(0));
@@ -105,6 +173,16 @@ it("extends with Shift+Space from the keyboard", async () => {
   box(2).dispatchEvent(event);
   expect(event.defaultPrevented).toBe(true);
   await shows(0, 1, 2);
+  // Holding the keys down does nothing more.
+  box(2).click();
+  await shows(0, 1);
+  box(0).click();
+  await shows(1);
+  box(1).dispatchEvent(
+    new KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, ...shift }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await shows(1);
 });
 
 it("starts over in another list or page instead of choosing works that are not shown", async () => {
@@ -189,6 +267,35 @@ it("follows the visible part of a page enlarged by pinching", async () => {
     Object.assign(view, { scale: 1 });
     view.dispatchEvent(new Event("resize"));
     expect(style?.getPropertyValue("--view-bottom")).toBe("");
+  } finally {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});
+
+it("tells the page how tall it is while it is shown, also after it wraps", async () => {
+  let resized = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(run: () => void) {
+        resized = run;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
+  const known = () => document.documentElement.style.getPropertyValue("--bar-height");
+  try {
+    show(["a"]);
+    press(box(0));
+    await vi.waitFor(() => expect(known()).toBe("60px"));
+    height.mockReturnValue(140);
+    resized();
+    expect(known()).toBe("140px");
+    press(box(0));
+    await vi.waitFor(() => expect(known()).toBe(""));
   } finally {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();

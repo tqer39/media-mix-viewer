@@ -34,6 +34,7 @@ export function toggleSelection(key: string, place?: unknown) {
  * Gives every work from the last choice to `place` that choice's state (chosen or not), in
  * the order of `row`, which is one list as shown. A last choice outside the row, such as on
  * another page or in another list, starts over here: works that are not shown are never chosen.
+ * So does a range that would change nothing because none of it is chosen.
  */
 export function selectRange(row: readonly { key: string; place: unknown }[], place: unknown) {
   const to = row.findIndex((item) => item.place === place);
@@ -47,10 +48,15 @@ export function selectRange(row: readonly { key: string; place: unknown }[], pla
     toggleSelection(key, place);
     return;
   }
-  if (!selected.size) access = currentAccess();
   const add = selected.has(first);
+  const range = row.slice(Math.min(from, to), Math.max(from, to) + 1);
+  // After unchecking the only choice there is nothing to uncheck up to here.
+  if (!range.some((item) => selected.has(item.key))) {
+    toggleSelection(key, place);
+    return;
+  }
   const next = new Set(selected);
-  for (const item of row.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+  for (const item of range) {
     if (add) next.add(item.key);
     else next.delete(item.key);
   }
@@ -58,8 +64,12 @@ export function selectRange(row: readonly { key: string; place: unknown }[], pla
   replace(next);
 }
 
+/** The `place` of the last choice. */
+export function lastPlace(): unknown {
+  return start?.place;
+}
+
 export function clearSelection() {
-  start = undefined;
   if (selected.size) replace(new Set());
 }
 

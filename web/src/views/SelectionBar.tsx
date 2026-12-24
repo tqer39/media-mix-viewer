@@ -1,18 +1,42 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { clearSelection, useSelection } from "../selection";
+import { clearSelection, lastPlace, useSelection } from "../selection";
 import { useShortcut } from "../shortcuts";
+
+/** With the keyboard, continue from the last chosen cover instead of from the page's start. */
+function clear(bar: HTMLElement | null) {
+  const back = !!bar?.querySelector(":focus-visible");
+  const cover = lastPlace();
+  clearSelection();
+  if (back && cover instanceof Element && !cover.closest("[aria-hidden]"))
+    cover.querySelector<HTMLElement>(".cover-select")?.focus();
+}
 
 /**
  * How many works are chosen, including those on other pages of the list. `children` are
- * the actions on the choice.
+ * the actions on the choice, after the button that must always be in view.
  */
 export function SelectionBar({ children }: { children?: ComponentChildren }) {
   const { size } = useSelection();
   const bar = useRef<HTMLDivElement>(null);
   const shown = size > 0;
   // Last: Esc first closes whatever is open, one thing at a time.
-  useShortcut("back", clearSelection, { enabled: shown, priority: -10 });
+  useShortcut("back", () => clear(bar.current), { enabled: shown, priority: -10 });
+  // The dock's list and the end of the page stay clear of the bar, however tall it is: large
+  // text and more actions wrap it onto several lines.
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!shown || !el || typeof ResizeObserver === "undefined") return;
+    const { style } = document.documentElement;
+    const measure = () => style.setProperty("--bar-height", `${el.offsetHeight}px`);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => {
+      observer.disconnect();
+      style.removeProperty("--bar-height");
+    };
+  }, [shown]);
   // Pinching enlarges the page without moving what is fixed to its edges, so the bar would
   // be left outside the screen. Follow the visible part, at the same size on the screen.
   useLayoutEffect(() => {
@@ -23,7 +47,6 @@ export function SelectionBar({ children }: { children?: ComponentChildren }) {
     const follow = () => {
       const pinched = view.scale > 1.01;
       const gap = 10 / view.scale;
-      style.setProperty("--bar-height", `${el.offsetHeight}px`);
       const set = (name: string, value: string) =>
         pinched ? style.setProperty(name, value) : style.removeProperty(name);
       const below = document.documentElement.clientHeight - view.offsetTop - view.height;
@@ -43,12 +66,12 @@ export function SelectionBar({ children }: { children?: ComponentChildren }) {
   return (
     <div ref={bar} class={shown ? "selection-bar" : undefined}>
       <span role="status">{shown && `${size.toLocaleString()} 件を選択中`}</span>
-      {shown && children}
       {shown && (
-        <button type="button" onClick={clearSelection}>
+        <button type="button" onClick={() => clear(bar.current)}>
           選択を解除
         </button>
       )}
+      {shown && children}
     </div>
   );
 }
