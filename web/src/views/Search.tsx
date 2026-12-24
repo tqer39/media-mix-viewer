@@ -1,7 +1,8 @@
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ListFilter, Person, WorkMeta } from "../api/types";
-import { href, parseRoute } from "../router";
+import { href, parseRoute, type Route } from "../router";
 import type { ServerConfig } from "../servers";
 import { clientFor } from "../servers";
 import { useAsync } from "./common";
@@ -47,7 +48,68 @@ function toggle(filter: ListFilter, field: Facet, name: string): ListFilter {
     [field]: values.includes(name) ? values.filter((v) => v !== name) : [...values, name],
   };
 }
-const FILTER_KEYS = ["q", "target", "tag", ...fields, "sort", "order"] as const;
+const readLabels = { unread: "未読", reading: "読みかけ", finished: "読了" } as const;
+const missingLabels: Record<string, string> = {
+  any: "いずれかの情報なし",
+  author: "作者なし",
+  circle: "サークルなし",
+  series: "シリーズなし",
+  publisher: "出版社なし",
+  genre: "ジャンルなし",
+  character: "キャラクターなし",
+  fanza: "FANZA商品番号なし",
+  content: "内容タグなし",
+};
+// Conditions that can hold several values.
+const lists = [...fields, "missing"] as const;
+const FILTER_KEYS = ["q", "target", "tag", "read", ...lists, "sort", "order"] as const;
+
+/** The name of a condition as shown to people. */
+export function fieldLabel(field: string): string {
+  if (field === "tag") return "タグ・コレクション";
+  return Object.hasOwn(labels, field) ? labels[field as Facet] : "条件";
+}
+
+/** Every active condition with its label and the filter without it. */
+export function conditions(
+  f: ListFilter,
+  tagName?: string,
+): { label: string; without: ListFilter }[] {
+  const out: { label: string; without: ListFilter }[] = [];
+  if (f.q) {
+    const target = targets.find(([id]) => id === f.target && id !== "all")?.[1];
+    out.push({
+      label: `${target ? `${target}に` : ""}「${f.q}」`,
+      without: { ...f, q: undefined, target: undefined },
+    });
+  }
+  if (f.read) out.push({ label: readLabels[f.read], without: { ...f, read: undefined } });
+  for (const value of [f.missing ?? []].flat())
+    out.push({
+      label: missingLabels[value] ?? value,
+      without: { ...f, missing: [f.missing ?? []].flat().filter((v) => v !== value) },
+    });
+  for (const field of fields)
+    for (const value of selected(f, field))
+      out.push({ label: `${labels[field]} ${value}`, without: toggle(f, field, value) });
+  if (f.tag)
+    out.push({
+      label: tagName ? `タグ・コレクション ${tagName}` : "選んだタグ",
+      without: { ...f, tag: undefined },
+    });
+  return out;
+}
+
+/** True when something besides the order is chosen. */
+export function hasConditions(f: ListFilter): boolean {
+  return conditions(f).length > 0;
+}
+
+/** The order in words, or empty for the usual one. */
+export function sortLabel(f: ListFilter): string {
+  if (!f.sort && f.order !== "desc") return "";
+  return `並び順 ${sortLabels[f.sort ?? "title"]} ${f.order === "desc" ? "↓" : "↑"}`;
+}
 
 /** The search and sort part of the home list parameters. */
 export function filterFromParams(params?: Record<string, string>): ListFilter {
@@ -57,7 +119,8 @@ export function filterFromParams(params?: Record<string, string>): ListFilter {
   // "tag" or a tag kind ID as well as the fixed targets.
   if (p.target && p.target !== "all" && /^[a-z]{1,32}$/.test(p.target)) f.target = p.target;
   if (p.tag) f.tag = p.tag;
-  for (const field of fields) {
+  if (p.read && Object.hasOwn(readLabels, p.read)) f.read = p.read as ListFilter["read"];
+  for (const field of lists) {
     const first = p[field];
     if (!first) continue;
     const values = [first];
@@ -74,19 +137,20 @@ export function filterFromParams(params?: Record<string, string>): ListFilter {
   return f;
 }
 
-/** Params with a new search and sort. Every list starts again at page 1. */
-export function withFilter(params: Record<string, string>, filter: ListFilter) {
+/** Params without the search and sort. */
+export function withoutFilter(params: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(params).filter(
+      ([k]) =>
+        !lists.some((field) => k.startsWith(`${field}.`)) &&
+        !(FILTER_KEYS as readonly string[]).includes(k),
+    ),
+  );
+}
+
+/** The params that stand for a search and sort. */
+export function writeFilter(filter: ListFilter) {
   const next: Record<string, string> = {};
-  for (const [k, v] of Object.entries(params))
-    if (
-      !k.startsWith("page.") &&
-      !fields.some((field) => k.startsWith(`${field}.`)) &&
-      k !== "browse" &&
-      k !== "browseQ" &&
-      k !== "browsePage" &&
-      !(FILTER_KEYS as readonly string[]).includes(k)
-    )
-      next[k] = v;
   for (const k of FILTER_KEYS) {
     const v = filter[k];
     if (v && !(k === "target" && v === "all"))
@@ -97,23 +161,45 @@ export function withFilter(params: Record<string, string>, filter: ListFilter) {
   return next;
 }
 
-/** The home list with only this search (page size and other lists as they are). */
-export function homeHref(filter: ListFilter) {
-  const route = parseRoute(location.hash);
-  return href({
-    name: route.name === "manga" ? "manga" : "home",
-    params: withFilter(
-      route.name === "home" || route.name === "manga" ? (route.params ?? {}) : {},
-      filter,
-    ),
-  });
+/** Params with a new search and sort. Every list starts again at page 1. */
+export function withFilter(params: Record<string, string>, filter: ListFilter) {
+  const kept = Object.entries(withoutFilter(params)).filter(
+    ([k]) => !k.startsWith("page.") && k !== "browse" && k !== "browseQ" && k !== "browsePage",
+  );
+  return { ...Object.fromEntries(kept), ...writeFilter(filter) };
+}
+
+/** The list a link leads to: the current one, or home from other screens. */
+export function homeRoute(route: Route) {
+  const listed = route.name === "home" || route.name === "manga";
+  return {
+    name: route.name === "manga" ? ("manga" as const) : ("home" as const),
+    params: (listed && route.params) || {},
+  };
+}
+
+/**
+ * The home list with only this search (page size and other lists as they are).
+ * It leaves an open shelf, unless `inShelf` changes the conditions of that shelf.
+ */
+export function homeHref(filter: ListFilter, inShelf = false) {
+  const { name, params } = homeRoute(parseRoute(location.hash));
+  const next = withFilter(params, filter);
+  const shelf = Object.keys(next).find((k) => k.startsWith("shelf."));
+  delete next.draft;
+  if (shelf && inShelf) next.draft = "1";
+  else if (shelf) delete next[shelf];
+  return href({ name, params: next });
 }
 
 /** True when the filter narrows the list, so results are listed per book. */
 export function narrows(filter: ListFilter | undefined): boolean {
   return (
     !!filter &&
-    (!!filter.q || !!filter.tag || fields.some((field) => selected(filter, field).length > 0))
+    (!!filter.q ||
+      !!filter.tag ||
+      !!filter.read ||
+      lists.some((field) => [filter[field] ?? []].flat().length > 0))
   );
 }
 
@@ -140,7 +226,7 @@ async function loadPeople(
 }
 
 function go(filter: ListFilter) {
-  location.hash = homeHref(filter);
+  location.hash = homeHref(filter, true);
 }
 
 /**
@@ -148,7 +234,14 @@ function go(filter: ListFilter) {
  * library list. Names of authors and circles are suggested with their number
  * of works when searching by author or circle.
  */
-export function FilterBar(props: { servers: ServerConfig[]; params?: Record<string, string> }) {
+export function FilterBar(props: {
+  servers: ServerConfig[];
+  params?: Record<string, string>;
+  /** Current name of the tag in the filter, when known. */
+  tagName?: string;
+  /** Shown after the conditions, for example to save them. */
+  children?: ComponentChildren;
+}) {
   const current = filterFromParams(props.params);
   const [q, setQ] = useState(current.q ?? "");
   const [target, setTarget] = useState<NonNullable<ListFilter["target"]>>(current.target ?? "all");
@@ -158,12 +251,8 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
     [props.servers.map((s) => s.id).join(), role, q],
   );
   const sort = `${current.sort ?? "title"}:${current.order ?? "asc"}`;
-  const chips: [string, ListFilter][] = [];
-  if (current.q) chips.push([`「${current.q}」`, { ...current, q: undefined, target: undefined }]);
-  for (const field of fields)
-    for (const value of selected(current, field))
-      chips.push([`${labels[field]} ${value}`, toggle(current, field, value)]);
-  if (current.tag) chips.push(["選んだタグ", { ...current, tag: undefined }]);
+  const chips = conditions(current, props.tagName);
+  const missing = [current.missing ?? []].flat();
   return (
     <form
       class="filter-bar"
@@ -203,6 +292,32 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
           </datalist>
         )}
         <button type="submit">検索</button>
+        <select
+          aria-label="読書状況"
+          value={current.read ?? ""}
+          onChange={(e) =>
+            go({ ...current, read: (e.currentTarget.value || undefined) as ListFilter["read"] })
+          }
+        >
+          <option value="">読書状況</option>
+          {Object.entries(readLabels).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="足りない作品情報"
+          value=""
+          onChange={(e) => go({ ...current, missing: [...missing, e.currentTarget.value] })}
+        >
+          <option value="">足りない情報</option>
+          {Object.entries(missingLabels).map(([value, label]) => (
+            <option key={value} value={value} disabled={missing.includes(value)}>
+              {label}
+            </option>
+          ))}
+        </select>
       </div>
       <div class="line">
         <select
@@ -230,22 +345,23 @@ export function FilterBar(props: { servers: ServerConfig[]; params?: Record<stri
         </select>
         <FacetLinks params={props.params} />
       </div>
-      {chips.length > 0 && (
-        <p class="chips">
-          {chips.map(([label, next]) => (
-            <button
-              type="button"
-              key={label}
-              class="chip"
-              aria-label={`${label} の条件を外す`}
-              onClick={() => go(next)}
-            >
-              {label} ×
-            </button>
-          ))}{" "}
+      <div class="chips">
+        {chips.map(({ label, without: next }) => (
+          <button
+            type="button"
+            key={label}
+            class="chip"
+            aria-label={`${label} の条件を外す`}
+            onClick={() => go(next)}
+          >
+            {label} ×
+          </button>
+        ))}
+        {chips.length > 0 && (
           <a href={homeHref({ sort: current.sort, order: current.order })}>解除</a>
-        </p>
-      )}
+        )}
+        {props.children}
+      </div>
     </form>
   );
 }

@@ -65,7 +65,7 @@ it("searches the chosen target and removes filters with chips", async () => {
 
 it("sorts by each field in both directions", () => {
   render(<FilterBar servers={[]} />, root);
-  const sort = root.querySelectorAll("select")[1] as HTMLSelectElement;
+  const sort = root.querySelector('[aria-label="並び替え"]') as HTMLSelectElement;
   expect([...sort.options].map((o) => o.textContent)).toContain("作者 ↓");
   sort.value = "circle:desc";
   sort.dispatchEvent(new Event("change"));

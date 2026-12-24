@@ -22,6 +22,8 @@ import {
   type SegmentSplit,
   type SeriesDetail,
   type SeriesSummary,
+  type Shelf,
+  type ShelfInput,
   type UploadApi,
   type WorkMeta,
   type WorkMetaEdit,
@@ -485,6 +487,36 @@ export class HttpClient implements ApiClient {
   }
   async clearFrequency() {
     await this.request("/api/v1/reading-frequency", {}, { method: "DELETE" });
+  }
+  listShelves() {
+    return this.json<Shelf[]>("/api/v1/shelves");
+  }
+  /** Creates a shelf, or changes the given parts of the one with this ID. */
+  async saveShelf(input: ShelfInput, shelfId?: string): Promise<Shelf> {
+    const res = await this.request(
+      shelfId ? "/api/v1/shelves/{shelfId}" : "/api/v1/shelves",
+      { shelfId: shelfId ?? "" },
+      {
+        method: shelfId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      },
+    );
+    return res.json();
+  }
+  async deleteShelf(shelfId: string) {
+    await this.request("/api/v1/shelves/{shelfId}", { shelfId }, { method: "DELETE" });
+  }
+  async orderShelves(ids: string[]) {
+    await this.request(
+      "/api/v1/shelf-order",
+      {},
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      },
+    );
   }
   listGroups() {
     return this.json<components["schemas"]["Group"][]>("/api/v1/groups");

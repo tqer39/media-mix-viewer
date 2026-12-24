@@ -327,6 +327,7 @@ func (s *Store) MergeTags(ctx context.Context, src, dst string) error {
  OR character_id NOT IN (SELECT id FROM library_groups WHERE tag_kind='character')
  OR original_id NOT IN (SELECT id FROM library_groups WHERE tag_kind='original')`, nil},
 			{`INSERT OR IGNORE INTO tag_suppressions(work_id,group_id) SELECT work_id,?2 FROM tag_suppressions WHERE group_id=?1`, []any{src, dst}},
+			{`UPDATE shelves SET tag_id=?2 WHERE tag_id=?1`, []any{src, dst}},
 			{`DELETE FROM library_groups WHERE id=?`, []any{src}},
 		} {
 			if _, err := tx.ExecContext(ctx, step.q, step.args...); err != nil {
