@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildSpreads, neighbourPages, type PageSize, spreadIndexOf } from "./spread";
+import cases from "../../api/spread-cases.json";
+import { buildSpreads, differsFrom, neighbourPages, type PageSize, spreadIndexOf } from "./spread";
 
 const T: PageSize = { width: 100, height: 140 };
 const W: PageSize = { width: 200, height: 140 };
@@ -70,12 +71,40 @@ describe("buildSpreads", () => {
     expect(buildSpreads(pages, { double: false, shift: false, singlePages: [2] })).toHaveLength(6);
   });
 
-  it("covers every page exactly once", () => {
-    const pages = [T, W, T, T, W, W, T, U, T, T, T];
-    for (const shift of [false, true]) {
-      const flat = buildSpreads(pages, { double: true, shift, singlePages: [3, 9] }).flat();
-      expect(flat).toEqual(pages.map((_, i) => i));
+  it.each(cases)("matches the server: $name", ({ pages, shift, singlePages, spreads }) => {
+    const sizes = [...pages].map((k) => (k === "W" ? W : k === "U" ? U : T));
+    expect(buildSpreads(sizes, { double: true, shift, singlePages })).toEqual(spreads);
+  });
+
+  it("covers every page exactly once, whatever the wide and single pages", () => {
+    for (let count = 0; count <= 7; count++) {
+      const all = Array.from({ length: count }, (_, i) => i);
+      for (let wide = 0; wide < 1 << count; wide++) {
+        for (let single = 0; single < 1 << count; single++) {
+          const pages = all.map((i) => (wide & (1 << i) ? W : T));
+          const singlePages = all.filter((i) => single & (1 << i));
+          const [plain, shifted] = [false, true].map((shift) =>
+            buildSpreads(pages, { double: true, shift, singlePages }),
+          ) as [number[][], number[][]];
+          for (const spreads of [plain, shifted]) {
+            if (spreads.flat().join() !== all.join() || spreads.some((s) => s.length > 2))
+              throw new Error(`${JSON.stringify({ wide, single, spreads })}`);
+          }
+          // Shifting always does something as long as there is a pair to move.
+          if (differsFrom(plain, shifted, 0) !== plain.some((s) => s.length === 2))
+            throw new Error(`no effect: ${JSON.stringify({ wide, single, plain })}`);
+        }
+      }
     }
+  });
+});
+
+describe("differsFrom", () => {
+  it("looks only from the given page onwards", () => {
+    const pages = [T, T, T, T, W, T, T, T];
+    const [a, b] = [false, true].map((shift) => buildSpreads(pages, { double: true, shift }));
+    expect(differsFrom(a ?? [], b ?? [], 1)).toBe(true);
+    expect(differsFrom(a ?? [], b ?? [], 4)).toBe(false);
   });
 });
 

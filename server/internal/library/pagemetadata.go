@@ -15,6 +15,7 @@ type pageSnapshot struct {
 	Chapters  string
 	Tags      string
 	Singles   string
+	Shift     *bool `json:",omitempty"` // absent in snapshots written before it was tracked
 	Progress  int
 	Completed bool
 	Updated   string
@@ -22,14 +23,17 @@ type pageSnapshot struct {
 
 func snapshotPages(tx *sql.Tx, id string) (pageSnapshot, error) {
 	var v pageSnapshot
+	var shift bool
 	err := tx.QueryRow(`SELECT
  (SELECT json_group_array(json_array(name,width,height) ORDER BY idx) FROM pages WHERE book_id=?1),
  (SELECT json_group_array(json_array(id,title,start_page,end_page,created_at,updated_at) ORDER BY id) FROM segments WHERE book_id=?1),
  (SELECT json_group_array(json_array(group_id,segment_id,position,origin) ORDER BY group_id,segment_id) FROM group_members WHERE book_id=?1 AND segment_id<>''),
  COALESCE((SELECT single_pages FROM book_settings WHERE book_id=?1),'[]'),
+ COALESCE((SELECT shift FROM book_settings WHERE book_id=?1),0),
  COALESCE((SELECT page FROM progress WHERE book_id=?1),0),
  COALESCE((SELECT completed FROM progress WHERE book_id=?1),0),
- COALESCE((SELECT updated_at FROM progress WHERE book_id=?1),'')`, id).Scan(&v.Pages, &v.Chapters, &v.Tags, &v.Singles, &v.Progress, &v.Completed, &v.Updated)
+ COALESCE((SELECT updated_at FROM progress WHERE book_id=?1),'')`, id).Scan(&v.Pages, &v.Chapters, &v.Tags, &v.Singles, &shift, &v.Progress, &v.Completed, &v.Updated)
+	v.Shift = &shift
 	return v, err
 }
 
@@ -61,6 +65,10 @@ func applyPages(tx *sql.Tx, id string, v pageSnapshot, action PageAction, count 
 			v.Progress += action.Last - action.First + 1
 		}
 		v.Singles = old.Singles
+		// A shift changed by hand since the deletion is kept.
+		if old.Shift != nil && edited.Shift != nil && *v.Shift == *edited.Shift {
+			v.Shift = old.Shift
+		}
 		for _, q := range []struct{ sql, data string }{
 			{"DELETE FROM pages WHERE book_id=?", ""},
 			{`INSERT INTO pages(book_id,idx,name,width,height) SELECT ?,key,value->>0,value->>1,value->>2 FROM json_each(?)`, old.Pages},
@@ -108,6 +116,17 @@ func applyPages(tx *sql.Tx, id string, v pageSnapshot, action PageAction, count 
 			return err
 		}
 		v.Singles = string(data)
+		if *v.Shift {
+			var pages []spreadPage
+			if err := json.Unmarshal([]byte(v.Pages), &pages); err != nil {
+				return err
+			}
+			if len(pages) != count {
+				return ErrPageConflict
+			}
+			keep := shiftAfterDelete(pages, singles, kept, boundary, action.removes)
+			v.Shift = &keep
+		}
 		mapping, err := json.Marshal(boundary)
 		if err != nil {
 			return err
@@ -129,7 +148,7 @@ func applyPages(tx *sql.Tx, id string, v pageSnapshot, action PageAction, count 
 			}
 		}
 	}
-	if _, err := tx.Exec("UPDATE book_settings SET single_pages=? WHERE book_id=?", v.Singles, id); err != nil {
+	if _, err := tx.Exec("UPDATE book_settings SET single_pages=?,shift=? WHERE book_id=?", v.Singles, *v.Shift, id); err != nil {
 		return err
 	}
 	_, err := tx.Exec("UPDATE progress SET page=?,updated_at=? WHERE book_id=?", v.Progress, time.Now().UTC().Format(time.RFC3339Nano), id)

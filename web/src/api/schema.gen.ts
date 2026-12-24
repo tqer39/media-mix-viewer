@@ -1518,7 +1518,12 @@ export interface components {
      *     shown alone; these settings fix books whose pairs come out wrong.
      */
     BookSettings: {
-      /** @description Offset spread pairing by one page (cover stays alone) */
+      /**
+       * @description Offset spread pairing by one page: the first page that would be paired stands
+       *     alone instead. The cover, wide pages and singlePages take priority, and pairing
+       *     restarts after them. Deleting pages may turn this off when the page it set
+       *     apart is gone, so that the remaining pairs stay together.
+       */
       shift: boolean;
       /**
        * @description Zero-based pages always shown alone, in addition to the cover and wide

@@ -68,8 +68,11 @@ function CheckBody(props: { serverId: string; client: ApiClient; book: BookDetai
               setMessage("");
             }}
           />
-          ずらし
+          1ページずらす
         </label>
+        <span class="muted">
+          最初に2ページの組になるところから組を1ページずらします。表紙・横長・単独のページが優先で、その後は組み直します。
+        </span>
         <span class="muted">ページを押すと「単独で表示」を切り替えます</span>
         <button type="button" onClick={save} disabled={!dirty || busy}>
           保存

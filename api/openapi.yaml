@@ -2419,7 +2419,11 @@ components:
       properties:
         shift:
           type: boolean
-          description: Offset spread pairing by one page (cover stays alone)
+          description: |
+            Offset spread pairing by one page: the first page that would be paired stands
+            alone instead. The cover, wide pages and singlePages take priority, and pairing
+            restarts after them. Deleting pages may turn this off when the page it set
+            apart is gone, so that the remaining pairs stay together.
         singlePages:
           type: array
           description: |
