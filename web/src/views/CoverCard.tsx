@@ -1,7 +1,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { WorkMeta } from "../api/types";
-import { toggleSelection, useSelection } from "../selection";
+import { selectRange, toggleSelection, useSelection } from "../selection";
+import { useShortcut } from "../shortcuts";
 import { filterFromParams, homeHref } from "./Search";
 
 export function PageProgress({ at, total }: { at: number; total: number }) {
@@ -53,6 +54,21 @@ function Metadata({ meta, series, copy }: { copy?: boolean; meta?: CoverMeta; se
   );
 }
 
+/** Shift alone chooses a range. With Ctrl or Cmd the browser keeps its own meaning. */
+const extending = (e: MouseEvent | KeyboardEvent) =>
+  e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+
+/** Chooses up to this cover in the list it is shown in, copies of a looping shelf included. */
+function extendTo(cover: Element) {
+  const tile = cover.closest("[data-select]");
+  const tiles = tile?.closest("ul")?.querySelectorAll<HTMLElement>("[data-select]");
+  if (!tile || !tiles) return;
+  selectRange(
+    Array.from(tiles, (place) => ({ key: place.dataset.select ?? "", place })),
+    tile,
+  );
+}
+
 function BookIcon() {
   return (
     <svg
@@ -91,6 +107,7 @@ export function CoverCard(props: {
   const detail = useRef<HTMLAnchorElement>(null);
   const text = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
+  const info = useRef<HTMLButtonElement>(null);
   // Height of text that does not fit, measured when the mouse arrives.
   const [overflow, setOverflow] = useState(0);
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -109,10 +126,20 @@ export function CoverCard(props: {
     detail.current?.focus({ preventScroll: true });
     setOpen(true);
   }
+  // Before the selection is cleared (SelectionBar). Focus inside would keep the details shown.
+  useShortcut(
+    "back",
+    () => {
+      info.current?.focus({ preventScroll: true });
+      setOpen(false);
+    },
+    { enabled: open, priority: 5 },
+  );
   const tabIndex = props.copy ? -1 : undefined;
   return (
     <div
       class="cover-tile card"
+      data-select={props.selectKey}
       onPointerEnter={(event) => {
         const el = text.current;
         if (event.pointerType !== "mouse" || !el) return;
@@ -141,6 +168,10 @@ export function CoverCard(props: {
         id={id}
         aria-label={props.title}
         class="cover-details"
+        onMouseDown={(event) => {
+          // Shift would select the text between the two clicks.
+          if (extending(event)) event.preventDefault();
+        }}
         onPointerDown={(event) => {
           cancelHold();
           const touch = event.pointerType !== "mouse";
@@ -157,7 +188,16 @@ export function CoverCard(props: {
           showDetails();
         }}
         onClickCapture={(event) => {
-          if (!preview.current || event.detail === 0) return;
+          if (event.detail === 0) return;
+          if (!preview.current) {
+            // The checkbox handles its own click: cancelling it would undo its new state.
+            if (!extending(event) || event.target instanceof HTMLInputElement) return;
+            // Links would open a new window.
+            event.preventDefault();
+            event.stopPropagation();
+            extendTo(event.currentTarget);
+            return;
+          }
           preview.current = false;
           event.preventDefault();
           event.stopPropagation();
@@ -173,8 +213,9 @@ export function CoverCard(props: {
           aria-label={`${props.title} を選択`}
           checked={selected}
           onClick={(event) => {
-            toggleSelection(props.selectKey);
             const box = event.currentTarget;
+            if (extending(event)) extendTo(box);
+            else toggleSelection(props.selectKey, box.closest("[data-select]"));
             if (tapped.current) {
               // Safari does not focus a tapped checkbox, which would close the details.
               box.focus({ preventScroll: true });
@@ -183,6 +224,11 @@ export function CoverCard(props: {
               // Focus left by a mouse click would keep the shelf from moving again.
               box.blur();
             }
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== " " || !extending(event)) return;
+            event.preventDefault();
+            if (!event.repeat) extendTo(event.currentTarget);
           }}
         />
         <a
@@ -227,6 +273,7 @@ export function CoverCard(props: {
       </section>
       {props.progress && <PageProgress {...props.progress} />}
       <button
+        ref={info}
         type="button"
         class="cover-info"
         tabIndex={tabIndex}
@@ -237,9 +284,6 @@ export function CoverCard(props: {
           event.currentTarget.focus({ preventScroll: true });
           if (!open) toTop();
           setOpen(!open);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") setOpen(false);
         }}
       >
         <span aria-hidden="true">{open ? "×" : "ⓘ"}</span>

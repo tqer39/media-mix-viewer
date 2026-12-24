@@ -68,9 +68,12 @@ it("holds a looping shelf while one of its works is chosen, in both copies", asy
   await vi.waitFor(() => expect(boxes().map((b) => b.checked)).toEqual([false, true, false, true]));
   const toggle = root.querySelector<HTMLButtonElement>(".resume-head button:last-child");
   await vi.waitFor(() => expect(toggle?.disabled).toBe(true));
-  const stopped = list.scrollLeft;
-  play();
-  expect(list.scrollLeft).toBe(stopped);
+  // The movement ends in an effect, which may run a little after the button changes.
+  await vi.waitFor(() => {
+    const stopped = list.scrollLeft;
+    play();
+    expect(list.scrollLeft).toBe(stopped);
+  });
   // The reader can still step through the shelf.
   root.querySelector<HTMLButtonElement>('[aria-label="次の作品"]')?.click();
   expect(list.scrollLeft).toBe(100);

@@ -4,7 +4,7 @@ import { ApiError, type ListFilter, type Shelf } from "../api/types";
 import type { ServerConfig } from "../servers";
 import { clientFor } from "../servers";
 import { sameFilter, type shelfAt, shelfHref, shownFilter, toShelfFilter } from "../shelves";
-import { focusKey } from "../shortcuts";
+import { focusKey, useShortcut } from "../shortcuts";
 import { useAsync } from "./common";
 import { conditions, fieldLabel, hasConditions, neutralName, sortLabel } from "./Search";
 import "./shelves.css";
@@ -286,11 +286,21 @@ export function ShelfActions(props: {
   );
 }
 
-/** Closes a panel with Esc, unless the key ends a conversion of typed text. */
-function onEscape(e: KeyboardEvent, close: () => void) {
-  if (!focusKey("back", e)) return;
-  e.preventDefault();
-  close();
+/**
+ * Closes a panel with Esc, wherever the focus is, unless the key ends a conversion of typed
+ * text. Asks before dropping an unsaved name. Returns the handler for the panel itself, whose
+ * text fields keep their keys from the shared shortcuts.
+ */
+function useEscape(close: () => void, unsaved: boolean, enabled = true) {
+  const leave = () => {
+    if (!unsaved || window.confirm("書きかけの棚の名前を捨てて閉じますか？")) close();
+  };
+  useShortcut("back", leave, { enabled, priority: 4 });
+  return (e: KeyboardEvent) => {
+    if (!focusKey("back", e)) return;
+    e.preventDefault();
+    if (!e.repeat) leave();
+  };
 }
 
 /** Names the conditions on screen and stores them on one server. */
@@ -318,14 +328,15 @@ export function SaveShelf(props: {
         : undefined,
     [target?.client, filter.tag],
   );
-  if (!target) return null;
   const value = name ?? neutralName(filter);
+  const onKeyDown = useEscape(props.onClose, value !== neutralName(filter), !!target);
+  if (!target) return null;
   const full = target.shelves.length >= MAX_SHELVES;
   return (
     <form
       class="shelf-panel"
       aria-label="条件を棚に保存"
-      onKeyDown={(e) => onEscape(e, props.onClose)}
+      onKeyDown={onKeyDown}
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy || full || !value.trim()) return;
@@ -427,19 +438,19 @@ export function EditShelves(props: {
   // Stay busy until the new order is on screen, so that the next press acts on it.
   useLayoutEffect(() => setBusy(false), [props.list]);
   const admins = props.list.filter((s) => s.admin);
+  const unsaved = admins.some(({ server, shelves }) =>
+    shelves.some((shelf) => {
+      const name = names[`${server.id}/${shelf.id}`];
+      return name?.from === shelf.name && name.to !== shelf.name;
+    }),
+  );
+  const onKeyDown = useEscape(() => {
+    if (!confirm) return props.onClose();
+    last.current = [`${confirm}/delete`];
+    setConfirm("");
+  }, unsaved && !confirm);
   return (
-    <section
-      class="shelf-panel"
-      aria-label="棚を編集"
-      ref={panel}
-      onKeyDown={(e) =>
-        onEscape(e, () => {
-          if (!confirm) return props.onClose();
-          last.current = [`${confirm}/delete`];
-          setConfirm("");
-        })
-      }
-    >
+    <section class="shelf-panel" aria-label="棚を編集" ref={panel} onKeyDown={onKeyDown}>
       <div class="shelf-row">
         <p>
           棚は条件で作品を自動で集めます。自分で選んだ作品を好きな順に並べるにはコレクションを使います。条件を変えるには、棚を開いて条件を選び直し「棚の条件を更新」を押します。

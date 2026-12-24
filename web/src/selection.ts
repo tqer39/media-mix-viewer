@@ -19,11 +19,54 @@ export function selectionKey(server: Endpoint, kind: "series" | "book", id: stri
   return JSON.stringify([endpointTag(server), kind, id]);
 }
 
-export function toggleSelection(key: string) {
+/** Where the last choice was made: the start of a range. `place` tells copies of a work apart. */
+let start: { key: string; place?: unknown } | undefined;
+
+export function toggleSelection(key: string, place?: unknown) {
   if (!selected.size) access = currentAccess();
   const next = new Set(selected);
   if (!next.delete(key)) next.add(key);
+  start = { key, place };
   replace(next);
+}
+
+/**
+ * Gives every work from the last choice to `place` that choice's state (chosen or not), in
+ * the order of `row`, which is one list as shown. A last choice outside the row, such as on
+ * another page or in another list, starts over here: works that are not shown are never chosen.
+ * So does a range that would change nothing because none of it is chosen.
+ */
+export function selectRange(row: readonly { key: string; place: unknown }[], place: unknown) {
+  const to = row.findIndex((item) => item.place === place);
+  const key = row[to]?.key;
+  if (key === undefined) return;
+  let from = row.findIndex((item) => item.place === start?.place);
+  // The list was drawn again since, for example after a look at a work's details.
+  if (from < 0) from = row.findIndex((item) => item.key === start?.key);
+  const first = row[from]?.key;
+  if (first === undefined) {
+    toggleSelection(key, place);
+    return;
+  }
+  const add = selected.has(first);
+  const range = row.slice(Math.min(from, to), Math.max(from, to) + 1);
+  // After unchecking the only choice there is nothing to uncheck up to here.
+  if (!range.some((item) => selected.has(item.key))) {
+    toggleSelection(key, place);
+    return;
+  }
+  const next = new Set(selected);
+  for (const item of range) {
+    if (add) next.add(item.key);
+    else next.delete(item.key);
+  }
+  start = { key, place };
+  replace(next);
+}
+
+/** The `place` of the last choice. */
+export function lastPlace(): unknown {
+  return start?.place;
 }
 
 export function clearSelection() {
@@ -38,7 +81,9 @@ globalThis.addEventListener?.(serversChanged, () => {
     const tag = JSON.parse(key)[0];
     return access.has(tag) && access.get(tag) === before.get(tag);
   });
-  if (next.length !== selected.size) replace(new Set(next));
+  if (next.length === selected.size) return;
+  start = undefined;
+  replace(new Set(next));
 });
 
 export function useSelection(): ReadonlySet<string> {

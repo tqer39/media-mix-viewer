@@ -37,6 +37,7 @@ export type ShortcutId =
   | "splitResize"
   | "splitReset"
   | "floatMove"
+  | "selectRange"
   | "dialogClose";
 
 export interface Shortcut {
@@ -88,7 +89,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: "全体",
     keys: ["Esc"],
     label:
-      "全画面やダイアログ、操作ガイド、再生の一覧、メニュー、設定を1つずつ閉じる。リーダーでは開く前の画面へ戻る（直リンクなら作品詳細）",
+      "全画面やダイアログ、操作ガイド、再生の一覧、メニュー、設定を1つずつ閉じる。リーダーでは開く前の画面へ戻る（直リンクなら作品詳細）。閉じるものがなければ作品の選択をすべて解除する",
     via: "window",
     match: (e) => plain(e) && !e.shiftKey && e.key === "Escape",
   },
@@ -197,6 +198,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     label: "小窓の動画で、小窓を画面の隅へ動かす",
     via: "focus",
     match: arrow,
+  },
+  {
+    id: "selectRange",
+    group: "作品の選択",
+    keys: ["Shift + クリック", "Shift + Space"],
+    label:
+      "直前にチェックした作品からここまでを、並んでいる順にまとめて選ぶ（チェックを外した直後ならまとめて外す）。クリックは表紙のどこでもよく、Space はチェックにフォーカスがあるとき。同じ列に表示中の作品だけが対象",
+    via: "focus",
+    match: (e) => plain(e) && e.shiftKey && e.key === " ",
   },
   {
     id: "dialogClose",

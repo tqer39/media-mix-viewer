@@ -13,7 +13,6 @@ import { ErrorNote, LinkMark, Thumb } from "./common";
 import { MetaEditor } from "./MetaPanel";
 import { useLinkData, useLinkRevision } from "./pairs";
 import { Byline, homeHref } from "./Search";
-import { SelectionBar } from "./SelectionBar";
 
 export function Series(props: { serverId: string; seriesId: string }) {
   const server = findServer(props.serverId);
@@ -134,7 +133,6 @@ export function Series(props: { serverId: string; seriesId: string }) {
           </ul>
         </>
       )}
-      <SelectionBar />
     </main>
   );
 }

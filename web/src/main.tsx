@@ -23,6 +23,7 @@ import { More } from "./views/More";
 import { Nav } from "./views/Nav";
 import { PairClaim } from "./views/PairClaim";
 import { Reader } from "./views/Reader";
+import { SelectionBar } from "./views/SelectionBar";
 import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
 import { ShortcutHelp } from "./views/ShortcutHelp";
@@ -172,6 +173,8 @@ export function RoutedViews() {
         </div>
       )}
       {settings && <Settings />}
+      {/* The choice outlives its list, so its count is on every screen but the reader. */}
+      {route.name !== "reader" && <SelectionBar />}
     </>
   );
 }

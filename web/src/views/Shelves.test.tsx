@@ -2,10 +2,12 @@ import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ListFilter, Shelf } from "../api/types";
 import { parseRoute, useRoute } from "../router";
+import { clearSelection, toggleSelection } from "../selection";
 import { DEFAULT_SERVER, saveServers } from "../servers";
 import { sameFilter, shelfAt, toShelfFilter } from "../shelves";
 import { Home } from "./Home";
 import { filterFromParams, homeHref, withFilter } from "./Search";
+import { SelectionBar } from "./SelectionBar";
 
 // All names are invented.
 const root = document.createElement("div");
@@ -302,6 +304,91 @@ it("shows a name changed on another device instead of replacing it", async () =>
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
   );
   await vi.waitFor(() => expect(document.activeElement).toBe(named("棚を編集")));
+});
+
+const esc = (on: EventTarget = document.body, init: KeyboardEventInit = {}) =>
+  on.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init }),
+  );
+const panel = () => root.querySelector(".shelf-panel");
+
+it.each([
+  ["棚を編集", "棚「途中の本」の名前"],
+  ["棚に保存", "棚の名前"],
+])(
+  "closes %s with Esc from anywhere before the choice, and asks about a typed name",
+  async (button, field) => {
+    await open("#/manga?size=24&read=unread");
+    render(
+      <>
+        <RoutedHome />
+        <SelectionBar />
+      </>,
+      root,
+    );
+    toggleSelection("[]");
+    try {
+      const bar = () => root.querySelector(".selection-bar");
+      await vi.waitFor(() => expect(bar()).toBeTruthy());
+      const ask = vi.fn(() => false);
+      vi.stubGlobal("confirm", ask);
+      await click(button);
+      await vi.waitFor(() => expect(named(field)).toBeTruthy());
+      esc();
+      await vi.waitFor(() => expect(panel()).toBeNull());
+      expect(ask).not.toHaveBeenCalled();
+
+      await click(button);
+      await vi.waitFor(() => expect(named(field)).toBeTruthy());
+      const input = named(field) as HTMLInputElement;
+      input.value = "書きかけ";
+      input.dispatchEvent(new Event("input"));
+      await new Promise((r) => setTimeout(r));
+      for (const from of [document.body, input]) {
+        ask.mockClear();
+        esc(from);
+        esc(from, { repeat: true });
+        expect(ask).toHaveBeenCalledTimes(1);
+        await new Promise((r) => setTimeout(r));
+        expect((named(field) as HTMLInputElement).value).toBe("書きかけ");
+        expect(bar()).toBeTruthy();
+      }
+      ask.mockReturnValue(true);
+      esc();
+      await vi.waitFor(() => expect(panel()).toBeNull());
+      expect(bar()).toBeTruthy();
+      esc();
+      await vi.waitFor(() => expect(bar()).toBeNull());
+    } finally {
+      clearSelection();
+    }
+  },
+);
+
+it("folds the display menu with Esc before clearing the choice", async () => {
+  await open("#/manga?size=24");
+  const bar = document.createElement("div");
+  render(<SelectionBar />, bar);
+  toggleSelection("[]");
+  try {
+    await vi.waitFor(() => expect(bar.querySelector("button")).toBeTruthy());
+    const menu = root.querySelector<HTMLDetailsElement>(".list-tools-narrow");
+    if (!menu) throw Error("menu missing");
+    menu.open = true;
+    esc();
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(menu.querySelector("summary"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(bar.querySelector("button")).toBeTruthy();
+    // Out of sight on a wide screen, it takes no key.
+    menu.open = true;
+    menu.style.display = "none";
+    esc();
+    await vi.waitFor(() => expect(bar.querySelector("button")).toBeNull());
+  } finally {
+    clearSelection();
+    render(null, bar);
+  }
 });
 
 it("passes the row of shelves with one key press and explains the counting", async () => {

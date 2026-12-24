@@ -2,6 +2,7 @@
 import { render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
 import { RoutedViews } from "./main";
+import { clearSelection, selectionKey, toggleSelection } from "./selection";
 import { DEFAULT_SERVER, loadServers, saveServers } from "./servers";
 
 vi.mock("./views/Dock", () => ({ Dock: () => null }));
@@ -59,4 +60,34 @@ it("says why a token was not saved when another tab changed the list", async () 
   expect(loadServers()[0]?.token).toBe("");
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(root.querySelector(".storage-notice")).toBeTruthy();
+});
+
+it("shows the number of chosen works on every screen but the reader", async () => {
+  history.replaceState(null, "", "#/more");
+  vi.stubGlobal("fetch", async (url: string) =>
+    url.includes("/books/") ? new Response(null, { status: 404 }) : Response.json([]),
+  );
+  render(<RoutedViews />, root);
+  toggleSelection(selectionKey(DEFAULT_SERVER, "book", "b"));
+  const shown = () => root.querySelector(".selection-bar [role=status]")?.textContent;
+  try {
+    for (const hash of [
+      "#/more",
+      "#/admin",
+      "#/settings",
+      "#/tags",
+      "#/s/self/book/b",
+      "#/manga",
+    ]) {
+      location.hash = hash;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await vi.waitFor(() => expect(shown()).toBe("1 件を選択中"));
+    }
+    location.hash = "#/s/self/read/b";
+    await vi.waitFor(() => expect(root.querySelector(".selection-bar")).toBeNull());
+    location.hash = "#/more";
+    await vi.waitFor(() => expect(shown()).toBe("1 件を選択中"));
+  } finally {
+    clearSelection();
+  }
 });
