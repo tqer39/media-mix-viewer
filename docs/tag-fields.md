@@ -11,12 +11,13 @@
 - 一つの役割に確定でき、保存を確認した関連だけを解除します。既存の手直し、シリーズへの所属、巻順は変更しません。
   新たに読み取る Publisher と Imprint は「出版社」「レーベル」に分けます。
   旧版の ComicInfo で Teams と Publisher が合流した値は、由来を区別できないため自動で振り分けません。
-- 根拠が足りない関連は保留し、再計算でも保持します。次回起動時に再判定します。
+- 根拠が足りない関連は保留し、人が確定するまで外さず、理由も変えません。後から ComicInfo を読んでも、再起動しても同じです。
+  例外は、ComicInfo の Tags と専用欄の両方にあるために保留した名前（`content_conflict`）です。書庫の側でどちらかが消えた時は、それに合わせます。
   公開していたタグ階層を取り下げると、旧階層に由来する自動関連は閲覧対象から外し、確認用の記録だけを非公開で残します。
 - ComicInfo を正常に読み直した後は訂正・削除を反映し、移行履歴から旧値を戻しません。
   読み込み失敗や不正な XML の場合は前回の取得内容を維持します。手直しは引き続き優先します。
 
-旧版では Genre・Tags・LanguageISO が一つの配列に混在します。これだけではジャンルに振り分けず、正常な再収集で Genre を確認できた時に判定します。
+旧版では Genre・Tags・LanguageISO が一つの配列に混在します。これだけではジャンルに振り分けません。保留になる前に正常な再収集で Genre を確認できた関連だけを移します。
 Characters は同じ作品のキャラクタータグと照合します。別種のタグとの同名や明示的な内容タグとの重複は保留します。
 
 ## レーベルと原作
@@ -35,6 +36,17 @@ Characters は同じ作品のキャラクタータグと照合します。別種
 
 `GET /api/v1/facets?field=label` と `field=original` で公開中の候補を返します。
 書籍とシリーズの一覧では `label` と `original` を完全一致で指定し、同じ巻の条件を組み合わせます。
+
+## 作者とサークルの向きを確認する
+
+作者欄の `名前(中身)` は、中身をサークルとして分けます。書庫の側が「サークル(作者)」の順で書いていると逆になります。
+1冊だけでは見分けられないため、全冊を読んだ後に、作者とサークルの両方に現れる自動の名前を調べてください。結果には実際の名前が含まれます。
+
+```sql
+SELECT c.name, count(DISTINCT c.work_id) AS as_circle, count(DISTINCT a.work_id) AS as_author
+FROM work_people c JOIN work_people a ON a.role='author' AND a.manual=0 AND a.name=c.name
+WHERE c.role='circle' AND c.manual=0 AND c.source='comicinfo' GROUP BY c.name ORDER BY as_circle DESC;
+```
 
 ## 件数を確認する
 

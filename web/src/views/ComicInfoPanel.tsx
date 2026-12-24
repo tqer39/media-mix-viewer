@@ -50,7 +50,9 @@ export function ComicInfoPanel(props: { client: HttpClient; pollMs?: number }) {
           作者・サークル・タイトルとタグ　{read} / {job.total} 冊
           <progress value={read} max={Math.max(job.total, 1)} />
           <small>
-            未確認 {job.pending} 冊{job.failed > 0 && `・今回読めなかった本 ${job.failed} 冊`}
+            未確認 {job.pending} 冊
+            {job.unreadable > 0 &&
+              `（うち読めなかった本 ${job.unreadable} 冊。もう一度調べると試し直します）`}
             {job.error && `・${job.error}`}
           </small>{" "}
           {job.running ? (

@@ -212,9 +212,9 @@ func nameTaken(ctx context.Context, q querier, kind, name, except string) (bool,
 	return id != "" && id != except, err
 }
 
-// languageTag applies what an administrator decided about a language while it
-// was still a content tag: a rename or merge keeps leading to that tag, and a
-// removal or deletion keeps the language off.
+// languageTag finds the tag for a language, applying what an administrator
+// decided about it while it was still a content tag: a rename or merge keeps
+// leading to that tag, and a removal or deletion keeps the language off.
 func languageTag(ctx context.Context, tx *sql.Tx, work, name string) (group string, skip bool, err error) {
 	var deleted bool
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT group_id FROM tag_aliases WHERE tag_kind='content' AND alias=?1),
@@ -223,6 +223,20 @@ func languageTag(ctx context.Context, tx *sql.Tx, work, name string) (group stri
  EXISTS(SELECT 1 FROM tag_suppressions s JOIN library_groups g ON g.id=s.group_id
  WHERE s.work_id=?2 AND g.kind='tag' AND g.tag_kind='content' AND g.name=?1 COLLATE NOCASE),
  EXISTS(SELECT 1 FROM deleted_tags WHERE tag_kind='content' AND name=?1)`, name, work).Scan(&group, &skip, &deleted)
+	if err != nil || group != "" || !metadata.IsLanguage(name) {
+		return group, skip || deleted && group == "", err
+	}
+	// A content tag that only collection ever attached becomes the language
+	// tag itself, so that shelves and links to it keep working. One that a
+	// person used, or that waits for review, stays as it is.
+	err = tx.QueryRowContext(ctx, `UPDATE library_groups SET tag_kind='language' WHERE id=(
+ SELECT id FROM library_groups WHERE kind='tag' AND tag_kind='content' AND name=? COLLATE NOCASE LIMIT 1)
+ AND EXISTS(SELECT 1 FROM group_members WHERE group_id=library_groups.id)
+ AND NOT EXISTS(SELECT 1 FROM group_members WHERE group_id=library_groups.id AND (origin<>'auto' OR segment_id<>''))
+ AND NOT EXISTS(SELECT 1 FROM tag_field_review WHERE group_id=library_groups.id) RETURNING id`, name).Scan(&group)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
 	return group, skip || deleted && group == "", err
 }
 

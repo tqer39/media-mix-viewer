@@ -337,7 +337,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Tag kinds (content, character, original) with their matching weights */
+    /** Tag kinds (content, character, original, language) with their matching weights */
     get: operations["listTagKinds"];
     put?: never;
     post?: never;
@@ -1475,12 +1475,14 @@ export interface components {
       running: boolean;
       /** @description Visible books */
       total: number;
-      /** @description Visible books whose ComicInfo.xml has not been read for the current file */
+      /** @description Visible books whose ComicInfo.xml has not been read for the current file, or was read by a version that kept less of it */
       pending: number;
       /** @description Books read in the current or last run */
       done: number;
       /** @description Books skipped in the current or last run; a later run retries them */
       failed: number;
+      /** @description Pending books that no run since the server started could read */
+      unreadable: number;
       startedAt: string | null;
       finishedAt: string | null;
       error: string | null;
@@ -3912,7 +3914,7 @@ export interface operations {
   startComicInfoJob: {
     parameters: {
       query?: {
-        /** @description Maximum books to attempt, including read failures. Omit to continue in batches of 50 until finished or stopped. */
+        /** @description Maximum books to attempt, including read failures. Each limited run goes on behind the last one and starts over past the last book, so unreadable books are tried again without holding up the others. Omit to start at the first pending book and continue in batches of 50 until finished or stopped. */
         limit?: number;
       };
       header?: never;

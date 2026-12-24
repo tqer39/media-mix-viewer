@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -19,12 +18,10 @@ import (
 // last scan are left for the scan. Progress is kept in the database, so a
 // stopped run resumes where it stopped.
 
-var currentStamp = fmt.Sprintf(`json_array(b.size, b.mtime_ns, %d)`, comicFormat)
-
 // pendingComic selects visible books whose ComicInfo.xml has not been read
 // for their current file.
-var pendingComic = ` FROM visible_books b LEFT JOIN work_meta m ON m.work_id=b.id
- WHERE COALESCE(m.comic_stamp,'') <> ` + currentStamp + `
+const pendingComic = ` FROM visible_books b LEFT JOIN work_meta m ON m.work_id=b.id
+ WHERE COALESCE(m.comic_stamp,'') <> json_array(b.size, b.mtime_ns, ` + comicFormat + `)
  AND b.root NOT IN (SELECT root FROM unavailable_roots)`
 
 // PendingComicInfo counts books still waiting for ComicInfo.xml and all
@@ -47,6 +44,7 @@ type pendingBook struct {
 type ComicInfoReader struct {
 	s      *Store
 	after  string
+	until  string
 	unread []string
 	roots  map[string]*os.Root
 	broken map[string]bool
@@ -56,13 +54,21 @@ func (s *Store) NewComicInfoReader() *ComicInfoReader {
 	return &ComicInfoReader{s: s, roots: map[string]*os.Root{}, broken: map[string]bool{}}
 }
 
-// Resume starts after the given book instead of at the first one. A run that
-// ends early, as limited ones do, passes Position to the next, so that books
-// that cannot be read do not keep the ones behind them from their turn.
-func (r *ComicInfoReader) Resume(after string) { r.after = after }
-
-// Position is the last book tried.
-func (r *ComicInfoReader) Position() string { return r.after }
+// Limited tries at most n pending books and returns the last one, from which
+// the next limited run goes on. Books that cannot be read so do not keep the
+// ones behind them from their turn; past the last book it starts over, which
+// tries them again, but none twice in one run.
+func (r *ComicInfoReader) Limited(ctx context.Context, n int, after string) (done, failed int, position string, err error) {
+	r.after = after
+	done, failed, _, err = r.Next(ctx, n)
+	if tried := done + failed; err == nil && tried < n && after != "" {
+		r.after, r.until = "", after
+		var d, f int
+		d, f, _, err = r.Next(ctx, n-tried)
+		done, failed = done+d, failed+f
+	}
+	return done, failed, r.after, err
+}
 
 // Unread lists the books this run could not read.
 func (r *ComicInfoReader) Unread() []string { return r.unread }
@@ -124,7 +130,7 @@ func (r *ComicInfoReader) root(ctx context.Context, id string) *os.Root {
 // that could not be read; more is false once no pending book is left.
 func (r *ComicInfoReader) Next(ctx context.Context, n int) (done, failed int, more bool, err error) {
 	rows, err := r.s.DB.QueryContext(ctx, `SELECT b.id, b.root, b.rel_path, b.series_id, b.size, b.mtime_ns`+pendingComic+
-		` AND b.id > ? ORDER BY b.id LIMIT ?`, r.after, n)
+		` AND b.id > ?1 AND (?2='' OR b.id <= ?2) ORDER BY b.id LIMIT ?3`, r.after, r.until, n)
 	if err != nil {
 		return 0, 0, false, err
 	}

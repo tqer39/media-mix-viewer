@@ -395,6 +395,10 @@ func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[str
 			// The current extractor stores explicit content separately from Genre.
 			continue
 		}
+		if l.kind == metadata.KindContent && reason == "no_evidence" && metadata.IsLanguage(l.name) && !l.alias && !l.accepted {
+			// The name says what it is; the next refresh gives it its own kind.
+			continue
+		}
 		if l.alias {
 			reason = "alias"
 		}

@@ -273,29 +273,30 @@ func (s *Server) runComicInfo(ctx context.Context, batch int, limited bool) {
 	st := &s.comicInfo
 	reader := s.Store.NewComicInfoReader()
 	defer reader.Close()
-	if limited {
-		st.mu.Lock()
-		reader.Resume(st.after)
-		st.mu.Unlock()
-	}
+	st.mu.Lock()
+	after := st.after
+	st.mu.Unlock()
 	start := time.Now()
 	s.Log.Info("comicinfo job started")
 	var err error
 	for more := true; more && err == nil; {
 		var done, failed int
-		done, failed, more, err = reader.Next(ctx, batch)
-		// A limited run attempts one batch, including unreadable books. Past
-		// the last book it starts over, which tries the unreadable ones again.
 		if limited {
-			if !more && err == nil && reader.Position() != "" {
-				reader.Resume("")
-				done, failed, _, err = reader.Next(ctx, batch)
-			}
+			// One batch, including unreadable books.
+			done, failed, after, err = reader.Limited(ctx, batch, after)
 			more = false
+		} else {
+			done, failed, more, err = reader.Next(ctx, batch)
 		}
 		st.mu.Lock()
 		st.done += done
 		st.failed += failed
+		if st.unread == nil {
+			st.unread = map[string]bool{}
+		}
+		for _, id := range reader.Unread() {
+			st.unread[id] = true
+		}
 		st.mu.Unlock()
 		if done > 0 && err == nil {
 			_, err = s.Store.RefreshMetadata(ctx)
@@ -310,15 +311,7 @@ func (s *Server) runComicInfo(ctx context.Context, batch int, limited bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.running, st.finished = false, s.Now()
-	if limited {
-		st.after = reader.Position()
-	}
-	if st.unread == nil {
-		st.unread = map[string]bool{}
-	}
-	for _, id := range reader.Unread() {
-		st.unread[id] = true
-	}
+	st.after = after
 	st.cancel()
 	switch {
 	case err == nil:

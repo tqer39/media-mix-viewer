@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -98,12 +99,11 @@ type WorkMeta struct {
 // comicFormat is raised when ParseComicInfo keeps more of the file than
 // before, so that every archive is read once more. A change of the rules that
 // only read the stored extract raises extractorVersion instead.
-const comicFormat = 2
+const comicFormat = "2"
 
-// bookStamp matches currentStamp in SQL.
+// bookStamp matches json_array(size, mtime_ns, comicFormat) in SQL.
 func bookStamp(size, mtimeNs int64) string {
-	b, _ := json.Marshal([3]int64{size, mtimeNs, comicFormat})
-	return string(b)
+	return fmt.Sprintf("[%d,%d,%s]", size, mtimeNs, comicFormat)
 }
 
 // A successful read, including confirmed absence, supersedes migration
