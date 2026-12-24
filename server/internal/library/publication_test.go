@@ -171,10 +171,14 @@ func TestPublicationNeedsEvidenceOnTheSameBook(t *testing.T) {
 	}
 	write("<Publisher>Press</Publisher><Imprint>Line</Imprint><OriginalWork>Source</OriginalWork><Parody>Second</Parody>", 2*time.Hour)
 	book = bookByPath(t, s, rel)
-	if !slices.Equal(book.Meta.Labels, []string{"Line"}) || !slices.Equal(book.Meta.Originals, []string{"Source", "Second"}) || len(kindsOf(t, s, book.ID)) != 0 {
+	if !slices.Equal(book.Meta.Labels, []string{"Line"}) || !slices.Equal(book.Meta.Originals, []string{"Source", "Second"}) || len(kindsOf(t, s, book.ID)) != 2 {
 		t.Fatal(book.Meta, kindsOf(t, s, book.ID))
 	}
-	if err := s.DB.QueryRow("SELECT count(*) FROM work_tag_moves WHERE work_id=? AND role IN ('label','original') AND source='comicinfo'", book.ID).Scan(&held); err != nil || held != 2 {
+	if err := s.DB.QueryRow("SELECT count(*) FROM work_tag_moves WHERE work_id=? AND role IN ('label','original') AND source='comicinfo'", book.ID).Scan(&held); err != nil || held != 0 {
+		t.Fatal(held, err)
+	}
+	// Both tags were held before the evidence arrived: a person decides.
+	if err := s.DB.QueryRow("SELECT count(*) FROM tag_field_review WHERE book_id=? AND reason='no_evidence'", book.ID).Scan(&held); err != nil || held != 2 {
 		t.Fatal(held, err)
 	}
 }

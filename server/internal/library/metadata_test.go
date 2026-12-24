@@ -121,8 +121,8 @@ func TestAutomaticMetadata(t *testing.T) {
 	if err != nil || len(series) != 2 {
 		t.Fatal(series, err)
 	}
-	// "同人" holds works of different people; its title is the most common ComicInfo series.
-	if series[0].Meta.Title != "星の庭" || series[0].Meta.TitleSource != metadata.Folder || series[1].Meta.Title != "架空シリーズ" {
+	// "同人" holds works of different people; the ComicInfo series of one of them does not name it.
+	if series[0].Meta.Title != "同人" || series[0].Meta.TitleSource != metadata.Folder || series[1].Meta.Title != "星の庭" {
 		t.Fatalf("series: %+v %+v", series[0].Meta, series[1].Meta)
 	}
 

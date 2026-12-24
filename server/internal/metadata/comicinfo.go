@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"unicode/utf8"
 )
 
 // MaxComicInfo is the largest ComicInfo.xml read from an archive.
@@ -41,6 +42,66 @@ type comicInfoXML struct {
 var languages = map[string]string{
 	"ja": "日本語", "en": "英語", "zh": "中国語", "ko": "韓国語",
 	"fr": "フランス語", "de": "ドイツ語", "es": "スペイン語", "it": "イタリア語",
+}
+
+// languageNames are the tags that name the language of a copy.
+var languageNames = func() map[string]bool {
+	out := map[string]bool{"english": true, "japanese": true, "chinese": true, "korean": true}
+	for _, name := range languages {
+		out[name] = true
+	}
+	return out
+}()
+
+// IsLanguage reports whether a tag only names a language.
+func IsLanguage(name string) bool {
+	return languageNames[strings.ToLower(Clean(name))]
+}
+
+// languageTag names a LanguageISO code such as "zh-TW".
+func languageTag(code string) []string {
+	code = strings.ToLower(Clean(code))
+	base, _, _ := strings.Cut(code, "-")
+	if name, ok := languages[base]; ok {
+		code = name
+	}
+	return appendTag(nil, code)
+}
+
+// maxRaw limits one field kept as written.
+const maxRaw = MaxName * maxItems
+
+// keepRaw records a field as written.
+func (e *Extract) keepRaw(name, value string) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return
+	}
+	if cut := limit(value, maxRaw); cut != value {
+		value = cut
+		e.Truncated = append(e.Truncated, name)
+	}
+	if e.Raw == nil {
+		e.Raw = map[string]string{}
+	}
+	e.Raw[name] = value
+}
+
+// VolumeTitle tells a volume apart from others with the same title. number is
+// the Number written in its ComicInfo.xml, used only if it is distinct.
+func VolumeTitle(title, number, file string, distinct bool) string {
+	label := limit(Clean(number), MaxTag)
+	if label == "" || !distinct {
+		label = ParseName(file).Title
+		if strings.Contains(label, title) {
+			return label
+		}
+	}
+	if label == "" {
+		return title
+	}
+	// Shorten the title rather than what tells the volumes apart.
+	return limit(Clean(limit(title, max(MaxName-utf8.RuneCountInString(label)-1, 0))+" "+label), MaxName)
 }
 
 // ParseComicInfo reads the fields used for metadata. Writer, Penciller,
@@ -86,6 +147,15 @@ func ParseComicInfo(data []byte) (Extract, error) {
 	if e.Title == "" && e.Series != "" {
 		e.Title = limit(Clean(e.Series+" "+x.Number), MaxName)
 	}
+	for _, f := range []struct{ name, value string }{
+		{"Number", x.Number}, {"Writer", x.Writer}, {"Penciller", x.Penciller}, {"Inker", x.Inker},
+		{"Colorist", x.Colorist}, {"Letterer", x.Letterer}, {"CoverArtist", x.CoverArtist},
+		{"Teams", x.Teams}, {"Publisher", x.Publisher}, {"Imprint", x.Imprint},
+		{"OriginalWork", strings.Join(x.OriginalWork, "\n")}, {"Parody", strings.Join(x.Parody, "\n")},
+		{"Tags", x.Tags}, {"Genre", x.Genre}, {"Characters", x.Characters}, {"LanguageISO", x.Language},
+	} {
+		e.keepRaw(f.name, f.value)
+	}
 	for _, field := range []string{x.Writer, x.Penciller, x.Inker, x.Colorist, x.Letterer, x.CoverArtist} {
 		for _, name := range SplitNames(field) {
 			e.Authors = appendUnique(e.Authors, name, MaxName)
@@ -104,7 +174,10 @@ func ParseComicInfo(data []byte) (Extract, error) {
 		e.Labels = appendUnique(e.Labels, name, MaxName)
 	}
 	split := func(field string) []string {
-		return strings.FieldsFunc(field, func(r rune) bool { return strings.ContainsRune(",，、;；", r) })
+		const separators = ",，、;；"
+		return splitOutside(field, separators, func(s string) []string {
+			return strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(separators, r) })
+		})
 	}
 	for _, field := range append(x.OriginalWork, x.Parody...) {
 		for _, name := range split(field) {
@@ -119,13 +192,6 @@ func ParseComicInfo(data []byte) (Extract, error) {
 	}
 	for _, name := range SplitNames(x.Characters) {
 		e.Characters = appendUnique(e.Characters, name, MaxName)
-	}
-	if code := strings.ToLower(Clean(x.Language)); code != "" {
-		base, _, _ := strings.Cut(code, "-")
-		if name, ok := languages[base]; ok {
-			code = name
-		}
-		e.Tags = appendTag(e.Tags, code)
 	}
 	return e, nil
 }

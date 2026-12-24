@@ -355,11 +355,9 @@ func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[str
 		query += " AND book_id=?"
 		args = append(args, only)
 	}
-	// An accepted proposal is not consent to detach an unselected membership
-	// at the next startup, even when it now matches the effective author.
-	query += ` AND NOT EXISTS (SELECT 1 FROM metadata_proposals p JOIN tag_field_review r ON r.book_id=p.work_id
- WHERE p.work_id=group_members.book_id AND p.status='accepted' AND p.value=g.name
- AND r.group_id=g.id AND r.segment_id='' AND r.role='unknown' AND r.reason='no_evidence')`
+	// A held membership waits for a person. Neither a later read nor a restart
+	// may detach it or change its reason, which confirming it depends on.
+	query += ` AND NOT EXISTS (SELECT 1 FROM tag_field_review r WHERE r.book_id=group_members.book_id AND r.group_id=g.id AND r.segment_id='')`
 	rows, err := tx.QueryContext(ctx, query+" ORDER BY book_id,group_id", args...)
 	if err != nil {
 		return err

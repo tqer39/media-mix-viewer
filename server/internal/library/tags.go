@@ -27,7 +27,9 @@ CREATE TABLE IF NOT EXISTS tag_kinds (
  weight REAL NOT NULL DEFAULT 1,
  position INTEGER NOT NULL DEFAULT 0
 );
-INSERT OR IGNORE INTO tag_kinds VALUES ('content','内容',1,0),('character','キャラクター',3,1),('original','原作',3,2);
+INSERT OR IGNORE INTO tag_kinds VALUES ('content','内容',1,0),('character','キャラクター',3,1),('original','原作',3,2),
+ -- A language says nothing about what works have in common.
+ ('language','言語',0,3);
 CREATE TABLE IF NOT EXISTS tag_aliases (
  group_id TEXT NOT NULL REFERENCES library_groups(id) ON DELETE CASCADE,
  tag_kind TEXT NOT NULL,
@@ -208,6 +210,20 @@ func cleanTagName(name string) (string, error) {
 func nameTaken(ctx context.Context, q querier, kind, name, except string) (bool, error) {
 	id, err := findTag(ctx, q, kind, name)
 	return id != "" && id != except, err
+}
+
+// languageTag applies what an administrator decided about a language while it
+// was still a content tag: a rename or merge keeps leading to that tag, and a
+// removal or deletion keeps the language off.
+func languageTag(ctx context.Context, tx *sql.Tx, work, name string) (group string, skip bool, err error) {
+	var deleted bool
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT group_id FROM tag_aliases WHERE tag_kind='content' AND alias=?1),
+ (SELECT id FROM library_groups WHERE kind='tag' AND tag_kind='language' AND name=?1 COLLATE NOCASE),
+ (SELECT group_id FROM tag_aliases WHERE tag_kind='language' AND alias=?1),''),
+ EXISTS(SELECT 1 FROM tag_suppressions s JOIN library_groups g ON g.id=s.group_id
+ WHERE s.work_id=?2 AND g.kind='tag' AND g.tag_kind='content' AND g.name=?1 COLLATE NOCASE),
+ EXISTS(SELECT 1 FROM deleted_tags WHERE tag_kind='content' AND name=?1)`, name, work).Scan(&group, &skip, &deleted)
+	return group, skip || deleted && group == "", err
 }
 
 // SetAliases replaces the aliases of a tag.

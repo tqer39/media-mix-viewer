@@ -3,7 +3,9 @@ package library
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -17,10 +19,12 @@ import (
 // last scan are left for the scan. Progress is kept in the database, so a
 // stopped run resumes where it stopped.
 
+var currentStamp = fmt.Sprintf(`json_array(b.size, b.mtime_ns, %d)`, comicFormat)
+
 // pendingComic selects visible books whose ComicInfo.xml has not been read
 // for their current file.
-const pendingComic = ` FROM visible_books b LEFT JOIN work_meta m ON m.work_id=b.id
- WHERE COALESCE(m.comic_stamp,'') <> json_array(b.size, b.mtime_ns)
+var pendingComic = ` FROM visible_books b LEFT JOIN work_meta m ON m.work_id=b.id
+ WHERE COALESCE(m.comic_stamp,'') <> ` + currentStamp + `
  AND b.root NOT IN (SELECT root FROM unavailable_roots)`
 
 // PendingComicInfo counts books still waiting for ComicInfo.xml and all
@@ -43,12 +47,47 @@ type pendingBook struct {
 type ComicInfoReader struct {
 	s      *Store
 	after  string
+	unread []string
 	roots  map[string]*os.Root
 	broken map[string]bool
 }
 
 func (s *Store) NewComicInfoReader() *ComicInfoReader {
 	return &ComicInfoReader{s: s, roots: map[string]*os.Root{}, broken: map[string]bool{}}
+}
+
+// Resume starts after the given book instead of at the first one. A run that
+// ends early, as limited ones do, passes Position to the next, so that books
+// that cannot be read do not keep the ones behind them from their turn.
+func (r *ComicInfoReader) Resume(after string) { r.after = after }
+
+// Position is the last book tried.
+func (r *ComicInfoReader) Position() string { return r.after }
+
+// Unread lists the books this run could not read.
+func (r *ComicInfoReader) Unread() []string { return r.unread }
+
+// StillPending returns those of the given books that still wait for
+// ComicInfo.xml: neither read since, nor removed, nor on a missing mount.
+func (s *Store) StillPending(ctx context.Context, ids []string) ([]string, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT b.id`+pendingComic+` AND b.id IN (SELECT value FROM json_each(?))`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 // Close releases the mount handles.
@@ -108,6 +147,10 @@ func (r *ComicInfoReader) Next(ctx context.Context, n int) (done, failed int, mo
 		read bookRead
 	}
 	var results []result
+	fail := func(p pendingBook) {
+		failed++
+		r.unread = append(r.unread, p.id)
+	}
 	// No transaction is held while archives are read.
 	for _, p := range batch {
 		if err := ctx.Err(); err != nil {
@@ -115,26 +158,26 @@ func (r *ComicInfoReader) Next(ctx context.Context, n int) (done, failed int, mo
 		}
 		dir := r.root(ctx, p.root)
 		if dir == nil || !filepath.IsLocal(p.rel) {
-			failed++
+			fail(p)
 			continue
 		}
 		file, err := dir.Open(filepath.FromSlash(p.rel))
 		if err != nil {
-			failed++
+			fail(p)
 			continue
 		}
 		st, err := file.Stat()
 		if err != nil || st.Size() != p.size || st.ModTime().UnixNano() != p.mtime {
 			// Changed since the scan: the next scan reads it.
 			file.Close()
-			failed++
+			fail(p)
 			continue
 		}
 		comic, err := readComicInfo(file)
 		file.Close()
 		if err != nil {
-			// A read error is retried by the next run.
-			failed++
+			// A read error is retried by a later run.
+			fail(p)
 			continue
 		}
 		results = append(results, result{p, bookRead{comic: comic}})
@@ -146,7 +189,7 @@ func (r *ComicInfoReader) Next(ctx context.Context, n int) (done, failed int, mo
 				return err
 			}
 			if !same {
-				failed++
+				fail(x.pendingBook)
 				continue
 			}
 			if err := storeComicInfo(ctx, tx, x.id, x.series, x.size, x.mtime, x.read.comic); err != nil {

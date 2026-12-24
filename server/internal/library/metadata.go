@@ -60,7 +60,7 @@ CREATE VIEW effective_people AS
 
 // extractorVersion changes whenever the parsing rules change, so that every
 // work is recomputed by the next refresh.
-const extractorVersion = "2"
+const extractorVersion = "3"
 
 // migrateMeta marks tag memberships as automatic or manual. (Databases
 // from an earlier build of this change may also have an unused origin column
@@ -95,15 +95,29 @@ type WorkMeta struct {
 	Overrides []string `json:"overrides"`
 }
 
-// bookStamp matches json_array(size, mtime_ns) in SQL.
+// comicFormat is raised when ParseComicInfo keeps more of the file than
+// before, so that every archive is read once more. A change of the rules that
+// only read the stored extract raises extractorVersion instead.
+const comicFormat = 2
+
+// bookStamp matches currentStamp in SQL.
 func bookStamp(size, mtimeNs int64) string {
-	b, _ := json.Marshal([2]int64{size, mtimeNs})
+	b, _ := json.Marshal([3]int64{size, mtimeNs, comicFormat})
 	return string(b)
 }
 
 // A successful read, including confirmed absence, supersedes migration
 // fallbacks. Failed reads keep the last known extract and its provenance.
 func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, size, mtimeNs int64, e *metadata.Extract) error {
+	if err := keepProposals(ctx, tx, bookID, func() error {
+		return saveComicInfo(ctx, tx, bookID, size, mtimeNs, e)
+	}); err != nil {
+		return err
+	}
+	return markStale(ctx, tx, seriesID, "series")
+}
+
+func saveComicInfo(ctx context.Context, tx *sql.Tx, bookID string, size, mtimeNs int64, e *metadata.Extract) error {
 	var raw sql.NullString
 	stamp := bookStamp(size, mtimeNs)
 	if e == unreadComic {
@@ -140,7 +154,7 @@ func storeComicInfo(ctx context.Context, tx *sql.Tx, bookID, seriesID string, si
 			}
 		}
 	}
-	return markStale(ctx, tx, seriesID, "series")
+	return nil
 }
 
 func markStale(ctx context.Context, tx *sql.Tx, id, kind string) error {
@@ -156,6 +170,7 @@ func comicFromJSON(raw sql.NullString) *metadata.Extract {
 	if json.Unmarshal([]byte(raw.String), &e) != nil {
 		return nil
 	}
+	e = e.WithCircles()
 	return &e
 }
 
@@ -275,7 +290,17 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 		if legacy {
 			continue
 		}
-		group, err := findTag(ctx, tx, t.Kind, t.Name)
+		var group string
+		var err error
+		if t.Kind == metadata.KindLanguage {
+			var skip bool
+			group, skip, err = languageTag(ctx, tx, id, t.Name)
+			if err == nil && skip {
+				continue
+			}
+		} else {
+			group, err = findTag(ctx, tx, t.Kind, t.Name)
+		}
 		if err != nil {
 			return err
 		}
@@ -482,7 +507,9 @@ func (s *Store) refreshBooks(ctx context.Context) (int, error) {
 	return s.refreshStep(ctx, `SELECT b.id, b.rel_path, b.series_id, m.comicinfo FROM books b
  LEFT JOIN work_meta m ON m.work_id=b.id WHERE COALESCE(m.version,'')<>? LIMIT ?`, func(tx *sql.Tx, rows []staleRow) error {
 		for _, r := range rows {
-			if err := s.applyAuto(ctx, tx, r.id, "book", s.resolveBook(r.rel, comicFromJSON(r.comic))); err != nil {
+			if err := keepProposals(ctx, tx, r.id, func() error {
+				return s.applyAuto(ctx, tx, r.id, "book", s.resolveBook(r.rel, comicFromJSON(r.comic)))
+			}); err != nil {
 				return err
 			}
 			if err := markStale(ctx, tx, r.extra, "series"); err != nil {
@@ -496,9 +523,9 @@ func (s *Store) refreshBooks(ctx context.Context) (int, error) {
 // maxSeriesPeople limits the people shown for a folder holding many works.
 const maxSeriesPeople = 30
 
-// refreshSeries derives a series from its folder and its books: the most
-// common ComicInfo.xml series name, else the folder name, for the title;
-// the books' authors and circles, most frequent first.
+// refreshSeries derives a series from its folder and its books: the
+// ComicInfo.xml series name most of them share, else the folder name, for the
+// title; the books' authors and circles, most frequent first.
 func (s *Store) refreshSeries(ctx context.Context) (int, error) {
 	return s.refreshStep(ctx, `SELECT s.id, s.rel_path, '', NULL FROM series s
  LEFT JOIN work_meta m ON m.work_id=s.id WHERE COALESCE(m.version,'')<>? LIMIT ?`, func(tx *sql.Tx, rows []staleRow) error {
@@ -510,16 +537,64 @@ func (s *Store) refreshSeries(ctx context.Context) (int, error) {
 			if err := s.applyAuto(ctx, tx, r.id, "series", res); err != nil {
 				return err
 			}
+			if err := numberVolumes(ctx, tx, r.id); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 }
 
+// numberVolumes tells apart the books of a folder whose ComicInfo.xml gives
+// them the same title, as it does when it only names the series. The number
+// follows the title; without a usable one, the file name does.
+func numberVolumes(ctx context.Context, tx *sql.Tx, series string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id,rel_path,auto_title,title,number,shared,same FROM (
+ SELECT *,COUNT(*) OVER (PARTITION BY title) AS shared,COUNT(*) OVER (PARTITION BY title,number) AS same FROM (
+ SELECT b.id,b.rel_path,m.auto_title,json_extract(m.comicinfo,'$.title') AS title,COALESCE(json_extract(m.comicinfo,'$.raw.Number'),'') AS number
+ FROM books b JOIN work_meta m ON m.work_id=b.id
+ WHERE b.series_id=? AND m.auto_title_source='comicinfo' AND json_valid(m.comicinfo)))
+ WHERE title<>'' AND (shared>1 OR auto_title<>title)`, series)
+	if err != nil {
+		return err
+	}
+	titles := map[string]string{}
+	for rows.Next() {
+		var id, rel, current, title, number string
+		var shared, same int
+		if err := rows.Scan(&id, &rel, &current, &title, &number, &shared, &same); err != nil {
+			rows.Close()
+			return err
+		}
+		if shared > 1 {
+			title = metadata.VolumeTitle(title, number, strings.TrimSuffix(path.Base(rel), path.Ext(rel)), same == 1)
+		}
+		if title != current {
+			titles[id] = title
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, title := range titles {
+		if err := keepProposals(ctx, tx, id, func() error {
+			_, err := tx.ExecContext(ctx, `UPDATE work_meta SET auto_title=? WHERE work_id=?`, title, id)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) resolveSeries(ctx context.Context, tx *sql.Tx, id, rel string) (metadata.Resolved, error) {
 	var r metadata.Resolved
+	// A name that only some of the books carry does not describe a folder of
+	// different works. Books not read yet count as not carrying it.
 	var series string
 	err := tx.QueryRowContext(ctx, `SELECT json_extract(m.comicinfo,'$.series') AS name FROM books b JOIN work_meta m ON m.work_id=b.id
- WHERE b.series_id=? AND name<>'' GROUP BY name ORDER BY COUNT(*) DESC, name LIMIT 1`, id).Scan(&series)
+ WHERE b.series_id=?1 AND name<>'' GROUP BY name HAVING COUNT(*)*2 > (SELECT COUNT(*) FROM books WHERE series_id=?1)`, id).Scan(&series)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return r, err
 	}

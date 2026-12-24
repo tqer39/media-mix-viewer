@@ -75,9 +75,13 @@ func TestParseComicInfo(t *testing.T) {
 		Title: "星の庭", Series: "庭シリーズ",
 		Authors: []string{"山田花子", "鈴木一郎"}, Circles: []string{"架空サークル"},
 		SeparateGenres: true, PublisherFields: true, SeparateLabels: true, Publishers: []string{"架空出版"},
-		Tags:       []string{"ファンタジー", "日常", "日本語"},
+		Tags:       []string{"ファンタジー", "日常"},
 		Genres:     []string{"日常", "学園"},
 		Characters: []string{"架空の主人公", "架空の相棒"},
+		Raw: map[string]string{
+			"Number": "2", "Writer": "山田花子, 鈴木一郎", "Penciller": "山田花子", "Publisher": "架空出版", "Teams": "架空サークル",
+			"Tags": "ファンタジー, 日常", "Genre": "日常、学園", "LanguageISO": "ja", "Characters": "架空の主人公, 架空の相棒",
+		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v", got)
@@ -171,6 +175,8 @@ func TestParseComicInfoBidiControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := ParseComicInfo([]byte(strings.ReplaceAll(doc, "!", controls)))
+	// Raw is evidence for a later rule and never shown.
+	got.Raw, want.Raw = nil, nil
 	if err != nil || got.Title != "אב" || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, err %v, want %+v", got, err, want)
 	}
