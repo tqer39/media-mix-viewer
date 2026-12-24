@@ -375,7 +375,10 @@ export function Groups({
                     confirm
                       ? run(async () => {
                           await client.deleteGroup(id);
-                          choose("");
+                          // As for one that turns out to be gone: no way back to it.
+                          chosen.current = "";
+                          if (onSelect) onSelect("", true);
+                          else setId("");
                         })
                       : setConfirm(id)
                   }
@@ -534,6 +537,11 @@ export function Groups({
               onPage={(n) => list.onPage(n)}
               jump
             />
+          )}
+          {narrowed && (playback.data?.length ?? 0) > 0 && (
+            <p class="muted">
+              音声・動画は、ほかの条件に関係なくこのタグのものをすべて表示します。
+            </p>
           )}
           {(playback.data?.length ?? 0) > 0 && (
             <ul>

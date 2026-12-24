@@ -62,7 +62,7 @@ export function Tags({ params = {} }: { params?: Record<string, string> }) {
           <p class="muted">
             {kind === "tag"
               ? "タグで漫画・音声・動画をまとめて探せます。"
-              : "コレクションは好きな順番で漫画を並べて読める本棚です。"}
+              : "コレクションは自分で選んだ漫画を好きな順番に並べたものです。条件に合う作品を自動で集めるには、ホームで絞り込んで「棚に保存」を使います。"}
           </p>
           {client instanceof HttpClient ? (
             <Groups

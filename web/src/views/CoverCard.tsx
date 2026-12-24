@@ -73,6 +73,8 @@ export function CoverCard(props: {
   /** Names this work in the selection (selectionKey). */
   selectKey: string;
   readHref: string;
+  /** Name of the read button for screen readers, where the title alone is not enough. */
+  readLabel?: string;
   copy?: boolean;
   title: string;
   cover: ComponentChildren;
@@ -187,7 +189,7 @@ export function CoverCard(props: {
           class="quick-read"
           tabIndex={tabIndex}
           href={props.readHref}
-          aria-label={`すぐ読む · ${props.title}`}
+          aria-label={props.readLabel ?? `すぐ読む · ${props.title}`}
         >
           <BookIcon />
         </a>
