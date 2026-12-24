@@ -1,9 +1,12 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
-import type { BookSettings } from "./api/types";
+import type { BookSettingsInput } from "./api/types";
+import { parseRoute } from "./router";
 import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
+import { buildSpreads } from "./spread";
 import { Reader } from "./views/Reader";
+import { SpreadCheck } from "./views/SpreadCheck";
 
 vi.mock("./images", () => ({
   pageCache: {
@@ -138,17 +141,105 @@ it("reads every page once after shifting in the middle", async () => {
   await see("3", "4");
 });
 
-// Mock book b4: 8 pages, 1 and 5 wide. 1 | 2-3 | 4 | 5 | 6-7 | 8.
-it("says so where a wide page has restarted pairing, and links to the spread check", async () => {
-  open("b4", 5);
-  await see("6", "7");
+const layoutOf = async (id: string) => {
+  const { pages, settings } = await mock.getBook(id);
+  return buildSpreads(pages, { double: true, ...settings })
+    .map((s) => s.map((i) => i + 1).join("+"))
+    .join(" ");
+};
+
+// Mock book b1: 24 pages, 10 and 18 wide.
+it("changes and saves nothing where the pairs ahead stay, and the link leads to the whole fix", async () => {
+  const put = vi.spyOn(mock, "putSettings");
+  const before = await layoutOf("b1");
+  expect(before).toBe("1 2+3 4+5 6+7 8+9 10 11+12 13+14 15+16 17 18 19+20 21+22 23+24");
+  open("b1", 12);
+  await see("13", "14");
   press("s");
-  await vi.waitFor(() => expect(notice()).toContain("ここから先の組は変わりません"));
-  expect(shown()).toEqual(["6", "7"]);
-  expect(root.querySelector(".reader-notice a")?.getAttribute("href")).toBe("#/s/self/spreads/b4");
+  await vi.waitFor(() => expect(notice()).toContain("オフのまま"));
+  expect(notice()).toContain("ずらしの切り替えも");
+  await wait(50);
+  expect(shown()).toEqual(["13", "14"]);
+  expect(put).not.toHaveBeenCalled();
+  expect(await layoutOf("b1")).toBe(before);
+
+  // Follow the link, set the page alone where the pairs go wrong, and save.
+  const target = parseRoute(root.querySelector(".reader-notice a")?.getAttribute("href") ?? "");
+  if (target.name !== "spreads") throw new Error(`link to ${target.name}`);
+  expect(target).toEqual({ name: "spreads", serverId: "self", bookId: "b1", page: 12 });
+  const scrolled: (string | null)[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this.textContent);
+  };
+  render(<SpreadCheck {...target} />, root);
+  await vi.waitFor(() => expect(scrolled.length).toBe(1));
+  expect(scrolled[0]).toContain("読んでいたページ1314");
+  const labelled = (n: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>(".check-page")].find(
+      (b) => b.querySelector(".check-label")?.textContent === n,
+    );
+  labelled("11")?.click();
+  await vi.waitFor(() => expect(root.textContent).toContain("未保存の変更があります"));
+  root.querySelector<HTMLButtonElement>(".check-bar button")?.click();
+  await vi.waitFor(() => expect(root.textContent).toContain("保存しました"));
+  expect(scrolled.length).toBe(1);
+  expect((await mock.getBook("b1")).settings).toEqual({ shift: false, singlePages: [10] });
+  expect(await layoutOf("b1")).toBe(
+    "1 2+3 4+5 6+7 8+9 10 11 12+13 14+15 16+17 18 19+20 21+22 23+24",
+  );
+  open("b1", 12);
+  await see("12", "13");
+});
+
+it("leaves a shifted book shifted there, and the spread check can switch it off", async () => {
+  await mock.putSettings("b1", { shift: true });
+  const put = vi.spyOn(mock, "putSettings");
+  open("b1", 12);
+  await see("13", "14");
+  press("s");
+  await vi.waitFor(() => expect(notice()).toContain("オンのまま"));
+  await wait(50);
+  expect(put).not.toHaveBeenCalled();
   press("ArrowLeft");
-  await see("8");
+  await see("15", "16");
   expect(notice()).toBe("");
+  render(<SpreadCheck serverId="self" bookId="b1" page={12} />, root);
+  await vi.waitFor(() => expect(root.querySelector(".check-bar input")).not.toBeNull());
+  root.querySelector<HTMLInputElement>(".check-bar input")?.click();
+  await vi.waitFor(() => expect(root.textContent).toContain("未保存の変更があります"));
+  root.querySelector<HTMLButtonElement>(".check-bar button")?.click();
+  await vi.waitFor(() => expect(root.textContent).toContain("保存しました"));
+  expect((await mock.getBook("b1")).settings.shift).toBe(false);
+});
+
+it("keeps single pages saved on another device while the reader is open", async () => {
+  open("b5", 0);
+  await see("1");
+  await mock.putSettings("b5", { shift: false, singlePages: [3] });
+  press("s");
+  await vi.waitFor(async () =>
+    expect((await mock.getBook("b5")).settings).toEqual({ shift: true, singlePages: [3] }),
+  );
+});
+
+it("does not report an earlier failure once the last press is saved", async () => {
+  let fail = () => {};
+  const real = mock.putSettings.bind(mock);
+  vi.spyOn(mock, "putSettings").mockImplementationOnce(
+    () => new Promise((_, reject) => (fail = () => reject(new Error("offline")))),
+  );
+  const put = vi.mocked(mock.putSettings).mockImplementation(real);
+  open("b5", 0);
+  await see("1");
+  for (let i = 0; i < 3; i++) {
+    press("s");
+    await vi.waitFor(() => expect(notice()).toContain(i % 2 ? "オフにしました" : "オンにしました"));
+  }
+  fail();
+  await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(3));
+  await wait(50);
+  expect((await mock.getBook("b5")).settings.shift).toBe(true);
+  expect(notice()).not.toContain("保存できませんでした");
 });
 
 it("is off in one-page view, by button and by key, and works again in landscape", async () => {
@@ -171,9 +262,9 @@ it("is off in one-page view, by button and by key, and works again in landscape"
   expect(button()?.getAttribute("aria-pressed")).toBe("true");
 });
 
-it("saves quick presses in order, keeps single pages, and reports a failure", async () => {
+it("saves quick presses in order, and reports a failure", async () => {
   await mock.putSettings("b5", { shift: false, singlePages: [3] });
-  const sent: BookSettings[] = [];
+  const sent: BookSettingsInput[] = [];
   let release = () => {};
   vi.spyOn(mock, "putSettings").mockImplementation(async (_, settings) => {
     sent.push(settings);
@@ -190,8 +281,8 @@ it("saves quick presses in order, keeps single pages, and reports a failure", as
   release();
   await vi.waitFor(() => expect(sent.length).toBe(2));
   expect(sent).toEqual([
-    { shift: true, singlePages: [3] },
-    { shift: false, singlePages: [3] },
+    { shift: true }, // single pages are left to the server
+    { shift: false },
   ]);
   press("s");
   await vi.waitFor(() => expect(notice()).toContain("保存できませんでした"));

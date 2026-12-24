@@ -406,31 +406,39 @@ function ReaderBody(props: {
 
   // One save at a time, so quick presses reach the server in order.
   const saving = useRef<Promise<void>>(Promise.resolve());
+  const saves = useRef(0);
   const toggleShift = () => {
     if (!landscape) {
       setNotice({ text: "1ページ表示のため、見開きのずらしは効きません", brief: true });
       return;
     }
     const next = !shift;
+    // Past a wide or single page the shift would only regroup pages already read, which
+    // may well be right. Leave everything as it is and point to where this can be fixed.
+    if (!differsFrom(spreads, layout(next), page)) {
+      setNotice({
+        text: `ここから先の組は変わらないため、ずらしは${
+          shift ? "オン" : "オフ"
+        }のままです。途中からのずれは、ずれ始めるページを単独にすると直ります。ずらしの切り替えもこちら：`,
+        check: true,
+      });
+      return;
+    }
     setHeld(position);
     setShift(next);
     setEdge(null);
-    const changes = differsFrom(spreads, layout(next), page);
+    const save = ++saves.current;
     setNotice({
-      text: `見開きのずらしを${next ? "オン" : "オフ"}にしました${
-        changes
-          ? ""
-          : "。ここから先の組は変わりません。直すには単独で表示するページを選んでください"
-      }`,
-      check: !changes,
-      brief: changes,
+      text: `見開きのずらしを${next ? "オン" : "オフ"}にしました`,
+      brief: true,
     });
     saving.current = saving.current
-      .then(() =>
-        client.putSettings(book.id, { shift: next, singlePages: book.settings.singlePages }),
-      )
+      // Only the shift: single pages may have been changed on another device meanwhile.
+      .then(() => client.putSettings(book.id, { shift: next }))
       .catch((err: unknown) => {
         console.warn("shift setting not saved", err);
+        // A later press is still to be saved and decides the outcome.
+        if (save !== saves.current) return;
         setNotice({
           text: "見開きのずらしを保存できませんでした。次に開くと元に戻ります",
         });
@@ -496,7 +504,9 @@ function ReaderBody(props: {
             {notice.check && (
               <>
                 {" "}
-                <a href={href({ name: "spreads", serverId, bookId: book.id })}>見開きの確認</a>
+                <a href={href({ name: "spreads", serverId, bookId: book.id, page })}>
+                  見開きの確認
+                </a>
               </>
             )}
           </p>

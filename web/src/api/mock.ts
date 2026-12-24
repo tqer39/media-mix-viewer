@@ -4,6 +4,7 @@ import type {
   ApiClient,
   BookDetail,
   BookSettings,
+  BookSettingsInput,
   ContinueItem,
   ListFilter,
   ListWindow,
@@ -235,10 +236,12 @@ export class MockClient implements ApiClient {
     });
   }
 
-  async putSettings(bookId: string, settings: BookSettings): Promise<void> {
+  async putSettings(bookId: string, settings: BookSettingsInput): Promise<void> {
     await this.wait();
     const b = this.book(bookId);
-    const singlePages = [...new Set(settings.singlePages)].sort((x, y) => x - y);
+    const singlePages = [
+      ...new Set(settings.singlePages ?? this.settings.get(bookId)?.singlePages),
+    ].sort((x, y) => x - y);
     if (singlePages.some((p) => p < 0 || p >= b.pages.length)) {
       throw new ApiError(400, "invalid single pages");
     }

@@ -251,6 +251,17 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 	if !book.Settings.Shift || book.Progress == nil || book.Progress.UpdatedAt != "2026-01-02T03:04:05Z" {
 		t.Fatalf("book after updates: %+v", book)
 	}
+	// Switching only the shift keeps the single pages, whoever chose them.
+	if rec := h.do("PUT", "/api/v1/books/"+bookID+"/settings", map[string]any{"shift": false}); rec.Code != http.StatusNoContent {
+		t.Fatalf("shift only: %d %s", rec.Code, rec.Body)
+	}
+	if rec := h.do("PUT", "/api/v1/books/nope/settings", map[string]any{"shift": true}); rec.Code != http.StatusNotFound {
+		t.Fatalf("shift of an unknown book: %d", rec.Code)
+	}
+	book = decodeJSON[library.BookDetail](t, h.do("GET", "/api/v1/books/"+bookID, nil))
+	if book.Settings.Shift || len(book.Settings.SinglePages) != 2 {
+		t.Fatalf("after switching only the shift: %+v", book.Settings)
+	}
 
 	parts := decodeJSON[[]library.Segment](t, h.do("POST", "/api/v1/books/"+bookID+"/segments/"+book.Segments[0].ID+"/split",
 		map[string]any{"title": "Last", "splitPage": 4, "expected": map[string]any{"title": "Kept", "startPage": 3, "endPage": 4}}))

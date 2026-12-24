@@ -3,7 +3,7 @@ import {
   type ApiClient,
   ApiError,
   type BookDetail,
-  type BookSettings,
+  type BookSettingsInput,
   type ComicInfoJob,
   type ContinueItem,
   filterQuery,
@@ -364,7 +364,7 @@ export class HttpClient implements ApiClient {
   putProgress(bookId: string, input: ProgressInput, opts: { keepalive?: boolean } = {}) {
     return this.put("/api/v1/books/{bookId}/progress", bookId, input, opts.keepalive);
   }
-  putSettings(bookId: string, settings: BookSettings) {
+  putSettings(bookId: string, settings: BookSettingsInput) {
     return this.put("/api/v1/books/{bookId}/settings", bookId, settings);
   }
   async pageImage(bookId: string, index: number, signal?: AbortSignal) {

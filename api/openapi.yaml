@@ -1111,7 +1111,7 @@ paths:
   /api/v1/books/{bookId}/settings:
     put:
       operationId: putBookSettings
-      summary: Save per-book reader settings
+      summary: Save per-book reader settings; omitted singlePages keep their saved value
       parameters:
         - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
@@ -1120,7 +1120,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/BookSettings"
+              $ref: "#/components/schemas/BookSettingsInput"
       responses:
         "409": { $ref: "#/components/responses/Conflict" }
         "204":
@@ -2429,6 +2429,22 @@ components:
           description: |
             Zero-based pages always shown alone, in addition to the cover and wide
             pages. Pairing restarts after each. Sorted and without duplicates.
+          items:
+            type: integer
+            minimum: 0
+    BookSettingsInput:
+      type: object
+      additionalProperties: false
+      required: [shift]
+      properties:
+        shift:
+          type: boolean
+          description: See BookSettings
+        singlePages:
+          type: array
+          description: |
+            See BookSettings. When omitted, the saved list is kept, so switching only the
+            shift never overwrites pages chosen on another device.
           items:
             type: integer
             minimum: 0

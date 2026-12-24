@@ -11,6 +11,7 @@ export type BookSummary = S["BookSummary"];
 export type BookDetail = S["BookDetail"];
 export type Page = S["Page"];
 export type BookSettings = S["BookSettings"];
+export type BookSettingsInput = S["BookSettingsInput"];
 export type Progress = S["Progress"];
 export type ProgressInput = S["ProgressInput"];
 export type ContinueItem = S["ContinueItem"];
@@ -104,7 +105,7 @@ export interface ApiClient {
   getBook(id: string): Promise<BookDetail>;
   listContinue(): Promise<ContinueItem[]>;
   putProgress(bookId: string, input: ProgressInput, opts?: { keepalive?: boolean }): Promise<void>;
-  putSettings(bookId: string, settings: BookSettings): Promise<void>;
+  putSettings(bookId: string, settings: BookSettingsInput): Promise<void>;
   /** Page images come back as Blobs so the bearer token never has to go in a URL. */
   pageImage(bookId: string, index: number, signal?: AbortSignal): Promise<Blob>;
   thumbnail(bookId: string, signal?: AbortSignal): Promise<Blob>;

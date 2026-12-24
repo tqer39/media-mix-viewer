@@ -18,6 +18,7 @@ describe("routes", () => {
     { name: "series", serverId: "srv-1", seriesId: "abc" },
     { name: "book", serverId: "self", bookId: "b1" },
     { name: "spreads", serverId: "self", bookId: "b1" },
+    { name: "spreads", serverId: "self", bookId: "b1", page: 6 },
     { name: "reader", serverId: "self", bookId: "a/b c" },
     { name: "reader", serverId: "self", bookId: "b1", page: 23 },
     { name: "reader", serverId: "self", bookId: "b1", list: "c/1 2" },

@@ -864,7 +864,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** Save per-book reader settings */
+    /** Save per-book reader settings; omitted singlePages keep their saved value */
     put: operations["putBookSettings"];
     post?: never;
     delete?: never;
@@ -1530,6 +1530,15 @@ export interface components {
        *     pages. Pairing restarts after each. Sorted and without duplicates.
        */
       singlePages: number[];
+    };
+    BookSettingsInput: {
+      /** @description See BookSettings */
+      shift: boolean;
+      /**
+       * @description See BookSettings. When omitted, the saved list is kept, so switching only the
+       *     shift never overwrites pages chosen on another device.
+       */
+      singlePages?: number[];
     };
     Progress: {
       /** @description Zero-based index of the first page on screen */
@@ -3795,7 +3804,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["BookSettings"];
+        "application/json": components["schemas"]["BookSettingsInput"];
       };
     };
     responses: {

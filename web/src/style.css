@@ -577,6 +577,14 @@ h3 {
   align-items: center;
   gap: 0.3rem;
 }
+.check-spread[aria-current] {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.check-here {
+  color: var(--accent);
+  font-size: 0.85rem;
+}
 .check-pages {
   display: flex;
   flex-direction: row-reverse; /* first page of a spread on the right */
