@@ -321,7 +321,7 @@ func (s *Server) runComicInfo(ctx context.Context, batch int, limited bool) {
 		st.err = "処理に失敗しました。もう一度開始すると続きから処理します"
 		s.Log.Error("comicinfo job failed", "err", err)
 	}
-	s.Log.Info("comicinfo job finished", "done", st.done, "failed", st.failed, "took", time.Since(start).Round(time.Millisecond))
+	s.Log.Info("comicinfo job finished", "done", st.done, "failed", st.failed, "invalid", reader.Invalid, "took", time.Since(start).Round(time.Millisecond))
 }
 
 // RefreshMetadata recomputes stale automatic values; it only reads the

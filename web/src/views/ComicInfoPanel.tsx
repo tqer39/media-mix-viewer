@@ -43,7 +43,7 @@ export function ComicInfoPanel(props: { client: HttpClient; pollMs?: number }) {
   const read = job ? job.total - job.pending : 0;
   return (
     <section>
-      <h3>未確認の本を順に調べています</h3>
+      <h3>ComicInfo.xml の読み取り</h3>
       {error !== undefined && <ErrorNote error={error} />}
       {job && (
         <div class="meta-job">

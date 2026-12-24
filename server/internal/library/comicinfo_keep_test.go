@@ -411,3 +411,133 @@ func TestComicInfoReaderResumes(t *testing.T) {
 		t.Fatal(f.pending())
 	}
 }
+
+// Once the read fills the field a held tag names, no proposal can take the
+// tag along. Removing it from the work does, for good.
+func TestHeldTagOfAFilledFieldIsRemovedByHand(t *testing.T) {
+	ctx := context.Background()
+	f := newKeepFixture(t)
+	f.write(map[string]string{"Demo/1.cbz": "<Writer>Held Name</Writer>"})
+	f.unreadAll()
+	id := ID("book", RootLibrary, "Demo/1.cbz")
+	f.exec(`INSERT INTO library_groups(id,kind,name) VALUES ('held','tag','Held Name')`)
+	f.exec(`INSERT INTO group_members(group_id,book_id,origin) VALUES ('held',?,'auto')`, id)
+	f.reopen()
+	f.readAll()
+	r, err := f.ReviewProposals(ctx, id)
+	if err != nil || slices.Contains(r.Missing, "author") || len(r.Held) != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	now := time.Now()
+	if err := f.SubmitProposal(ctx, id, ProposalInput{Field: "author", Value: "Held Name", URL: "https://example.org/work", Reason: "Edition verified", ObservedAt: now, Version: r.Version}, now); err == nil {
+		t.Fatal("proposal for a filled field")
+	}
+	if err := f.EditMember(ctx, "held", MemberEdit{BookID: id, Action: "remove"}); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`UPDATE work_meta SET version=''`)
+	f.reopen()
+	if got := f.one(`SELECT (SELECT count(*) FROM group_members)||(SELECT count(*) FROM tag_field_review)`); got != "00" {
+		t.Fatal(got)
+	}
+	if m := bookByPath(t, f.Store, "Demo/1.cbz").Meta; !slices.Equal(names(m.Authors), []string{"Held Name:comicinfo"}) {
+		t.Fatalf("%+v", m)
+	}
+}
+
+// An automatic tag that is not held moves to Genre, both when the read finds
+// it there and at the start after it.
+func TestGenreTakesTagsThatAreNotHeld(t *testing.T) {
+	for _, during := range []string{"read", "start"} {
+		t.Run(during, func(t *testing.T) {
+			f := newKeepFixture(t)
+			f.write(map[string]string{"Demo/1.cbz": "<Genre>History</Genre>"})
+			id := ID("book", RootLibrary, "Demo/1.cbz")
+			if during == "read" {
+				f.unreadAll()
+			}
+			f.exec(`INSERT INTO library_groups(id,kind,name) VALUES ('g','tag','History')`)
+			f.exec(`INSERT INTO group_members(group_id,book_id,origin) VALUES ('g',?,'auto')`, id)
+			if during == "read" {
+				f.readAll()
+			} else {
+				f.reopen()
+			}
+			if got := f.one(`SELECT (SELECT count(*) FROM group_members)||(SELECT count(*) FROM tag_field_review)||
+ (SELECT count(*) FROM work_facets WHERE role='genre' AND name='History')||(SELECT detached FROM private_tag_counts WHERE role='genre')`); got != "0011" {
+				t.Fatal("members, held, genres, moved:", got)
+			}
+		})
+	}
+}
+
+// An alias keeps a tag from being moved to a field. A tag that ComicInfo.xml
+// lists as content has no field to move to, so a restart must not hold it.
+func TestAliasedContentIsNotHeldByARestart(t *testing.T) {
+	ctx := context.Background()
+	const rel = "Demo/1.cbz"
+	id := ID("book", RootLibrary, rel)
+	for _, c := range []struct{ name, body, rename, want string }{
+		{"listed", "<Tags>日常</Tags>", "", ""},
+		{"listed under the alias", "<Tags>日常</Tags>", "日々", ""},
+		{"also a genre", "<Tags>日常</Tags><Genre>日常</Genre>", "", "genre/content_conflict"},
+		{"alias is an author", "<Tags>日常</Tags><Writer>くらし</Writer>", "", "unknown/alias"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newKeepFixture(t)
+			f.write(map[string]string{rel: c.body})
+			group := Group{ID: groupID(t, f.Store, "日常"), Name: "日常"}
+			if err := f.SetAliases(ctx, group.ID, []string{"くらし"}); err != nil {
+				t.Fatal(err)
+			}
+			if c.rename != "" {
+				group.Name = c.rename
+				if _, err := f.SaveGroup(ctx, group); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				f.reopen()
+				got := f.one(`SELECT COALESCE((SELECT role||'/'||reason FROM tag_field_review WHERE book_id=?),'')`, id)
+				r, err := f.ReviewProposals(ctx, id)
+				if err != nil || got != c.want || slices.Contains(r.Missing, "content") != (c.want != "") {
+					t.Fatalf("held %q, missing %v, %v", got, r.Missing, err)
+				}
+			}
+			if f.one(`SELECT count(*) FROM group_members WHERE group_id=?`, group.ID) != "1" {
+				t.Fatal("detached")
+			}
+			if c.want != "" {
+				return
+			}
+			// Not held, so it still follows the archive.
+			f.write(map[string]string{rel: "<Tags>別の話</Tags>"})
+			if f.one(`SELECT count(*) FROM group_members WHERE group_id=?`, group.ID) != "0" {
+				t.Fatal("kept after ComicInfo.xml dropped it")
+			}
+		})
+	}
+	t.Run("already held", func(t *testing.T) {
+		f := newKeepFixture(t)
+		f.write(map[string]string{rel: "<Tags>日常</Tags>"})
+		if err := f.SetAliases(ctx, groupID(t, f.Store, "日常"), []string{"くらし"}); err != nil {
+			t.Fatal(err)
+		}
+		f.exec(`INSERT INTO tag_field_review(group_id,book_id,role,reason) SELECT group_id,book_id,'unknown','alias' FROM group_members`)
+		f.reopen()
+		if got := f.one(`SELECT reason FROM tag_field_review`); got != "alias" {
+			t.Fatal(got)
+		}
+	})
+}
+
+func TestReaderCountsInvalidComicInfo(t *testing.T) {
+	f := newKeepFixture(t)
+	f.write(map[string]string{"Demo/1.cbz": "<Title>broken", "Demo/2.cbz": "<Title>星の庭</Title>"})
+	f.unreadAll()
+	r := f.NewComicInfoReader()
+	defer r.Close()
+	if done, failed, _, err := r.Next(context.Background(), 50); err != nil || done != 2 || failed != 0 || r.Invalid != 1 {
+		t.Fatal(done, failed, r.Invalid, err)
+	}
+}

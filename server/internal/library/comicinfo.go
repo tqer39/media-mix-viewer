@@ -46,8 +46,11 @@ type ComicInfoReader struct {
 	after  string
 	until  string
 	unread []string
-	roots  map[string]*os.Root
-	broken map[string]bool
+	// Invalid counts the books recorded as read whose ComicInfo.xml is broken
+	// or in an unsupported encoding. Reading them again would not help.
+	Invalid int
+	roots   map[string]*os.Root
+	broken  map[string]bool
 }
 
 func (s *Store) NewComicInfoReader() *ComicInfoReader {
@@ -202,6 +205,9 @@ func (r *ComicInfoReader) Next(ctx context.Context, n int) (done, failed int, mo
 				return err
 			}
 			done++
+			if x.read.comic == invalidComic {
+				r.Invalid++
+			}
 		}
 		return nil
 	})

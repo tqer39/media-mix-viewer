@@ -120,7 +120,9 @@ export function MetadataProposals({
   };
   return (
     <details class="proposal-panel">
-      <summary>作品情報の候補（{items.length}件）</summary>
+      <summary>
+        作品情報の候補（{items.length}件{held.length > 0 && `・保留中のタグ ${held.length}件`}）
+      </summary>
       <fieldset disabled={busy || review.loading}>
         <div class="actions">
           <button
@@ -152,6 +154,12 @@ export function MetadataProposals({
           ) : (
             <ErrorNote error={error} />
           ))}
+        {held.length > 0 && (
+          <p>
+            保留中の内容タグ: {held.map((h) => `「${h.name}」`).join("")}
+            。同じ名前の候補があれば、採用と一緒に解除できます。候補がなければ「タグ」の「タグを編集」で外せます。
+          </p>
+        )}
         {items.map((p) => {
           const evidence = p.evidenceValid === true ? evidenceLink(p.url) : undefined;
           const link = held.find(

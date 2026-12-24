@@ -213,10 +213,13 @@ func normalBracket(r rune) rune {
 
 // Brackets after a name that hold something other than a circle: the
 // person's part in the work, another name of the same person, or no circle.
+// Kana alone is usually how the name is read. A circle written in kana looks
+// the same; leaving it unsplit loses nothing, a reading shown as a circle does.
 var (
 	partWord  = regexp.MustCompile(`(?i)^(原作|原案|作画|漫画|まんが|マンガ|作|画|絵|文|著|著者|作者|訳|翻訳|監修|編|編集|脚本|構成|シナリオ|ネーム|イラスト|挿絵|彩色|着色|仕上げ|表紙|装丁|デザイン|協力|企画|制作|撮影|写真|解説|キャラクター(原案|デザイン)|(story|art|script|text|cover|colou?rs?|letters?|inks?|pencils?)|(writer|author|artist|illustrator|translator|editor|colou?rist|letterer|inker|penciller|cover ?artist))(担当)?$`)
 	aliasWord = regexp.MustCompile(`(?i)^(旧|別名|本名|改名|改め|[現元][:\s・])|名義|ペンネーム|^(aka|a\.k\.a\.?|formerly|ex|pen ?name)([\s:.\-]|$)`)
-	noCircle  = regexp.MustCompile(`(?i)^(個人|無所属|フリー|不明|なし|無し|他|ほか|n/?a|none|unknown|et al\.?)$`)
+	noCircle  = regexp.MustCompile(`(?i)^(個人|無所属|フリー|不明|なし|無し|他|ほか|n/?a|none|unknown|et al\.?|故人|ゲスト|.代目|[js]r\.?)$`)
+	kanaOnly  = regexp.MustCompile(`^[\p{Hiragana}\p{Katakana}ー・゛゜\s]+$`)
 	partSplit = regexp.MustCompile(`[\s、,，&＆/／;；・+＋]+`)
 )
 
@@ -231,11 +234,11 @@ func splitCircle(name string) (author string, circles []string, ok bool) {
 	author, inner, _ := strings.Cut(strings.TrimSuffix(s, ")"), "(")
 	author, inner = Clean(author), Clean(inner)
 	if author == "" || strings.Contains(inner, ")") || volumeLike.MatchString(inner) || numberLike.MatchString(inner) ||
-		notOriginal(inner) || aliasWord.MatchString(inner) || strings.IndexFunc(inner, unicode.IsLetter) < 0 {
+		notOriginal(inner) || aliasWord.MatchString(inner) || strings.Contains(inner, ":") || strings.IndexFunc(inner, unicode.IsLetter) < 0 {
 		return "", nil, false
 	}
 	for _, part := range partSplit.Split(inner, -1) {
-		if partWord.MatchString(part) || noCircle.MatchString(part) {
+		if kanaOnly.MatchString(part) || partWord.MatchString(part) || noCircle.MatchString(part) {
 			return "", nil, false
 		}
 	}
