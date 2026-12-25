@@ -110,7 +110,12 @@ export class HttpClient implements ApiClient {
     return pageOf((await res.json()) as T[], res.headers.get("X-Total-Count"), window);
   }
 
-  private async put(path: Path, bookId: string, body: unknown, keepalive = false) {
+  private async put(
+    path: Path,
+    bookId: string,
+    body: unknown,
+    opts: Pick<RequestInit, "keepalive" | "signal"> = {},
+  ) {
     await this.request(
       path,
       { bookId },
@@ -118,7 +123,8 @@ export class HttpClient implements ApiClient {
         method: "PUT",
         body: JSON.stringify(body),
         headers: { "Content-Type": "application/json" },
-        keepalive,
+        keepalive: false,
+        ...opts,
       },
     );
   }
@@ -411,8 +417,12 @@ export class HttpClient implements ApiClient {
   listContinue() {
     return this.json<ContinueItem[]>("/api/v1/continue");
   }
-  putProgress(bookId: string, input: ProgressInput, opts: { keepalive?: boolean } = {}) {
-    return this.put("/api/v1/books/{bookId}/progress", bookId, input, opts.keepalive);
+  putProgress(
+    bookId: string,
+    input: ProgressInput,
+    opts: { keepalive?: boolean; signal?: AbortSignal } = {},
+  ) {
+    return this.put("/api/v1/books/{bookId}/progress", bookId, input, opts);
   }
   putSettings(bookId: string, settings: BookSettingsInput) {
     return this.put("/api/v1/books/{bookId}/settings", bookId, settings);

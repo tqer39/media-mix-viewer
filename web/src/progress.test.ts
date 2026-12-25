@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
-import { ApiError } from "./api/types";
+import { ApiError, type BookDetail, type Progress } from "./api/types";
 import {
+  choose,
   isUnsent,
   type LocalProgress,
   localProgress,
@@ -11,7 +12,7 @@ import {
   startPage,
   watchConnection,
 } from "./progress";
-import { clientFor, contentKey, DEFAULT_SERVER, saveServers } from "./servers";
+import { clientFor, contentKey, DEFAULT_SERVER, saveServers, serversChanged } from "./servers";
 
 describe("progress", () => {
   beforeEach(() => localStorage.clear());
@@ -87,14 +88,14 @@ describe("progress", () => {
   });
 });
 
-// Clocks of devices are wrong, and the server's counts whole seconds: times never decide
-// about a position that did not arrive.
+const at = (page: number, updatedAt = "2026-01-01T00:00:00Z", completed = false) => ({
+  page,
+  completed,
+  updatedAt,
+});
+
+// The time in `base` is the server's; the one of the device is only shown.
 describe("the copy on this device and the server's record", () => {
-  const at = (page: number, updatedAt = "2026-01-01T00:00:00Z", completed = false) => ({
-    page,
-    completed,
-    updatedAt,
-  });
   const copy = (page: number, more: Partial<LocalProgress>, updatedAt?: string) => ({
     ...at(page, updatedAt),
     id: "x",
@@ -104,12 +105,10 @@ describe("the copy on this device and the server's record", () => {
   const LATE = "2999-01-01T00:00:00Z";
   it.each([EARLY, LATE])("does not ask the clock of the device: %s", (clock) => {
     const unsent = copy(8, { sent: false, base: at(5) }, clock);
-    // Nobody read on: the copy goes on, also when the same page was saved again.
     expect(newestProgress(at(5), unsent)).toBe(unsent);
-    expect(newestProgress(at(5, LATE), unsent)).toBe(unsent);
     expect(isUnsent(at(5), unsent)).toBe(true);
-    // Read elsewhere, further or not, or finished there.
-    for (const other of [at(20), at(2), at(5, undefined, true)]) {
+    // Read elsewhere: further or not, finished, or back at the same page.
+    for (const other of [at(20), at(2), at(5, undefined, true), at(5, LATE), at(5, EARLY)]) {
       expect(newestProgress(other, unsent)).toBe(other);
       expect(isUnsent(other, unsent)).toBe(false);
     }
@@ -120,57 +119,98 @@ describe("the copy on this device and the server's record", () => {
     // But an answer from before it does not hide it.
     expect(newestProgress(at(5), sent)).toBe(sent);
   });
-  it("knows its own saves whose answer was lost", () => {
-    const c = copy(9, { sent: false, base: at(5), tried: [at(7), at(8)] });
-    expect(isUnsent(at(7), c)).toBe(true);
-    expect(isUnsent(at(9), c)).toBe(false); // it arrived itself
-    expect(isUnsent(at(6), c)).toBe(false);
+  it("sends nothing by itself when in doubt", () => {
+    expect(isUnsent(null, copy(4, { sent: false, base: null }))).toBe(true);
+    for (const more of [
+      { base: null },
+      { base: at(0, "") }, // the time is not known
+      { base: at(0), other: true as const }, // seen to differ before
+      {},
+    ])
+      expect(isUnsent(at(0), copy(4, { sent: false, ...more }))).toBe(false);
+    expect(isUnsent(at(0), copy(4, { base: at(0) }))).toBe(false); // an older version
   });
-  it("takes a record at the start for none, as a queued volume has one", () => {
-    const c = copy(4, { sent: false, base: null });
-    expect(isUnsent(null, c)).toBe(true);
-    expect(isUnsent(at(0), c)).toBe(true);
-    expect(isUnsent(at(0, undefined, true), c)).toBe(false);
-    expect(isUnsent(at(2), c)).toBe(false);
+  it("offers what was read here, also to the end", () => {
+    const on = (server: Progress, c: LocalProgress) => choose({ server, copy: c });
+    const unsent = { sent: false, base: at(9) };
+    expect(on(at(12), copy(15, unsent))).toMatchObject({ both: true, pages: [12, 12, 15] });
+    expect(on(at(23, LATE, true), copy(4, unsent))).toMatchObject({ both: true, pages: [4] });
+    const end = { ...copy(23, unsent, LATE), completed: true };
+    expect(on(at(12), end)).toMatchObject({ saved: at(12), finished: 23 });
+    // An older version, whatever its clock said.
+    for (const clock of [EARLY, LATE])
+      expect(on(at(12), at(23, clock, true))).toMatchObject({ saved: at(12), finished: 23 });
+    expect(on(at(23, LATE, true), end)).toMatchObject({ both: false, pages: [] });
+    expect(on(at(9), end)).toMatchObject({ saved: end, unsent: true, both: false });
   });
 });
 
 describe("two devices and a bad connection", () => {
-  let mock: MockClient;
   type How = "ok" | "away" | "lost" | "refused" | "none" | "none, arrived";
   let how: How = "ok";
   // Two server entries for the same server: each has its own copies, like a device.
-  const A = { ...DEFAULT_SERVER, id: "a" };
-  const B = { ...DEFAULT_SERVER, id: "b" };
-  beforeEach(() => {
+  const A = { ...DEFAULT_SERVER, id: "a", baseUrl: "https://a.example.test" };
+  const B = { ...DEFAULT_SERVER, id: "b", baseUrl: "https://b.example.test" };
+  type Client = { baseUrl: string };
+  let book: BookDetail;
+  let server: Progress | null;
+  let clock: number;
+  const write = (page: number, completed = false) => {
+    server = at(page, `write ${++clock}`, completed);
+  };
+  const onPut = vi.fn<(from: string, page: number, completed: boolean) => void>();
+  const onGet = vi.fn<(from: Client) => Promise<void> | undefined>();
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  beforeEach(async () => {
     localStorage.clear();
     saveServers([A, B]);
-    mock = new MockClient();
+    book = await new MockClient().getBook("b1");
+    server = null;
+    clock = 0;
     how = "ok";
+    onPut.mockReset();
+    onGet.mockReset();
+    vi.useFakeTimers();
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const proto = Object.getPrototypeOf(clientFor(A));
-    vi.spyOn(proto, "getBook").mockImplementation((id) => mock.getBook(String(id)));
-    vi.spyOn(proto, "putProgress").mockImplementation(async (id, p) => {
+    vi.spyOn(proto, "getBook").mockImplementation(async function (this: unknown) {
+      const answer = { ...book, progress: server };
+      await onGet(this as Client);
+      return answer;
+    });
+    vi.spyOn(proto, "putProgress").mockImplementation(async function (this: unknown, _, p) {
       const way = how;
+      const { page, completed } = p as Progress;
       if (way === "refused") throw new ApiError(401, "no");
       if (way === "away") throw new TypeError("Failed to fetch");
-      if (way !== "none")
-        await mock.putProgress(String(id), p as { page: number; completed: boolean });
+      if (way !== "none") {
+        onPut((this as Client).baseUrl, page, completed);
+        write(page, completed);
+      }
       if (way === "lost") throw new TypeError("Failed to fetch");
       if (way !== "ok") await new Promise(() => {});
     });
   });
-  afterEach(() => vi.restoreAllMocks());
-  const record = async () => (await mock.getBook("b1")).progress;
+  afterEach(async () => {
+    // Nothing is left on its way, and no timer of the module either.
+    onGet.mockReset();
+    how = "ok";
+    localStorage.clear();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await resendProgress();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
   const open = async (device: typeof A) => {
-    const known = { server: await record(), copy: localProgress(device, "b1") };
+    await settle();
+    const known = { server, copy: localProgress(device, "b1") };
     return {
-      page: newestProgress(known.server, known.copy)?.page,
-      async turn(page: number, way: How = "ok") {
+      page: choose(known).saved?.page,
+      async turn(page: number, way: How = "ok", completed = false) {
         how = way;
-        const saved = saveProgress(clientFor(device), device, "b1", page, false, { known });
-        await (way.startsWith("none") ? new Promise((r) => setTimeout(r, 0)) : saved);
+        void saveProgress(clientFor(device), device, "b1", page, completed, { known });
         how = "ok";
+        await settle();
       },
     };
   };
@@ -180,13 +220,33 @@ describe("two devices and a bad connection", () => {
     await a.turn(5);
     await a.turn(6, "away");
     await a.turn(7, "refused");
-    expect((await record())?.page).toBe(5);
+    expect(server?.page).toBe(5);
     await resendProgress();
-    expect((await record())?.page).toBe(7);
+    expect(server?.page).toBe(7);
     expect(localProgress(A, "b1")?.sent).toBe(true);
-    const put = vi.spyOn(mock, "putProgress");
+    onPut.mockClear();
     await resendProgress();
-    expect(put).not.toHaveBeenCalled();
+    expect(onPut).not.toHaveBeenCalled();
+  });
+  it("goes on after what arrived meanwhile", async () => {
+    const a = await open(A);
+    void a.turn(5);
+    void a.turn(6);
+    await a.turn(7, "away");
+    await resendProgress();
+    expect(server?.page).toBe(7);
+    // The time of the record is asked for: read on while that answer is on its way.
+    let answer = () => {};
+    onGet.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await a.turn(8);
+    await a.turn(9, "away");
+    await resendProgress(); // not yet
+    expect(server?.page).toBe(8);
+    expect(localProgress(A, "b1")?.other).toBeUndefined();
+    answer();
+    await settle();
+    await resendProgress();
+    expect(server?.page).toBe(9);
   });
   it("does not take back what another device read since", async () => {
     const a = await open(A);
@@ -194,25 +254,65 @@ describe("two devices and a bad connection", () => {
     await a.turn(7, "away");
     await (await open(B)).turn(12);
     await resendProgress();
-    expect((await record())?.page).toBe(12);
+    expect(server?.page).toBe(12);
     expect((await open(A)).page).toBe(12);
   });
-  it("goes on after a save that arrived although its answer did not", async () => {
+  it("leaves a finished book finished again elsewhere", async () => {
+    write(23, true);
+    await (await open(A)).turn(4, "away");
+    const b = await open(B);
+    await b.turn(0);
+    await b.turn(23, "ok", true);
+    await resendProgress();
+    expect(server).toMatchObject({ page: 23, completed: true });
+  });
+  it("never sends a copy once found to differ, whatever comes after", async () => {
+    write(9);
+    const a = await open(A);
+    await a.turn(11, "away");
+    await a.turn(15, "away");
+    const b = await open(B);
+    await b.turn(19);
+    await resendProgress();
+    onGet.mockClear();
+    for (const page of [23, 11, 9]) {
+      await b.turn(page);
+      onPut.mockClear();
+      await resendProgress();
+      expect(server?.page).toBe(page);
+      expect(onPut).not.toHaveBeenCalled();
+    }
+    expect(onGet.mock.calls.every(([c]) => c.baseUrl === B.baseUrl)).toBe(true); // not asked again
+    expect(choose({ server, copy: localProgress(A, "b1") }).pages).toContain(15);
+    // Nor what is read on from it, until something arrives.
+    await a.turn(16, "away");
+    onGet.mockClear();
+    await resendProgress();
+    expect(onGet).not.toHaveBeenCalled();
+    await a.turn(17);
+    await a.turn(18, "away");
+    await resendProgress();
+    expect(server?.page).toBe(18);
+  });
+  it("leaves it to the reader when an arrived save had no answer and was read on from", async () => {
     const a = await open(A);
     await a.turn(5);
     await a.turn(6, "lost");
     await a.turn(7, "away");
     await resendProgress();
-    expect((await record())?.page).toBe(7);
+    expect(server?.page).toBe(6); // maybe of another device
+    expect(choose({ server, copy: localProgress(A, "b1") }).pages).toContain(7);
   });
-  it("knows that another device read to a page this one read, if the save was refused", async () => {
-    const a = await open(A);
-    await a.turn(5);
-    await a.turn(7, "refused");
-    await a.turn(8, "refused");
-    await (await open(B)).turn(7);
+  it("goes on after the tab closed before the answer", async () => {
+    await (await open(A)).turn(5);
+    await (await open(A)).turn(6, "none, arrived");
+    await (await open(A)).turn(7, "away");
     await resendProgress();
-    expect((await record())?.page).toBe(7);
+    expect(server?.page).toBe(7);
+    await (await open(A)).turn(8, "none");
+    expect((await open(A)).page).toBe(8);
+    await vi.advanceTimersByTimeAsync(50_000); // given up after 15 s, tried again after 30
+    expect(server?.page).toBe(8);
   });
   it("sends what was read on without connection from another device's page", async () => {
     const a = await open(A);
@@ -223,116 +323,204 @@ describe("two devices and a bad connection", () => {
     expect(again.page).toBe(8);
     await again.turn(9, "away");
     await resendProgress();
-    expect((await record())?.page).toBe(9);
-  });
-  it("goes on after the tab closed before the answer", async () => {
-    await (await open(A)).turn(5);
-    await (await open(A)).turn(6, "none, arrived");
-    await (await open(A)).turn(7, "away");
-    await resendProgress();
-    expect((await record())?.page).toBe(7);
-    await (await open(A)).turn(8, "none");
-    expect((await open(A)).page).toBe(8);
-    await resendProgress();
-    expect((await record())?.page).toBe(8);
+    expect(server?.page).toBe(9);
   });
   it("tries again by itself after a while", async () => {
     const a = await open(A);
     await a.turn(5);
-    await resendProgress(); // no timer is left from before
-    vi.useFakeTimers();
-    try {
-      await a.turn(6, "away");
-      await vi.advanceTimersByTimeAsync(29_000);
-      expect((await record())?.page).toBe(5);
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect((await record())?.page).toBe(6);
-    } finally {
-      vi.useRealTimers();
-    }
+    await a.turn(6, "away");
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(server?.page).toBe(5);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(server?.page).toBe(6);
   });
-  it("sends when the app starts, and when it is shown again", async () => {
+  it("sends when the app starts, when it is shown again, and for changed servers", async () => {
     const a = await open(A);
     await a.turn(5, "away");
     watchConnection();
-    await vi.waitFor(async () => expect((await record())?.page).toBe(5));
-    await a.turn(6, "away");
-    document.dispatchEvent(new Event("visibilitychange"));
-    await vi.waitFor(async () => expect((await record())?.page).toBe(6));
+    await settle();
+    expect(server?.page).toBe(5);
+    let page = 5;
+    for (const [target, type] of [
+      [document, "visibilitychange"],
+      [window, "online"],
+      [window, serversChanged],
+    ] as const) {
+      await a.turn(++page, "away");
+      target.dispatchEvent(new Event(type));
+      await settle();
+      expect(server?.page).toBe(page);
+    }
   });
   it("does not send pages of a book whose pages changed", async () => {
     await (await open(A)).turn(5, "away");
     const key = `mmv.progress.v2.${contentKey(A, "b1")}`;
     localStorage.setItem(key, JSON.stringify({ ...localProgress(A, "b1"), revision: "old" }));
     await resendProgress();
-    expect(await record()).toBeNull();
+    expect(server).toBeNull();
+  });
+  it("sends to the server a book was read on, and to no other", async () => {
+    await (await open(B)).turn(5, "away");
+    saveServers([A]);
+    await resendProgress();
+    await settle();
+    expect(onGet).not.toHaveBeenCalled();
+    expect(server).toBeNull();
+    // The same entry with another address is another server.
+    saveServers([A, { ...B, baseUrl: "https://c.example.test" }]);
+    await resendProgress();
+    expect(onGet).not.toHaveBeenCalled();
+    saveServers([A, B]);
+    await resendProgress();
+    expect(onPut.mock.calls).toEqual([[B.baseUrl, 5, false]]);
+  });
+  it("asks with a client of its own, and gives way to what is read meanwhile", async () => {
+    const a = await open(A);
+    await a.turn(5, "away");
+    let answer = () => {};
+    onGet.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const sending = resendProgress();
+    await settle();
+    expect(onGet.mock.calls[0]?.[0]).not.toBe(clientFor(A));
+    await a.turn(6);
+    answer();
+    await sending;
+    expect(onPut.mock.calls.map(([, page]) => page)).toEqual([6]);
+    expect(localProgress(A, "b1")).toMatchObject({ page: 6, sent: true });
+    expect(localProgress(A, "b1")?.other).toBeUndefined();
+  });
+  it("gives a check without an answer up after 15 seconds", async () => {
+    await (await open(A)).turn(5, "away");
+    onGet.mockReturnValueOnce(new Promise(() => {}));
+    void resendProgress();
+    await vi.advanceTimersByTimeAsync(14_000);
+    void resendProgress();
+    expect(onGet).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    void resendProgress();
+    await settle();
+    expect(server?.page).toBe(5);
+  });
+  it.each([
+    ["away", new TypeError("Failed to fetch")],
+    ["refusing", new ApiError(401, "no")],
+  ])("asks a server that is %s for one book only", async (_, error) => {
+    for (const device of [A, B])
+      for (const id of ["b1", "b2", "b3"]) {
+        how = "away";
+        await saveProgress(clientFor(device), device, id, 5, false);
+        how = "ok";
+      }
+    onGet.mockImplementation(async (c) => {
+      if (c.baseUrl === A.baseUrl) throw error;
+    });
+    await resendProgress();
+    const asked = onGet.mock.calls.map(([c]) => c.baseUrl);
+    expect(asked.filter((url) => url === A.baseUrl)).toHaveLength(1);
+    expect(onPut.mock.calls.filter(([url]) => url === B.baseUrl).length).toBeGreaterThan(0);
   });
 
-  // Every order of events: nothing but reading replaces what another device read.
-  it.each(Array.from({ length: 40 }, (_, seed) => seed))(
+  // Every order of events, on pages read once, again and to the end:
+  // 1. a record another device made is replaced only by the hand of someone who could see it;
+  // 2. what was read last on a device is on the server, or offered there.
+  it.each(Array.from({ length: 300 }, (_, seed) => seed))(
     "random events, series %i",
     async (seed) => {
-      let state = seed + 1;
+      let state = seed * 7919 + 1;
       const random = (n: number) => {
         state = (state * 48271) % 2147483647;
         return state % n;
       };
       const pick = <T>(list: readonly T[]) => list[random(list.length)] as T;
+      const devices = { a: A, b: B };
+      type Name = keyof typeof devices;
       const readers = { a: await open(A), b: await open(B) };
-      /** The last page each device turned to, and the server's records each device knows of. */
-      const last: { a?: number; b?: number } = {};
-      let page = 0;
-      let owner: "a" | "b" | undefined;
-      const seen = {
-        a: new Set<number | undefined>([undefined]),
-        b: new Set<number | undefined>([undefined]),
+      /** The last page turned to on each device, and whether the server got it. */
+      const last: Partial<Record<Name, { page: number; completed: boolean; arrived: boolean }>> =
+        {};
+      const seen = { a: 0, b: 0 };
+      let writer: Name | undefined;
+      let turning: Name | undefined;
+      const story: string[] = [];
+      onPut.mockImplementation((from) => {
+        const who = from === A.baseUrl ? "a" : "b";
+        if (turning !== who && writer !== who && clock > seen[who])
+          throw new Error(`replaced by itself: ${story.join(", ")}`);
+        writer = who;
+        seen[who] = clock + 1;
+      });
+      const kept = (who: Name) => {
+        const l = last[who];
+        if (!l || l.arrived || (server?.page === l.page && server.completed === l.completed))
+          return;
+        const c = choose({ server, copy: localProgress(devices[who], "b1") });
+        const own = c.saved?.page === l.page && c.saved.completed === l.completed;
+        const offered = l.completed ? c.finished === l.page : c.pages.includes(l.page);
+        if (!own && !offered) throw new Error(`lost on ${who}: ${story.join(", ")}`);
       };
-      for (let i = 0; i < 20 && page < 23; i++) {
+      const failed: unknown[] = [];
+      const check = (f: () => void) => {
+        try {
+          f();
+        } catch (err) {
+          failed.push(err);
+        }
+      };
+      // The server was seen to have it, whoever sent it.
+      onGet.mockImplementation(async ({ baseUrl }) => {
+        const l = last[baseUrl === A.baseUrl ? "a" : "b"];
+        if (l && server?.page === l.page && server.completed === l.completed) l.arrived = true;
+      });
+      const rule = onPut.getMockImplementation();
+      onPut.mockImplementation((from, page, completed) => {
+        check(() => rule?.(from, page, completed));
+        const l = last[from === A.baseUrl ? "a" : "b"];
+        if (l?.page === page && l.completed === completed) l.arrived = true;
+      });
+      for (let i = 0; i < 25; i++) {
         const who = pick(["a", "b"] as const);
-        const device = who === "a" ? A : B;
-        const event = pick(["turn", "turn", "turn", "open", "resend"]);
-        const was = (await record())?.page;
-        if (event === "turn") {
+        const event = pick(["turn", "turn", "turn", "finish", "open", "check", "check", "wait"]);
+        if (event === "turn" || event === "finish") {
           const way = pick([
             "ok",
             "ok",
+            "away",
             "away",
             "lost",
             "refused",
             "none",
             "none, arrived",
-          ] as const);
-          page++; // each page once, so that a record tells who read it
-          await readers[who].turn(page, way);
-          last[who] = page;
-          seen[who].add(page);
-          const now = (await record())?.page;
-          if (now === page) owner = who;
-          else expect(now).toBe(was);
+          ]);
+          const completed = event === "finish";
+          const page = completed ? 23 : random(6); // few pages, so that they come again
+          story.push(`${who} ${page}${completed ? " end" : ""} ${way}`);
+          last[who] = { page, completed, arrived: false };
+          turning = who;
+          await readers[who].turn(page, way as How, completed);
+          turning = undefined;
         } else if (event === "open") {
-          readers[who] = await open(device);
-          expect((await record())?.page).toBe(was);
-          // Either what the server has, or this device's last page if nobody read on since.
-          if (readers[who].page !== was) {
-            expect(readers[who].page).toBe(last[who]);
-            expect(owner === who || seen[who].has(was)).toBe(true);
-          }
-          seen[who].add(was);
+          story.push(`${who} opens`);
+          await settle();
+          check(() => kept(who));
+          readers[who] = await open(devices[who]);
+          seen[who] = clock;
+        } else if (event === "wait") {
+          story.push("a while");
+          await vi.advanceTimersByTimeAsync(20_000);
         } else {
+          how = pick(["ok", "ok", "away", "lost"] as const);
+          story.push(`check ${how}`);
           await resendProgress();
-          const now = (await record())?.page;
-          if (now !== was) {
-            const by = now === last.a ? "a" : "b";
-            expect(now).toBe(last[by]);
-            expect(seen[by].has(was)).toBe(true);
-            owner = by;
-          }
+          how = "ok";
+          await settle();
         }
       }
-      // In the end a device that nobody read on after has its last page on the server.
-      await resendProgress();
-      const end = (await record())?.page;
-      expect([last.a, last.b]).toContain(end);
+      await vi.advanceTimersByTimeAsync(20_000);
+      for (let i = 0; i < 3; i++) await resendProgress();
+      await settle();
+      check(() => kept("a"));
+      check(() => kept("b"));
+      expect(failed).toEqual([]);
     },
   );
 });

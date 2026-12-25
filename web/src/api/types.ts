@@ -117,7 +117,11 @@ export interface ApiClient {
   getSeries(id: string): Promise<SeriesDetail>;
   getBook(id: string): Promise<BookDetail>;
   listContinue(): Promise<ContinueItem[]>;
-  putProgress(bookId: string, input: ProgressInput, opts?: { keepalive?: boolean }): Promise<void>;
+  putProgress(
+    bookId: string,
+    input: ProgressInput,
+    opts?: { keepalive?: boolean; signal?: AbortSignal },
+  ): Promise<void>;
   putSettings(bookId: string, settings: BookSettingsInput): Promise<void>;
   /** Page images come back as Blobs so the bearer token never has to go in a URL. */
   pageImage(bookId: string, index: number, signal?: AbortSignal): Promise<Blob>;

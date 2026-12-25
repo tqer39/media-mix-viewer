@@ -360,7 +360,11 @@ it("finishes the book when Shift + ← leaves its last spread for the next volum
   press("ArrowLeft", true);
   await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2"));
   await leave(); // the next volume takes its place
-  expect(put.mock.calls.at(-1)).toEqual(["b1", { page: 22, completed: true }, { keepalive: true }]);
+  expect(put.mock.calls.at(-1)).toEqual([
+    "b1",
+    { page: 22, completed: true },
+    expect.objectContaining({ keepalive: true }),
+  ]);
 });
 
 it("does not move the position when Shift + ← is pressed before the last spread", async () => {

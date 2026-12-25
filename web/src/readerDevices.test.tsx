@@ -140,7 +140,7 @@ it.each(["", "?p=16"])(
   "read here offline and elsewhere since: nothing is lost %s",
   async (query) => {
     await elsewhere(8);
-    kept({ page: 15, id: "x", sent: false, base: { page: 5, completed: false } });
+    kept({ page: 15, id: "x", sent: false, base: { page: 5, completed: false, updatedAt: "" } });
     await load(`#/s/self/read/b1${query}`);
     await see(query ? "16" : "9");
     await wait(400);
@@ -162,7 +162,8 @@ it.each(["", "?p=16"])(
 
 it("read here offline only: sent on opening, at any page", async () => {
   await elsewhere(5);
-  kept({ page: 15, id: "x", sent: false, base: { page: 5, completed: false } });
+  const base = (await mock.getBook("b1")).progress;
+  kept({ page: 15, id: "x", sent: false, base });
   await load("#/s/self/read/b1?p=3");
   await see("3");
   await recorded("b1", 15);
@@ -222,4 +223,119 @@ it("closing the tab before the answer sends the page once more, but not one long
   vi.spyOn(performance, "now").mockReturnValue(now + 60_000);
   dispatchEvent(new Event("pagehide"));
   expect(put).toHaveBeenCalledTimes(2);
+});
+
+it("read here offline, and elsewhere just as the book opens: looks again before sending", async () => {
+  await elsewhere(5);
+  const base = (await mock.getBook("b1")).progress;
+  kept({ page: 15, id: "x", sent: false, base });
+  const get = mock.getBook.bind(mock);
+  vi.spyOn(mock, "getBook").mockImplementationOnce(async (id) => {
+    const book = await get(id);
+    await elsewhere(19);
+    return book;
+  });
+  await load("#/s/self/read/b1");
+  await see("16");
+  await vi.waitFor(() => expect(further()?.textContent).toBe("続きは20ページ"));
+  await wait(400);
+  expect(await record("b1")).toEqual([19, false]);
+});
+
+it.each([
+  ["", { id: "x", sent: false, base: null }],
+  [" by an older version", {}],
+])(
+  "finished here%s, and read a little elsewhere: offered, and finished by the button",
+  async (_, more) => {
+    await elsewhere(12);
+    kept({ page: 23, completed: true, ...more });
+    await load("#/s/self/read/b1");
+    await see("13");
+    await wait(400);
+    dispatchEvent(new Event("online"));
+    await wait(50);
+    expect(await record("b1")).toEqual([12, false]);
+    expect(further()?.textContent).toBe("この端末では最後まで読んでいます。読了にする");
+    further()?.click();
+    await see("24");
+    await recorded("b1", 23, true);
+    expect(further()).toBeNull();
+  },
+);
+
+it("read on elsewhere while this reader was cut off: the open reader offers it", async () => {
+  await elsewhere(3);
+  await load("#/s/self/read/b1");
+  await see("4");
+  await wait(400);
+  put.mockRejectedValue(new TypeError("Failed to fetch"));
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  press("ArrowLeft");
+  await see("5");
+  await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1].page).toBe(4));
+  await wait(20);
+  await elsewhere(19);
+  put.mockImplementation((id, p) => mock.putProgress(id, p));
+  dispatchEvent(new Event("online"));
+  await vi.waitFor(() => expect(further()?.textContent).toBe("続きは20ページ"));
+  expect(root.querySelector(".menu")).toBeNull(); // over the pages
+  expect(await record("b1")).toEqual([19, false]);
+  press("ArrowLeft"); // read on here all the same: it moves to the menu
+  await see("6");
+  expect(further()).toBeNull();
+  await recorded("b1", 5);
+  press(" ");
+  await vi.waitFor(() => expect(root.querySelector(".menu .reader-further")).toBeTruthy());
+  further()?.click();
+  await see("20");
+  await recorded("b1", 19);
+});
+
+const guide = () => vi.waitFor(() => expect(root.querySelector(".volume-guide")).toBeTruthy());
+it("a look at the end of the volume before does not finish it, reading there does", async () => {
+  await elsewhere(8);
+  await load("#/s/self/read/b2?p=1");
+  await see("1");
+  for (const shiftKey of [false, true]) {
+    press("ArrowRight", { shiftKey: true });
+    await see("24");
+    await wait(50);
+    press("ArrowLeft", { shiftKey });
+    if (!shiftKey) {
+      await guide();
+      await wait(400);
+      expect(await record("b1")).toEqual([8, false]);
+      press("ArrowLeft");
+    }
+    await see("1");
+    await wait(400);
+    expect(await record("b1")).toEqual([8, false]);
+  }
+  press("ArrowRight", { shiftKey: true });
+  await see("24");
+  press("ArrowRight");
+  await see("23");
+  await recorded("b1", 22);
+  press("ArrowLeft");
+  await see("24");
+  await recorded("b1", 23, true);
+});
+
+it("a volume of one page is finished by going on, also from the one after it", async () => {
+  const get = mock.getBook.bind(mock);
+  vi.spyOn(mock, "getBook").mockImplementation(async (id) => {
+    const book = await get(id);
+    return id === "b1" ? { ...book, pages: book.pages.slice(0, 1), pageCount: 1 } : book;
+  });
+  await load("#/s/self/read/b2?p=1");
+  await see("1");
+  await address(`#/s/self/read/b2?p=1&${AT}`);
+  press("ArrowRight", { shiftKey: true });
+  await vi.waitFor(() => expect(location.hash).toContain("/read/b1"));
+  await see("1");
+  await wait(400);
+  expect(await record("b1")).toBeNull();
+  press("ArrowLeft");
+  await recorded("b1", 0, true);
 });

@@ -605,6 +605,8 @@ it("the next volume starts and is saved as usual, then gets its own page", async
   await address(`#/s/self/read/b2?p=21&${AT}`);
   await wait(400);
   expect(await record("b2")).toBeNull(); // not read by that
+  press("ArrowRight");
+  await see("20");
   press("ArrowLeft");
   await recorded("b2", 20, true);
 });

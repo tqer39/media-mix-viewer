@@ -55,12 +55,17 @@ it("preserves the current reader page across unrelated and necessary updates", a
   );
   vi.useFakeTimers();
   const mock = new MockClient();
+  const look = mock.getBook.bind(mock);
   const get = vi.spyOn(mock, "getBook");
   const put = vi.spyOn(mock, "putProgress");
   const client = clientFor(DEFAULT_SERVER);
-  vi.spyOn(Object.getPrototypeOf(client), "getBook").mockImplementation((id) =>
-    mock.getBook(String(id)),
-  );
+  // Counts what the screens ask for, not the look at the record after a save.
+  vi.spyOn(Object.getPrototypeOf(client), "getBook").mockImplementation(function (
+    this: unknown,
+    id,
+  ) {
+    return this === clientFor(DEFAULT_SERVER) ? mock.getBook(String(id)) : look(String(id));
+  });
   vi.spyOn(Object.getPrototypeOf(client), "putProgress").mockImplementation((id, input) =>
     mock.putProgress(String(id), input as { page: number; completed: boolean }),
   );

@@ -75,7 +75,7 @@ describe("start page of the next screen", () => {
     expect(takeStart("k2")).toBeUndefined();
     expect(takeStart("k1")).toBeUndefined();
     rememberStart({ key: "k1", page: 4 });
-    expect(takeStart("k1")).toBe(4);
+    expect(takeStart("k1")?.page).toBe(4);
     expect(takeStart("k1")).toBeUndefined();
   });
 });

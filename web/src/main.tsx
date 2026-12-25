@@ -116,7 +116,8 @@ export function RoutedViews() {
     const start = takeStart(server ? contentKey(server, shown.bookId) : null);
     // A page in the URL applies only on the endpoint it was chosen on (see endpointTag).
     const foreign = shown.at !== undefined && shown.at !== endpointTagOf(shown.serverId);
-    if (start !== undefined || foreign) return { current: start };
+    if (start) return { current: start.page, revisit: start.back, back: start.back };
+    if (foreign) return { current: undefined };
     return { current: shown.page, revisit: shown.page !== undefined };
   }, [shown]);
   // False when the browser did not take it (it limits how often an address may change).

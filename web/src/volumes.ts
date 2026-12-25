@@ -4,22 +4,28 @@
 import { HttpClient } from "./api/http";
 import { type ApiClient, ApiError, type BookDetail, type BookSummary } from "./api/types";
 
-let pendingStart: { key: string; page: number } | undefined;
+interface Start {
+  key: string;
+  page: number;
+  /** Opened at its end from the volume after it, which is not reading it. */
+  back?: boolean;
+}
+let pendingStart: Start | undefined;
 
 /**
  * Sets the page the next reader screen opens at, for that endpoint and book (contentKey)
  * only. It stays in this tab's memory and is used once: opened this way, and not from its
  * address, a book without a record gets one.
  */
-export function rememberStart(start?: { key: string; page: number }): void {
+export function rememberStart(start?: Start): void {
   pendingStart = start;
 }
 
-/** Takes the page set by rememberStart: cleared either way, returned only for the same key. */
-export function takeStart(key: string | null): number | undefined {
+/** Takes the start set by rememberStart: cleared either way, returned only for the same key. */
+export function takeStart(key: string | null): Start | undefined {
   const s = pendingStart;
   pendingStart = undefined;
-  return s && key !== null && s.key === key ? s.page : undefined;
+  return s && key !== null && s.key === key ? s : undefined;
 }
 
 /** Read the next volume right away instead of showing the guide first. */
