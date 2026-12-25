@@ -110,7 +110,7 @@ jobs:
           restore-keys: go-${{ runner.os }}-
       - name: Go back and forth between the versions
         working-directory: server
-        run: mise exec -- go test -tags nodynamic -run '^TestVersionsKeepDecisions$' -count=1 -v ./cmd/media-mix-viewer
+        run: mise exec -- go test -tags nodynamic -run '^TestVersionsKeep' -count=1 -v ./cmd/media-mix-viewer
         env:
           MMV_TEST_VERSIONS: "1"
 
