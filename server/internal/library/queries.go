@@ -129,6 +129,8 @@ type Store struct {
 	editIssues sync.Map
 	metaMu     sync.Mutex
 	bulk       bulkHistory
+	// suggestions is the list behind SearchSuggestions.
+	suggestions suggestIndex
 }
 
 // ListSeries returns one window of the series that have visible books, by
