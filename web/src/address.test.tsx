@@ -82,6 +82,13 @@ function load(hash: string, state: unknown = null) {
   settleAddress();
   render(<RoutedViews />, root);
 }
+/** The screens listen for moves shortly after the first drawing: wait for that before one. */
+async function loadAndListen(hash: string) {
+  const listen = vi.spyOn(window, "addEventListener");
+  load(hash);
+  await vi.waitFor(() => expect(listen.mock.calls.map(([type]) => type)).toContain("hashchange"));
+  listen.mockRestore();
+}
 const says = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -143,9 +150,8 @@ describe("an address without a screen", () => {
     },
   );
   it("can be left for home and come back to", async () => {
-    load("#/nope");
+    await loadAndListen("#/nope");
     await says("この URL の画面はありません");
-    await wait(20); // the screens listen for moves shortly after the first drawing
     root.querySelector<HTMLAnchorElement>("main a.button")?.click();
     await vi.waitFor(() => expect(root.querySelector(".list-page")).toBeTruthy());
     history.back();
@@ -317,8 +323,7 @@ describe("a pairing code", () => {
     expect(calls).toEqual([]);
   });
   it.each(LINKS)("shows up nowhere when %s is opened from another screen", async (hash) => {
-    load("#/more");
-    await wait(20);
+    await loadAndListen("#/more");
     const seen = watch();
     location.hash = hash;
     await says("この端末をつなぐ");
