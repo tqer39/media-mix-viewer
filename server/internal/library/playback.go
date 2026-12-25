@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -11,7 +12,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
@@ -226,11 +226,8 @@ func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Title == out[j].Title {
-			return out[i].ID < out[j].ID
-		}
-		return out[i].Title < out[j].Title
+	slices.SortFunc(out, func(a, b Work) int {
+		return cmp.Or(archive.NaturalCompare(a.Title, b.Title), strings.Compare(a.ID, b.ID))
 	})
 	fallback := make(map[string]string, len(out))
 	for _, w := range out {

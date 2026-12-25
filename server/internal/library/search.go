@@ -342,7 +342,7 @@ func (s *Store) SearchSeries(ctx context.Context, f Filter, w Window) ([]SeriesS
 	rows, err := tx.QueryContext(ctx, `
 		SELECT s.root, s.id, public_name(s.title),
 		  (SELECT COUNT(*) FROM visible_books b WHERE b.series_id = s.id),
-		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = s.id ORDER BY `+volumeOrder+` LIMIT 1)`+from+`
+		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = s.id ORDER BY page_count=0, `+volumeOrder+` LIMIT 1)`+from+`
 		ORDER BY `+f.orderBy("s.id", "public_name(s.title)", "public_name(s.title)")+` LIMIT ? OFFSET ?`,
 		append(args, limit, offset)...)
 	if err != nil {

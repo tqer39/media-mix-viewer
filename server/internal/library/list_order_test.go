@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
 )
 
 // orderTitles contradict each other when full width digits are not numbers,
@@ -126,6 +127,71 @@ func TestListPagesJoinToTheWholeList(t *testing.T) {
 		if ties == 0 {
 			t.Error("no equal titles to order")
 		}
+	}
+}
+
+// A volume without pages has no cover and cannot be opened.
+func TestCoverHasPages(t *testing.T) {
+	s := orderStore(t, 1)
+	ctx := context.Background()
+	d, err := s.GetSeries(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ empty, want string }{
+		{d.Books[0].ID, d.Books[1].ID},
+		{d.Books[1].ID, d.Books[2].ID},
+		{"%", d.Books[0].ID}, // no volume has pages
+	} {
+		if _, err := s.DB.Exec(`UPDATE books SET page_count=0 WHERE id LIKE ?`, c.empty); err != nil {
+			t.Fatal(err)
+		}
+		series, _, err := s.SearchSeries(ctx, Filter{}, Window{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := slices.IndexFunc(series, func(x SeriesSummary) bool { return x.ID == "s1" }); i < 0 || series[i].CoverBookID != c.want {
+			t.Errorf("%s without pages: want cover %s: %+v", c.empty, c.want, series)
+		}
+	}
+}
+
+func TestPlaybackAndLinkOrder(t *testing.T) {
+	s := orderStore(t, 1)
+	s.Extra = []config.Mount{{ID: "mix", Name: "Mix", Path: t.TempDir(), Kind: "audio"}}
+	if err := s.ConfigureMounts(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Register(t.Context(), "mix", true); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"声1", "声１", "声2", "声９", "声１０"}
+	for i, k := range []int{4, 1, 3, 0, 2} {
+		id := fmt.Sprint("v", i)
+		if _, err := s.DB.Exec(`INSERT INTO playback(id,root,folder,title,tracks) VALUES(?1,'mix',?2,?2,'[]')`, id, want[k]); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.EditLink(t.Context(), "y00", id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	works, err := s.Playback(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	links, err := s.Links(t.Context(), "y00", false, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var played, linked []string
+	for _, w := range works {
+		played = append(played, w.Title)
+	}
+	for _, w := range links {
+		linked = append(linked, w.Title)
+	}
+	if !slices.Equal(played, want) || !slices.Equal(linked, want) {
+		t.Errorf("playback %q, links %q", played, linked)
 	}
 }
 
