@@ -1,0 +1,243 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { HttpClient } from "../api/http";
+import { ApiError, type SearchSuggestion } from "../api/types";
+import { clientFor, type ServerConfig } from "../servers";
+import { composing } from "../shortcuts";
+import { matchIn } from "./searchMatch";
+
+const kinds: Record<SearchSuggestion["kind"], string> = {
+  series: "シリーズ",
+  title: "題名",
+  author: "作者",
+  circle: "サークル",
+  tag: "タグ",
+  character: "キャラクター",
+  original: "原作",
+  genre: "ジャンル",
+  label: "レーベル",
+  publisher: "出版社",
+  language: "言語",
+};
+const MAX = 12;
+const MAX_QUERY = 200;
+const DELAY = 80;
+
+/** One name to choose, from every server that has it. */
+export interface Suggestion {
+  key: string;
+  kind: SearchSuggestion["kind"];
+  name: string;
+  books: number;
+  /** IDs belong to a server: a page has one, a tag one for each server with that tag. */
+  at: { server: ServerConfig; item: SearchSuggestion }[];
+}
+
+type Answer = { server: ServerConfig; items: SearchSuggestion[] };
+
+/** Takes turns between the servers, so that each keeps its order of best matches. */
+export function mergeSuggestions(answers: Answer[]): Suggestion[] {
+  const merged = new Map<string, Suggestion>();
+  const longest = Math.max(0, ...answers.map((a) => a.items.length));
+  for (let i = 0; i < longest; i++)
+    for (const { server, items } of answers) {
+      const item = items[i];
+      if (!item || !Object.hasOwn(kinds, item.kind)) continue; // a newer server may know more
+      const { kind, name } = item;
+      const page = kind === "series" ? item.seriesId : kind === "title" ? item.bookId : undefined;
+      // A tag and a plain name are different conditions, also when spelled the same.
+      const key = JSON.stringify(page ? [kind, server.id, page] : [kind, name, !!item.tagId]);
+      const known = merged.get(key);
+      if (known?.at.some((x) => x.server.id === server.id)) continue;
+      if (known) {
+        known.books += item.books;
+        known.at.push({ server, item });
+      } else merged.set(key, { key, kind, name, books: item.books, at: [{ server, item }] });
+    }
+  return [...merged.values()].slice(0, MAX);
+}
+
+// Servers from before the suggestions answer 404: ask each only once.
+const without = new WeakSet<HttpClient>();
+
+async function ask(server: ServerConfig, q: string, target: string, signal: AbortSignal) {
+  const client = clientFor(server);
+  if (!(client instanceof HttpClient)) return [];
+  const named = async (): Promise<SearchSuggestion[]> => {
+    if (without.has(client)) return [];
+    try {
+      return await client.searchSuggestions(q, target, signal);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) without.add(client);
+      return [];
+    }
+  };
+  // The few suggestions of one kind are followed by the longer list of names,
+  // which every server has.
+  const listed = async (): Promise<SearchSuggestion[]> => {
+    if (target !== "author" && target !== "circle") return [];
+    const people = await client.listFacets(target, q, 0, MAX, undefined, signal).catch(() => []);
+    return people
+      .filter((p) => p.books > 0)
+      .map(({ name, books }) => ({ kind: target, name, books }));
+  };
+  return (await Promise.all([named(), listed()])).flat();
+}
+
+/**
+ * The search field with suggestions while typing. Enter without a chosen
+ * suggestion is left to the form, so the search works without any of this.
+ */
+export function SearchBox(props: {
+  servers: ServerConfig[];
+  target: string;
+  value: string;
+  onInput: (value: string) => void;
+  onPick: (suggestion: Suggestion) => void;
+}) {
+  const { servers, target, value } = props;
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<Suggestion[]>([]);
+  const [chosen, choose] = useState("");
+  const text = value.trim();
+  const usable = text !== "" && [...text].length <= MAX_QUERY;
+  useEffect(() => {
+    if (!open || !usable) {
+      setList([]);
+      choose("");
+      return;
+    }
+    // The previous list stays until there is an answer, so it does not flicker.
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      const answers: (Answer | undefined)[] = servers.map(() => undefined);
+      servers.forEach(async (server, i) => {
+        const items = await ask(server, text, target, abort.signal);
+        if (abort.signal.aborted) return;
+        answers[i] = { server, items };
+        // A server that is slow or gone does not hold up the others.
+        const here = answers.filter((a) => a !== undefined);
+        const next = mergeSuggestions(here);
+        if (next.length > 0 || here.length === servers.length) setList(next);
+      });
+    }, DELAY);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [open, usable, text, target, servers.map((s) => s.id).join()]);
+
+  const shown = open && usable && list.length > 0;
+  const index = shown ? list.findIndex((s) => s.key === chosen) : -1;
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const option = index < 0 ? undefined : box.current?.children[index];
+    if (!box.current || !(option instanceof HTMLElement)) return;
+    const top = option.offsetTop;
+    const bottom = top + option.offsetHeight;
+    if (top < box.current.scrollTop) box.current.scrollTop = top;
+    else if (bottom > box.current.scrollTop + box.current.clientHeight)
+      box.current.scrollTop = bottom - box.current.clientHeight;
+  }, [index]);
+
+  const pick = (s: Suggestion) => {
+    setOpen(false);
+    props.onPick(s);
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    // Until a conversion is confirmed, these keys belong to the input method.
+    if (composing(e) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!usable) return;
+      e.preventDefault();
+      if (!shown) return setOpen(true);
+      // One step past either end is the text itself, with nothing chosen.
+      const count = list.length + 1;
+      const next = (index + 1 + (e.key === "ArrowDown" ? 1 : -1) + count) % count;
+      choose(list[next - 1]?.key ?? "");
+    } else if (e.key === "Enter") {
+      const s = list[index];
+      if (s) {
+        e.preventDefault();
+        pick(s);
+      } else setOpen(false);
+    } else if (e.key === "Escape" && shown) {
+      // The browser would also clear the field.
+      e.preventDefault();
+      setOpen(false);
+    }
+  };
+  return (
+    <div class="search-box">
+      <input
+        type="search"
+        // biome-ignore lint/a11y/noRedundantRoles: without a list the role is searchbox
+        role="combobox"
+        list={undefined}
+        aria-label="タイトル・作者・サークルを検索"
+        aria-autocomplete="list"
+        aria-expanded={shown}
+        aria-controls={shown ? id : undefined}
+        aria-activedescendant={index < 0 ? undefined : `${id}-${index}`}
+        autocomplete="off"
+        placeholder="タイトル・作者・サークルを検索"
+        value={value}
+        onInput={(e) => {
+          choose("");
+          setOpen(true);
+          props.onInput(e.currentTarget.value);
+        }}
+        onClick={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={onKeyDown}
+      />
+      {shown && (
+        // Pressing the mouse must not take the focus away before the click.
+        // biome-ignore lint/a11y/noStaticElementInteractions: keys are handled by the input
+        <div class="suggestions" onMouseDown={(e) => e.preventDefault()}>
+          <div id={id} ref={box} role="listbox" aria-label="検索の候補">
+            {list.map((s, i) => (
+              // biome-ignore lint/a11y/useKeyWithClickEvents: the input keeps the focus and has the keys
+              // biome-ignore lint/a11y/useFocusableInteractive: see aria-activedescendant
+              <div
+                key={s.key}
+                id={`${id}-${i}`}
+                role="option"
+                aria-selected={i === index}
+                onClick={() => pick(s)}
+              >
+                <span class="kind">{kinds[s.kind]}</span>
+                <span class="name">
+                  <Marked name={s.name} typed={text} />
+                </span>
+                <small>
+                  {[
+                    s.kind !== "title" && `${s.books.toLocaleString()} 冊`,
+                    // A page or tag that only some servers have applies only there.
+                    s.at.some((x) => x.item.seriesId || x.item.tagId) &&
+                      s.at.length < servers.length &&
+                      s.at.map((x) => x.server.name).join("、"),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+              </div>
+            ))}
+          </div>
+          <p class="hint">Enter：この文字で検索</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Marked({ name, typed }: { name: string; typed: string }) {
+  const [from, to] = matchIn(name, typed) ?? [0, 0];
+  return (
+    <>
+      {name.slice(0, from)}
+      {to > from && <mark>{name.slice(from, to)}</mark>}
+      {name.slice(to)}
+    </>
+  );
+}
