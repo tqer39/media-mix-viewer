@@ -57,7 +57,8 @@ it("loads one page at a time and keeps page and size in the URL", async () => {
   button("次のページ").click();
   await vi.waitFor(() => expect(root.textContent).toContain("2 / 3 ページ"));
   expect(location.hash).toBe("#/?size=48&page.self=2");
-  expect(urls).toContain("/api/v1/series?offset=48&limit=48");
+  // The page is asked for after its number is drawn.
+  await vi.waitFor(() => expect(urls).toContain("/api/v1/series?offset=48&limit=48"));
   // Back links from a work return to this page.
   expect(listHref()).toBe("#/?size=48&page.self=2");
 
@@ -123,7 +124,7 @@ it("pages a group filter from the URL and restarts at page 1 when it is cleared"
   location.hash = "#/?group.self=g&page.self=2";
   render(<RoutedHome />, root);
   await vi.waitFor(() => expect(root.textContent).toContain("2 / 2 ページ"));
-  expect(root.querySelector(".list-count")?.textContent).toBe("60 件");
+  await vi.waitFor(() => expect(root.querySelector(".list-count")?.textContent).toBe("60 件"));
   expect(urls).toContain("/api/v1/groups/g/books?offset=48&limit=48");
   expect(urls.some((u) => u.startsWith("/api/v1/series?"))).toBe(false);
   expect(root.querySelector(".groups ol")?.getAttribute("start")).toBe("49");
@@ -252,20 +253,27 @@ it("drops a pending deletion when the filter changes through the URL", async () 
   expect(remove()).toBeUndefined();
   root.querySelector<HTMLButtonElement>(".edit-groups")?.click();
   await vi.waitFor(() => expect(remove()?.textContent).toBe("削除"));
+  // After the other group is drawn the panel starts over and then asks for its books.
+  const asked = (id: string) =>
+    requests.filter((r) => r.startsWith(`GET /api/v1/groups/${id}/books?`)).length;
   location.hash = "#/?size=48&group.self=b";
   await vi.waitFor(() =>
     expect(root.querySelector<HTMLSelectElement>(".groups select")?.value).toBe("b"),
   );
+  await vi.waitFor(() => expect(asked("b")).toBe(1));
   remove()?.click();
   await vi.waitFor(() => expect(remove()?.textContent).toBe("全作品から削除する"));
   // Browser back to A: the confirmation was for B and must not apply to A.
+  const before = asked("a");
   location.hash = "#/?size=48&group.self=a";
   await vi.waitFor(() =>
     expect(root.querySelector<HTMLSelectElement>(".groups select")?.value).toBe("a"),
   );
   expect(remove()?.textContent).toBe("削除");
+  await vi.waitFor(() => expect(asked("a")).toBeGreaterThan(before));
   remove()?.click();
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // The click only asks again.
+  await vi.waitFor(() => expect(remove()?.textContent).toBe("全作品から削除する"));
   expect(requests.filter((r) => r.startsWith("DELETE"))).toEqual([]);
 });
 
