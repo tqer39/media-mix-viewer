@@ -67,9 +67,34 @@ type Page struct {
 	Height int `json:"height"`
 }
 
+// PageMode is how many pages the reader shows side by side in one shape of window.
+type PageMode string
+
+const (
+	// ModeAuto follows the window: two pages in landscape, one in portrait.
+	ModeAuto   PageMode = "auto"
+	ModeDouble PageMode = "double"
+	ModeSingle PageMode = "single"
+)
+
+func (m PageMode) valid() bool {
+	return m == ModeAuto || m == ModeDouble || m == ModeSingle
+}
+
 type BookSettings struct {
-	Shift       bool  `json:"shift"`
-	SinglePages []int `json:"singlePages"`
+	Shift         bool     `json:"shift"`
+	SinglePages   []int    `json:"singlePages"`
+	LandscapeMode PageMode `json:"landscapeMode"`
+	PortraitMode  PageMode `json:"portraitMode"`
+}
+
+// SettingsChange names the settings to store. Those left nil keep their saved value,
+// which may have been chosen on another device.
+type SettingsChange struct {
+	Shift         *bool     `json:"shift"`
+	SinglePages   *[]int    `json:"singlePages"`
+	LandscapeMode *PageMode `json:"landscapeMode"`
+	PortraitMode  *PageMode `json:"portraitMode"`
 }
 
 type BookDetail struct {
@@ -320,10 +345,10 @@ func (s *Store) savePosition(ctx context.Context, id string, page int, completed
 }
 
 func (s *Store) settings(ctx context.Context, id string) (BookSettings, error) {
-	st := BookSettings{SinglePages: []int{}}
+	st := BookSettings{SinglePages: []int{}, LandscapeMode: ModeAuto, PortraitMode: ModeAuto}
 	var raw string
-	err := s.DB.QueryRowContext(ctx, `SELECT shift, single_pages FROM book_settings WHERE book_id = ?`, id).
-		Scan(&st.Shift, &raw)
+	err := s.DB.QueryRowContext(ctx, `SELECT shift, single_pages, landscape_mode, portrait_mode FROM book_settings WHERE book_id = ?`, id).
+		Scan(&st.Shift, &raw, &st.LandscapeMode, &st.PortraitMode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, nil
 	} else if err != nil {
@@ -332,15 +357,21 @@ func (s *Store) settings(ctx context.Context, id string) (BookSettings, error) {
 	if err := json.Unmarshal([]byte(raw), &st.SinglePages); err != nil || st.SinglePages == nil {
 		st.SinglePages = []int{}
 	}
+	for _, m := range []*PageMode{&st.LandscapeMode, &st.PortraitMode} {
+		if !m.valid() {
+			*m = ModeAuto
+		}
+	}
 	return st, nil
 }
 
-// ErrInvalidSettings is returned when singlePages names a page outside the book.
+// ErrInvalidSettings is returned when singlePages names a page outside the book, for an
+// unknown page mode and for a change without any setting.
 var ErrInvalidSettings = errors.New("invalid book settings")
 
-// SaveSettings stores the reader settings of a book. singlePages is sorted and
-// de-duplicated; every index must be a page of the book.
-func (s *Store) SaveSettings(ctx context.Context, id string, st BookSettings) error {
+// SaveSettings stores the given reader settings of a book and leaves the others as they
+// are. singlePages is sorted and de-duplicated; every index must be a page of the book.
+func (s *Store) SaveSettings(ctx context.Context, id string, c SettingsChange) error {
 	var count int
 	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM visible_books WHERE id = ?`, id).Scan(&count)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -348,40 +379,37 @@ func (s *Store) SaveSettings(ctx context.Context, id string, st BookSettings) er
 	} else if err != nil {
 		return err
 	}
-	pages := slices.Clone(st.SinglePages)
-	slices.Sort(pages)
-	pages = slices.Compact(pages)
-	for _, p := range pages {
-		if p < 0 || p >= count {
+	if c == (SettingsChange{}) {
+		return ErrInvalidSettings
+	}
+	for _, m := range []*PageMode{c.LandscapeMode, c.PortraitMode} {
+		if m != nil && !m.valid() {
 			return ErrInvalidSettings
 		}
 	}
-	if pages == nil {
-		pages = []int{}
-	}
-	raw, err := json.Marshal(pages)
-	if err != nil {
-		return err
+	var singles *string
+	if c.SinglePages != nil {
+		pages := append([]int{}, *c.SinglePages...)
+		slices.Sort(pages)
+		pages = slices.Compact(pages)
+		for _, p := range pages {
+			if p < 0 || p >= count {
+				return ErrInvalidSettings
+			}
+		}
+		raw, err := json.Marshal(pages)
+		if err != nil {
+			return err
+		}
+		singles = new(string(raw))
 	}
 	_, err = s.DB.ExecContext(ctx, `
-		INSERT INTO book_settings (book_id, shift, single_pages) VALUES (?, ?, ?)
-		ON CONFLICT(book_id) DO UPDATE SET shift = excluded.shift, single_pages = excluded.single_pages`,
-		id, st.Shift, string(raw))
+		INSERT INTO book_settings (book_id, shift, single_pages, landscape_mode, portrait_mode)
+		VALUES (?1, COALESCE(?2, 0), COALESCE(?3, '[]'), COALESCE(?4, 'auto'), COALESCE(?5, 'auto'))
+		ON CONFLICT(book_id) DO UPDATE SET shift = COALESCE(?2, shift), single_pages = COALESCE(?3, single_pages),
+		  landscape_mode = COALESCE(?4, landscape_mode), portrait_mode = COALESCE(?5, portrait_mode)`,
+		id, c.Shift, singles, c.LandscapeMode, c.PortraitMode)
 	return err
-}
-
-// SaveShift stores only the shift and leaves the single pages of the book as they are.
-func (s *Store) SaveShift(ctx context.Context, id string, shift bool) error {
-	res, err := s.DB.ExecContext(ctx, `
-		INSERT INTO book_settings (book_id, shift) SELECT id, ? FROM visible_books WHERE id = ?
-		ON CONFLICT(book_id) DO UPDATE SET shift = excluded.shift`, shift, id)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(err, ErrNotFound)
-	}
-	return nil
 }
 
 // ListContinue returns started, unfinished books, most recently read first.

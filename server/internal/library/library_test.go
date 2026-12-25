@@ -128,7 +128,7 @@ func TestProgressSettingsAndContinue(t *testing.T) {
 		t.Fatalf("completed book should leave continue list: %+v", items)
 	}
 
-	if err := s.SaveSettings(ctx, id, BookSettings{Shift: true}); err != nil {
+	if err := s.SaveSettings(ctx, id, SettingsChange{Shift: new(true)}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := s.GetBook(ctx, id)
