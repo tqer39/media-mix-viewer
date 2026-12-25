@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -320,4 +322,22 @@ func TestComicInfoLimitPassesUnreadableBooks(t *testing.T) {
 	exec("UPDATE books SET size=size-1" + first)
 	run("?limit=5", ComicInfoJob{Done: 5, Pending: 1, Unreadable: 1})
 	run("", ComicInfoJob{Done: 1})
+}
+
+// A server that stops during the refresh of its start did not fail.
+func TestStoppedRefreshIsNoError(t *testing.T) {
+	var log bytes.Buffer
+	h := newHarnessWithLog(t, func(*config.Settings) {}, &log, func(string) {})
+	log.Reset()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	h.srv.RefreshMetadata(ctx)
+	if got := log.String(); strings.Contains(got, "level=ERROR") || !strings.Contains(got, "metadata refresh stopped") {
+		t.Errorf("stopped: %s", got)
+	}
+	_ = h.srv.Store.DB.Close()
+	h.srv.RefreshMetadata(t.Context())
+	if !strings.Contains(log.String(), "level=ERROR") {
+		t.Errorf("a broken database is an error: %s", log.String())
+	}
 }

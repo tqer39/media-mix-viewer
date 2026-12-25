@@ -330,6 +330,11 @@ func (s *Server) runComicInfo(ctx context.Context, batch int, limited bool) {
 func (s *Server) RefreshMetadata(ctx context.Context) {
 	start := time.Now()
 	n, err := s.Store.RefreshMetadata(ctx)
+	if err != nil && ctx.Err() != nil {
+		// Not a failure: the server is stopping, and the next start goes on.
+		s.Log.Info("metadata refresh stopped", "err", err, "works", n)
+		return
+	}
 	if err != nil {
 		s.Log.Error("metadata refresh failed", "err", err, "works", n)
 		return
