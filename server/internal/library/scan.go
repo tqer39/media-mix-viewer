@@ -405,6 +405,9 @@ func saveBook(ctx context.Context, tx *sql.Tx, id, rel string, size, mtimeNs int
 		seriesID, id, seriesRel, seriesTitle); err != nil {
 		return err
 	}
+	if err := orderPages(ctx, tx, bookID, pages); err != nil {
+		return err
+	}
 	// Scans refresh existing metadata. Imports must never inherit a book's
 	// pages or reading state if a competing transaction registered its path.
 	query := `INSERT INTO books (id, series_id, root, rel_path, title, size, mtime_ns, page_count)

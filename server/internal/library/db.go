@@ -159,7 +159,7 @@ func Open(path string) (*sql.DB, error) {
 	// SQLite allows one writer; a single connection avoids SQLITE_BUSY between our own
 	// goroutines and is plenty for a single-user viewer.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + segmentSchema + groupSchema + playbackSchema + linkSchema + metaSchema + tagSchema + shelfSchema + listIndexes); err != nil {
+	if _, err := db.Exec(schema + pageOrderSchema + segmentSchema + groupSchema + playbackSchema + linkSchema + metaSchema + tagSchema + shelfSchema + listIndexes); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
