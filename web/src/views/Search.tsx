@@ -1,13 +1,15 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { ListFilter, Person, WorkMeta } from "../api/types";
+import type { ListFilter, WorkMeta } from "../api/types";
+import { withList } from "../listing";
 import { mediaOf, withMedia } from "../media";
-import { href, parseRoute, type Route } from "../router";
+import { href, navigate, parseRoute, type Route } from "../router";
 import type { ServerConfig } from "../servers";
 import { clientFor } from "../servers";
 import { useAsync } from "./common";
 import { ReadingCount, useFrequency } from "./Frequency";
+import { SearchBox, type Suggestion } from "./SearchBox";
 import "./search.css";
 
 const targets = [
@@ -226,12 +228,19 @@ const shelfKey = (params: Record<string, string> = {}) =>
 /**
  * The home list with only this search (page size and other lists as they are).
  * It leaves an open shelf, unless `open` gives the state that shelf stands for:
- * then the conditions of the shelf change.
+ * then the conditions of the shelf change. `groups` also chooses a tag in the
+ * list of each server named there.
  */
-export function homeHref(filter: ListFilter, open?: Record<string, string>) {
+export function homeHref(
+  filter: ListFilter,
+  open?: Record<string, string>,
+  groups: Record<string, string> = {},
+) {
   const { name, params } = homeRoute(parseRoute(location.hash));
+  const grouped = (next: Record<string, string>) =>
+    Object.entries(groups).reduce((p, [server, group]) => withList(p, server, { group }), next);
   if (open && shelfKey(open))
-    return href({ name, params: { draft: "1", ...withFilter(open, filter) } });
+    return href({ name, params: grouped({ draft: "1", ...withFilter(open, filter) }) });
   const next = withFilter(params, filter);
   const shelf = shelfKey(next);
   if (shelf) {
@@ -239,7 +248,7 @@ export function homeHref(filter: ListFilter, open?: Record<string, string>) {
     delete next.draft;
     delete next[shelf.replace("shelf.", "group.")];
   }
-  return href({ name, params: next });
+  return href({ name, params: grouped(next) });
 }
 
 /** True when the filter narrows the list, so results are listed per book. */
@@ -251,28 +260,6 @@ export function narrows(filter: ListFilter | undefined): boolean {
       !!filter.read ||
       lists.some((field) => [filter[field] ?? []].flat().length > 0))
   );
-}
-
-async function loadPeople(
-  servers: ServerConfig[],
-  role: "author" | "circle",
-  q: string,
-): Promise<Person[]> {
-  const lists = await Promise.allSettled(
-    servers
-      .map((s) => clientFor(s))
-      .map((c) => (c instanceof HttpClient ? c.listFacets(role, q, 0, 24) : Promise.resolve([]))),
-  );
-  const merged = new Map<string, number>();
-  for (const r of lists) {
-    if (r.status !== "fulfilled") continue;
-    // The list shows manga only: audio and video works are not counted.
-    for (const p of r.value)
-      if (p.books > 0) merged.set(p.name, (merged.get(p.name) ?? 0) + p.books);
-  }
-  return [...merged]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([name, books]) => ({ name, books, playback: 0 }));
 }
 
 /** How the two conditions count, where that differs from what one may expect. */
@@ -288,8 +275,8 @@ function countNotes(f: ListFilter): string[] {
 
 /**
  * Search box with its target, the sort order and the active filters of the
- * library list. Names of authors and circles are suggested with their number
- * of works when searching by author or circle.
+ * library list. Names are suggested while typing; choosing one opens its page
+ * or adds it to the conditions in place of the text.
  */
 export function FilterBar(props: {
   servers: ServerConfig[];
@@ -307,11 +294,26 @@ export function FilterBar(props: {
   const [explained, explain] = useState(false);
   const [q, setQ] = useState(current.q ?? "");
   const [target, setTarget] = useState<NonNullable<ListFilter["target"]>>(current.target ?? "all");
-  const role = target === "author" || target === "circle" ? target : null;
-  const people = useAsync(
-    () => (role ? loadPeople(props.servers, role, q) : Promise.resolve([])),
-    [props.servers.map((s) => s.id).join(), role, q],
-  );
+  const pick = ({ kind, name, at }: Suggestion) => {
+    const [first] = at;
+    if (!first) return;
+    const { server, item } = first;
+    if (kind === "series" && item.seriesId)
+      return void navigate({ name: "series", serverId: server.id, seriesId: item.seriesId });
+    if (kind === "title" && item.bookId)
+      return void navigate({ name: "book", serverId: server.id, bookId: item.bookId });
+    setQ("");
+    const rest = { ...current, q: undefined, target: undefined };
+    // A tag is known by its ID, and each server has its own: choose it in the
+    // lists of the servers that have it, like the selector there.
+    if (item.tagId) {
+      const tags = at.map((x) => [x.server.id, x.item.tagId ?? ""]);
+      location.hash = homeHref({ ...rest, tag: undefined }, props.params, Object.fromEntries(tags));
+    } else if (Object.hasOwn(labels, kind)) {
+      const field = kind as Facet;
+      go(selected(rest, field).includes(name) ? rest : toggle(rest, field, name));
+    }
+  };
   const sort = `${current.sort ?? "title"}:${current.order ?? "asc"}`;
   const chips = conditions(current, props.tagName);
   const missing = [current.missing ?? []].flat();
@@ -336,23 +338,7 @@ export function FilterBar(props: {
             </option>
           ))}
         </select>
-        <input
-          type="search"
-          aria-label="タイトル・作者・サークルを検索"
-          placeholder="タイトル・作者・サークルを検索"
-          list={role ? "people-names" : undefined}
-          value={q}
-          onInput={(e) => setQ(e.currentTarget.value)}
-        />
-        {role && (
-          <datalist id="people-names">
-            {people.data?.map((p) => (
-              <option key={p.name} value={p.name}>
-                {p.name}（{p.books} 件）
-              </option>
-            ))}
-          </datalist>
-        )}
+        <SearchBox servers={props.servers} target={target} value={q} onInput={setQ} onPick={pick} />
         <button type="submit">検索</button>
       </div>
       <div class="line">
