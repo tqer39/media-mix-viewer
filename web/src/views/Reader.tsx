@@ -5,11 +5,21 @@ import { pageCache } from "../images";
 import { type Action, swipeAction, tapAction } from "../input";
 import { listHref } from "../listing";
 import { AUTO, isDouble, modeIn, type PageModes } from "../pageMode";
-import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
+import {
+  choose,
+  type Known,
+  localProgress,
+  newestProgress,
+  type ReadElsewhere,
+  readElsewhere,
+  resendProgress,
+  saveProgress,
+  startPage,
+} from "../progress";
 import { href } from "../router";
 import { useActiveScreen } from "../screen";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
-import { clientFor, contentKey, type Endpoint, findServer } from "../servers";
+import { clientFor, contentKey, type Endpoint, endpointTag, findServer } from "../servers";
 import { characterKeys, openShortcutHelp, useShortcut } from "../shortcuts";
 import { buildSpreads, differsFrom, neighbourPages, spreadIndexOf } from "../spread";
 import {
@@ -229,11 +239,16 @@ const REFUSED_MS = 10_000;
 export interface CurrentPage {
   current: number | undefined;
   /**
-   * The page came from the address and nothing was read yet: it is not saved until the
-   * reader moves, as the book may have been read further since.
+   * The page came from the address, or from before the reader was built again: it is not
+   * saved until the reader moves, as the book may have been read further since.
    */
   revisit?: boolean;
+  /** Opened at its end from the volume after it: only turning a page there is reading. */
+  back?: boolean;
 }
+
+/** A save without an answer for this long is no longer repeated when the reader closes. */
+const LATE_MS = 5000;
 
 /** What is saved instead of the page on screen: a position, or nothing at all. */
 type Held = { page: number; last: boolean } | "nothing";
@@ -275,9 +290,26 @@ function ReaderBody(props: {
     const timer = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(timer);
   }, [notice]);
-  const [saved] = useState(() =>
-    newestProgress(book.progress, localProgress(server, book.id, book.pageRevision)),
-  );
+  const [known] = useState<Known>(() => ({
+    server: book.progress,
+    copy: localProgress(server, book.id, book.pageRevision),
+  }));
+  const [{ saved, unsent, both, pages: read, finished }] = useState(() => choose(known));
+  // Found while the reader is open: read on elsewhere, after what was read here.
+  // `kept` until what was read here is on the server: it is not sent by itself any more.
+  const [found, setFound] = useState<{ page?: number; kept: boolean; seen?: boolean }>();
+  useEffect(() => {
+    const key = contentKey(server, book.id);
+    const look = (e: Event) => {
+      const { detail } = e as ReadElsewhere;
+      if (detail.key !== key) return;
+      const page = detail.record?.completed ? undefined : detail.record?.page;
+      // Saving it would undo that the book was finished there: opening it again offers it.
+      setFound({ page, kept: !detail.record?.completed });
+    };
+    addEventListener(readElsewhere, look);
+    return () => removeEventListener(readElsewhere, look);
+  }, [server, book.id]);
   const [page, showPage] = useState(() =>
     props.startAt !== undefined
       ? Math.min(props.startAt, Math.max(0, book.pageCount - 1))
@@ -286,22 +318,23 @@ function ReaderBody(props: {
   // Shifting, switching between two pages and one, or another shape of the window regroups
   // the pages without reading on, so the saved position stays as it was before until the
   // reader moves. The same goes for opening the book where it was left, possibly in the
-  // other mode. (The first page always starts a spread, so there is nothing to keep.)
+  // other mode. Opening changes neither the position nor whether the book is finished: at
+  // another page than the saved one nothing is saved until then. A book without a record
+  // gets one at its first page, so that "continue reading" shows it.
   const [held, setHeld] = useState<Held | null>(() => {
-    // Unless it is where this device left off and the server does not know that yet. (The
-    // server keeps whole seconds, so its own copy of a position can look older.)
-    const known = book.progress;
-    const unsent =
-      saved !== known &&
-      page === saved?.page &&
-      (known?.page !== saved.page || known.completed !== saved.completed);
-    if (props.currentPage.revisit && !unsent) return "nothing";
-    return saved && page > 0 && page === saved.page ? { page, last: saved.completed } : null;
+    if (props.currentPage.revisit) return "nothing";
+    // What is still to be sent goes through resendProgress, which looks first.
+    if (saved && (props.startAt !== undefined || saved.completed || both || unsent))
+      return "nothing";
+    return { page, last: false };
   });
-  // Whether the page came from the address, also after reading on from there.
-  const opened = useRef(!!props.currentPage.revisit);
+  // Whether it was opened at another page than the saved one, also after reading on.
+  const opened = useRef(held === "nothing");
   props.currentPage.current = page;
-  props.currentPage.revisit = held === "nothing";
+  props.currentPage.revisit = true; // when it is built again
+  useEffect(() => {
+    if (unsent) void resendProgress();
+  }, [unsent]);
   const [menu, setMenu] = useState(false);
   const [segments, setSegments] = useState(book.segments);
   // Hidden under settings the reader is inert: nothing is fetched, preloaded or saved.
@@ -332,7 +365,10 @@ function ReaderBody(props: {
   const setPage = useCallback(
     (n: number) => {
       showPage(n);
-      if (spreadIndexOf(spreads, n) !== at) setHeld(null);
+      if (spreadIndexOf(spreads, n) !== at) {
+        setHeld(null);
+        setFound((f) => f && { ...f, seen: true });
+      }
       setNotice(null);
     },
     [spreads, at],
@@ -409,14 +445,21 @@ function ReaderBody(props: {
       if (!n) return "failed";
       const target = n.target;
       if (!target) return n.skipped.length ? "broken" : "none";
-      const page =
-        direction === "prev" ? Math.max(0, target.pageCount - 1) : resume ? undefined : 0;
-      // The start page is used once and kept out of the URL, so a reload resumes from
-      // the saved position instead of rewinding.
+      // Going back opens the last page as any address does: it stays after a reload, and is
+      // not read yet. The first page of the next volume is asked for once: a volume without
+      // a record gets one there, and a reload resumes from the record.
+      const back = direction === "prev";
+      const page = back ? Math.max(0, target.pageCount - 1) : 0;
       const key = contentKey(server, target.id);
-      rememberStart(key && page !== undefined ? { key, page } : undefined);
+      rememberStart(key && !resume ? { key, page, back } : undefined);
       location.replace(
-        href({ name: "reader", serverId, bookId: target.id, ...(list ? { list } : {}) }),
+        href({
+          name: "reader",
+          serverId,
+          bookId: target.id,
+          ...(list ? { list } : {}),
+          ...(back ? { page, at: endpointTag(server) } : {}),
+        }),
       );
       return null;
     },
@@ -444,23 +487,23 @@ function ReaderBody(props: {
     }
   }, [active, client, serverId, book.id, spreads, at]);
 
-  // Save the position on every page turn (debounced), and once more when leaving, as on
-  // main. Hidden under settings no save starts: opening settings counts as leaving (one
-  // save, as when the reader closes), and showing the reader again saves nothing.
+  // Save the position on every page turn (debounced), and when leaving if that is still to
+  // be done. Hidden under settings no save starts: opening settings counts as leaving, and
+  // showing the reader again saves nothing.
   const position: Held = held ?? { page: current[0] ?? 0, last };
   const save = position === "nothing" ? null : position;
   const latest = useRef(position);
   latest.current = position;
   const shown = useRef(active);
   shown.current = active;
-  // Sends the position on screen. `taken` is the last one sent, once the server has it.
-  const sending = useRef(0);
-  const taken = useRef("");
+  // The last position sent; `answered` also when the server refused it or was away.
+  const sent = useRef({ position: "", at: 0, answered: false });
   const send = (p: Exclude<Held, "nothing">, opts?: { keepalive: boolean }) => {
-    const turn = ++sending.current;
-    taken.current = "";
-    void saveProgress(client, server, book.id, p.page, p.last, opts).then((ok) => {
-      if (ok && turn === sending.current) taken.current = `${p.page} ${p.last}`;
+    const mine = { position: `${p.page} ${p.last}`, at: performance.now(), answered: false };
+    sent.current = mine;
+    void saveProgress(client, server, book.id, p.page, p.last, { ...opts, known }).then((ok) => {
+      mine.answered = true;
+      if (ok) setFound((f) => f && { ...f, kept: false });
     });
   };
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -471,7 +514,14 @@ function ReaderBody(props: {
   }, [client, server, book.id, save?.page, save?.last]);
   const flush = useRef(() => {});
   flush.current = () => {
-    if (latest.current !== "nothing") send(latest.current, { keepalive: true });
+    const p = latest.current;
+    if (p === "nothing") return;
+    // Only what was read just now. The book may have been read further elsewhere since an
+    // older save: one that failed is sent by resendProgress, which looks first.
+    const { position, at, answered } = sent.current;
+    if (position === `${p.page} ${p.last}` && (answered || performance.now() - at > LATE_MS))
+      return;
+    send(p, { keepalive: true });
   };
   useEffect(() => {
     if (active) return;
@@ -482,15 +532,9 @@ function ReaderBody(props: {
     const leave = () => {
       if (shown.current) flush.current();
     };
-    // A tab reloaded or closed later on: the book may have been read further in another
-    // one, so a position the server already has is not sent again.
-    const close = () => {
-      const p = latest.current;
-      if (p !== "nothing" && taken.current !== `${p.page} ${p.last}`) leave();
-    };
-    addEventListener("pagehide", close);
+    addEventListener("pagehide", leave);
     return () => {
-      removeEventListener("pagehide", close);
+      removeEventListener("pagehide", leave);
       leave();
     };
   }, [client, server, book.id]);
@@ -520,6 +564,11 @@ function ReaderBody(props: {
     return () => clearTimeout(timer);
   }, [active, addressPage]);
 
+  // Looking at the end of the volume before and going back again is not reading it. One on
+  // screen as a whole was read.
+  const finish = useCallback(() => {
+    if (!props.currentPage.back || spreads.length < 2) setHeld(null);
+  }, [props.currentPage, spreads]);
   const act = useCallback(
     (a: Action) => {
       if (a === "menu") setMenu((m) => !m);
@@ -527,7 +576,7 @@ function ReaderBody(props: {
       // Going on from the last spread finishes the book. Not from the guide: it covers the
       // pages, so what was read before it opened stays as it is. Going back from the first
       // one moves nothing; every other step is counted by setPage.
-      if (!edge && a === "next" && last) setHeld(null);
+      if (!edge && a === "next" && last) finish();
       setNotice(null);
       const ask = () => void resolve(a).catch(() => {});
       if (edge === a && unsure[a]) ask();
@@ -549,6 +598,7 @@ function ReaderBody(props: {
       first,
       page,
       setPage,
+      finish,
       edge,
       open,
       resolve,
@@ -587,7 +637,7 @@ function ReaderBody(props: {
     if (inDock(e)) return false;
     // Leaving the last spread for the next volume is reading on, as in act(); from
     // the guide the position is already counted.
-    if (d === "next" && last && !edge) setHeld(null);
+    if (d === "next" && last && !edge) finish();
     void open(d).then((missing) => {
       if (!missing || edge) return; // the guide on screen says so itself
       const name = `${d === "next" ? "次" : "前"}の${list ? "作品" : "巻"}`;
@@ -704,28 +754,53 @@ function ReaderBody(props: {
     if (byPointer.current && focused instanceof HTMLElement) focused.blur();
   };
   const pages = `${current.map((i) => i + 1).join("-")} / ${book.pageCount}`;
-  // Opened from an address at a page before the one the book was read to. A finished book
-  // has nothing to go on with.
-  const further =
-    saved &&
-    !saved.completed &&
-    saved.page > (current[current.length - 1] ?? 0) &&
-    saved.page < book.pageCount
-      ? saved.page
-      : undefined;
-  const goOn = further !== undefined && opened.current && (
+  // Opened from an address at a page before the one the book was read to, or read elsewhere
+  // as well: what is not on screen is offered.
+  const further = [
+    ...(opened.current ? read : []),
+    ...(found?.page === undefined ? [] : [found.page]),
+  ]
+    .filter((p) => p > (current[current.length - 1] ?? 0) && p < book.pageCount)
+    .sort((a, b) => b - a)[0];
+  // Read here and not sent, with nothing further to go on to: only the reader can tell.
+  const stays =
+    save ?? (saved && page === saved.page ? { page, last: saved.completed } : undefined);
+  const jump = (to: number, last: boolean, ...text: string[]) => (
     <button
       type="button"
       class="reader-further"
       onClick={() => {
-        showPage(further);
-        setHeld({ page: further, last: false });
+        showPage(to);
+        setHeld({ page: to, last });
         setEdge(null);
         setNotice(null);
       }}
     >
-      続きは{further + 1}ページ
+      {text.map((part) => (
+        <span key={part}>{part}</span>
+      ))}
     </button>
+  );
+  // Over the pages until the reader moves on, then in the menu.
+  const offer = held === "nothing" || (!!found && !found.seen);
+  const goOn = (
+    <>
+      {further !== undefined && jump(further, false, `続きは${further + 1}ページ`)}
+      {finished !== undefined &&
+        !save?.last &&
+        jump(
+          Math.min(finished, book.pageCount - 1),
+          true,
+          "この端末では最後まで読んでいます。",
+          "読了にする",
+        )}
+      {further === undefined && finished === undefined && stays && found?.kept && (
+        <button type="button" class="reader-further" onClick={() => send(stays)}>
+          <span>この位置はこの端末だけにあります。</span>
+          <span>保存する</span>
+        </button>
+      )}
+    </>
   );
 
   return (
@@ -852,7 +927,7 @@ function ReaderBody(props: {
             </p>
           )}
         </div>
-        {held === "nothing" && !edge && goOn}
+        {offer && !edge && goOn}
         {menu && (
           <div class="menu">
             <a href={href({ name: "book", serverId, bookId: book.id })}>← {book.seriesTitle}</a>
@@ -865,7 +940,7 @@ function ReaderBody(props: {
               </a>
             )}
             <span class="menu-pages">{pages}</span>
-            {held !== "nothing" && goOn}
+            {!offer && goOn}
             <button
               type="button"
               onClick={openShortcutHelp}

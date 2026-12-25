@@ -17,6 +17,7 @@ import {
   type PlaybackPosition,
   type PlaybackUpdate,
   type PlaybackWork,
+  type Progress,
   type ProgressInput,
   pageOf,
   type ScanStatus,
@@ -110,15 +111,21 @@ export class HttpClient implements ApiClient {
     return pageOf((await res.json()) as T[], res.headers.get("X-Total-Count"), window);
   }
 
-  private async put(path: Path, bookId: string, body: unknown, keepalive = false) {
-    await this.request(
+  private async put(
+    path: Path,
+    bookId: string,
+    body: unknown,
+    opts: Pick<RequestInit, "keepalive" | "signal"> = {},
+  ) {
+    return this.request(
       path,
       { bookId },
       {
         method: "PUT",
         body: JSON.stringify(body),
         headers: { "Content-Type": "application/json" },
-        keepalive,
+        keepalive: false,
+        ...opts,
       },
     );
   }
@@ -411,11 +418,17 @@ export class HttpClient implements ApiClient {
   listContinue() {
     return this.json<ContinueItem[]>("/api/v1/continue");
   }
-  putProgress(bookId: string, input: ProgressInput, opts: { keepalive?: boolean } = {}) {
-    return this.put("/api/v1/books/{bookId}/progress", bookId, input, opts.keepalive);
+  async putProgress(
+    bookId: string,
+    input: ProgressInput,
+    opts: { keepalive?: boolean; signal?: AbortSignal } = {},
+  ): Promise<Progress | undefined> {
+    const res = await this.put("/api/v1/books/{bookId}/progress", bookId, input, opts);
+    // It is saved, also without a body (an older server) and when that does not arrive.
+    return res.json().catch(() => undefined);
   }
-  putSettings(bookId: string, settings: BookSettingsInput) {
-    return this.put("/api/v1/books/{bookId}/settings", bookId, settings);
+  async putSettings(bookId: string, settings: BookSettingsInput) {
+    await this.put("/api/v1/books/{bookId}/settings", bookId, settings);
   }
   async pageImage(bookId: string, index: number, signal?: AbortSignal) {
     const res = await this.request(

@@ -46,7 +46,7 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 		return rec.Code
 	}
 	progress := `{"page":2,"completed":false}`
-	if code := save("/progress", "", "PUT", progress); code != 204 {
+	if code := save("/progress", "", "PUT", progress); code != 200 {
 		t.Fatalf("unmodified: %d", code)
 	}
 	first := detail()
@@ -84,7 +84,7 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 				}
 			}
 		}
-		if code := save("/progress", "?pageRevision="+d.PageRevision, "PUT", progress); code != 204 {
+		if code := save("/progress", "?pageRevision="+d.PageRevision, "PUT", progress); code != 200 {
 			t.Fatalf("current: %d", code)
 		}
 	}

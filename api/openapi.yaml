@@ -1349,8 +1349,12 @@ paths:
               $ref: "#/components/schemas/ProgressInput"
       responses:
         "409": { $ref: "#/components/responses/Conflict" }
-        "204":
-          description: Saved
+        "200":
+          description: Saved. The record as it is afterwards; with guide, the one that was there already if any. Older servers answer 204 without a body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Progress"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":

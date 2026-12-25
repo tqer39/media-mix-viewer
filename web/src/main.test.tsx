@@ -55,12 +55,17 @@ it("preserves the current reader page across unrelated and necessary updates", a
   );
   vi.useFakeTimers();
   const mock = new MockClient();
+  const look = mock.getBook.bind(mock);
   const get = vi.spyOn(mock, "getBook");
   const put = vi.spyOn(mock, "putProgress");
   const client = clientFor(DEFAULT_SERVER);
-  vi.spyOn(Object.getPrototypeOf(client), "getBook").mockImplementation((id) =>
-    mock.getBook(String(id)),
-  );
+  // Counts what the screens ask for, not the look at the record after a save.
+  vi.spyOn(Object.getPrototypeOf(client), "getBook").mockImplementation(function (
+    this: unknown,
+    id,
+  ) {
+    return this === clientFor(DEFAULT_SERVER) ? mock.getBook(String(id)) : look(String(id));
+  });
   vi.spyOn(Object.getPrototypeOf(client), "putProgress").mockImplementation((id, input) =>
     mock.putProgress(String(id), input as { page: number; completed: boolean }),
   );
@@ -118,17 +123,16 @@ it("preserves the current reader page across unrelated and necessary updates", a
     press({ key: "ArrowLeft" });
     await until(() => expect(root.querySelector("img")?.alt).toBe("ページ 8"));
     // Settings is shown over the reader, which stays mounted but hidden. Opening settings
-    // counts as leaving the reader (one save, as on main); coming back shows the same
+    // counts as leaving the reader (nothing is left to save); coming back shows the same
     // reader: no reload of the book, no restored page, no save.
     const title = () => root.querySelector("h1")?.textContent;
     // Only the reader on screen counts, not the one hidden under settings.
     const img = () => (title() ? undefined : root.querySelector("img")?.alt);
     const settings = async () => {
-      const saves = put.mock.calls.length;
       press({ key: ",", ctrlKey: true });
       await until(() => expect(title()).toBe("設定"));
-      // The one save for leaving the reader comes after settings is drawn.
-      await until(() => expect(put.mock.calls.length).toBeGreaterThan(saves));
+      // A save for leaving the reader would come after settings is drawn.
+      await wait(50);
       // The hidden reader takes no keys.
       press({ key: "ArrowLeft" });
     };
@@ -145,7 +149,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     expect(img()).toBe("ページ 8");
     await wait(400);
     expect(get).not.toHaveBeenCalled();
-    expect(pages()).toEqual([[7, false]]);
+    expect(pages()).toEqual([]);
     press({ key: "ArrowLeft" });
     await until(() => expect(img()).toBe("ページ 9"));
     await wait(400);
@@ -177,8 +181,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     press({ key: "Escape" });
     await until(() => expect(img()).toBe("ページ 21"));
     await wait(400);
-    // The one save on leaving keeps it finished; coming back adds none.
-    expect(pages()).toEqual([[20, true]]);
+    expect(pages()).toEqual([]);
     // A page given in the URL (a segment link) is kept as it was, with the live page.
     location.hash = "#/s/self/read/b2?page=3";
     await until(() => expect(img()).toBe("ページ 4"));
@@ -206,8 +209,8 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await until(() => expect(img()).toBe("ページ 9"));
     await wait(400);
     expect(pages()).toEqual([[8, false]]);
-    // A save the server did not take is sent again at the next chance (here: settings
-    // opening), even without a new page; once it is accepted it is not sent again.
+    // A save the server did not take is sent again once there is a connection, even without
+    // a new page; once it is accepted it is not sent again.
     put.mockClear();
     put.mockRejectedValueOnce(new Error("offline"));
     press({ key: "ArrowLeft" });
@@ -215,6 +218,8 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await wait(400);
     expect(pages()).toEqual([[9, false]]);
     await settings();
+    expect(pages()).toEqual([[9, false]]);
+    dispatchEvent(new Event("online"));
     await until(() =>
       expect(pages()).toEqual([
         [9, false],

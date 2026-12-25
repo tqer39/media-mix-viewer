@@ -298,6 +298,7 @@ it("choosing the second page of the two on screen moves nothing either", async (
 
 it("opening the volume before from its guide leaves the position of this one", async () => {
   await mock.putProgress("b6", { page: 3, completed: false });
+  await mock.putProgress("b2", { page: 4, completed: false });
   await load("#/s/self/read/b6?p=1");
   await see("1");
   back();
@@ -305,7 +306,27 @@ it("opening the volume before from its guide leaves the position of this one", a
   await wait(50);
   back();
   await see("21");
+  await wait(400);
   expect(await record("b6")).toEqual([3, false]);
+  expect(await record("b2")).toEqual([4, false]);
+  press("ArrowRight"); // a turn is reading
+  await see("20");
+  await recorded("b2", 19);
+});
+
+it("a reload right after a turn and the volume before opens its last page again", async () => {
+  await mock.putProgress("b2", { page: 3, completed: false });
+  await load("#/s/self/read/b6?p=2");
+  await see("2");
+  press("ArrowLeft");
+  await see("3");
+  press("ArrowRight", { shiftKey: true });
+  await see("21");
+  expect(location.hash).toBe(`#/s/self/read/b2?p=21&${AT}`);
+  await reload();
+  await see("21");
+  await wait(400);
+  expect(await record("b2")).toEqual([3, false]);
 });
 
 it("going on from the last page finishes the book, also when opened there", async () => {
@@ -350,7 +371,7 @@ it("closing right after quick turns saves the last page and leaves the history a
   }
 });
 
-it("sends a position that was not taken once more when the tab closes", async () => {
+it("does not send a failed position when the tab closes, but once there is a connection", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   await load("#/s/self/read/b1?p=3");
   await see("3");
@@ -361,6 +382,9 @@ it("sends a position that was not taken once more when the tab closes", async ()
   await wait(10);
   put.mockImplementation((id, p) => mock.putProgress(id, p));
   dispatchEvent(new Event("pagehide"));
+  await wait(20);
+  expect(put).toHaveBeenCalledTimes(1);
+  dispatchEvent(new Event("online"));
   await recorded("b1", 3);
 });
 
@@ -379,7 +403,7 @@ it("an older answer does not stand for the last position sent", async () => {
   await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(3));
   answer();
   await wait(10);
-  dispatchEvent(new Event("pagehide"));
+  dispatchEvent(new Event("online"));
   await recorded("b1", 3);
 });
 
@@ -432,9 +456,11 @@ it("sends a position the server did not get, also when the address has the page"
   press("ArrowLeft");
   await see("7");
   await address(`#/s/self/read/b1?p=7&${AT}`);
+  await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1].page).toBe(6));
+  await wait(10);
+  put.mockImplementation((id, p) => mock.putProgress(id, p));
   await reload();
   await see("7");
-  put.mockImplementation((id, p) => mock.putProgress(id, p));
   await recorded("b1", 6);
 });
 
@@ -577,6 +603,12 @@ it("the next volume starts and is saved as usual, then gets its own page", async
   press("ArrowRight", { shiftKey: true });
   await see("21"); // the last page of the volume before
   await address(`#/s/self/read/b2?p=21&${AT}`);
+  await wait(400);
+  expect(await record("b2")).toBeNull(); // not read by that
+  press("ArrowRight");
+  await see("20");
+  press("ArrowLeft");
+  await recorded("b2", 20, true);
 });
 
 it("does not take the page of another connection", async () => {

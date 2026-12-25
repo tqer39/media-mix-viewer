@@ -23,6 +23,9 @@
 .reader-further {
   min-height: 44px;
 }
+.reader-further > span {
+  display: inline-block; /* a narrow screen breaks between the parts */
+}
 .reader-over > .reader-further {
   flex: none;
   align-self: center;

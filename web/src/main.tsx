@@ -9,6 +9,7 @@ import {
 } from "./fullscreen";
 import "./pairing"; // first: takes a one-time code out of the URL before anything is drawn
 import { replaceHere, screenHash } from "./media";
+import { watchConnection } from "./progress";
 import { guardLinks, href, parseRoute, type Route, useRoute } from "./router";
 import { ActiveScreen } from "./screen";
 import { contentKey, endpointTagOf, findServer, loadServers, serversChanged } from "./servers";
@@ -115,7 +116,8 @@ export function RoutedViews() {
     const start = takeStart(server ? contentKey(server, shown.bookId) : null);
     // A page in the URL applies only on the endpoint it was chosen on (see endpointTag).
     const foreign = shown.at !== undefined && shown.at !== endpointTagOf(shown.serverId);
-    if (start !== undefined || foreign) return { current: start };
+    if (start) return { current: start.page, revisit: start.back, back: start.back };
+    if (foreign) return { current: undefined };
     return { current: shown.page, revisit: shown.page !== undefined };
   }, [shown]);
   // False when the browser did not take it (it limits how often an address may change).
@@ -248,6 +250,7 @@ export function RoutedViews() {
 }
 applyLayout();
 guardLinks();
+watchConnection();
 const root = document.getElementById("app");
 if (root)
   render(

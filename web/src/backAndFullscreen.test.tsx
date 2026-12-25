@@ -82,7 +82,6 @@ it("Backspace goes up like the screen's back link, never while typing; F toggles
     expect(location.hash).toMatch(/^#\/s\/self\/read\/b6\?p=[34]\b/);
     // A direct link has no trusted previous screen.
     await wait(400);
-    put.mockClear();
     press({ key: "Escape" });
     await vi.waitFor(() => expect(title()).toBe("Volume 3"));
     await vi.waitFor(() =>

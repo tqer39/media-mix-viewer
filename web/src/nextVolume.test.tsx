@@ -72,11 +72,10 @@ it("moves between volumes through the guide, keeping Back and the saved position
     press({ key: "ArrowLeft" });
     await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b5"));
     await vi.waitFor(() => expect(img()).toBe("ページ 1"));
-    await vi.waitFor(() =>
-      expect(
-        put.mock.calls.some(([id, input]) => id === "b5" && input.page === 0 && !input.guide),
-      ).toBe(true),
-    );
+    // It has a record since the guide: opening it changes nothing.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(put.mock.calls.filter(([id, input]) => id === "b5" && !input.guide)).toEqual([]);
+    expect((await mock.listContinue()).map((c) => c.book.id)).toContain("b5");
     expect(history.length).toBe(depth);
     expect(localProgress(DEFAULT_SERVER, "b6")?.completed).toBe(true);
     // First page, going back: the previous volume opens at its last page.

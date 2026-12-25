@@ -165,6 +165,11 @@ export function clientFor(server: ServerConfig): ApiClient {
   return c;
 }
 
+/** A client of its own, which does not change what the one of the screens knows of a book. */
+export function freshClient(server: ServerConfig): ApiClient {
+  return useMock ? clientFor(server) : new HttpClient(server.baseUrl, server.token);
+}
+
 /**
  * A short tag for the endpoint (server ID and API URL, not the token). A reader URL with a
  * page carries it, so the page is not applied to the same book ID on another endpoint
