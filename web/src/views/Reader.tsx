@@ -104,8 +104,9 @@ function VolumeGuide(props: {
   book: BookDetail;
   list?: string;
   open: (direction: Direction, resume?: boolean) => void;
+  unfocus: () => void;
 }) {
-  const { direction, neighbour, unsure, server, client, book, list, open } = props;
+  const { direction, neighbour, unsure, server, client, book, list, open, unfocus } = props;
   const next = direction === "next";
   const [direct, setDirect] = useState(() => readPreference(DIRECT_KEY, false));
   // Taps on the guide's own controls must not also turn the page.
@@ -207,6 +208,7 @@ function VolumeGuide(props: {
                 onChange={(e) => {
                   setDirect(e.currentTarget.checked);
                   writePreference(DIRECT_KEY, e.currentTarget.checked);
+                  unfocus();
                 }}
               />{" "}
               次からは案内を出さずに続けて開く
@@ -218,11 +220,19 @@ function VolumeGuide(props: {
   );
 }
 
+/** What is saved instead of the page on screen: a position, or nothing at all. */
+type Held = { page: number; last: boolean } | "nothing";
+
 function ReaderBody(props: {
   server: Endpoint;
   client: ApiClient;
   book: BookDetail;
   startAt?: number;
+  /**
+   * startAt comes from the history or an address, not from reading: nothing is saved until
+   * the reader moves, as the book may have been read further since.
+   */
+  revisit?: boolean;
   list?: string;
   currentPage: { current: number | undefined };
 }) {
@@ -266,9 +276,10 @@ function ReaderBody(props: {
   // the pages without reading on, so the saved position stays as it was before until the
   // reader moves. The same goes for opening the book where it was left, possibly in the
   // other mode. (The first page always starts a spread, so there is nothing to keep.)
-  const [held, setHeld] = useState<{ page: number; last: boolean } | null>(() =>
-    saved && page > 0 && page === saved.page ? { page, last: saved.completed } : null,
-  );
+  const [held, setHeld] = useState<Held | null>(() => {
+    if (props.revisit) return "nothing";
+    return saved && page > 0 && page === saved.page ? { page, last: saved.completed } : null;
+  });
   props.currentPage.current = page;
   const setPage = useCallback((n: number) => {
     showPage(n);
@@ -410,21 +421,23 @@ function ReaderBody(props: {
   // Save the position on every page turn (debounced), and once more when leaving, as on
   // main. Hidden under settings no save starts: opening settings counts as leaving (one
   // save, as when the reader closes), and showing the reader again saves nothing.
-  const position = held ?? { page: current[0] ?? 0, last };
+  const position: Held = held ?? { page: current[0] ?? 0, last };
+  const save = position === "nothing" ? null : position;
   const latest = useRef(position);
   latest.current = position;
   const shown = useRef(active);
   shown.current = active;
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    if (!shown.current) return;
+    if (!shown.current || !save) return;
     pending.current = setTimeout(() => {
-      void saveProgress(client, server, book.id, position.page, position.last);
+      void saveProgress(client, server, book.id, save.page, save.last);
     }, 300);
     return () => clearTimeout(pending.current);
-  }, [client, server, book.id, position.page, position.last]);
+  }, [client, server, book.id, save?.page, save?.last]);
   const flush = useRef(() => {});
   flush.current = () => {
+    if (latest.current === "nothing") return;
     const { page: p, last: l } = latest.current;
     void saveProgress(client, server, book.id, p, l, { keepalive: true });
   };
@@ -628,7 +641,16 @@ function ReaderBody(props: {
   const pages = `${current.map((i) => i + 1).join("-")} / ${book.pageCount}`;
 
   return (
-    <div class="reader">
+    // biome-ignore lint/a11y/noStaticElementInteractions: only watches its controls
+    <div
+      class="reader"
+      onPointerDown={() => {
+        byPointer.current = true;
+      }}
+      onKeyDown={() => {
+        byPointer.current = false;
+      }}
+    >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: keyboard is handled on window */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: keyboard is handled on window */}
       <div
@@ -667,6 +689,7 @@ function ReaderBody(props: {
             book={book}
             list={list}
             open={open}
+            unfocus={unfocus}
           />
         ) : (
           <div class={`spread ${current.length > 1 ? "two" : "one"}`}>
@@ -710,17 +733,15 @@ function ReaderBody(props: {
         </dialog>
       )}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only watches its controls */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the controls inside take the keys */}
       <div
         class="reader-over"
-        onPointerDown={() => {
-          byPointer.current = true;
-        }}
-        onKeyDown={() => {
-          byPointer.current = false;
+        // Before the button acts: a dialog it opens gives the focus back to what had it.
+        onClickCapture={(e) => {
+          if (e.detail > 0 && e.target instanceof Element && e.target.closest("button")) unfocus();
         }}
         onClick={(e) => {
           const pressed = e.target instanceof Element && e.target.closest("a, button");
-          if (pressed instanceof HTMLButtonElement && e.detail > 0) unfocus();
           const other = e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
           if (pressed instanceof HTMLAnchorElement && !other)
             keepPage(contentKey(server, book.id), page);
@@ -858,10 +879,10 @@ export function Reader(props: {
   const server = useMemo(() => findServer(props.serverId), [props.serverId]);
   // The start page as of opening; currentPage changes with every page turn.
   // Coming back from a list opened out of the reader: the page left then.
-  const [startAt] = useState(() => {
+  const [{ startAt, revisit }] = useState(() => {
     const kept = takeKeptPage(server ? contentKey(server, props.bookId) : null);
     if (kept !== undefined) props.currentPage.current = kept;
-    return kept ?? props.startAt;
+    return { startAt: kept ?? props.startAt, revisit: kept !== undefined };
   });
   const client = server ? clientFor(server) : null;
   const state = useAsync(
@@ -890,6 +911,7 @@ export function Reader(props: {
       client={client}
       book={state.data}
       startAt={startAt}
+      revisit={revisit}
       list={props.list}
       currentPage={props.currentPage}
     />

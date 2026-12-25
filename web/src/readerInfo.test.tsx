@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
 import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 import { Reader } from "./views/Reader";
+import { ShortcutHelp } from "./views/ShortcutHelp";
 import { keepPage, takeKeptPage } from "./volumes";
 
 vi.mock("./images", () => ({
@@ -260,6 +261,61 @@ describe("the position", () => {
     expect(history.state).toEqual({});
   });
 
+  /** Leaves by a link of the information at pages 6-7; answers the way back. */
+  async function left() {
+    await informed(5, "6", "7");
+    await vi.waitFor(async () => expect((await mock.getBook("b1")).progress?.page).toBe(5));
+    const series = info()?.querySelector("a") as HTMLAnchorElement;
+    series.addEventListener("click", (e) => e.preventDefault());
+    mouse(series);
+    const entry = history.state;
+    render(null, root);
+    await wait(50);
+    history.replaceState(null, "");
+    return async () => {
+      history.replaceState(entry, "");
+      open("b1");
+      await see("6", "7");
+    };
+  }
+  const record = async () => {
+    const p = (await mock.getBook("b1")).progress;
+    return [p?.page, p?.completed];
+  };
+
+  it("read further in the same book meanwhile stays when going back", async () => {
+    const back = await left();
+    open("b1", 11);
+    await see("11", "12");
+    press("ArrowLeft");
+    await see("13", "14");
+    await vi.waitFor(async () => expect(await record()).toEqual([12, false]));
+    render(null, root);
+    await wait(50);
+    await back();
+    await wait(400);
+    wide = false; // another shape is not reading on either
+    resized();
+    await see("6");
+    await wait(400);
+    expect(await record()).toEqual([12, false]);
+    render(null, root);
+    await wait(50);
+    expect(await record()).toEqual([12, false]);
+  });
+
+  it("read further on another device meanwhile stays until a page is turned", async () => {
+    const back = await left();
+    await mock.putProgress("b1", { page: 16, completed: false });
+    await back();
+    await mock.putProgress("b1", { page: 18, completed: false }); // also while it is open
+    await wait(400);
+    expect(await record()).toEqual([18, false]);
+    press("ArrowLeft");
+    await see("8", "9");
+    await vi.waitFor(async () => expect(await record()).toEqual([7, false]));
+  });
+
   it("is not noted for a link opened in another tab", async () => {
     await informed(5, "6", "7");
     const series = info()?.querySelector("a") as HTMLAnchorElement;
@@ -290,6 +346,44 @@ describe("Space after a control", () => {
     expect(document.activeElement).toBe(document.body);
     press(" ", document.activeElement as Element);
     await vi.waitFor(() => expect(menu()).toBeNull());
+  });
+
+  it("closes the menu after the guide was opened with the mouse and closed", async () => {
+    const box = document.createElement("div");
+    document.body.append(box);
+    render(<ShortcutHelp />, box);
+    await informed(5, "6", "7");
+    const help = root.querySelector('.menu [aria-label="操作ガイド"]') as HTMLButtonElement;
+    mouse(help);
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("閉じる"));
+    press("Escape", document.activeElement as Element);
+    await vi.waitFor(() => expect(box.querySelector("dialog")).toBeNull());
+    await wait(50);
+    expect(document.activeElement).not.toBe(help);
+    help.focus(); // with the keyboard it does come back
+    help.click();
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("閉じる"));
+    press("Escape", document.activeElement as Element);
+    await vi.waitFor(() => expect(document.activeElement).toBe(help));
+    render(null, box);
+    box.remove();
+  });
+
+  it("does not take back the choice made with the mouse in the guide to the next volume", async () => {
+    open("b1", 22);
+    await see("23", "24");
+    press("ArrowLeft");
+    const box = () => root.querySelector<HTMLInputElement>(".volume-guide input");
+    await vi.waitFor(() => expect(box()).not.toBeNull());
+    mouse(box() as HTMLInputElement);
+    await vi.waitFor(() => expect(box()?.checked).toBe(true));
+    expect(document.activeElement).toBe(document.body);
+    const byKey = box() as HTMLInputElement;
+    byKey.focus();
+    press(" ", byKey);
+    byKey.click(); // what the browser does for Space
+    expect(document.activeElement).toBe(byKey);
+    expect(byKey.checked).toBe(false);
   });
 
   it("leaves a control reached with the keyboard focused, to press it again", async () => {
