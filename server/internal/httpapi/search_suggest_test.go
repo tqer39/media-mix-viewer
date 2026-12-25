@@ -110,6 +110,20 @@ func TestSearchSuggestionRequests(t *testing.T) {
 	cancel()
 	raw(ctx, suggestURL+"typed")
 	raw(ctx, "/api/v1/books?q=typed")
+	// Dropped while it waits for the only connection, as during fast typing.
+	conn, err := h.srv.Store.DB.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel = context.WithCancel(t.Context())
+	time.AfterFunc(20*time.Millisecond, cancel)
+	if rec := raw(ctx, suggestURL+"typed"); rec.Code != http.StatusServiceUnavailable {
+		t.Error(rec.Code)
+	}
+	_ = conn.Close()
+	if strings.Contains(log.String(), "level=ERROR") {
+		t.Errorf("a dropped request is no error: %s", log.String())
+	}
 	_ = h.srv.Store.DB.Close()
 	for _, path := range []string{suggestURL, "/api/v1/books?q=", "/api/v1/series?q="} {
 		if rec := raw(t.Context(), path+"typed"); rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "typed") {
