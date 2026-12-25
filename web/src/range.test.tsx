@@ -75,7 +75,7 @@ const over = (at?: number) =>
     new PointerEvent("pointermove", {
       bubbles: true,
       pointerType: "mouse",
-      screenX: ++moved,
+      clientX: ++moved,
       shiftKey: held,
     }),
   );
@@ -250,10 +250,71 @@ it("follows the keyboard, but not a mouse that only the page moved under", async
   shift(true);
   await marked("s+ +(1件を選ぶ) . .");
   box(3).dispatchEvent(
-    new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse", screenX: moved }),
+    new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse", clientX: moved }),
   );
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(marks()).toBe("s+ +(1件を選ぶ) . .");
+});
+
+it("moves to the cover that is pressed before anything is done, by mouse or by key", async () => {
+  show("abcdefgh");
+  press(0);
+  over(7);
+  box(2).focus();
+  shift(true);
+  await marked("s+ + +(2件を選ぶ) . . . . .");
+  // The mouse still rests on the last cover: pressing shows what the click will do.
+  const cover = tile(7).querySelector(".cover-shade") as Element;
+  const down = { bubbles: true, pointerType: "mouse", clientX: moved, shiftKey: true };
+  cover.dispatchEvent(new PointerEvent("pointerdown", down));
+  await marked("s+ + + + + + + +(7件を選ぶ)");
+  press(7, { shiftKey: true });
+  await vi.waitFor(() => expect(chosen()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]));
+  // The other way round: the mouse shows a range, and the key is for the cover with the focus.
+  over(5);
+  await marked(". . . . . -(3件を外す) - s-");
+  box(2).dispatchEvent(
+    new KeyboardEvent("keydown", { key: " ", shiftKey: true, bubbles: true, cancelable: true }),
+  );
+  await vi.waitFor(() => expect(chosen()).toEqual([0, 1]));
+  await marked(". . s+(1件を選ぶ) . . . . .");
+});
+
+it("shows nothing over the button for the details, where a click does not choose", async () => {
+  show("abc");
+  press(0);
+  over(2);
+  shift(true);
+  await marked("s+ + +(2件を選ぶ)");
+  tile(2)
+    .querySelector(".cover-info")
+    ?.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        pointerType: "mouse",
+        clientX: ++moved,
+        shiftKey: true,
+      }),
+    );
+  await marked("s. . .");
+});
+
+it("does not say again what a range did after leaving the next one or the reader", async () => {
+  touch(true);
+  show("abcd");
+  press(0);
+  press(2, { shiftKey: true });
+  await vi.waitFor(() => expect(status()).toBe("2 件を選びました。3 件を選択中"));
+  button("範囲")?.click();
+  await vi.waitFor(() => expect(status()).toBe("終わりの表紙をタップ"));
+  button("やめる")?.click();
+  await vi.waitFor(() => expect(status()).toBe("3 件を選択中"));
+  press(3, { shiftKey: true });
+  await vi.waitFor(() => expect(status()).toBe("1 件を選びました。4 件を選択中"));
+  render(<SelectionBar hidden />, root);
+  await vi.waitFor(() => expect(status()).toBe(""));
+  render(<SelectionBar />, root);
+  await vi.waitFor(() => expect(status()).toBe("4 件を選択中"));
 });
 
 it("says once what a range did, also when nothing is left", async () => {

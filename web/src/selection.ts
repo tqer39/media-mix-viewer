@@ -19,6 +19,10 @@ const currentAccess = () => new Map(loadServers().map((s) => [endpointTag(s), s.
 /** What the last change did, when it was a range: the bar tells it. */
 let news: { add: boolean; count: number } | undefined;
 export const rangeNews = () => news;
+/** It is told once: not again when the bar's text comes back after something else. */
+export function dropRangeNews() {
+  news = undefined;
+}
 
 function replace(next: ReadonlySet<string>, range?: typeof news) {
   selected = next;

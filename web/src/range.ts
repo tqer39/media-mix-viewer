@@ -2,7 +2,14 @@
 // button, then the last cover, then a button that says what will happen. Both go through
 // planRange (selection.ts), so what is shown is what happens.
 import { useLayoutEffect, useState } from "preact/hooks";
-import { lastChoice, onSelection, planRange, type RangePlan, selectRange } from "./selection";
+import {
+  dropRangeNews,
+  lastChoice,
+  onSelection,
+  planRange,
+  type RangePlan,
+  selectRange,
+} from "./selection";
 import { isTextEntry } from "./shortcuts";
 
 const COVER = "[data-select]";
@@ -13,6 +20,10 @@ export const extending = (e: MouseEvent | KeyboardEvent) =>
 
 const coverOf = (target: EventTarget | null) =>
   target instanceof Element ? (target.closest<HTMLElement>(COVER) ?? undefined) : undefined;
+
+/** The cover that a click here would choose: not one whose button for the details is there. */
+const clickable = (target: EventTarget | null) =>
+  target instanceof Element && target.closest(".cover-details") ? coverOf(target) : undefined;
 
 /** The covers of the list this one is shown in, copies of a looping shelf included. */
 const rowOf = (cover: Element) =>
@@ -77,6 +88,7 @@ export function startPicking() {
   if (coverOf(document.activeElement)) (document.activeElement as HTMLElement).blur();
   picking = true;
   end = undefined;
+  dropRangeNews();
   update();
 }
 export function stopPicking() {
@@ -113,19 +125,31 @@ export function trackRange(): () => void {
     shift = keys;
     update();
   };
-  listen(["keydown", "keyup"], (e) => point(end, extending(e)));
+  listen(["keydown", "keyup"], (e) => {
+    // Shift+Space is for the cover with the focus, also if the mouse has been elsewhere since.
+    const here =
+      !picking && e.type === "keydown" && e.key === " " && e.target instanceof Element
+        ? e.target.closest(".cover-select")
+        : null;
+    point(here ? coverOf(here) : end, extending(e));
+  });
   let x: number | undefined;
   let y: number | undefined;
   listen(["pointermove", "pointerover"], (e) => {
     if (e.pointerType !== "mouse" || picking) return;
     // The page may move under a resting mouse, for example to follow the keyboard.
-    const moved = e.screenX !== x || e.screenY !== y;
-    x = e.screenX;
-    y = e.screenY;
+    const moved = e.clientX !== x || e.clientY !== y;
+    x = e.clientX;
+    y = e.clientY;
     if (!moved && document.activeElement?.matches(".cover-select:focus-visible")) return;
     // Shift may have been pressed or released in another window, but one without the focus
     // may also report keys that are no longer down.
-    point(coverOf(e.target), document.hasFocus() ? extending(e) : shift);
+    point(clickable(e.target), document.hasFocus() ? extending(e) : shift);
+  });
+  // The keyboard may have shown another cover than the one the mouse rests on: show what the
+  // click will do before it does it.
+  listen(["pointerdown"], (e) => {
+    if (e.pointerType === "mouse" && !picking) point(clickable(e.target), extending(e));
   });
   document.documentElement.addEventListener(
     "pointerleave",
@@ -179,6 +203,7 @@ export function trackRange(): () => void {
     abort.abort();
     lists.disconnect();
     off();
+    dropRangeNews();
     picking = false;
     forget();
   };
