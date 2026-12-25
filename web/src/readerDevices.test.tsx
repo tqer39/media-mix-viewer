@@ -323,6 +323,37 @@ it.each(["a turn", "the button"])(
   },
 );
 
+it("finished elsewhere while this reader was cut off: no button undoes it, reopening offers it", async () => {
+  await elsewhere(3);
+  await load("#/s/self/read/b1");
+  await see("4");
+  await wait(400);
+  put.mockRejectedValue(new TypeError("Failed to fetch"));
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  press("ArrowLeft");
+  await see("5");
+  await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1].page).toBe(4));
+  await wait(20);
+  await elsewhere(23, true);
+  put.mockImplementation((id, p) => mock.putProgress(id, p));
+  const told = vi.fn();
+  addEventListener("mmv:read-elsewhere", told, { once: true });
+  dispatchEvent(new Event("online"));
+  await vi.waitFor(() => expect(told).toHaveBeenCalled());
+  await wait(50);
+  expect(further()).toBeNull();
+  press(" ");
+  await vi.waitFor(() => expect(root.querySelector(".menu")).toBeTruthy());
+  expect(further()).toBeNull();
+  expect(await record("b1")).toEqual([23, true]);
+  await teardown();
+  await load("#/s/self/read/b1");
+  await see("1");
+  await vi.waitFor(() => expect(further()?.textContent).toBe("続きは5ページ"));
+  await wait(400);
+  expect(await record("b1")).toEqual([23, true]);
+});
+
 const guide = () => vi.waitFor(() => expect(root.querySelector(".volume-guide")).toBeTruthy());
 it("a look at the end of the volume before does not finish it, reading there does", async () => {
   await elsewhere(8);

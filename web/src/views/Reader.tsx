@@ -304,7 +304,8 @@ function ReaderBody(props: {
       const { detail } = e as ReadElsewhere;
       if (detail.key !== key) return;
       const page = detail.record?.completed ? undefined : detail.record?.page;
-      setFound({ page, kept: true });
+      // Saving it would undo that the book was finished there: opening it again offers it.
+      setFound({ page, kept: !detail.record?.completed });
     };
     addEventListener(readElsewhere, look);
     return () => removeEventListener(readElsewhere, look);
