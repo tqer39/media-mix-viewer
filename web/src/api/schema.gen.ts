@@ -723,6 +723,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/search-suggestions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Names to choose while typing in the search box
+     * @description Names of visible works that begin with q, then those that contain it, each with
+     *     the most books first and at most three of a kind. Full and half width, letter
+     *     case and hiragana and katakana count as the same. One to three Latin letters
+     *     after kana, as an unfinished conversion leaves them, may be ignored. Volumes that
+     *     begin with the name of their series are left out beside that series. Mounts
+     *     that are unregistered or unavailable never contribute, for administrators
+     *     either; added works and changed names may take five seconds to show up.
+     */
+    get: operations["listSearchSuggestions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/people": {
     parameters: {
       query?: never;
@@ -1534,6 +1560,37 @@ export interface components {
       pages: number;
       /** @description Opens plus one tenth per page with a 30-day exponential half-life */
       recent: number;
+    };
+    /**
+     * @description A series or title leads to its page. A name with tagId narrows a search by that
+     *     tag, any other name by the exact value of the parameter called like its kind.
+     */
+    SearchSuggestion: {
+      /**
+       * @description tag stands for content tags and for tag kinds without an entry here.
+       * @enum {string}
+       */
+      kind:
+        | "series"
+        | "title"
+        | "author"
+        | "circle"
+        | "tag"
+        | "character"
+        | "original"
+        | "genre"
+        | "label"
+        | "publisher"
+        | "language";
+      name: string;
+      /** @description Number of visible books */
+      books: number;
+      /** @description The series itself or the one a title belongs to */
+      seriesId?: string;
+      /** @description Only for a title */
+      bookId?: string;
+      /** @description Always for tag and language, sometimes for character and original */
+      tagId?: string;
     };
     Person: {
       frequency?: components["schemas"]["Frequency"];
@@ -4056,6 +4113,33 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Person"][];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  listSearchSuggestions: {
+    parameters: {
+      query: {
+        q: string;
+        /** @description As for searchBooks. title also offers series, tag every kind of tag. */
+        target?: string;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Best suggestion first; empty if nothing matches */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SearchSuggestion"][];
         };
       };
       400: components["responses"]["BadRequest"];

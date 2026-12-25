@@ -975,6 +975,44 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/search-suggestions:
+    get:
+      operationId: listSearchSuggestions
+      summary: Names to choose while typing in the search box
+      description: |
+        Names of visible works that begin with q, then those that contain it, each with
+        the most books first and at most three of a kind. Full and half width, letter
+        case and hiragana and katakana count as the same. One to three Latin letters
+        after kana, as an unfinished conversion leaves them, may be ignored. Volumes that
+        begin with the name of their series are left out beside that series. Mounts
+        that are unregistered or unavailable never contribute, for administrators
+        either; added works and changed names may take five seconds to show up.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: target
+          in: query
+          description: As for searchBooks. title also offers series, tag every kind of tag.
+          schema: { type: string, pattern: '^[a-z]{0,32}$', default: all }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 12, default: 12 }
+      responses:
+        "200":
+          description: Best suggestion first; empty if nothing matches
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 12
+                items:
+                  $ref: "#/components/schemas/SearchSuggestion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/v1/people:
     get:
       operationId: listPeople
@@ -2326,6 +2364,23 @@ components:
         opens: { type: integer, description: Sessions separated by 30 minutes of inactivity per book }
         pages: { type: integer, description: Distinct saved page positions per session summed over all sessions }
         recent: { type: number, description: Opens plus one tenth per page with a 30-day exponential half-life }
+    SearchSuggestion:
+      type: object
+      additionalProperties: false
+      required: [kind, name, books]
+      description: |
+        A series or title leads to its page. A name with tagId narrows a search by that
+        tag, any other name by the exact value of the parameter called like its kind.
+      properties:
+        kind:
+          type: string
+          description: tag stands for content tags and for tag kinds without an entry here.
+          enum: [series, title, author, circle, tag, character, original, genre, label, publisher, language]
+        name: { type: string }
+        books: { type: integer, minimum: 1, description: Number of visible books }
+        seriesId: { type: string, description: The series itself or the one a title belongs to }
+        bookId: { type: string, description: Only for a title }
+        tagId: { type: string, description: 'Always for tag and language, sometimes for character and original' }
     Person:
       type: object
       additionalProperties: false

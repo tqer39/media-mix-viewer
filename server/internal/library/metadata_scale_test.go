@@ -102,6 +102,14 @@ func TestMetadataScale(t *testing.T) {
 		}
 		t.Logf("filter %+v: %d series in %v, %d books in %v", f, len(series), mid, len(books), time.Since(start))
 	}
+	for _, q := range []string{"作", "作", "第1", "ない"} { // the first builds the list
+		start = time.Now()
+		list, err := s.SearchSuggestions(ctx, q, "", 0, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%d search suggestions from %d names in %v", len(list), len(s.suggestions.entries), time.Since(start))
+	}
 	start = time.Now()
 	people, err := s.People(ctx, "author", "")
 	if err != nil {
