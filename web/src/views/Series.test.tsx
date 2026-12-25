@@ -290,16 +290,22 @@ it.each([0, 1, 10])("opens the available page controls for edit count %i", async
     );
 });
 
-it("says why page edits of a book are off", async () => {
+it.each([
+  ["unfinished", "理由A", "片付けが終わっていない"],
+  ["unfinished", undefined, "片付けが終わっていない"],
+  ["later", "理由B", "使えません: 理由B"],
+])("says why page edits of a book are off (%s, %s)", async (kind, reason, text) => {
   serve(() => ({
     ...book("2", null),
     pageCount: 10,
     pages: [],
     segments: [],
-    pageEditBlocked: "理由A",
+    pageEditBlocked: kind,
+    pageEditReason: reason,
   }));
   render(<Book serverId="self" bookId="2" />, root);
-  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("理由A"));
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain(text));
+  expect(root.querySelector(".notice")?.textContent).not.toContain("undefined");
   expect(root.querySelector(".read-actions button")).toBeNull();
 });
 

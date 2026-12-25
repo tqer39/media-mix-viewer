@@ -108,8 +108,10 @@ function BookDetail(props: { serverId: string; bookId: string; editPages?: boole
               </div>
               {book.pageEditBlocked && (
                 <p class="notice">
-                  前回のページ編集の片付けが終わっていないため、この本のページ編集を止めています:{" "}
-                  {book.pageEditBlocked}
+                  {book.pageEditBlocked === "unfinished"
+                    ? "前回のページ編集の片付けが終わっていないため、この本のページ編集を止めています"
+                    : "この本のページ編集は使えません"}
+                  {book.pageEditReason && `: ${book.pageEditReason}`}
                 </p>
               )}
               <p class="muted">

@@ -137,13 +137,21 @@ func (s *Store) recoverDiscards(ctx context.Context) (BlockedEdits, error) {
 	if err != nil {
 		for _, d := range targets {
 			blocked[d.book] = issueTrash
+			s.editIssues.Store(d.book, issueTrash)
 		}
 		return blocked, nil
 	}
 	defer func() { _ = dir.Close() }()
 	for _, d := range targets {
-		if _, err = d.locate(dir, true); err != nil {
+		name, err := d.locate(dir, true)
+		if err != nil {
 			blocked[d.book] = issueTrash
+		} else if name != "" {
+			if err = s.confirmRestored(d); isDatabaseFault(err) {
+				return nil, err
+			} else if err != nil {
+				blocked[d.book] = issueOf(err)
+			}
 		}
 	}
 	for _, d := range targets {
@@ -151,14 +159,50 @@ func (s *Store) recoverDiscards(ctx context.Context) (BlockedEdits, error) {
 			continue
 		}
 		if err = s.removeDiscard(ctx, dir, d); err != nil {
-			var fault *sqlite.Error
-			if errors.As(err, &fault) {
+			if isDatabaseFault(err) {
 				return nil, err
 			}
 			blocked[d.book] = issueTrash
 		}
 	}
+	for _, d := range targets {
+		if issue, ok := blocked[d.book]; ok {
+			s.editIssues.Store(d.book, issue)
+		} else {
+			s.editIssues.Delete(d.book)
+		}
+	}
 	return blocked, ctx.Err()
+}
+
+func isDatabaseFault(err error) bool {
+	var fault *sqlite.Error
+	return errors.As(err, &fault)
+}
+
+// confirmRestored checks that the book itself still holds what the backup
+// does. Backups the user chose to delete keep their page_trash row until they
+// are gone, and need no such check.
+func (s *Store) confirmRestored(d discardTarget) error {
+	var mount, rel, identity sql.NullString
+	err := s.DB.QueryRow(`SELECT b.root,b.rel_path,m.identity FROM page_discard d
+ LEFT JOIN books b ON b.id=d.book LEFT JOIN mount_identity m ON m.id=b.root
+ WHERE d.token=? AND d.token NOT IN (SELECT token FROM page_trash)`, d.token).Scan(&mount, &rel, &identity)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !rel.Valid {
+		return issueRow
+	}
+	dir, name, err := s.openEdit(mount.String, rel.String, identity.String)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	return checkContent(dir, name, d.digest)
 }
 
 func (s *Store) removeDiscard(ctx context.Context, dir *os.Root, d discardTarget) error {

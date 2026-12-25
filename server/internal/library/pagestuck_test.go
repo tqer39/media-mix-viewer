@@ -1,6 +1,8 @@
 package library
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,6 +75,43 @@ func (l *editLab) edit(name, action string) error {
 		return err
 	}
 	return l.s.EditPages(l.Context(), l.id(name), l.trash, PageAction{Action: action, Version: state.Version})
+}
+
+// digest is the content part of a witness name.
+func (l *editLab) digest(name string) string {
+	l.Helper()
+	f, err := l.dir.Open(name)
+	l.ck(err)
+	defer f.Close()
+	sum, err := fileDigest(f)
+	l.ck(err)
+	return sum
+}
+
+func (l *editLab) restoring(name string) (backup, original, edited string) {
+	l.Helper()
+	path := filepath.Join(l.root, name)
+	original = l.read(path)
+	l.ck(l.edit(name, "delete"))
+	item, err := l.s.latestEdit(l.id(name))
+	l.ck(err)
+	edited = l.read(path)
+	l.ck(l.dir.Rename(name, "old.tmp"))
+	l.ck(l.dir.WriteFile(name, []byte(original), 0o600))
+	_, err = l.s.DB.Exec("INSERT INTO page_discard(token,book,digest,directory_id) SELECT token,?,?,directory_id FROM page_backup", l.id(name), item.before)
+	l.ck(err)
+	_, err = l.s.DB.Exec("DELETE FROM page_trash")
+	l.ck(err)
+	return filepath.Join(l.trash, item.token+".original"), original, edited
+}
+
+func (l *editLab) blocked(name string) EditIssue {
+	l.Helper()
+	var blocked BlockedEdits
+	if err := l.s.RecoverPageSwaps(l.Context()); !errors.As(err, &blocked) {
+		l.Fatalf("not blocked: %v", err)
+	}
+	return blocked[l.id(name)]
 }
 
 func (l *editLab) count(query string) (n int) {
@@ -187,9 +226,10 @@ func TestRecoverCommittedRestore(t *testing.T) {
 	edited := l.read(filepath.Join(l.root, "a.cbz"))
 	backup := filepath.Join(l.trash, item.token+".original")
 	// Stopped after a restore committed but before any cleanup.
-	l.ck(l.dir.Rename("a.cbz", "a.old"))
+	witness := swapName("token", item.after, item.before) + ".old"
+	l.ck(l.dir.Rename("a.cbz", witness))
 	l.ck(l.dir.WriteFile("a.cbz", []byte(original), 0o600))
-	l.record("a.cbz", "a.old", l.fileID("a.old"), l.fileID("a.cbz"), true)
+	l.record("a.cbz", witness, l.fileID(witness), l.fileID("a.cbz"), true)
 	_, err = l.s.DB.Exec("INSERT INTO page_discard(token,book,digest,directory_id) SELECT token,?,?,directory_id FROM page_backup", l.id("a.cbz"), item.before)
 	l.ck(err)
 	_, err = l.s.DB.Exec("DELETE FROM page_trash")
@@ -201,7 +241,7 @@ func TestRecoverCommittedRestore(t *testing.T) {
 		t.Fatal("foreign file accepted")
 	}
 	l.ck(l.edit("b.cbz", "delete"))
-	if l.read(backup) != original || l.read(filepath.Join(l.root, "a.old")) != edited || l.read(filepath.Join(l.root, "a.cbz")) != "foreign" {
+	if l.read(backup) != original || l.read(filepath.Join(l.root, witness)) != edited || l.read(filepath.Join(l.root, "a.cbz")) != "foreign" {
 		t.Fatal("touched a copy of an unconfirmed book")
 	}
 	l.ck(l.dir.Remove("a.cbz"))
@@ -209,7 +249,7 @@ func TestRecoverCommittedRestore(t *testing.T) {
 	for range 2 {
 		l.ck(l.s.RecoverPageSwaps(t.Context()))
 	}
-	for _, gone := range []string{backup, filepath.Join(l.root, "a.old")} {
+	for _, gone := range []string{backup, filepath.Join(l.root, witness)} {
 		if _, err = os.Stat(gone); !os.IsNotExist(err) {
 			t.Fatal("cleanup left", err)
 		}
@@ -242,5 +282,198 @@ func TestStuckDiscardDoesNotBlockOthers(t *testing.T) {
 	}
 	if l.read(backup) != "changed" {
 		t.Fatal("touched an unexpected file")
+	}
+}
+
+// Overwriting a file in place keeps its identity, so only the contents tell
+// it apart from the one the edit wrote.
+func TestOverwrittenFilesAreKept(t *testing.T) {
+	const foreign = "written by someone else"
+	overwrite := func(l *editLab, name string) {
+		l.Helper()
+		id := l.fileID(name)
+		l.ck(l.dir.WriteFile(name, []byte(foreign), 0o600))
+		if l.fileID(name) != id {
+			t.Skip("this file system does not overwrite in place")
+		}
+	}
+	for _, target := range []string{"a.cbz", "witness"} {
+		for _, committed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/committed=%v", target, committed), func(t *testing.T) {
+				l := newEditLab(t, "a.cbz", "b.cbz")
+				original := l.read(filepath.Join(l.root, "a.cbz"))
+				l.ck(l.dir.WriteFile("new", []byte("new pages"), 0o600))
+				witness := swapName("token", l.digest("a.cbz"), l.digest("new")) + ".old"
+				l.record("a.cbz", witness, l.fileID("a.cbz"), l.fileID("new"), committed)
+				l.ck(l.dir.Rename("a.cbz", witness))
+				l.ck(l.dir.Rename("new", "a.cbz"))
+				changed := target
+				if changed == "witness" {
+					changed = witness
+				}
+				overwrite(l, changed)
+				before := map[string]string{"a.cbz": l.read(filepath.Join(l.root, "a.cbz")), witness: l.read(filepath.Join(l.root, witness))}
+				for range 2 {
+					if got := l.blocked("a.cbz"); got != issueContent {
+						t.Fatalf("reason %+v", got)
+					}
+				}
+				for name, want := range before {
+					if l.read(filepath.Join(l.root, name)) != want {
+						t.Fatalf("changed %s", name)
+					}
+				}
+				l.ck(l.edit("b.cbz", "delete"))
+				if target == "witness" {
+					return
+				}
+				if committed {
+					// Writing the same pages back into the file repairs it.
+					l.ck(l.dir.WriteFile("a.cbz", []byte("new pages"), 0o600))
+					l.ck(l.s.RecoverPageSwaps(t.Context()))
+					return
+				}
+				// Moving the unexpected file away is all it takes.
+				l.ck(l.dir.Rename("a.cbz", "elsewhere"))
+				l.ck(l.s.RecoverPageSwaps(t.Context()))
+				if l.read(filepath.Join(l.root, "a.cbz")) != original {
+					t.Fatal("original not restored")
+				}
+			})
+		}
+	}
+	// The swap is done and only the backup is left to delete.
+	t.Run("restored", func(t *testing.T) {
+		l := newEditLab(t, "a.cbz", "b.cbz")
+		backup, original, _ := l.restoring("a.cbz")
+		overwrite(l, "a.cbz")
+		if got := l.blocked("a.cbz"); got != issueContent {
+			t.Fatalf("reason %+v", got)
+		}
+		list, err := l.s.UnfinishedEdits(t.Context())
+		l.ck(err)
+		if len(list) != 1 || list[0].Kind != issueContent.Kind || list[0].Reason != issueContent.Text {
+			t.Fatalf("list %+v", list)
+		}
+		if l.read(backup) != original || l.read(filepath.Join(l.root, "a.cbz")) != foreign {
+			t.Fatal("lost a copy")
+		}
+		// Putting the original back by hand, under any identity, is enough.
+		l.ck(l.dir.Rename("a.cbz", "elsewhere"))
+		l.ck(l.dir.WriteFile("a.cbz", []byte(original), 0o600))
+		l.ck(l.s.RecoverPageSwaps(t.Context()))
+		if _, err := os.Stat(backup); !os.IsNotExist(err) {
+			t.Fatal("backup left", err)
+		}
+	})
+}
+
+// The steps of docs/page-edit.md for files that were copied and so have new
+// identities: check the contents, name the right file, drop the one record.
+func TestManualRepairOfCopiedFiles(t *testing.T) {
+	for _, committed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("committed=%v", committed), func(t *testing.T) {
+			l := newEditLab(t, "a.cbz", "b.cbz")
+			want := l.read(filepath.Join(l.root, "a.cbz"))
+			l.ck(l.edit("a.cbz", "delete"))
+			// The edited file is the book now. Rebuild the names of the swap.
+			current := l.read(filepath.Join(l.root, "a.cbz"))
+			witness := swapName("token", l.digest("a.cbz"), l.digest("b.cbz")) + ".old"
+			l.record("a.cbz", witness, "copied", "copied", committed)
+			if committed {
+				l.ck(l.dir.WriteFile(witness, []byte("before"), 0o600))
+			} else {
+				l.ck(l.dir.Rename("a.cbz", witness))
+			}
+			if got := l.blocked("a.cbz"); got != issueFiles {
+				t.Fatalf("reason %+v", got)
+			}
+			if committed {
+				l.ck(os.Rename(filepath.Join(l.root, witness), filepath.Join(t.TempDir(), "kept")))
+			} else {
+				l.ck(l.dir.Rename(witness, "a.cbz"))
+			}
+			_, err := l.s.DB.Exec("DELETE FROM page_swap WHERE book=?", l.id("a.cbz"))
+			l.ck(err)
+			l.ck(l.s.RecoverPageSwaps(t.Context()))
+			l.scan()
+			if l.read(filepath.Join(l.root, "a.cbz")) != current {
+				t.Fatal("wrong file")
+			}
+			l.ck(l.edit("a.cbz", "restore"))
+			if l.read(filepath.Join(l.root, "a.cbz")) != want {
+				t.Fatal("restore lost pages")
+			}
+		})
+	}
+}
+
+// Records of older versions carry no digests: repair, but destroy nothing.
+func TestRecordWithoutDigestsKeepsBothFiles(t *testing.T) {
+	for _, committed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("committed=%v", committed), func(t *testing.T) {
+			l := newEditLab(t, "a.cbz", "b.cbz")
+			original := l.read(filepath.Join(l.root, "a.cbz"))
+			l.ck(l.dir.WriteFile("new", []byte("new pages"), 0o600))
+			l.record("a.cbz", "token.old", l.fileID("a.cbz"), l.fileID("new"), committed)
+			l.ck(l.dir.Rename("a.cbz", "token.old"))
+			l.ck(l.dir.Rename("new", "a.cbz"))
+			for range 2 {
+				l.ck(l.s.RecoverPageSwaps(t.Context()))
+			}
+			want := map[string]string{"a.cbz": original, "token.part": "new pages"}
+			if committed {
+				want = map[string]string{"a.cbz": "new pages", "token.old": original}
+			}
+			for name, content := range want {
+				if l.read(filepath.Join(l.root, name)) != content {
+					t.Fatalf("wrong %s", name)
+				}
+			}
+		})
+	}
+}
+
+// A database that cannot be written is not one book's problem.
+func TestDatabaseWriteFailureIsNotOneBooks(t *testing.T) {
+	for _, on := range []string{"DELETE ON page_swap", "UPDATE ON page_backup", "DELETE ON page_discard", "DELETE ON page_backup"} {
+		t.Run(on, func(t *testing.T) {
+			l := newEditLab(t, "a.cbz", "b.cbz")
+			backup, original, _ := l.restoring("a.cbz")
+			witness := swapName("token", l.digest("old.tmp"), l.digest("a.cbz")) + ".old"
+			l.ck(l.dir.Rename("old.tmp", witness))
+			l.record("a.cbz", witness, l.fileID(witness), l.fileID("a.cbz"), true)
+			_, err := l.s.DB.Exec("CREATE TRIGGER broken BEFORE " + on + " BEGIN SELECT RAISE(ABORT,'dummy fault'); END")
+			l.ck(err)
+			var blocked BlockedEdits
+			if err = l.s.RecoverPageSwaps(t.Context()); err == nil || errors.As(err, &blocked) {
+				t.Fatalf("hidden database fault: %v", err)
+			}
+			_, err = l.s.DB.Exec("DROP TRIGGER broken")
+			l.ck(err)
+			l.ck(l.s.RecoverPageSwaps(t.Context()))
+			if _, err = os.Stat(backup); !os.IsNotExist(err) || l.read(filepath.Join(l.root, "a.cbz")) != original {
+				t.Fatal("not repaired", err)
+			}
+		})
+	}
+}
+
+// Nothing may be left for the next start once a restore has succeeded.
+func TestRestoreFinishesItsOwnCleanup(t *testing.T) {
+	l := newEditLab(t, "a.cbz")
+	l.ck(l.edit("a.cbz", "delete"))
+	l.ck(l.edit("a.cbz", "restore"))
+	if n := l.count("SELECT (SELECT count(*) FROM page_swap)+(SELECT count(*) FROM page_discard)+(SELECT count(*) FROM page_backup)"); n != 0 {
+		t.Fatalf("%d records left", n)
+	}
+	for _, dir := range []string{l.root, l.trash} {
+		entries, err := os.ReadDir(dir)
+		l.ck(err)
+		for _, e := range entries {
+			if e.Name() != "a.cbz" {
+				t.Errorf("left %s", e.Name())
+			}
+		}
 	}
 }

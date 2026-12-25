@@ -36,7 +36,7 @@ const (
 	bootAdmin = "admin-dummy-0123456789"
 )
 
-type editIssue struct{ BookID, Title, Mount, Reason string }
+type editIssue struct{ BookID, Title, Mount, Kind, Reason string }
 
 // boot starts the program, reads the administrator's notices and stops it.
 // Only the process started here is stopped.
@@ -234,7 +234,7 @@ func TestStartWithUnfinishedPageEdit(t *testing.T) {
 						}
 						continue
 					}
-					if len(issues) != 1 || issues[0].BookID != id || !strings.Contains(issues[0].Reason, sc.reason) || warned != 1 {
+					if len(issues) != 1 || issues[0].BookID != id || issues[0].Kind == "" || !strings.Contains(issues[0].Reason, sc.reason) || warned != 1 {
 						t.Fatalf("missing notice %+v\n%s", issues, log)
 					}
 					// The operations script reads the log only after this line.
@@ -281,6 +281,8 @@ func TestDatabaseFailureStillStopsStartup(t *testing.T) {
 	t.Setenv("MMV_CACHE_DIR", filepath.Join(base, "cache"))
 	path := filepath.Join(base, "s.db")
 	t.Setenv("MMV_DB_PATH", path)
+	// Should startup go on, it fails here at once instead of serving.
+	t.Setenv("MMV_LISTEN", "invalid")
 	db, err := library.Open(path)
 	if err != nil {
 		t.Fatal(err)

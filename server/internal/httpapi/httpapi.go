@@ -289,7 +289,7 @@ func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 		issues, err = s.Store.UnfinishedEdits(r.Context())
 		for _, issue := range issues {
 			if issue.BookID == v.ID {
-				v.PageEditBlocked = issue.Reason
+				v.PageEditBlocked, v.PageEditReason = library.EditUnfinished, issue.Reason
 			}
 		}
 	}

@@ -74,9 +74,11 @@ type BookSettings struct {
 
 type BookDetail struct {
 	PageEdit *EditState `json:"pageEdit,omitempty"`
-	// PageEditBlocked says why page edits are off, for administrators only.
-	PageEditBlocked EditIssue `json:"pageEditBlocked,omitempty"`
-	PageRevision    string    `json:"pageRevision,omitempty"`
+	// PageEditBlocked is the kind of reason why page edits are off, and
+	// PageEditReason its explanation if any. For administrators only.
+	PageEditBlocked string `json:"pageEditBlocked,omitempty"`
+	PageEditReason  string `json:"pageEditReason,omitempty"`
+	PageRevision    string `json:"pageRevision,omitempty"`
 	BookSummary
 	Pages    []Page       `json:"pages"`
 	Settings BookSettings `json:"settings"`
@@ -98,8 +100,8 @@ type Store struct {
 	Layouts metadata.Layouts
 
 	editMu sync.Mutex
-	// swapIssues keeps the last EditIssue of each book in page_swap.
-	swapIssues sync.Map
+	// editIssues keeps the last EditIssue of each book in BlockedEdits.
+	editIssues sync.Map
 	metaMu     sync.Mutex
 }
 
