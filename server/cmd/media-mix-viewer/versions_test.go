@@ -663,6 +663,7 @@ func decideAgain(s *running, label string) {
 	if label == onCurrent { // what only this version lets people decide
 		do("PUT", "/books/"+two+"/settings", object{"landscapeMode": "single", "portraitMode": "double"})
 		do("PUT", "/books/"+three+"/settings", object{"landscapeMode": "double", "portraitMode": "single"})
+		do("PUT", "/books/"+three+"/progress", object{"page": 1, "completed": false}) // not read yet: the times are in seconds
 		deletePage(s)
 		voice := voiceOf(s)
 		do("PUT", "/playback/"+voice.ID+"/position", object{"trackId": voice.Tracks[0].ID, "seconds": 20, "revision": positions[1], "base": positions[0]})
