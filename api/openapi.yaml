@@ -781,6 +781,102 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           description: Administrator token required
+  /api/v1/group-selection:
+    post:
+      operationId: getGroupSelection
+      summary: Tags and collections of several chosen works (administrator only)
+      description: |
+        Memberships belong to volumes, so a series stands for the volumes it has now.
+        Each volume counts once, even when it is also chosen by itself. Works that are
+        gone or hidden are listed in missing and not counted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GroupSelectionInput" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupSelection" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+  /api/v1/group-selection/edit:
+    post:
+      operationId: editGroupSelection
+      summary: Add one tag or collection to every chosen volume, or remove it (administrator only)
+      description: |
+        Applies to all volumes or to none. Volumes that already are as asked stay
+        untouched, so repeating a request changes nothing. Adding a tag that a volume has
+        automatically, undecided or not, keeps it as if added by hand, so that a later read
+        does not take it away. New members of a collection go to its end in the order chosen, a series
+        in volume order. A removed tag stays off on later rescans. Chapters keep their
+        tags. Automatic tags whose role is undecided stay unless includeHeld is true.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GroupSelectionEdit" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupSelectionResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404":
+          description: The group or one of the works is gone or hidden; nothing changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: The volumes, or the group as shown in seen, changed since, or a new name is in use by now; nothing changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/group-selection/undo:
+    post:
+      operationId: undoGroupSelection
+      summary: Take back a recent editGroupSelection where nothing changed since (administrator only)
+      description: |
+        Restores how each tag was attached, its review state and its place in a
+        collection. Volumes whose membership someone changed since, even back to the
+        same, and volumes or groups that are gone are left alone and counted in
+        unchanged. The server remembers the last 20 edits until it restarts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [undo]
+              properties:
+                undo: { type: string }
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupSelectionResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The stored state does not fit the edit; nothing was restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410":
+          description: The record of what changed since the edit is lost, so it cannot be told what is safe to restore; nothing was restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/v1/books/{bookId}/groups:
     parameters:
     - name: bookId
@@ -2467,6 +2563,94 @@ components:
         suggested:
           type: boolean
           description: Added from a suggestion; kept like a manual tag.
+    SelectedWork:
+      type: object
+      additionalProperties: false
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [series, book] }
+        id: { type: string }
+    GroupSelectionInput:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          description: At most 1000 works standing for at most 5000 volumes
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/SelectedWork" }
+    GroupSelection:
+      type: object
+      additionalProperties: false
+      required: [revision, books, seriesBooks, missing, groups]
+      properties:
+        revision:
+          type: string
+          description: Names the exact volumes; send it back with an edit
+        books: { type: integer, description: Volumes the works stand for }
+        seriesBooks: { type: integer, description: Volumes the chosen series stand for }
+        missing:
+          type: array
+          items: { $ref: "#/components/schemas/SelectedWork" }
+        groups:
+          description: Groups at least one of the volumes carries
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [groupId, attached, auto, held, chapters, revision]
+            properties:
+              groupId: { type: string }
+              attached: { type: integer, description: Volumes carrying the group as a whole }
+              auto: { type: integer, description: "Of these, attached by automatic metadata" }
+              held: { type: integer, description: "Of the automatic ones, those whose role is undecided" }
+              chapters: { type: integer, description: Volumes with the tag on a chapter }
+              revision: { type: string, description: "Names which volumes carry the group and how; empty if only chapters do" }
+    GroupSelectionEdit:
+      type: object
+      additionalProperties: false
+      required: [items, revision, action]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/SelectedWork" }
+        revision: { type: string }
+        action: { type: string, enum: [add, remove] }
+        groupId: { type: string, description: "Either groupId, with seen, or new is required" }
+        seen:
+          description: |
+            The group as shown when the edit was confirmed. If it is different by now,
+            nothing changes and the answer is 409.
+          type: object
+          additionalProperties: false
+          required: [name, revision]
+          properties:
+            name: { type: string }
+            tagKind: { type: string, description: Required for tags }
+            revision: { type: string, description: "From GroupSelection.groups, or empty if the group is not listed there" }
+        new:
+          description: |
+            Only for add. Creates this group. If one of the same kind uses the name or
+            has it as an alias by now, ignoring case, nothing changes and the answer is 409.
+          allOf: [{ $ref: "#/components/schemas/GroupInput" }]
+        includeHeld: { type: boolean, default: false }
+    GroupSelectionResult:
+      type: object
+      additionalProperties: false
+      required: [groupId, created, books, changed, confirmed, unchanged, held]
+      properties:
+        groupId: { type: string }
+        created: { type: boolean, description: The group was created by this edit }
+        books: { type: integer }
+        changed: { type: integer, description: Volumes that gained or lost the group }
+        confirmed: { type: integer, description: Volumes whose automatic tag is now kept as a manual one }
+        unchanged: { type: integer, description: "Volumes that already were as asked; for an undo, those left as they are because they changed since" }
+        held: { type: integer, description: "Undecided tags left on, part of unchanged" }
+        undo: { type: string, description: Token for undoGroupSelection; absent if nothing changed }
     MemberEdit:
       description: |
         Omit segmentId or use an empty string for a whole book. Only tags accept segments. Only collections accept up and down.

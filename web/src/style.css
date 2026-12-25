@@ -352,12 +352,55 @@ input.cover-select {
   border-radius: 999px;
   background: #2a4a6a;
 }
+/* The actions wrap together, below the count and its button when there is no room beside. */
+.selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.2rem 0.4rem;
+}
+/* What the last action did: always on a line of its own. */
+.selection-note {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem 0.4rem;
+  min-width: 0;
+}
+.selection-note > span {
+  flex: 0 1 auto;
+  max-width: 34rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.selection-note.failed > span {
+  color: #ffb3a8;
+}
+.selection-bar button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
 :where(.selection-bar) button:hover {
   background: #35608b;
 }
-/* With its list open, a video window counts as the dock's bar: the list needs the room. */
 body:has(:is(.dock.bar, .dock .catalog)) .selection-bar {
-  --lift: var(--dock-height, 48px);
+  --lift: var(--dock-lift, var(--dock-height, 48px));
+}
+/* With the dock's list open the count stays above a video window, whose buttons are at its
+   lower edge, and the list above both. Where that would leave the list less than 300px, the
+   window counts as the dock's bar instead (the clamp is all or nothing). */
+body:has(.dock.float:is(.left-bottom, .right-bottom) .catalog) {
+  --list-room: calc(
+    100dvh -
+    var(--window-lift) -
+    var(--nav-height, 0px) -
+    var(--bar-height, 60px) -
+    28px -
+    300px
+  );
+  --dock-lift: clamp(48px, var(--list-room) * 9999, var(--window-lift));
 }
 /* Place the count above a video window in a bottom corner (16:9, see .dock.float). */
 body:has(.dock.float:is(.left-bottom, .right-bottom)) {
@@ -368,7 +411,12 @@ body:has(.selection-bar) .page {
 }
 /* The dock's list ends above the count, whatever its size. */
 body:has(.app-nav):has(.selection-bar) :is(.dock .catalog, .dockError) {
-  --below: calc(var(--dock-height, 48px) + var(--nav-height, 0px) + var(--bar-height, 60px) + 18px);
+  --below: calc(
+    var(--dock-lift, var(--dock-height, 48px)) +
+    var(--nav-height, 0px) +
+    var(--bar-height, 60px) +
+    18px
+  );
   bottom: var(--below);
   max-height: min(68dvh, 100dvh - var(--below) - 10px);
 }

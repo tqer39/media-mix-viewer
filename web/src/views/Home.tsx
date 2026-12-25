@@ -8,6 +8,7 @@ import {
   type SeriesSummary,
 } from "../api/types";
 import { isUnauthorized } from "../connection";
+import { useGroupChanges } from "../groupChanges";
 import {
   listPosition,
   listState,
@@ -114,6 +115,7 @@ function ServerSeries(props: {
       latest.set(item.book.seriesId, item);
   }
   const [attempt, retry] = useState(0);
+  const changes = useGroupChanges();
   const client = clientFor(server);
   const { size, page, group } = listState(params, server.id);
   // Search and sort apply to every server; a search lists books instead of series.
@@ -139,7 +141,7 @@ function ServerSeries(props: {
         return { want, page: undefined, error: error ?? new Error("failed") };
       }
     },
-    [server.id, want, attempt],
+    [server.id, want, attempt, changes],
     true,
   );
   const books: Paged<BookSummary> | undefined = state.data?.books;

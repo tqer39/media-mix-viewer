@@ -1,7 +1,14 @@
 // Works chosen on the list screens. Kept in memory only, so a choice survives paging and
-// a look at a work's details but not a reload. Nothing acts on the choice yet.
+// a look at a work's details but not a reload.
 import { useLayoutEffect, useState } from "preact/hooks";
-import { type Endpoint, endpointTag, loadServers, serversChanged } from "./servers";
+import type { SelectedWork } from "./api/types";
+import {
+  type Endpoint,
+  endpointTag,
+  loadServers,
+  type ServerConfig,
+  serversChanged,
+} from "./servers";
 
 let selected: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
@@ -67,6 +74,33 @@ export function selectRange(row: readonly { key: string; place: unknown }[], pla
 /** The `place` of the last choice. */
 export function lastPlace(): unknown {
   return start?.place;
+}
+
+export interface ChosenWorks {
+  server: ServerConfig;
+  /** In the order chosen. */
+  items: SelectedWork[];
+}
+
+/** The chosen works of each server: a request can only be about one. */
+export function chosenByServer(keys: Iterable<string>): ChosenWorks[] {
+  const servers = new Map(loadServers().map((s) => [endpointTag(s), s]));
+  const out = new Map<string, ChosenWorks>();
+  for (const key of keys) {
+    const [tag, kind, id] = JSON.parse(key);
+    const server = servers.get(tag);
+    if (!server) continue;
+    const entry = out.get(tag) ?? { server, items: [] };
+    entry.items.push({ kind, id });
+    out.set(tag, entry);
+  }
+  return [...out.values()];
+}
+
+export function dropFromSelection({ server, items }: ChosenWorks) {
+  const next = new Set(selected);
+  for (const { kind, id } of items) next.delete(selectionKey(server, kind, id));
+  if (next.size !== selected.size) replace(next);
 }
 
 export function clearSelection() {
