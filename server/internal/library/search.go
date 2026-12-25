@@ -201,6 +201,10 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 			parts = append(parts, facet(`SELECT work_id FROM visible_facets WHERE name_match(name, ?) AND ? IN ('','all',role)`))
 			args = append(args, p, f.Target)
 		}
+		if f.Target == "" || f.Target == "all" || f.Target == "publisher" {
+			parts = append(parts, facet(`SELECT work_id FROM (`+facetSource("publisher")+`) WHERE name_match(name, ?)`))
+			args = append(args, p)
+		}
 		if bookSeries {
 			parts = append(parts, `b.series_id IN (`+people+` AND source='manual')`)
 			args = append(args, p, role)

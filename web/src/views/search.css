@@ -14,10 +14,92 @@
   align-items: center;
   margin: 0;
 }
-.filter-bar .line input[type="search"] {
+.filter-bar .search-box {
+  position: relative;
   flex: 1 1 5rem;
   min-width: 0;
-  width: auto;
+}
+.filter-bar .search-box input {
+  width: 100%;
+}
+.suggestions {
+  position: absolute;
+  /* Above the selection bar and the dock: they would hide the chosen line in a low window. */
+  z-index: 56;
+  inset: calc(100% + 4px) 0 auto;
+  border: 1px solid #4a6076;
+  border-radius: 8px;
+  background: #1a2129;
+  box-shadow: 0 8px 24px #000b;
+  padding: 0.25rem;
+}
+.suggestions [role="listbox"] {
+  position: relative;
+  /* --room is what the window has left (see SearchBox); two lines always show. */
+  max-height: min(360px, 60vh, max(88px, var(--room, 100vh)));
+  overflow: auto;
+}
+.suggestions [role="option"] {
+  display: grid;
+  grid-template-columns: 6.2rem 1fr auto;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 40px;
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.suggestions [role="option"]:hover {
+  background: #25303b;
+}
+.suggestions [role="option"][aria-selected="true"] {
+  background: #2a4a6a;
+  box-shadow: inset 3px 0 var(--accent, #7ab8ff);
+}
+.suggestions .kind {
+  justify-self: start;
+  font-size: 0.72rem;
+  border: 1px solid #5c7288;
+  border-radius: 4px;
+  padding: 0 0.35rem;
+  white-space: nowrap;
+  color: #cfe3f7;
+}
+.suggestions .name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.suggestions mark {
+  background: none;
+  color: var(--accent, #7ab8ff);
+  font-weight: bold;
+}
+.suggestions small {
+  color: var(--muted, #bbb);
+  text-align: right;
+}
+.suggestions .hint {
+  margin: 0;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.78rem;
+  color: var(--muted, #bbb);
+  border-top: 1px solid #38434e;
+}
+@media (pointer: coarse), (max-width: 480px) {
+  .suggestions [role="option"] {
+    grid-template-columns: 5.4rem 1fr auto;
+    min-height: 44px;
+    font-size: 0.86rem;
+  }
+}
+/* The field is too narrow for the names there: use the whole line. */
+@media (max-width: 480px) {
+  .filter-bar .line:has(.search-box) {
+    position: relative;
+  }
+  .filter-bar .search-box {
+    position: static;
+  }
 }
 .filter-bar .line:first-child {
   flex: 1 1 23rem;

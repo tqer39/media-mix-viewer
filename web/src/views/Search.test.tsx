@@ -37,15 +37,11 @@ const input = (el: Element | null, value: string) => {
 };
 
 it("searches the chosen target and removes filters with chips", async () => {
-  vi.stubGlobal("fetch", async () => Response.json([{ name: "山田花子", books: 3, playback: 1 }]));
   location.hash = "#/?size=24&page.self=3&author=%E5%B1%B1%E7%94%B0%E8%8A%B1%E5%AD%90&sort=author";
   render(<FilterBar servers={[server]} params={{ author: "山田花子", sort: "author" }} />, root);
   const target = root.querySelector("select") as HTMLSelectElement;
   target.value = "author";
   target.dispatchEvent(new Event("change"));
-  await vi.waitFor(() =>
-    expect(root.querySelector("datalist option")?.textContent).toBe("山田花子（3 件）"),
-  );
   input(root.querySelector("input[type=search]"), " 花子 ");
   await new Promise((r) => setTimeout(r));
   root.querySelector("form")?.dispatchEvent(new Event("submit"));
