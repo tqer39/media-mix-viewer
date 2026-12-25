@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { clearSelection, toggleSelection } from "../selection";
 import { CoverCard } from "./CoverCard";
 import { ResumeShelf } from "./ResumeShelf";
@@ -86,6 +86,31 @@ it("holds a looping shelf while one of its works is chosen, in both copies", asy
     play();
     expect(list.scrollLeft).not.toBe(100);
   });
+});
+
+it("closes the details with their button also where a pressed button takes no focus", async () => {
+  document.body.append(root);
+  onTestFinished(() => root.remove());
+  render(
+    <CoverCard selectKey="a" href="#d" readHref="#r" title="A" cover={null}>
+      A
+    </CoverCard>,
+    root,
+  );
+  const button = root.querySelector<HTMLButtonElement>(".cover-info");
+  if (!button) throw Error("button missing");
+  // Like Safari: pressing takes the focus from where it was, and gives it to nothing.
+  const press = async () => {
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    if (button.dispatchEvent(down)) (document.activeElement as HTMLElement | null)?.blur();
+    await new Promise((resolve) => setTimeout(resolve));
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve));
+    return button.getAttribute("aria-expanded");
+  };
+  expect(await press()).toBe("true");
+  expect(await press()).toBe("false");
+  expect(await press()).toBe("true");
 });
 
 it("gives the mouse a scrollbar only for details that do not fit, and starts over on leaving", async () => {
