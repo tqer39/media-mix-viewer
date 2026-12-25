@@ -2199,6 +2199,13 @@ components:
           type: array
           description: Fields an administrator corrected by hand
           items: { type: string, enum: [title, authors, circles] }
+        fromKomga:
+          type: array
+          uniqueItems: true
+          description: >-
+            Fields whose values were imported from Komga because the book's
+            ComicInfo.xml has none. A field never mixes both.
+          items: { type: string, enum: [genre, character, original] }
     WorkMetaEdit:
       type: object
       additionalProperties: false

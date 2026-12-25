@@ -45,7 +45,7 @@ WITH book AS (
  SELECT 'tag',g.id FROM book b JOIN group_members m ON m.book_id=b.id JOIN library_groups g ON g.id=m.group_id WHERE g.kind='tag'
  UNION SELECT role,name FROM effective_people WHERE work_id=(SELECT id FROM book)
  UNION SELECT role,name FROM effective_people WHERE work_id=(SELECT series_id FROM book) AND source='manual'
- UNION SELECT role,name FROM work_facets WHERE work_id=(SELECT id FROM book)
+ UNION SELECT role,name FROM effective_facets WHERE work_id=(SELECT id FROM book)
  UNION SELECT 'publisher',name FROM book_publishers WHERE work_id=(SELECT id FROM book)
  UNION SELECT 'publisher',name FROM tag_field_fallback WHERE work_id=(SELECT id FROM book) AND role='publisher'
  UNION SELECT 'series',COALESCE(NULLIF(NULLIF(COALESCE(NULLIF(sm.manual_title,''),NULLIF(sm.auto_title,''),public_name(s.title)),'/'),''),

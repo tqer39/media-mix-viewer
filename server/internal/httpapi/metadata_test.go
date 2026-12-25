@@ -40,7 +40,12 @@ func TestMetadataAPI(t *testing.T) {
 	if len(people) != 1 || people[0].Name != "架空サークル" || people[0].Books != 1 {
 		t.Fatalf("people: %+v", people)
 	}
-	h.do("GET", "/api/v1/works/"+id+"/metadata", nil)
+	if _, err := h.srv.Store.DB.Exec(`INSERT INTO imported_fields(source,work_id,role,name,field,run,position) VALUES ('komga',?,'genre','demo','genre','r',0)`, id); err != nil {
+		t.Fatal(err)
+	}
+	if m := decodeJSON[library.WorkMeta](t, h.do("GET", "/api/v1/works/"+id+"/metadata", nil)); len(m.Genres) != 1 || len(m.FromKomga) != 1 || m.FromKomga[0] != "genre" {
+		t.Fatalf("imported genre: %+v", m)
+	}
 	members := decodeJSON[[]library.Membership](t, h.do("GET", "/api/v1/works/"+id+"/groups", nil))
 	if len(members) != 1 || !members[0].Auto || len(books[0].Meta.Originals) != 0 {
 		t.Fatalf("auto tag: %+v", members)

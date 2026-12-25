@@ -139,8 +139,8 @@ func proposalState(ctx context.Context, tx *sql.Tx, id string) (ProposalReview, 
 	var genre, character, content, series, publisher bool
 	err = tx.QueryRowContext(ctx, `SELECT
  (SELECT COUNT(*) FROM work_fanza WHERE work_id=?1),
- EXISTS(SELECT 1 FROM work_facets WHERE work_id=?1 AND role='genre'),
- EXISTS(SELECT 1 FROM work_facets WHERE work_id=?1 AND role='character'),
+ EXISTS(SELECT 1 FROM effective_facets WHERE work_id=?1 AND role='genre'),
+ EXISTS(SELECT 1 FROM effective_facets WHERE work_id=?1 AND role='character'),
  EXISTS(SELECT 1 FROM group_members m JOIN library_groups g ON m.group_id=g.id
  LEFT JOIN tag_field_review r USING(group_id,book_id,segment_id)
  WHERE m.book_id=?1 AND m.segment_id='' AND g.kind='tag' AND g.tag_kind='content'

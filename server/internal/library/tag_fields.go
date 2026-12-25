@@ -21,9 +21,7 @@ CREATE TABLE IF NOT EXISTS work_facets (
  name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(work_id,role,name)
 );
 CREATE INDEX IF NOT EXISTS work_facets_by_name ON work_facets(role,name,work_id);
-CREATE VIEW IF NOT EXISTS visible_facets AS
- SELECT f.* FROM work_facets f JOIN visible_books b ON b.id=f.work_id
- WHERE b.root NOT IN (SELECT root FROM unavailable_roots);
+` + importedSchema + facetViews + `
 CREATE TABLE IF NOT EXISTS work_tag_moves (
  work_id TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL, added INTEGER NOT NULL,
  PRIMARY KEY(work_id,role,name)
