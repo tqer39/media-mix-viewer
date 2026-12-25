@@ -141,6 +141,10 @@ func run(log *slog.Logger) error {
 	if err := srv.Store.PrepareMetadata(context.Background()); err != nil {
 		return fmt.Errorf("prepare metadata: %w", err)
 	}
+	if err := srv.Store.ForgetBulkEdits(context.Background()); err != nil {
+		// Left-over rows do no harm, and the next bulk edit drops them too.
+		log.Warn("old bulk edit records not cleared", "err", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if settings.ScanOnStartup {
