@@ -470,6 +470,18 @@ it("does not list the next connection for an address of the removed first one", 
   expect(listed()?.textContent).not.toContain("Clip");
 });
 
+it("lists the only connection left when it is chosen over a removed one's screen", async () => {
+  saveServers([OTHER]);
+  await open("#/s/self/book/b1");
+  button("音声・動画", ".app-nav").click();
+  await vi.waitFor(() => expect(listed()?.textContent).toContain("接続先が見つかりません"));
+  choose("srv-1");
+  await at("#/s/self/book/b1?media=list&media-server=srv-1");
+  await says("Clip w1");
+  expect(listOf()).toBe("srv-1");
+  expect(asked("")).toBe(0);
+});
+
 it("names the connection of the screen below, too", async () => {
   saveServers([DEFAULT_SERVER, OTHER]);
   await open("#/s/srv-1/book/b1");
