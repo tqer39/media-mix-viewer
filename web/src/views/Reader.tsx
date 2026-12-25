@@ -97,13 +97,15 @@ function PageImage(props: { client: ApiClient; serverId: string; bookId: string;
 function VolumeGuide(props: {
   direction: Direction;
   neighbour?: Neighbour;
+  /** The look-up failed; reading on tries again. */
+  unsure?: boolean;
   server: Endpoint;
   client: ApiClient;
   book: BookDetail;
   list?: string;
   open: (direction: Direction, resume?: boolean) => void;
 }) {
-  const { direction, neighbour, server, client, book, list, open } = props;
+  const { direction, neighbour, unsure, server, client, book, list, open } = props;
   const next = direction === "next";
   const [direct, setDirect] = useState(() => readPreference(DIRECT_KEY, false));
   // Taps on the guide's own controls must not also turn the page.
@@ -114,7 +116,18 @@ function VolumeGuide(props: {
   const noun = list ? "作品" : "巻";
   return (
     <div class="volume-guide" role="status">
-      {!neighbour ? (
+      {!neighbour && unsure ? (
+        <>
+          <h2>
+            {next ? "次" : "前"}の{noun}を確認できませんでした
+          </h2>
+          <p class="muted">
+            {next
+              ? "もう一度進むと確認し直します。戻る操作でこの巻に戻ります。"
+              : "もう一度戻ると確認し直します。進む操作でこの巻に戻ります。"}
+          </p>
+        </>
+      ) : !neighbour ? (
         <p>
           {next ? "次" : "前"}の{noun}を確認しています…
         </p>
@@ -292,6 +305,7 @@ function ReaderBody(props: {
   // Shift + an arrow asks for one from the middle of the volume.
   const [sequence, setSequence] = useState<Awaited<ReturnType<typeof loadSequence>>>();
   const [neighbours, setNeighbours] = useState<Partial<Record<Direction, Neighbour>>>({});
+  const [unsure, setUnsure] = useState<Partial<Record<Direction, boolean>>>({});
   const [edge, setEdge] = useState<Direction | null>(null);
   const looking = useRef<ReturnType<typeof loadSequence>>(undefined);
   const lookUp = useCallback(() => {
@@ -299,44 +313,46 @@ function ReaderBody(props: {
       const job = loadSequence(client, book, list);
       looking.current = job;
       job.then(setSequence, () => {
-        looking.current = undefined; // the next press tries again
+        looking.current = undefined; // the next one tries again
       });
     }
     return looking.current;
   }, [client, book, list]);
-  useEffect(() => {
-    if (!active || (!last && !first) || sequence) return;
-    let live = true;
-    lookUp().catch(() => live && setSequence([]));
-    return () => {
-      live = false;
-    };
-  }, [active, lookUp, last, first, sequence]);
   const resolving = useRef<Partial<Record<Direction, Promise<Neighbour>>>>({});
+  // Only an answer is kept. After a failure the next action asks again.
   const resolve = useCallback(
-    async (direction: Direction): Promise<Neighbour> => {
-      const books = sequence ?? (await lookUp());
+    (direction: Direction): Promise<Neighbour> => {
       let job = resolving.current[direction];
       if (!job) {
-        job = firstOpenable(client, candidates(books, book.id, direction));
+        job = lookUp().then((books) =>
+          firstOpenable(client, candidates(books, book.id, direction)),
+        );
         resolving.current[direction] = job;
-        job.then((n) => setNeighbours((all) => ({ ...all, [direction]: n })));
+        setUnsure((all) => ({ ...all, [direction]: false }));
+        job.then(
+          (n) => setNeighbours((all) => ({ ...all, [direction]: n })),
+          () => {
+            resolving.current[direction] = undefined;
+            setUnsure((all) => ({ ...all, [direction]: true }));
+          },
+        );
       }
       return job;
     },
-    [client, sequence, lookUp, book.id],
+    [client, lookUp, book.id],
   );
   useEffect(() => {
-    if (!active || !sequence) return;
+    if (!active) return;
+    const failed = () => {}; // the guide says so
     if (last) {
-      void resolve("next").then((n) => {
+      resolve("next").then((n) => {
         if (!n.target) return;
         for (let i = 0; i < Math.min(AHEAD, n.target.pageCount); i++)
           pageCache.prefetch(client, serverId, n.target.id, "page", i);
-      });
+      }, failed);
     }
-    if (first) void resolve("prev");
-  }, [active, sequence, last, first, resolve, client, serverId]);
+    if (first) resolve("prev").catch(failed);
+  }, [active, last, first, resolve, client, serverId]);
 
   // Opening another volume replaces this history entry, so Back returns to the page the
   // reader was opened from. The URL always names the volume on screen. Answers what was
@@ -436,15 +452,34 @@ function ReaderBody(props: {
       // it covers the pages, so what was read before it opened stays as it is.
       if (!edge) setHeld(null);
       setNotice(null);
-      if (edge === a) void open(a);
+      const ask = () => void resolve(a).catch(() => {});
+      if (edge === a && unsure[a]) ask();
+      else if (edge === a) void open(a);
       else if (edge) setEdge(null);
       else if (a === "next" && !last) setPage(spreads[at + 1]?.[0] ?? page);
       else if (a === "prev" && !first) setPage(spreads[at - 1]?.[0] ?? page);
       else if (a === "prev" && sequence && !candidates(sequence, book.id, "prev").length) return;
       else if (readPreference(DIRECT_KEY, false) && neighbours[a]?.target) void open(a);
-      else setEdge(a);
+      else {
+        setEdge(a);
+        ask();
+      }
     },
-    [spreads, at, last, first, page, setPage, edge, open, sequence, book.id, neighbours],
+    [
+      spreads,
+      at,
+      last,
+      first,
+      page,
+      setPage,
+      edge,
+      open,
+      resolve,
+      sequence,
+      book.id,
+      neighbours,
+      unsure,
+    ],
   );
 
   // The wheel leaves the volume only with a movement made after its end was on screen, so
@@ -452,7 +487,7 @@ function ReaderBody(props: {
   const arrived = useRef(0);
   useLayoutEffect(() => {
     arrived.current = performance.now();
-  }, [edge, at]);
+  }, [edge, at, edge && unsure[edge]]);
   useWheel((direction, time) => {
     const end = direction === "next" ? last : first;
     const leaves = edge ? edge === direction : end && readPreference(DIRECT_KEY, false);
@@ -626,6 +661,7 @@ function ReaderBody(props: {
           <VolumeGuide
             direction={edge}
             neighbour={neighbours[edge]}
+            unsure={unsure[edge]}
             server={server}
             client={client}
             book={book}

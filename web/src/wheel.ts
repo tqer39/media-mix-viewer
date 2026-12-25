@@ -5,7 +5,9 @@
 // Late input is the hard part. When the page or the system is busy, a flick arrives with a
 // hole in it, followed by one large event or by many at once. Judged by the size of an event
 // that looks like a new flick. The speed over a short time stays the same, so it is used
-// here, and a pause in the middle of a flick is checked against the speed before it.
+// here, and a pause in the middle of a flick is checked against the speed before it. Where
+// all input comes in large, rare portions, a flick is told by their sizes: they rise, then
+// only fall. The notches of a wheel are all the same, or two or three of them in one.
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 
@@ -17,6 +19,9 @@ export const PAUSE_MS = 60;
 const LATE_MS = 200;
 /** The same for the first events of a flick, when there is no speed to compare with yet. */
 const LATE_START_MS = 120;
+/** Equal steps of at least this size, at most this far apart, are notches: they add up. */
+const SMALL_NOTCH_PX = 4;
+const SLOW_MS = 500;
 /** A flick can only be followed by another one after this long, unless there is a pause. */
 const REARM_MS = 250;
 /** Another flick: this many times faster than the slowest since the first one's peak … */
@@ -29,6 +34,10 @@ const NOTCH_MS = 25;
 const SPEED_MS = 48;
 /** Events closer than this were handed over together. */
 const TOGETHER_MS = 4;
+/** The inertia of a flick fades at least this fast; what stays larger is a new notch. */
+const FADE_MS = 600;
+/** How uneven large portions are, as each holds a few events more or less. */
+const UNEVEN = 1.2;
 /** Late input carries at least this part of what the speed before the pause promised. */
 const LATE_PART = 0.4;
 
@@ -50,7 +59,11 @@ export class WheelJudge {
   private recent: { time: number; px: number }[] = [];
   /** Events in quick succession so far: a stream, not notches. */
   private stream = 0;
+  /** The sizes were not those of notches. */
   private varied = false;
+  /** The largest of the rare, large portions of a flick, and whether they fall by now. */
+  private top = { time: 0, px: 0 };
+  private falling = false;
   private fastest = 0;
   private slowest = 0;
   /** A pause in a stream, until it is known whether the input was only late. */
@@ -62,16 +75,23 @@ export class WheelJudge {
     const px = Math.abs(delta);
     const direction = Math.sign(delta);
     const gap = time - this.last;
-    // Notches are all the same size; in a flick two events can be so by chance.
     const same = px === this.size;
-    const again =
-      this.turned && same && px >= STEP_PX && gap >= NOTCH_MS && !(this.varied && this.stream >= 3);
-    if (direction !== this.direction || gap >= LATE_MS || again) this.restart();
-    else if (gap >= PAUSE_MS && !(gap < LATE_START_MS && this.lateStart(px))) {
-      if (this.turned && this.stream >= 3 && !this.newNotch(time, px))
-        this.pause = { since: this.last, until: time, speed: this.speed(), px: 0 };
-      else this.restart();
-    } else if (!same) this.varied = true;
+    const notches = same || px % this.size === 0 || this.size % px === 0;
+    // In a flick two events can be the same by chance.
+    const again = this.turned && same && px >= STEP_PX && gap >= NOTCH_MS && !this.varied;
+    if (direction !== this.direction || again) this.restart();
+    else if (gap >= PAUSE_MS) {
+      if (!this.turned) {
+        // Small notches add up; a finger resting on a trackpad is a stream, or uneven.
+        const slow = same && px >= SMALL_NOTCH_PX && gap < SLOW_MS;
+        if (!slow || this.stream || this.varied) this.restart();
+      } else if (gap >= LATE_MS) this.restart();
+      else if (this.stream < 3) {
+        if (this.portion(time, px, gap, notches)) this.varied = true;
+        else this.restart();
+      } else if (this.newNotch(time, px)) this.restart();
+      else this.pause = { since: this.last, until: time, speed: this.speed(), px: 0 };
+    } else if (!notches) this.varied = true;
     this.stream = gap < NOTCH_MS ? this.stream + 1 : this.stream;
     this.last = time;
     this.direction = direction;
@@ -102,6 +122,7 @@ export class WheelJudge {
     if (this.sum < STEP_PX) return null;
     this.turned = true;
     this.turnedAt = time;
+    this.top = { time, px };
     this.fastest = 0;
     return direction > 0 ? "next" : "prev";
   }
@@ -127,9 +148,19 @@ export class WheelJudge {
     return px >= STEP_PX && time - this.turnedAt >= REARM_MS && px > rest * 2.5;
   }
 
-  /** Much more than the event before, and not two or three notches in one. */
-  private lateStart(px: number): boolean {
-    return this.turned && this.stream < 3 && px > this.size * 2.5 && px % this.size !== 0;
+  /** True for the next large portion of the same flick, false for a new movement. */
+  private portion(time: number, px: number, gap: number, notches: boolean): boolean {
+    if (notches && !this.varied) return false;
+    if (px < STEP_PX) return true;
+    if (gap >= LATE_START_MS) return false;
+    const { px: top, time: since } = this.top;
+    if (px > top) {
+      // Only the start of a flick rises.
+      this.top = { time, px };
+      return !this.falling && time - this.turnedAt < REARM_MS;
+    }
+    this.falling = true;
+    return px <= top * UNEVEN * Math.exp((since - time) / FADE_MS);
   }
 
   private restart(): void {
@@ -138,6 +169,7 @@ export class WheelJudge {
     this.recent = [];
     this.stream = 0;
     this.varied = false;
+    this.falling = false;
     this.pause = null;
   }
 
@@ -159,7 +191,8 @@ export class WheelJudge {
 
   private flickedAgain(time: number): boolean {
     const speed = this.speed();
-    if (this.recent.length < 3) return false;
+    const [from] = this.recent;
+    if (this.recent.length < 3 && !(from && this.last - from.time >= NOTCH_MS)) return false;
     if (speed >= this.fastest) {
       this.fastest = speed;
       this.slowest = speed;
@@ -181,9 +214,9 @@ export function wheelPixels(e: Pick<WheelEvent, "deltaMode" | "deltaY">, height:
   return e.deltaY;
 }
 
-/** Zooming, also by a pinch on a trackpad, or moving around a zoomed page. */
+/** Zooming, also by a pinch on a trackpad, moving around a zoomed page, or a browser shortcut. */
 function zooming(e: WheelEvent): boolean {
-  return e.ctrlKey || (window.visualViewport?.scale ?? 1) > 1.01;
+  return e.ctrlKey || e.metaKey || e.altKey || (window.visualViewport?.scale ?? 1) > 1.01;
 }
 
 type Turn = (direction: "next" | "prev", time: number) => void;

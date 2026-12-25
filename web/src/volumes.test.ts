@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HttpClient } from "./api/http";
 import { MockClient } from "./api/mock";
-import type { BookSummary } from "./api/types";
+import { ApiError, type BookSummary } from "./api/types";
 import { candidates, firstOpenable, loadSequence, rememberStart, takeStart } from "./volumes";
 
 const book = (id: string, title = id): BookSummary => ({
@@ -47,7 +47,7 @@ describe("volume sequence", () => {
   it("skips books that cannot be opened and reports them", async () => {
     const mock = new MockClient();
     const get = vi.spyOn(mock, "getBook").mockImplementation(async (id) => {
-      if (id === "gone") throw new Error("unmounted");
+      if (id === "gone") throw new ApiError(404, "not found");
       const d = await new MockClient().getBook("b6");
       return { ...d, id, pageCount: id === "empty" ? 0 : d.pageCount };
     });
@@ -57,6 +57,16 @@ describe("volume sequence", () => {
     expect(get).toHaveBeenCalledTimes(3);
     expect(await firstOpenable(mock, [book("gone")])).toEqual({ skipped: [book("gone")] });
   });
+
+  it.each([new Error("offline"), new ApiError(503, "busy"), new ApiError(500, "error")])(
+    "does not pass over a book that could not be asked for (%s)",
+    async (error) => {
+      const mock = new MockClient();
+      vi.spyOn(mock, "getBook").mockRejectedValueOnce(error);
+      await expect(firstOpenable(mock, [book("b6"), book("b5")])).rejects.toBe(error);
+      expect((await firstOpenable(mock, [book("b6"), book("b5")])).target?.id).toBe("b6");
+    },
+  );
 });
 
 describe("start page of the next screen", () => {

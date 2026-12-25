@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { WheelJudge, wheelPixels } from "./wheel";
-import { delayed, flick, flicks, notches, type Random, type Sample, seeded } from "./wheelInputs";
+import {
+  batched,
+  delayed,
+  flick,
+  flicks,
+  notches,
+  type Random,
+  type Sample,
+  seeded,
+  touches,
+} from "./wheelInputs";
 
 function turns(input: Sample[], judge = new WheelJudge()) {
   return input.map((s) => judge.feed(s.time, s.delta)).filter((t) => t !== null);
@@ -31,9 +41,25 @@ describe("a mouse wheel", () => {
     expect(judge.feed(0, 100)).toBe("next");
     expect(judge.feed(20, -100)).toBe("prev");
   });
-  it("adds up small steps, and forgets them after a pause", () => {
+  it("counts every notch when it is turned unevenly", () => {
+    for (const every of [45, 70, 120, 300])
+      for (const size of [48, 100, 120])
+        expect(
+          tally(8, (r) =>
+            notches(8, every, size).map((s) => ({ ...s, time: s.time + r() * every * 0.4 })),
+          ),
+        ).toEqual(all);
+  });
+  it("adds up small steps", () => {
     expect(turns(notches(4, 20, 10))).toEqual(["next"]);
-    expect(turns(notches(9, 80, 30))).toEqual([]);
+  });
+  it.each([70, 120, 300])("adds up small notches %i ms apart", (every) => {
+    expect(turns(notches(10, every, 33))).toHaveLength(5);
+    expect(turns(notches(10, every, 16))).toHaveLength(3);
+    expect(turns(notches(10, every, -33))).toHaveLength(5);
+  });
+  it("forgets small notches after a long pause", () => {
+    expect(turns(notches(9, 600, 33))).toEqual([]);
   });
 });
 
@@ -52,6 +78,23 @@ describe("a trackpad", () => {
       expect(tally(3, (r) => flicks(r, [total, total, total], apart, rest))).toEqual(all);
     }
     expect(tally(2, (r) => flicks(r, [STRONG, NORMAL], apart, rest)).right).toBeGreaterThan(195);
+  });
+  it.each([17, 33, 50, 67, 100])("turns one page when input comes every %i ms", (every) => {
+    for (const total of [400, NORMAL, STRONG]) {
+      const one = tally(1, (r) => batched(r, flick(r, total), every));
+      expect(one.fewer).toBe(0);
+      expect(one.more).toBeLessThanOrEqual(RUNS * 0.05);
+    }
+    for (const [apart, rest] of [
+      [450, 50],
+      [700, 0],
+    ] as const)
+      expect(
+        tally(2, (r) => batched(r, flicks(r, [NORMAL, NORMAL], apart, rest), every)).right,
+      ).toBeGreaterThanOrEqual(RUNS * 0.9);
+  });
+  it("turns nothing for light touches", () => {
+    expect(tally(0, (r) => touches(r, 12))).toEqual(all);
   });
   // Late input cannot always be told from a new flick; these are limits, not promises.
   it.each(["merged", "bunched"] as const)("rarely turns two for one flick with %s input", (how) => {
