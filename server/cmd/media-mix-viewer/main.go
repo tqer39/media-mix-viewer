@@ -133,7 +133,7 @@ func run(log *slog.Logger) error {
 	var blocked library.BlockedEdits
 	if err := srv.Store.RecoverPageSwaps(context.Background()); errors.As(err, &blocked) {
 		for id, reason := range blocked {
-			log.Warn("page edit unfinished", "book", id, "reason", reason)
+			log.Warn("page edit unfinished", "book", id, "reason", reason.Text)
 		}
 	} else if err != nil {
 		return fmt.Errorf("recover page edit: %w", err)

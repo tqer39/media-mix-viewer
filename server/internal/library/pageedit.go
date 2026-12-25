@@ -170,7 +170,7 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		return s.emptyTrash(trash, id, in.Version)
 	}
 	token := newSegmentID() + newSegmentID()
-	temp, witness := token+".part", token+".old"
+	temp := token + ".part"
 	directoryID, err := fsid.RootID(trash)
 	if err != nil {
 		return err
@@ -240,6 +240,11 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	if restore != nil && after != restore.before {
 		return ErrPageConflict
 	}
+	staged := swapName(token, before, after)
+	if err = dir.Rename(temp, staged+".part"); err != nil {
+		return err
+	}
+	temp, witness := staged+".part", staged+".old"
 	sum, err := fileDigest(src)
 	if err != nil || sum != before {
 		return ErrPageConflict

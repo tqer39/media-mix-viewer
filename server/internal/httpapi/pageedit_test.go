@@ -153,16 +153,16 @@ func TestUnfinishedPageEditIsExplained(t *testing.T) {
 	detail := func() library.BookDetail {
 		return decodeJSON[library.BookDetail](t, h.do("GET", "/api/v1/books/"+id, nil))
 	}
-	if detail().PageEditBlocked != "" {
+	if d := detail(); d.PageEditBlocked != "" || d.PageEditReason != "" {
 		t.Error("viewer saw the reason")
 	}
 	h.auth = admin
 	d := detail()
-	if d.PageEdit != nil || d.PageEditBlocked == "" {
-		t.Fatalf("edit %v, reason %q", d.PageEdit, d.PageEditBlocked)
+	if d.PageEdit != nil || d.PageEditBlocked != "unfinished" || d.PageEditReason == "" {
+		t.Fatalf("edit %v, blocked %q, reason %q", d.PageEdit, d.PageEditBlocked, d.PageEditReason)
 	}
 	res := h.do("POST", "/api/v1/admin/books/"+id+"/pages", library.PageAction{Action: "delete", Version: "v", First: 0, Last: 0})
-	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), string(d.PageEditBlocked)) {
+	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), d.PageEditReason) {
 		t.Fatal(res.Code, res.Body)
 	}
 }
