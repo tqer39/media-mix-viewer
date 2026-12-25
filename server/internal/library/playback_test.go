@@ -104,7 +104,7 @@ func TestPlaybackScan(t *testing.T) {
 	if err = db.QueryRow("SELECT COUNT(*) FROM mount_identity WHERE id='mix'").Scan(&identities); err != nil || identities != 0 || pulses != 2 {
 		t.Fatal(identities, pulses, err)
 	}
-	for _, n := range []string{"10.mp4", "2.wav", "3.mkv", "ignore.txt"} {
+	for _, n := range []string{"１０.mp4", "2.wav", "３.mkv", "ignore.txt"} {
 		if err = os.WriteFile(filepath.Join(root, n), nil, 0600); err != nil {
 			t.Fatal(err)
 		}

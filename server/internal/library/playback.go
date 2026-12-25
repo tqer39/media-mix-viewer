@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -161,7 +162,7 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		return res, err
 	}
 	for folder, tracks := range folders {
-		sort.SliceStable(tracks, func(i, j int) bool { return archive.NaturalLess(tracks[i].Name, tracks[j].Name) })
+		slices.SortStableFunc(tracks, func(a, b Track) int { return archive.NaturalCompare(a.Name, b.Name) })
 		raw, err := json.Marshal(tracks)
 		if err != nil {
 			return res, err

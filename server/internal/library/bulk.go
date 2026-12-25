@@ -276,7 +276,7 @@ func expandSelection(ctx context.Context, tx *sql.Tx, items []SelectedWork) (boo
 		var query string
 		switch item.Kind {
 		case "series":
-			query = `SELECT id FROM visible_books WHERE series_id=? ORDER BY title COLLATE NATSORT, rel_path COLLATE NATSORT`
+			query = `SELECT id FROM visible_books WHERE series_id=? ORDER BY ` + volumeOrder
 		case "book":
 			query = `SELECT id FROM visible_books WHERE id=?`
 		default:
