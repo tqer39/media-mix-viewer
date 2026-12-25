@@ -1,0 +1,70 @@
+/* What Shift+click, or the range button on a touch screen, is about to do (range.ts). The
+   line, the sign and the label tell choosing from unchoosing without the colour. */
+.cover-tile[data-range] {
+  --mark: var(--accent);
+}
+.cover-tile[data-range="remove"] {
+  --mark: #ff9d8a;
+}
+.cover-tile[data-range]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 4px solid var(--mark);
+  background: #0003;
+  pointer-events: none;
+}
+.cover-tile[data-range="remove"]::after {
+  border-style: dashed;
+}
+.cover-tile[data-range] .cover-select {
+  opacity: 1;
+}
+.cover-tile[data-range] .cover-select::before {
+  content: "＋";
+  border-color: white;
+  background: var(--mark);
+  color: #0b1a2a;
+  font: bold 20px / 24px system-ui;
+  text-align: center;
+}
+.cover-tile[data-range="remove"] .cover-select::before {
+  content: "−";
+  color: #300;
+}
+.range-say,
+.range-start {
+  position: absolute;
+  z-index: 3;
+  border-radius: 6px;
+  color: #111;
+  font-weight: bold;
+  text-align: center;
+  pointer-events: none;
+}
+.range-say {
+  inset: 50% 4px auto;
+  transform: translateY(-50%);
+  padding: 0.2rem 0.3rem;
+  background: var(--mark);
+  font-size: 0.85rem;
+  box-shadow: 0 1px 6px #000a;
+}
+.range-start {
+  bottom: 10px;
+  left: 6px;
+  padding: 0 0.45rem;
+  background: white;
+  font-size: 0.75rem;
+}
+.selection-bar .range-apply {
+  border-color: transparent;
+  background: var(--accent);
+  color: #0b1a2a;
+  font-weight: bold;
+}
+.selection-bar .range-apply.remove {
+  background: #ff9d8a;
+  color: #300;
+}

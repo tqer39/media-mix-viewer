@@ -65,7 +65,7 @@ it("chooses from the last check to a Shift+click, in either direction", async ()
   // The next range starts where the last one ended.
   press(box(0), shift);
   await shows(0, 1, 2, 3);
-  expect(root.querySelector("[role=status]")?.textContent).toBe("4 件を選択中");
+  expect(root.querySelector("[role=status]")?.textContent).toBe("1 件を選びました。4 件を選択中");
   // After unchecking, the same action unchecks.
   press(box(0));
   press(box(2), shift);
@@ -109,7 +109,7 @@ it("forgets a start on a server whose access changed, but not the other choices"
   selectRange(row, row[2]?.place);
   // Both volumes here: the range must not run back to x and uncheck y.
   await vi.waitFor(() =>
-    expect(root.querySelector("[role=status]")?.textContent).toBe("2 件を選択中"),
+    expect(root.querySelector("[role=status]")?.textContent).toBe("1 件を選びました。2 件を選択中"),
   );
   saveServers([DEFAULT_SERVER]);
 });
@@ -238,7 +238,7 @@ it("starts over in another list or page instead of choosing works that are not s
   await shows(2);
   press(box(1), shift);
   await shows(1, 2);
-  expect(root.querySelector("[role=status]")?.textContent).toBe("5 件を選択中");
+  expect(root.querySelector("[role=status]")?.textContent).toBe("1 件を選びました。5 件を選択中");
 });
 
 it("continues from the same work after the list was drawn again", async () => {
