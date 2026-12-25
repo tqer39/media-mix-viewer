@@ -220,6 +220,16 @@ function VolumeGuide(props: {
   );
 }
 
+/** The page on screen, kept while the reader is built again (a retry, a new token). */
+export interface CurrentPage {
+  current: number | undefined;
+  /**
+   * The page comes from the history or an address, not from reading: nothing is saved until
+   * the reader moves, as the book may have been read further since.
+   */
+  revisit?: boolean;
+}
+
 /** What is saved instead of the page on screen: a position, or nothing at all. */
 type Held = { page: number; last: boolean } | "nothing";
 
@@ -228,13 +238,8 @@ function ReaderBody(props: {
   client: ApiClient;
   book: BookDetail;
   startAt?: number;
-  /**
-   * startAt comes from the history or an address, not from reading: nothing is saved until
-   * the reader moves, as the book may have been read further since.
-   */
-  revisit?: boolean;
   list?: string;
-  currentPage: { current: number | undefined };
+  currentPage: CurrentPage;
 }) {
   const { server, client, book, list } = props;
   const serverId = server.id;
@@ -277,10 +282,11 @@ function ReaderBody(props: {
   // reader moves. The same goes for opening the book where it was left, possibly in the
   // other mode. (The first page always starts a spread, so there is nothing to keep.)
   const [held, setHeld] = useState<Held | null>(() => {
-    if (props.revisit) return "nothing";
+    if (props.currentPage.revisit) return "nothing";
     return saved && page > 0 && page === saved.page ? { page, last: saved.completed } : null;
   });
   props.currentPage.current = page;
+  props.currentPage.revisit = held === "nothing";
   const setPage = useCallback((n: number) => {
     showPage(n);
     setHeld(null);
@@ -872,17 +878,19 @@ export function Reader(props: {
   bookId: string;
   startAt?: number;
   list?: string;
-  currentPage: { current: number | undefined };
+  currentPage: CurrentPage;
 }) {
   // One object for the life of the reader (it is remounted when the endpoint changes), so
   // re-rendering it, for example under settings, does not trigger another save.
   const server = useMemo(() => findServer(props.serverId), [props.serverId]);
   // The start page as of opening; currentPage changes with every page turn.
   // Coming back from a list opened out of the reader: the page left then.
-  const [{ startAt, revisit }] = useState(() => {
+  const [startAt] = useState(() => {
     const kept = takeKeptPage(server ? contentKey(server, props.bookId) : null);
-    if (kept !== undefined) props.currentPage.current = kept;
-    return { startAt: kept ?? props.startAt, revisit: kept !== undefined };
+    if (kept === undefined) return props.startAt;
+    props.currentPage.current = kept;
+    props.currentPage.revisit = true;
+    return kept;
   });
   const client = server ? clientFor(server) : null;
   const state = useAsync(
@@ -911,7 +919,6 @@ export function Reader(props: {
       client={client}
       book={state.data}
       startAt={startAt}
-      revisit={revisit}
       list={props.list}
       currentPage={props.currentPage}
     />
