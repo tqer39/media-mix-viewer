@@ -23,6 +23,7 @@ import (
 	"github.com/tqer39/media-mix-viewer/server/internal/dblock"
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
+	"github.com/tqer39/media-mix-viewer/server/internal/owner"
 	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 )
 
@@ -336,7 +337,7 @@ func TestStartWithUnfinishedPageEdit(t *testing.T) {
 					t.Fatalf("not repaired %+v\n%s", issues, log)
 				}
 				got := contents(t, root)
-				if len(got) != 2 || got["dummy.cbz"] != original {
+				if len(got) != 3 || got[owner.Name] == "" || got["dummy.cbz"] != original {
 					t.Fatalf("wrong files %v", names(got))
 				}
 			})

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/owner"
 	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 )
 
@@ -471,7 +472,7 @@ func TestRestoreFinishesItsOwnCleanup(t *testing.T) {
 		entries, err := os.ReadDir(dir)
 		l.ck(err)
 		for _, e := range entries {
-			if e.Name() != "a.cbz" {
+			if e.Name() != "a.cbz" && (dir == l.trash || e.Name() != owner.Name) {
 				t.Errorf("left %s", e.Name())
 			}
 		}

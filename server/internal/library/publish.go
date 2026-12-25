@@ -201,6 +201,10 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	if !ok || !m.CanImport() || ctx.Err() != nil {
 		return ErrUnavailable
 	}
+	claim, err := s.allowImport(ctx, id)
+	if err != nil {
+		return err
+	}
 	if err := s.CheckImportTarget(ctx, id, target, dir, part); err != nil {
 		return err
 	}
@@ -218,6 +222,9 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	// Persist the staging witness before recording intent and the new link
 	// before committing the catalogue transaction.
 	if err = syncPublication(dir, part); err != nil {
+		return err
+	}
+	if err = s.recheck(ctx, claim); err != nil {
 		return err
 	}
 	if err = s.recordPublication(ctx, dir, id, part, target, file); err != nil {

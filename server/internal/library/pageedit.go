@@ -91,6 +91,10 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	if s.PageTrash != "" && s.PageTrash != trashPath {
 		return ErrPageConflict
 	}
+	claim, err := s.allowBook(ctx, id)
+	if err != nil {
+		return err
+	}
 	if in.Action == "empty" {
 		var pending, done bool
 		err = s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM page_empty WHERE book=?1 AND version=?2 AND NOT done),EXISTS(SELECT 1 FROM page_empty WHERE book=?1 AND version=?2 AND done)`, id, in.Version).Scan(&pending, &done)
@@ -189,9 +193,10 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 			}
 		}
 		backup := token + ".original"
-		sum, savedID, err := stageFile(trash, backup, duplicate(src))
+		// Not err: the cleanup below must see the one this function returns.
+		sum, savedID, failed := stageFile(trash, backup, duplicate(src))
 		fileID = savedID
-		if err != nil || sum != before {
+		if failed != nil || sum != before {
 			return ErrPageConflict
 		}
 		defer func() {
@@ -255,6 +260,9 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	current, err := s.PageEditState(ctx, id)
 	if err != nil || current != state {
 		return ErrPageConflict
+	}
+	if err = s.recheck(ctx, claim); err != nil {
+		return err
 	}
 	if _, err = s.DB.ExecContext(ctx, "INSERT INTO page_swap VALUES(?,?,?,?,0)", id, witness, oldID, newID); err != nil {
 		return err

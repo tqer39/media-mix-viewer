@@ -356,6 +356,15 @@ func uploadFailure(status int, message string) uploadResponse {
 	return uploadResponse{status: status, message: message}
 }
 
+// uploadRefused says why if the tags of the places do not allow the import.
+func uploadRefused(err error, status int, message string) uploadResponse {
+	var issue library.EditIssue
+	if errors.As(err, &issue) {
+		return uploadFailure(409, issue.Text)
+	}
+	return uploadFailure(status, message)
+}
+
 func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key string, in manifest, data []byte, offset int64) uploadResponse {
 	id := m.ID
 	a := s.uploads.mount(id)
@@ -421,6 +430,12 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 			return uploadFailure(503, "mount changed")
 		}
 		return uploadFailure(409, "mount changed")
+	}
+	// Cancelling only removes what this server staged.
+	if method != "DELETE" {
+		if err := s.Store.AllowUpload(ctx, id); err != nil {
+			return uploadRefused(err, 503, "mount unavailable")
+		}
 	}
 	if done.ID != "" && (method == "DELETE" || in.matches(done.manifest)) {
 		target := done.target()
@@ -494,7 +509,7 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 		}
 		defer s.scan.releasePublish()
 		if err := s.Store.RecoverPublication(ctx, m); err != nil {
-			return uploadFailure(503, "publication recovery pending")
+			return uploadRefused(err, 503, "publication recovery pending")
 		}
 	}
 	if free := freeBytes(path); free == nil || *free < uint64(needed)+(16<<20) {
@@ -580,7 +595,7 @@ func (s *Server) processUpload(ctx context.Context, m config.Mount, method, key 
 				_ = a.discard()
 				return uploadFailure(422, "invalid archive")
 			}
-			return uploadFailure(409, "cannot publish")
+			return uploadRefused(err, 409, "cannot publish")
 		}
 		u.BookID = library.ID("book", id, u.target)
 		// Give the new book its title, people and tags before reporting it.

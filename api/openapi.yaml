@@ -1763,6 +1763,53 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: Administrator token required
+  /api/v1/admin/library-owner:
+    get:
+      operationId: getLibraryOwner
+      summary: Compare the tags of the writable mounts with the database in use (administrator only)
+      description: >-
+        Each registered writable mount holds a small file naming the database that may change its books. A server
+        on a copy of the database finds another name there. It then changes no book and no file in the page trash.
+      responses:
+        "200":
+          description: State of the tags as of now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LibraryOwner"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+    post:
+      operationId: takeOverLibrary
+      summary: Make the database in use the one that changes the books from now on (administrator only)
+      description: >-
+        Rewrites the tags that name another database or are broken, and finishes interrupted edits and imports of
+        this database. The other server can change no book after that.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  description: Token of the state the person was shown
+      responses:
+        "204":
+          description: This database is the one in use
+        "400":
+          description: Token missing
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator token required
+        "409":
+          description: A scan or edit is running, the state is no longer the one shown, or the database file was replaced
   /api/v1/admin/mounts/{mountId}:
     put:
       operationId: registerMount
@@ -2849,7 +2896,7 @@ components:
               mount: { type: string }
               kind:
                 type: string
-                description: row, config, mount, files, content, io or trash. More may be added; treat others as unknown.
+                description: row, config, mount, files, content, io, trash, owner, replaced or tag. More may be added; treat others as unknown.
               reason: { type: string, description: Text to show }
     UploadManifest:
       type: object
@@ -2868,6 +2915,61 @@ components:
         id: {type: string}
         offset: {type: integer}
         bookId: {type: string}
+    LibraryOwner:
+      type: object
+      additionalProperties: false
+      required: [state, places, lastRead, lastChanged, mismatched, unknownTrash, unfinished]
+      properties:
+        state:
+          type: string
+          description: >-
+            "ok", "stopped" if a mount belongs to another database, or "replaced" if the database file was replaced
+            while the server ran, which only a restart ends. Treat others as stopped.
+        token:
+          type: string
+          description: Present if the administrator can take over. Send it back to do so.
+        places:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, state, placed]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              state:
+                type: string
+                description: >-
+                  own; unsure (this disk cannot tell copies apart, edits go on); waiting (no tag yet, edits go on);
+                  other; or a reason why only this mount is stopped: broken, newer, unreadable, unreachable, changed,
+                  unwritable. Treat others as stopped.
+              since:
+                type: string
+                format: date-time
+                description: When the database named by the tag began to use the mount
+              placed:
+                type: boolean
+                description: This run of the server found no tag here and made one
+        lastRead:
+          type: [string, "null"]
+          format: date-time
+          description: Latest reading progress in this database. This and the numbers are null while nothing is to be taken over.
+        lastChanged:
+          type: [string, "null"]
+          format: date-time
+          description: Latest change of a file in the mounts, or null if unknown
+        mismatched:
+          type: [integer, "null"]
+          description: >-
+            Books whose file was not as recorded when this run of the server first saw the tag, before any scan of
+            this run. Null if they could not be counted. Zero does not prove that nothing changed: a scan of an
+            earlier run brings the records in line.
+        unknownTrash:
+          type: [integer, "null"]
+          description: Files in the page trash that this database does not know, or null if unknown
+        unfinished:
+          type: integer
+          description: Books whose interrupted edit is finished by taking over
     Mount:
       type: object
       additionalProperties: false
@@ -3083,7 +3185,8 @@ components:
           type: string
           description: >-
             Kind of reason why page edits of this book are off (administrators only). "unfinished" means an
-            interrupted edit is not cleaned up. More may be added; treat others as unknown.
+            interrupted edit is not cleaned up, "owner" that the tag of the mount does not let this server
+            change books. More may be added; treat others as unknown.
         pageEditReason:
           type: string
           description: Text to show with pageEditBlocked, if there is more to say

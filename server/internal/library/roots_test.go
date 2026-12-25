@@ -285,6 +285,9 @@ func TestPublishChecksConfiguredRoot(t *testing.T) {
 	s, _ := setup(t)
 	old := t.TempDir()
 	s.Extra = []config.Mount{{ID: "extra", Name: "Books", Path: t.TempDir(), Writable: true}}
+	if err := errors.Join(s.ConfigureMounts(), s.Register(t.Context(), "extra", true)); err != nil {
+		t.Fatal(err)
+	}
 	dir, err := os.OpenRoot(old)
 	if err != nil {
 		t.Fatal(err)

@@ -113,10 +113,14 @@ func (s *Store) RecoverPageSwaps(ctx context.Context) error {
 	}
 	blocked := BlockedEdits{}
 	for _, id := range ids {
-		err := s.recoverSwap(id)
+		_, err := s.allowBook(ctx, id)
+		if err == nil {
+			err = s.recoverSwap(id)
+		}
 		var issue EditIssue
 		if errors.As(err, &issue) {
 			blocked[id] = issue
+			s.editIssues.Store(id, issue)
 		} else if err != nil {
 			return err
 		}
@@ -180,7 +184,8 @@ func entryID(dir *os.Root, name string) (string, error) {
 	return id, f.Close()
 }
 
-// recoverSwap returns an EditIssue when only this book is affected.
+// recoverSwap returns an EditIssue when only this book is affected. Only the edit
+// that made the record may call it without allowBook, to complete what it began.
 func (s *Store) recoverSwap(id string) error {
 	var witness, oldID, newID string
 	var mount, rel, identity sql.NullString

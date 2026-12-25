@@ -1287,6 +1287,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/library-owner": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare the tags of the writable mounts with the database in use (administrator only)
+     * @description Each registered writable mount holds a small file naming the database that may change its books. A server on a copy of the database finds another name there. It then changes no book and no file in the page trash.
+     */
+    get: operations["getLibraryOwner"];
+    put?: never;
+    /**
+     * Make the database in use the one that changes the books from now on (administrator only)
+     * @description Rewrites the tags that name another database or are broken, and finishes interrupted edits and imports of this database. The other server can change no book after that.
+     */
+    post: operations["takeOverLibrary"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/mounts/{mountId}": {
     parameters: {
       query?: never;
@@ -1892,7 +1916,7 @@ export interface components {
         /** @description Empty when the book is no longer in the catalogue */
         title: string;
         mount: string;
-        /** @description row, config, mount, files, content, io or trash. More may be added; treat others as unknown. */
+        /** @description row, config, mount, files, content, io, trash, owner, replaced or tag. More may be added; treat others as unknown. */
         kind: string;
         /** @description Text to show */
         reason: string;
@@ -1908,6 +1932,41 @@ export interface components {
       id: string;
       offset: number;
       bookId?: string;
+    };
+    LibraryOwner: {
+      /** @description "ok", "stopped" if a mount belongs to another database, or "replaced" if the database file was replaced while the server ran, which only a restart ends. Treat others as stopped. */
+      state: string;
+      /** @description Present if the administrator can take over. Send it back to do so. */
+      token?: string;
+      places: {
+        id: string;
+        name: string;
+        /** @description own; unsure (this disk cannot tell copies apart, edits go on); waiting (no tag yet, edits go on); other; or a reason why only this mount is stopped: broken, newer, unreadable, unreachable, changed, unwritable. Treat others as stopped. */
+        state: string;
+        /**
+         * Format: date-time
+         * @description When the database named by the tag began to use the mount
+         */
+        since?: string;
+        /** @description This run of the server found no tag here and made one */
+        placed: boolean;
+      }[];
+      /**
+       * Format: date-time
+       * @description Latest reading progress in this database. This and the numbers are null while nothing is to be taken over.
+       */
+      lastRead: string | null;
+      /**
+       * Format: date-time
+       * @description Latest change of a file in the mounts, or null if unknown
+       */
+      lastChanged: string | null;
+      /** @description Books whose file was not as recorded when this run of the server first saw the tag, before any scan of this run. Null if they could not be counted. Zero does not prove that nothing changed: a scan of an earlier run brings the records in line. */
+      mismatched: number | null;
+      /** @description Files in the page trash that this database does not know, or null if unknown */
+      unknownTrash: number | null;
+      /** @description Books whose interrupted edit is finished by taking over */
+      unfinished: number;
     };
     Mount: {
       writable?: boolean;
@@ -2028,7 +2087,7 @@ export interface components {
     };
     BookDetail: {
       pageRevision?: string;
-      /** @description Kind of reason why page edits of this book are off (administrators only). "unfinished" means an interrupted edit is not cleaned up. More may be added; treat others as unknown. */
+      /** @description Kind of reason why page edits of this book are off (administrators only). "unfinished" means an interrupted edit is not cleaned up, "owner" that the tag of the mount does not let this server change books. More may be added; treat others as unknown. */
       pageEditBlocked?: string;
       /** @description Text to show with pageEditBlocked, if there is more to say */
       pageEditReason?: string;
@@ -5274,6 +5333,81 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
       /** @description Administrator token required */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getLibraryOwner: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description State of the tags as of now */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LibraryOwner"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  takeOverLibrary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Token of the state the person was shown */
+          token: string;
+        };
+      };
+    };
+    responses: {
+      /** @description This database is the one in use */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Token missing */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description A scan or edit is running, the state is no longer the one shown, or the database file was replaced */
+      409: {
         headers: {
           [name: string]: unknown;
         };
