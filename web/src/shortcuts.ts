@@ -39,6 +39,9 @@ export type ShortcutId =
   | "splitResize"
   | "splitReset"
   | "floatMove"
+  | "suggestMove"
+  | "suggestPick"
+  | "suggestClose"
   | "selectRange"
   | "dialogClose";
 
@@ -219,6 +222,30 @@ export const SHORTCUTS: readonly Shortcut[] = [
     label: "小窓の動画で、小窓を画面の隅へ動かす",
     via: "focus",
     match: arrow,
+  },
+  {
+    id: "suggestMove",
+    group: "検索の候補（検索欄にフォーカスがあるとき）",
+    keys: ["↓", "↑"],
+    label: "候補を選ぶ。候補を閉じているときは、もう一度出す。端まで行くと、入力した文字に戻る",
+    via: "focus",
+    match: (e) => plain(e) && !e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp"),
+  },
+  {
+    id: "suggestPick",
+    group: "検索の候補（検索欄にフォーカスがあるとき）",
+    keys: ["Enter"],
+    label: "選んだ候補に決める。候補を選んでいなければ、入力した文字で検索する",
+    via: "focus",
+    match: (e) => plain(e) && !e.shiftKey && e.key === "Enter",
+  },
+  {
+    id: "suggestClose",
+    group: "検索の候補（検索欄にフォーカスがあるとき）",
+    keys: ["Esc"],
+    label: "候補が出ているとき、候補だけを閉じる。入力した文字は残る",
+    via: "focus",
+    match: (e) => plain(e) && !e.shiftKey && e.key === "Escape",
   },
   {
     id: "selectRange",
