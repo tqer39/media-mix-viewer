@@ -28,7 +28,13 @@ function draftFor(server: ServerConfig) {
   return draft?.owner === owner(server) ? draft.value : "";
 }
 
-export function Connect(props: { server: ServerConfig; servers: ServerConfig[]; alone: boolean }) {
+export function Connect(props: {
+  server: ServerConfig;
+  servers: ServerConfig[];
+  alone: boolean;
+  /** The token works and is in use. Saving the same token again changes no connection. */
+  onConnected?: () => void;
+}) {
   const { server, servers } = props;
   const [token, setToken] = useState(() => draftFor(server));
   const [busy, setBusy] = useState(false);
@@ -83,8 +89,10 @@ export function Connect(props: { server: ServerConfig; servers: ServerConfig[]; 
       // The screen is rebuilt after saving; StorageNotice reports what happened.
       if (result.status === "conflict") reportConflict();
       else if (result.status === "ready") clearConflict();
-      if (result.status === "ready" || result.status === "unsaved") drafts.delete(server.id);
-      else if (result.status === "invalid" || result.status === "unreadable")
+      if (result.status === "ready" || result.status === "unsaved") {
+        drafts.delete(server.id);
+        props.onConnected?.();
+      } else if (result.status === "invalid" || result.status === "unreadable")
         fail("接続先を読み込めません。設定を確認してください。");
     } catch (err) {
       if (pending.current === client) fail(connectionError(err, value));

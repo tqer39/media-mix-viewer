@@ -216,6 +216,8 @@ mise run web:dev         # = pnpm --dir web run dev:mock
 `api/openapi.yaml` を変えたら `pnpm --dir web run gen:api` で画面の型を作り直す。
 CI は生成物が古いと失敗し、サーバー側はテスト（`server/internal/httpapi`）でリクエストとレスポンスを文書と照合する。
 
+画面を足すときや、画面の状態を変えるときは、[画面の状態と URL](docs/url-state.md) の決まりに従う。
+
 ### WebP と AVIF の比較
 
 実際の CBZ で縮小版の大きさと生成時間を比べるコマンドがある。出力は集計値だけで、ファイル名は出さない。
