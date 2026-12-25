@@ -469,8 +469,9 @@ function ReaderBody(props: {
   useShortcut("back", () => setEdge(null), { enabled: !!edge, priority: 5 });
   const volume = (d: Direction) => (e: KeyboardEvent) => {
     if (inDock(e)) return false;
-    // Leaving the last spread for the next volume is reading on, as in act().
-    if (d === "next" && last) setHeld(null);
+    // Leaving the last spread for the next volume is reading on, as in act(); from
+    // the guide the position is already counted.
+    if (d === "next" && last && !edge) setHeld(null);
     void open(d).then((missing) => {
       if (!missing || edge) return; // the guide on screen says so itself
       const name = `${d === "next" ? "次" : "前"}の${list ? "作品" : "巻"}`;

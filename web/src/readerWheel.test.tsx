@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
 import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 import { Reader } from "./views/Reader";
@@ -18,15 +18,23 @@ vi.mock("./images", () => ({
 
 let root: HTMLElement;
 let mock: MockClient;
+let wide = false;
+let resized = () => {};
 /** The clock of the page and of the wheel events; it only moves when a test moves it. */
 let now = 0;
 
 beforeEach(() => {
+  wide = false;
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(() => (wide ? 1200 : 400));
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
   now += 10_000;
   vi.spyOn(performance, "now").mockImplementation(() => now);
   vi.stubGlobal(
     "ResizeObserver",
     class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
       observe() {}
       disconnect() {}
     },
@@ -219,4 +227,53 @@ it("finishes the volume as well when the wheel opens the next one without the gu
       true,
     ),
   );
+});
+
+// Mock book b2 ends with the spread 20-21.
+describe("when the window turns under the guide", () => {
+  const underGuide = async (from: boolean) => {
+    const put = vi.spyOn(mock, "putProgress");
+    wide = from;
+    await open("b2", from ? 19 : 20);
+    now += 700;
+    notch();
+    await vi.waitFor(() => expect(guide()).toContain("Volume 3"));
+    const last = { page: from ? 19 : 20, completed: true };
+    const own = () => put.mock.calls.filter(([id]) => id === "b2").map(([, p]) => p);
+    await vi.waitFor(() => expect(own().at(-1)).toEqual(last));
+    const before = own().length;
+    wide = !from;
+    resized();
+    await wait(50);
+    now += 700;
+    return async () => {
+      await wait(400);
+      const calls = put.mock.calls.length;
+      render(null, root);
+      await vi.waitFor(() => expect(put.mock.calls.length).toBeGreaterThan(calls));
+      for (const p of own().slice(before)) expect(p).toEqual(last);
+    };
+  };
+
+  it.each([true, false])(
+    "keeps the volume finished when the wheel opens the next one",
+    async (w) => {
+      const check = await underGuide(w);
+      notch();
+      await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
+      await check();
+    },
+  );
+  it.each([true, false])("keeps the volume finished when the wheel closes the guide", async (w) => {
+    const check = await underGuide(w);
+    notch(-100);
+    await vi.waitFor(() => expect(guide()).toBe(""));
+    await check();
+  });
+  it.each([true, false])("keeps the volume finished when Shift + ← leaves it", async (w) => {
+    const check = await underGuide(w);
+    dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true }));
+    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
+    await check();
+  });
 });
