@@ -34,6 +34,11 @@ export const receivedCode = () => received;
 export function forgetCode() {
   received = undefined;
 }
+/** Forgets the code and tells an open connection screen. */
+export function dropPairing() {
+  received = undefined;
+  dispatchEvent(new Event(pairingArrived));
+}
 capturePairing();
 addEventListener("hashchange", capturePairing);
 

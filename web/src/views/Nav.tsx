@@ -22,7 +22,7 @@ export function reportMediaList(open: boolean) {
   dockRequests.dispatchEvent(new CustomEvent("catalogShown", { detail: open }));
 }
 
-type Section = "home" | "manga" | "tags" | "admin" | "settings" | "more";
+type Section = "home" | "manga" | "tags" | "admin" | "settings" | "more" | "unknown";
 
 export function sectionOf(route: Route): Section | null {
   switch (route.name) {

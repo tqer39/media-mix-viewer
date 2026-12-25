@@ -421,6 +421,33 @@ describe.each(["the window", "a video"])("when %s changes the layout after a pag
     expect(await leave(put, before)).toEqual([[22, true]]);
   });
 
+  it.each([
+    ["the next volume is opened", "ArrowLeft"],
+    ["the guide is closed", "ArrowRight"],
+  ])("keeps a finished book finished when it happens under the guide and %s", async (_, key) => {
+    history.replaceState(null, "", "#/s/self/read/b1");
+    const put = await opened("b1", 22, "23", "24");
+    press("ArrowLeft");
+    await vi.waitFor(() => expect(root.querySelector(".volume-guide h2")).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(put.mock.calls.filter(([id]) => id === "b1").at(-1)?.[1]).toEqual({
+        page: 22,
+        completed: true,
+      }),
+    );
+    upright(true);
+    await wait(50); // the guide looks the same
+    press(key);
+    if (key === "ArrowLeft") await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2"));
+    else await see("23");
+    await wait(400);
+    const calls = put.mock.calls.length;
+    render(null, root);
+    await vi.waitFor(() => expect(put.mock.calls.length).toBeGreaterThan(calls));
+    const saved = put.mock.calls.filter(([id]) => id === "b1").map(([, p]) => p);
+    expect(saved.every((p) => p.page === 22 && p.completed)).toBe(true);
+  });
+
   it("does not go back to the first page of the spread", async () => {
     const put = await opened("b1", 4, "4", "5");
     upright(true);

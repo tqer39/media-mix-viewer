@@ -428,8 +428,9 @@ function ReaderBody(props: {
     (a: Action) => {
       if (a === "menu") setMenu((m) => !m);
       if (!a || a === "menu") return;
-      // Reading on: the position counts again, also on the last spread.
-      setHeld(null);
+      // Reading on: the position counts again, also on the last spread. Not from the guide:
+      // it covers the pages, so what was read before it opened stays as it is.
+      if (!edge) setHeld(null);
       setNotice(null);
       if (edge === a) void open(a);
       else if (edge) setEdge(null);
