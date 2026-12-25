@@ -132,7 +132,7 @@ type bulkUndo struct {
 // person decided since. Triggers see every writer. This is an ordinary table
 // because a connection, and with it any temporary table, ends whenever a request
 // is cancelled in the middle of a query. Rows of edits that bulkHistory no longer
-// knows, such as those before a restart, mean nothing and go with the next edit.
+// knows mean nothing: they go when the server starts and with the next edit.
 // An older version ignores the table; the triggers only ever write to it.
 // Setting an origin again counts, moving a member within its collection does
 // not. by_edit names the later bulk edit that made the change, so that undoing
@@ -161,6 +161,14 @@ CREATE TRIGGER IF NOT EXISTS bulk_redecided AFTER UPDATE ON suggestions
  WHEN NEW.source='decision' AND NEW.kind='add_tag' AND NEW.segment_id=''
 BEGIN UPDATE bulk_watch SET changed=1 WHERE book_id=NEW.target
  AND COALESCE(json_extract(NEW.value,'$.groupId'),'') IN ('',group_id); END;`
+
+// ForgetBulkEdits drops what an earlier run of the server watched: its edits
+// can no longer be undone. Only the server itself may call this, not Open: a
+// command run beside a live server opens the same database.
+func (s *Store) ForgetBulkEdits(ctx context.Context) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM bulk_watch`)
+	return err
+}
 
 // watchBulk starts before an edit writes: what the edit changes in the reach
 // of earlier ones is marked as its own.
