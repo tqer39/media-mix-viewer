@@ -74,7 +74,7 @@ it("opens the next and the previous volume from the middle", async () => {
   await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
   history.replaceState(null, "", "#/s/self/read/b2");
   press("ArrowRight");
-  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b1"));
+  await vi.waitFor(() => expect(location.hash).toContain("#/s/self/read/b1?p=24&"));
   expect(list).toHaveBeenCalledTimes(1);
 });
 

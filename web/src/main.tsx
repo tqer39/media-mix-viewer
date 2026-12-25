@@ -9,6 +9,7 @@ import {
 } from "./fullscreen";
 import "./pairing"; // first: takes a one-time code out of the URL before anything is drawn
 import { replaceHere, screenHash } from "./media";
+import { watchConnection } from "./progress";
 import { guardLinks, href, parseRoute, type Route, useRoute } from "./router";
 import { ActiveScreen } from "./screen";
 import { contentKey, endpointTagOf, findServer, loadServers, serversChanged } from "./servers";
@@ -248,6 +249,7 @@ export function RoutedViews() {
 }
 applyLayout();
 guardLinks();
+watchConnection();
 const root = document.getElementById("app");
 if (root)
   render(

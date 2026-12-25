@@ -8,8 +8,8 @@ let pendingStart: { key: string; page: number } | undefined;
 
 /**
  * Sets the page the next reader screen opens at, for that endpoint and book (contentKey)
- * only. It stays in this tab's memory and is used once, so the URL never carries it and a
- * reload resumes from the saved position.
+ * only. It stays in this tab's memory and is used once: opened this way, and not from its
+ * address, a book without a record gets one.
  */
 export function rememberStart(start?: { key: string; page: number }): void {
   pendingStart = start;
