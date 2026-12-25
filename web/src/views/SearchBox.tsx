@@ -168,19 +168,20 @@ export function SearchBox(props: {
     const el = box.current;
     if (!shown || !el) return;
     const view = globalThis.visualViewport;
-    const fit = () => {
+    const limitHeight = () => {
       const bottom = view ? view.offsetTop + view.height : innerHeight;
       const below = (el.parentElement?.offsetHeight ?? 0) - el.offsetHeight;
       const room = bottom - el.getBoundingClientRect().top - below;
       el.style.setProperty("--room", `${Math.floor(room)}px`);
     };
-    fit();
+    limitHeight();
     const sources = [globalThis, ...(view ? [view] : [])];
     for (const s of sources)
-      for (const type of ["resize", "scroll"]) s.addEventListener(type, fit, { passive: true });
+      for (const type of ["resize", "scroll"])
+        s.addEventListener(type, limitHeight, { passive: true });
     return () => {
       for (const s of sources)
-        for (const type of ["resize", "scroll"]) s.removeEventListener(type, fit);
+        for (const type of ["resize", "scroll"]) s.removeEventListener(type, limitHeight);
     };
   }, [shown]);
 

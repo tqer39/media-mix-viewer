@@ -377,6 +377,22 @@ it("drops the previous suggestions when the target changes", async () => {
   await nothingToChoose();
 });
 
+it("stays closed when the answer comes after Esc", async () => {
+  const servers = byHand();
+  show([one]);
+  type("ゴ");
+  await vi.waitFor(() => expect(asked).toHaveLength(1));
+  // There is no list to close: the key is still the browser's.
+  expect(press("Escape")).toBe(true);
+  await servers.answer("1ゴ", found);
+  await settle(150);
+  expect(options()).toHaveLength(0);
+  press("ArrowDown");
+  await vi.waitFor(() => expect(asked).toHaveLength(2));
+  await servers.answer("1ゴ", found);
+  await shows(5);
+});
+
 it("stays closed when input arrives after the field was left", async () => {
   show();
   type("ゴ");
