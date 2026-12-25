@@ -41,6 +41,9 @@ const boxes = () => Array.from(root.querySelectorAll<HTMLInputElement>(".cover-s
 const box = (at: number) => boxes()[at] as HTMLInputElement;
 const chosen = () => boxes().flatMap((b, i) => (b.checked ? [i] : []));
 const press = (on: Element, init: MouseEventInit = {}) => {
+  on.dispatchEvent(
+    new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", ...init }),
+  );
   const event = new MouseEvent("click", {
     bubbles: true,
     cancelable: true,
@@ -204,6 +207,8 @@ it("takes Shift+click anywhere on a cover without opening it or selecting text",
 it("extends with Shift+Space from the keyboard", async () => {
   show(["a", "b", "c"]);
   box(0).click();
+  box(2).focus();
+  box(2).dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true, ...shift }));
   const event = new KeyboardEvent("keydown", {
     key: " ",
     bubbles: true,

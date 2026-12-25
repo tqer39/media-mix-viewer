@@ -207,8 +207,10 @@ export function CoverCard(props: {
           checked={selected}
           onClick={(event) => {
             const box = event.currentTarget;
-            if (extending(event)) extendTo(box);
-            else toggleSelection(props.selectKey, box.closest("[data-select]"));
+            if (extending(event)) {
+              // Only shown: the box goes back to what it was.
+              if (!extendTo(box)) event.preventDefault();
+            } else toggleSelection(props.selectKey, box.closest("[data-select]"));
             if (tapped.current) {
               // Safari does not focus a tapped checkbox, which would close the details.
               box.focus({ preventScroll: true });

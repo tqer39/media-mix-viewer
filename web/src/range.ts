@@ -1,6 +1,7 @@
 // What Shift+click would do, shown before it is done, and the same by touch: the "範囲"
-// button, then the last cover, then a button that says what will happen. Both go through
-// planRange (selection.ts), so what is shown is what happens.
+// button, then the last cover, then a button that says what will happen. Only the range that
+// has been shown is ever done: every click, key and tap goes through extendTo, which shows it
+// instead if it was not.
 import { useLayoutEffect, useState } from "preact/hooks";
 import {
   dropRangeNews,
@@ -32,10 +33,33 @@ const rowOf = (cover: Element) =>
     place,
   }));
 
-/** Chooses or unchooses up to this cover, in the list it is shown in. */
-export function extendTo(inside: Element) {
+const same = (a: RangePlan, b?: RangePlan) =>
+  a.add === b?.add && a.keys.size === b.keys.size && [...a.keys].every((k) => b.keys.has(k));
+
+/**
+ * Chooses or unchooses up to this cover, in the list it is shown in, if that is the range on
+ * screen. If not, it only shows and announces it, for the next press to do, and is false.
+ */
+export function extendTo(inside: Element): boolean {
   const cover = coverOf(inside);
-  if (cover) selectRange(rowOf(cover), cover);
+  if (!cover) return false;
+  const row = rowOf(cover);
+  const plan = planRange(row, cover);
+  if (plan && view.end === cover && same(plan, view.plan)) {
+    held = undefined;
+    selectRange(row, cover);
+    return true;
+  }
+  leaveText();
+  end = held = cover;
+  if (!picking) shift = true;
+  dropRangeNews();
+  update();
+  return false;
+}
+/** A range is not shown while a text field has the focus. */
+function leaveText() {
+  if (isTextEntry(document.activeElement)) (document.activeElement as HTMLElement).blur();
 }
 
 /** The cover of the last choice, if a list on screen has it. */
@@ -54,6 +78,8 @@ interface View {
   start?: unknown;
   end?: Element;
   plan?: RangePlan;
+  /** A press only showed the plan: it was not what the screen said before. */
+  held?: boolean;
 }
 let view: View = { picking: false, ready: false };
 const listeners = new Set<() => void>();
@@ -62,8 +88,11 @@ let shift = false;
 let picking = false;
 /** The cover under the mouse, with the keyboard's focus, or tapped. */
 let end: Element | undefined;
+/** The cover whose range a press only showed. */
+let held: Element | undefined;
 
 function update() {
+  if (!shift) held = undefined;
   const from = startCover();
   const ready = !!from && lastChoice()?.some === true;
   if (!ready) picking = false;
@@ -79,6 +108,7 @@ function update() {
     start: on && ready ? (plan ? plan.start : from) : undefined,
     end: cover,
     plan,
+    held: !!plan && !picking && held === cover,
   };
   for (const listener of [...listeners]) listener();
 }
@@ -98,9 +128,7 @@ export function stopPicking() {
 }
 /** Does what is shown. */
 export function applyRange() {
-  const cover = view.end;
-  stopPicking();
-  if (cover) extendTo(cover);
+  if (view.end && extendTo(view.end)) stopPicking();
 }
 
 /** Follows the keys, the mouse and the lists while there is a selection bar. */
@@ -126,35 +154,39 @@ export function trackRange(): () => void {
     update();
   };
   listen(["keydown", "keyup"], (e) => {
-    // Shift+Space is for the cover with the focus, also if the mouse has been elsewhere since.
-    const here =
-      !picking && e.type === "keydown" && e.key === " " && e.target instanceof Element
-        ? e.target.closest(".cover-select")
-        : null;
-    point(here ? coverOf(here) : end, extending(e));
+    // Space does what is on screen, so it must not change that first: extendTo decides.
+    if (e.key !== " ") point(end, extending(e));
   });
-  let x: number | undefined;
-  let y: number | undefined;
+  let last: number[] = [];
+  /** The range is where the keyboard is, and the page may move under a resting mouse: to
+   * follow the keyboard, or enlarged, or with its window. Only the mouse itself changes its
+   * place both in the page and on the screen, which cannot be compared after a change of
+   * scale. */
+  const rests = (e: PointerEvent) => {
+    const now = [e.clientX, e.clientY, e.screenX, e.screenY, devicePixelRatio];
+    const differs = (...at: number[]) => at.some((i) => now[i] !== last[i]);
+    const moved = !last.length || (differs(0, 1) && differs(2, 3) && !differs(4));
+    last = now;
+    return !moved && !!document.activeElement?.matches(".cover-select:focus-visible");
+  };
   listen(["pointermove", "pointerover"], (e) => {
-    if (e.pointerType !== "mouse" || picking) return;
-    // The page may move under a resting mouse, for example to follow the keyboard.
-    const moved = e.clientX !== x || e.clientY !== y;
-    x = e.clientX;
-    y = e.clientY;
-    if (!moved && document.activeElement?.matches(".cover-select:focus-visible")) return;
+    if (e.pointerType !== "mouse" || picking || rests(e)) return;
     // Shift may have been pressed or released in another window, but one without the focus
     // may also report keys that are no longer down.
     point(clickable(e.target), document.hasFocus() ? extending(e) : shift);
   });
-  // The keyboard may have shown another cover than the one the mouse rests on: show what the
-  // click will do before it does it.
+  // The keyboard may have shown another cover than the one the mouse rests on, or that a
+  // finger or pen comes down on: show what the click will do before it does it.
   listen(["pointerdown"], (e) => {
-    if (e.pointerType === "mouse" && !picking) point(clickable(e.target), extending(e));
+    if (picking) return;
+    const cover = clickable(e.target);
+    if (cover && extending(e)) leaveText();
+    point(cover, extending(e));
   });
   document.documentElement.addEventListener(
     "pointerleave",
     (e) => {
-      if (e.pointerType === "mouse" && !picking) point(undefined);
+      if (e.pointerType === "mouse" && !picking && !rests(e)) point(undefined);
     },
     { signal },
   );
@@ -183,8 +215,7 @@ export function trackRange(): () => void {
     e.stopPropagation();
     if (e.type === "pointerdown") return;
     e.preventDefault();
-    if (e.type === "mousedown" && isTextEntry(document.activeElement))
-      (document.activeElement as HTMLElement).blur();
+    if (e.type === "mousedown") leaveText();
     if (e.type === "click") point(cover);
   };
   listen(["pointerdown", "mousedown", "contextmenu", "click"], take);
@@ -229,14 +260,19 @@ const readPicking = () => view.picking;
 const readReady = () => view.ready;
 const readAdd = () => view.plan?.add;
 const readLabel = () => view.plan && wording(view.plan);
+const readHeld = () =>
+  view.held && view.plan
+    ? `もう一度押すと、${view.plan.count.toLocaleString()} 件を${view.plan.add ? "選びます" : "外します"}。`
+    : undefined;
 
-/** For the bar. `label` says what the range shown would do. */
+/** For the bar. `label` says what the range shown would do, `held` that a press only showed it. */
 export function useRange() {
   return {
     picking: useView(readPicking),
     ready: useView(readReady),
     add: useView(readAdd),
     label: useView(readLabel),
+    held: useView(readHeld),
   };
 }
 

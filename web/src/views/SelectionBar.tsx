@@ -100,6 +100,7 @@ export function SelectionBar(props: {
     <div ref={bar} class={shown ? "selection-bar" : undefined}>
       <span role="status">
         {!hidden && !picking && <RangeNews left={some} />}
+        {!hidden && range.held && <span class="visually-hidden">{range.held}</span>}
         {picking ? "終わりの表紙をタップ" : some && `${size.toLocaleString()} 件を選択中`}
       </span>
       {picking && range.label && (
