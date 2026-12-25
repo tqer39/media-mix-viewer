@@ -20,6 +20,7 @@ import {
   type ProgressInput,
   pageOf,
   type ScanStatus,
+  type SearchSuggestion,
   type Segment,
   type SegmentInput,
   type SegmentSplit,
@@ -257,10 +258,20 @@ export class HttpClient implements ApiClient {
     offset: number,
     limit: number,
     rank?: "recent" | "total",
+    signal?: AbortSignal,
   ): Promise<components["schemas"]["Person"][]> {
     const query = new URLSearchParams({ field, q, offset: String(offset), limit: String(limit) });
     if (rank) query.set("rank", rank);
-    return (await this.request("/api/v1/facets", {}, {}, `?${query}`)).json();
+    return (await this.request("/api/v1/facets", {}, { signal }, `?${query}`)).json();
+  }
+  /** Names to choose while typing. Servers from before this answer 404. */
+  async searchSuggestions(
+    q: string,
+    target: string,
+    signal?: AbortSignal,
+  ): Promise<SearchSuggestion[]> {
+    const query = new URLSearchParams({ q, target });
+    return (await this.request("/api/v1/search-suggestions", {}, { signal }, `?${query}`)).json();
   }
   async listPeople(role: "author" | "circle"): Promise<components["schemas"]["Person"][]> {
     return (

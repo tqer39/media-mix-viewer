@@ -78,10 +78,9 @@ func searchSuggestSetup(t *testing.T) (*Store, string) {
 func TestSearchSuggestionKinds(t *testing.T) {
 	s, _ := searchSuggestSetup(t)
 	want := []string{
-		"series:ゴブリン食堂:2", "author:ゴトウ:2", "circle:ゴマ工房:2", "tag:ゴハン:2",
-		"character:ゴンタ:2", "original:ゴング物語:2", "genre:ゴシック:2", "label:ゴシック文庫:2", "publisher:ゴム出版:2",
 		// The volumes of the series are left out; this title only contains it.
-		"title:五月のゴーグル:1",
+		"series:ゴブリン食堂:2", "title:五月のゴーグル:1", "author:ゴトウ:2", "circle:ゴマ工房:2", "tag:ゴハン:2",
+		"character:ゴンタ:2", "original:ゴング物語:2", "genre:ゴシック:2", "label:ゴシック文庫:2", "publisher:ゴム出版:2",
 	}
 	for _, q := range []string{"ゴ", "ご", "ｺﾞ", "コ゛", " ゴ ", "ごb", "ごｂｒ"} {
 		if got := labelsOf(suggested(t, s, q, "", suggestNow)); !slices.Equal(got, want) {
@@ -127,7 +126,9 @@ func TestSearchSuggestionsAgreeWithFacets(t *testing.T) {
 	}
 	got := map[string]int{}
 	for _, e := range entries {
-		got[e.Kind+":"+e.Name] = e.Books
+		if !e.tagOnly {
+			got[e.Kind+":"+e.Name] = e.Books
+		}
 	}
 	for _, field := range []string{"author", "circle", "character", "original", "genre", "label", "publisher"} {
 		list, err := s.Facets(ctx, field, "")
@@ -161,6 +162,29 @@ func TestSearchSuggestionTags(t *testing.T) {
 	// metaSetup has a book in Japanese.
 	if got := labelsOf(suggested(t, s, "日本", "language", suggestNow)); !slices.Equal(got, []string{"language:日本語:1"}) {
 		t.Errorf("language: %v", got)
+	}
+	// A character from the books hides the tag of the same name with fewer
+	// books, but not where only tags are wanted, and the aliases find both.
+	twin, err := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "character", Name: "ゴンタ"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAliases(ctx, twin.ID, []string{"ごんちゃん"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO group_members(group_id,book_id) VALUES (?,?)`, twin.ID, bookByPath(t, s, "ゴブリン食堂/a.cbz").ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"ゴンタ", "ゴンチャン"} {
+		for target, want := range map[string]SearchSuggestion{
+			"":          {Kind: "character", Name: "ゴンタ", Books: 2},
+			"character": {Kind: "character", Name: "ゴンタ", Books: 2},
+			"tag":       {Kind: "character", Name: "ゴンタ", Books: 1, TagID: twin.ID},
+		} {
+			if got := suggested(t, s, q, target, suggestNow.Add(time.Minute)); !slices.Equal(got, []SearchSuggestion{want}) {
+				t.Errorf("%s in %q: %+v", q, target, got)
+			}
+		}
 	}
 	// A tag nobody can reach through a visible work is offered to nobody.
 	if _, err := s.SaveGroup(ctx, Group{Kind: "tag", Name: "ゴースト"}); err != nil {
@@ -207,6 +231,45 @@ func TestSearchSuggestionLimits(t *testing.T) {
 	}
 	if _, err := s.SearchSuggestions(ctx, strings.Repeat("ゴ", 200), "", 0, suggestNow); err != nil {
 		t.Error(err)
+	}
+}
+
+// Series and titles come first and are never crowded out by kinds with more
+// books; the names of a kind stay together.
+func TestSearchSuggestionOrder(t *testing.T) {
+	entry := func(kind, name string, books int) suggestEntry {
+		return suggestEntry{SearchSuggestion: SearchSuggestion{Kind: kind, Name: name, Books: books}, order: slices.Index(suggestKinds, kind), keys: []string{foldName(name)}}
+	}
+	var entries []suggestEntry
+	for _, kind := range suggestKinds[2:] {
+		for i := range 5 {
+			entries = append(entries, entry(kind, fmt.Sprintf("ゴ%d", i), 900-i))
+		}
+	}
+	// These only contain the text, and have few books.
+	entries = append(entries, entry("series", "朝のゴブリン", 3), entry("series", "夜のゴブリン", 2), entry("title", "昼のゴブリン", 1))
+	pick := func(entries []suggestEntry, limit int) []string {
+		return labelsOf(pickSuggestions(entries, "ご", "", "", limit))
+	}
+	// Each other kind gets one place before any gets a second.
+	want := []string{"series:朝のゴブリン:3", "series:夜のゴブリン:2", "title:昼のゴブリン:1"}
+	for _, kind := range suggestKinds[2:] {
+		want = append(want, kind+":ゴ0:900")
+	}
+	if got := pick(entries, 12); !slices.Equal(got, want) {
+		t.Errorf("\n got %v\nwant %v", got, want)
+	}
+	if got := pick(entries, 2); !slices.Equal(got, want[:2]) {
+		t.Error(got)
+	}
+	// With room left the kinds are still together, a better match first.
+	few := []suggestEntry{entry("author", "マゴ", 9), entry("tag", "ゴマ", 8), entry("author", "ゴトウ", 7), entry("tag", "ゴム", 6)}
+	if got := pick(few, 12); !slices.Equal(got, []string{"author:ゴトウ:7", "author:マゴ:9", "tag:ゴマ:8", "tag:ゴム:6"}) {
+		t.Error(got)
+	}
+	// The last place goes to a name that begins with the text.
+	if got := pick([]suggestEntry{entry("author", "マゴ", 9), entry("tag", "ゴマ", 1)}, 1); !slices.Equal(got, []string{"tag:ゴマ:1"}) {
+		t.Error(got)
 	}
 }
 
@@ -288,6 +351,30 @@ func TestSearchSuggestionsHideUnreachableMounts(t *testing.T) {
 	rescan()
 	if n := count(suggestNow); n != 0 {
 		t.Errorf("removed book: %d names shown", n)
+	}
+}
+
+// SQLite gives the row number of the last book to the next one, so the number of
+// books and their rows can be the same as before.
+func TestSearchSuggestionsForgetReplacedBook(t *testing.T) {
+	s, root := searchSuggestSetup(t)
+	add := func(name string) string {
+		path := filepath.Join(root, name, "1.cbz")
+		testcbz.Write(t, path, testcbz.Mixed()[:1])
+		scan(t, s)
+		return path
+	}
+	path := add("秘密の本")
+	if got := suggested(t, s, "秘密", "", suggestNow); len(got) == 0 {
+		t.Fatal("not offered")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	scan(t, s)
+	add("あとの本")
+	if got := suggested(t, s, "秘密", "", suggestNow); len(got) != 0 {
+		t.Errorf("removed book: %v", labelsOf(got))
 	}
 }
 

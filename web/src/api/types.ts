@@ -33,6 +33,7 @@ export type WorkMeta = S["WorkMeta"];
 export type MetaValue = S["MetaValue"];
 export type WorkMetaEdit = S["WorkMetaEdit"];
 export type Person = S["Person"];
+export type SearchSuggestion = S["SearchSuggestion"];
 export type ComicInfoJob = S["ComicInfoJob"];
 export type Group = S["Group"];
 export type TagKind = S["TagKind"];
