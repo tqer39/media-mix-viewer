@@ -4,12 +4,13 @@ import type { ApiClient, BookDetail } from "../api/types";
 import { pageCache } from "../images";
 import { type Action, swipeAction, tapAction } from "../input";
 import { listHref } from "../listing";
+import { isDouble, readPageModes, writePageMode } from "../pageMode";
 import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
 import { href } from "../router";
 import { useActiveScreen } from "../screen";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
 import { clientFor, contentKey, type Endpoint, findServer } from "../servers";
-import { openShortcutHelp, useShortcut } from "../shortcuts";
+import { characterKeys, openShortcutHelp, useShortcut } from "../shortcuts";
 import { buildSpreads, differsFrom, neighbourPages, spreadIndexOf } from "../spread";
 import {
   candidates,
@@ -22,14 +23,16 @@ import {
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { readPreference, writePreference } from "./playback";
 import { SegmentEditor } from "./SegmentEditor";
+import "./reader.css";
 
 /** Pages of the next volume loaded ahead, through the shared cache and its fetch limit. */
 const AHEAD = 3;
 
 type Direction = "next" | "prev";
 
-function useLandscape(): boolean {
-  const [match, setMatch] = useState(false);
+/** Undefined until the reader has been measured. */
+function useLandscape(): boolean | undefined {
+  const [match, setMatch] = useState<boolean>();
   useEffect(() => {
     const reader = document.querySelector(".reader");
     if (!reader) return;
@@ -191,6 +194,8 @@ function ReaderBody(props: {
   const { server, client, book, list } = props;
   const serverId = server.id;
   const landscape = useLandscape();
+  const [modes, setModes] = useState(readPageModes);
+  const double = landscape !== undefined && isDouble(modes, landscape);
   const [shift, setShift] = useState(book.settings.shift);
   // What the last press of the shift control did; closed by the next page turn.
   const [notice, setNotice] = useState<{ text: string; check?: boolean; brief?: boolean } | null>(
@@ -201,8 +206,8 @@ function ReaderBody(props: {
     const timer = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(timer);
   }, [notice]);
-  // Shifting regroups the pages without reading on, so the saved position stays as it was
-  // before the shift until the reader moves.
+  // Shifting, or switching between two pages and one, regroups the pages without reading
+  // on, so the saved position stays as it was before until the reader moves.
   const [held, setHeld] = useState<{ page: number; last: boolean } | null>(null);
   const [page, showPage] = useState(() =>
     props.startAt !== undefined
@@ -230,13 +235,13 @@ function ReaderBody(props: {
   }, [chapters, active]);
 
   const layout = useCallback(
-    (shifted: boolean) =>
+    (shifted: boolean, two = double) =>
       buildSpreads(book.pages, {
-        double: landscape,
+        double: two,
         shift: shifted,
         singlePages: book.settings.singlePages,
       }),
-    [book.pages, landscape, book.settings.singlePages],
+    [book.pages, double, book.settings.singlePages],
   );
   const spreads = useMemo(() => layout(shift), [layout, shift]);
   const at = spreadIndexOf(spreads, page);
@@ -408,7 +413,7 @@ function ReaderBody(props: {
   const saving = useRef<Promise<void>>(Promise.resolve());
   const saves = useRef(0);
   const toggleShift = () => {
-    if (!landscape) {
+    if (!double) {
       setNotice({ text: "1ページ表示のため、見開きのずらしは効きません", brief: true });
       return;
     }
@@ -447,6 +452,24 @@ function ReaderBody(props: {
   useShortcut("shiftSpread", (e) => {
     if (inDock(e)) return false;
     toggleShift();
+  });
+
+  const toggleMode = () => {
+    if (landscape === undefined) return;
+    const two = !double;
+    const after = layout(shift, two);
+    const pages = (after[spreadIndexOf(after, page)] ?? []).map((i) => i + 1).join("から");
+    setHeld(position);
+    setModes(writePageMode(landscape, two ? "double" : "single"));
+    setEdge(null);
+    setNotice({
+      text: `${two ? "見開き" : "1ページ"}表示にしました${pages && `。${pages}ページ`}`,
+      brief: true,
+    });
+  };
+  useShortcut("pageMode", (e) => {
+    if (inDock(e)) return false;
+    toggleMode();
   });
 
   return (
@@ -571,15 +594,19 @@ function ReaderBody(props: {
           >
             ？
           </button>
+          <button type="button" class="page-mode" onClick={toggleMode}>
+            表示：{double ? "見開き" : "1ページ"}
+            {characterKeys() && "（V）"}
+          </button>
           <button
             type="button"
             class="shift-spread"
             onClick={toggleShift}
             aria-pressed={shift}
-            disabled={!landscape}
+            disabled={!double}
           >
             見開きを1ページずらす：{shift ? "オン" : "オフ"}
-            {!landscape && "（1ページ表示では効きません）"}
+            {!double && "（1ページ表示のため効きません）"}
           </button>
           <button type="button" onClick={() => setChapters(true)}>
             チャプター（{segments.length}）
