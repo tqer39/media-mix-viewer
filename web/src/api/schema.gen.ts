@@ -1021,7 +1021,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** Save per-book reader settings; omitted singlePages keep their saved value */
+    /** Save per-book reader settings; omitted ones keep their saved value */
     put: operations["putBookSettings"];
     post?: never;
     delete?: never;
@@ -1981,10 +1981,21 @@ export interface components {
        *     pages. Pairing restarts after each. Sorted and without duplicates.
        */
       singlePages: number[];
+      landscapeMode?: components["schemas"]["PageMode"];
+      portraitMode?: components["schemas"]["PageMode"];
     };
+    /**
+     * @description Pages shown side by side in the reader, kept per book and separately for landscape
+     *     and portrait windows. "auto" shows two in landscape and one in portrait. Servers
+     *     older than this setting leave it out, which means "auto".
+     * @enum {string}
+     */
+    PageMode: "auto" | "double" | "single";
     BookSettingsInput: {
+      landscapeMode?: components["schemas"]["PageMode"];
+      portraitMode?: components["schemas"]["PageMode"];
       /** @description See BookSettings */
-      shift: boolean;
+      shift?: boolean;
       /**
        * @description See BookSettings. When omitted, the saved list is kept, so switching only the
        *     shift never overwrites pages chosen on another device.
