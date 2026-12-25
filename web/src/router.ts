@@ -1,6 +1,6 @@
 // Hash-based routes. They work from any static host, inside a desktop wrapper and
 // without server-side rewrites.
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 
 export type AdminFocus = "mounts" | "upload" | "scan";
 
@@ -17,6 +17,8 @@ export type Route =
   | { name: "settings" }
   /** Connecting this device with a one-time code; pairing.ts takes the code out of the URL. */
   | { name: "pair" }
+  /** An address no screen answers to. It holds nothing of that address (see NotFound). */
+  | { name: "unknown" }
   | { name: "series"; serverId: string; seriesId: string }
   | { name: "book"; editPages?: boolean; serverId: string; bookId: string }
   /** `page` (zero-based) scrolls to the spread holding that page. */
@@ -35,13 +37,22 @@ export type Route =
       at?: string;
     };
 
+// Everything under #/pair belongs to connecting a device, also when the link was
+// damaged on the way: whatever follows may be a code, so it is never looked at.
+const PAIR = /^#?\/*pair(?![\w-])/i;
+
 export function parseRoute(hash: string): Route {
+  if (PAIR.test(hash)) return { name: "pair" };
   const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
-  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  let parts: string[];
+  try {
+    parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return { name: "unknown" }; // a broken % sequence
+  }
   const params = Object.fromEntries(new URLSearchParams(query));
   const listed = Object.keys(params).length > 0 ? { params } : {};
   if (parts.length === 0) return { name: "home", ...listed };
-  if (parts[0] === "pair") return { name: "pair" };
   if (parts.length === 1) {
     const name = parts[0];
     if (name === "manga" || name === "tags") return { name, ...listed };
@@ -58,7 +69,7 @@ export function parseRoute(hash: string): Route {
     }
     if (name === "settings" || name === "more") return { name };
   }
-  if (parts[0] === "s" && parts[1] && parts[3]) {
+  if (parts.length === 4 && parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
     if (parts[2] === "book")
       return {
@@ -85,7 +96,7 @@ export function parseRoute(hash: string): Route {
       };
     }
   }
-  return { name: "home" };
+  return { name: "unknown" };
 }
 
 export function href(route: Route): string {
@@ -108,6 +119,7 @@ export function href(route: Route): string {
     case "more":
     case "pair":
     case "settings":
+    case "unknown":
       return `#/${route.name}`;
     case "series":
       return `#/s/${e(route.serverId)}/series/${e(route.seriesId)}`;
@@ -174,7 +186,8 @@ export function guardLinks(root: Document = document): () => void {
 
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
-  useEffect(() => {
+  // A layout effect: an address opened right after the first drawing is not missed.
+  useLayoutEffect(() => {
     const on = () => setRoute(parseRoute(location.hash));
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);

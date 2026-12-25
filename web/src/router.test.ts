@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { href, parseRoute, type Route } from "./router";
 
+const home = (params: Record<string, string>): Route => ({ name: "home", params });
+
 describe("routes", () => {
   const routes: Route[] = [
     { name: "home" },
@@ -15,6 +17,7 @@ describe("routes", () => {
     { name: "admin", server: "a/b", focus: "upload" },
     { name: "admin", server: "self" },
     { name: "more" },
+    { name: "unknown" },
     { name: "series", serverId: "srv-1", seriesId: "abc" },
     { name: "book", serverId: "self", bookId: "b1" },
     { name: "spreads", serverId: "self", bookId: "b1" },
@@ -35,9 +38,48 @@ describe("routes", () => {
       bookId: "b1",
     });
   });
-  it("falls back to home", () => {
-    expect(parseRoute("#/nope")).toEqual({ name: "home" });
-    expect(parseRoute("")).toEqual({ name: "home" });
-    expect(parseRoute("#/manga/extra")).toEqual({ name: "home" });
+  it.each(["", "#", "#/", "#/?q=100%"])("opens home for %j", (hash) => {
+    expect(parseRoute(hash).name).toBe("home");
   });
+  // Addresses from bookmarks and history. Changing a form adds the old one here.
+  it.each<[string, Route]>([
+    ["#/?size=48&q=%E3%82%B4&page.self=2", home({ size: "48", q: "ゴ", "page.self": "2" })],
+    ["#/manga?group.srv-1=a+b", { name: "manga", params: { "group.srv-1": "a b" } }],
+    ["#/s/self/read/b1?page=10", { name: "reader", serverId: "self", bookId: "b1", page: 10 }],
+    [
+      "#/s/self/read/b1?page=10&in=c1&at=x1",
+      { name: "reader", serverId: "self", bookId: "b1", page: 10, list: "c1", at: "x1" },
+    ],
+    ["#/s/self/spreads/b1?page=6", { name: "spreads", serverId: "self", bookId: "b1", page: 6 }],
+    [
+      "#/s/self/book/b1?edit=pages",
+      { name: "book", serverId: "self", bookId: "b1", editPages: true },
+    ],
+  ])("keeps reading %s", (hash, route) => {
+    expect(parseRoute(hash)).toEqual(route);
+  });
+  it.each([
+    "#/nope",
+    "#/manga/extra",
+    "#/%",
+    "#/%E3%81",
+    "#/s/%zz/book/b1",
+    "#/s/self/book/b%",
+    "#/s/self/read/b1%E0%A4?page=3",
+    "#/s/self",
+    "#/s/self/book",
+    "#/s/self/nope/b1",
+    "#/s/self/book/b1/extra",
+    "#/pairing",
+    "#/unknown",
+  ])("knows no screen for %s and keeps nothing of it", (hash) => {
+    expect(parseRoute(hash)).toEqual({ name: "unknown" });
+  });
+  it.each(["#/pair", "#/pair/X", "#/pair/%zz", "#/pair/X/Y?z=1", "#pair/X", "#//Pair%2FX"])(
+    "keeps %s for connecting, without what follows",
+    (hash) => {
+      expect(parseRoute(hash)).toEqual({ name: "pair" });
+      expect(href(parseRoute(hash))).toBe("#/pair");
+    },
+  );
 });
