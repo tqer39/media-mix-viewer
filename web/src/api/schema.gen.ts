@@ -1916,7 +1916,7 @@ export interface components {
         /** @description Empty when the book is no longer in the catalogue */
         title: string;
         mount: string;
-        /** @description row, config, mount, files, content, io, trash, owner, replaced, tag or left (the tag is in order again, a restart completes the edit). More may be added; treat others as unknown. */
+        /** @description row, config, mount, files, content, io, trash, owner, replaced, tag or left (the tag is in order again, a restart or an edit of another book completes the edit). More may be added; treat others as unknown. */
         kind: string;
         /** @description Text to show */
         reason: string;
@@ -1941,7 +1941,7 @@ export interface components {
       places: {
         id: string;
         name: string;
-        /** @description own; unsure (this disk cannot tell copies apart, edits go on); waiting (no tag yet, edits go on); other; or a reason why only this mount is stopped: broken, newer (a later version wrote the tag), unreadable (no permission, or something else has its name), unreachable, changed (not the registered folder), unwritable (the server cannot write to the top folder of the mount, even if it can to folders below). Taking over ends other and broken; the rest needs something done to the mount first. Treat others as stopped. */
+        /** @description own; unsure (this disk cannot tell copies apart, edits go on); waiting (no tag yet, edits go on); other; or a reason why only this mount is stopped: broken, newer (a later version wrote the tag), unreadable (no permission, or something else has its name), unreachable, changed (not the registered folder), unwritable (the server cannot write to the top folder of the mount, even if it can to folders below). Taking over ends other and broken; the rest needs something done to the mount first. Never suggest removing the tag: the next server that looks, maybe one on a copy, would own the mount without being asked. Treat others as stopped. */
         state: string;
         /**
          * Format: date-time

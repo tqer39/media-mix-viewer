@@ -31,7 +31,7 @@ var (
 	issueContent = EditIssue{"content", "ファイルの中身が編集の記録と合いません"}
 	issueIO      = EditIssue{"io", "ファイルを読み書きできません"}
 	issueTrash   = EditIssue{"trash", "ゴミ箱に退避したファイルを片付けられません"}
-	issueLeft    = EditIssue{"left", "置き場の印は直りましたが、途中だった編集の片付けが残っています。サーバーを再起動すると、続きを片付けます"}
+	issueLeft    = EditIssue{"left", "置き場の印は直りましたが、途中だった編集の片付けが残っています。サーバーを再起動するか、別の本のページを編集すると、続きを片付けます"}
 )
 
 // EditUnfinished is the BookDetail.PageEditBlocked of a book in BlockedEdits.

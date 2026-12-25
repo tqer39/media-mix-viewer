@@ -36,8 +36,10 @@ var (
 	issueOwner   = EditIssue{"owner", "別の DB が使っているため止めています"}
 	issueSwapped = EditIssue{"replaced", "DB のファイルが入れ替わりました。サーバーを起動し直してください"}
 	issueTag     = EditIssue{"tag", "本の置き場の印を確かめられません"}
-	issueTop     = EditIssue{"tag", "置き場の一番上のフォルダーに、サーバーが書き込めません。下のフォルダーだけでなく、一番上にも書き込めるようにしてください"}
-	issueKept    = EditIssue{"tag", "本の置き場の印を書き替えられません。サーバーが置き場に書き込めることを確かめ、置き場にある .mmv-owner を手で消してから、もう一度確かめてください"}
+	// No text shown to anyone may suggest removing a tag: the next server that looks
+	// becomes the owner without being asked, and that may be the copy.
+	issueTop  = EditIssue{"tag", "置き場の一番上のフォルダーに、サーバーが書き込めません。写しや試しのサーバーでなければ、下のフォルダーだけでなく、一番上にも書き込めるようにしてください"}
+	issueKept = EditIssue{"tag", "本の置き場の印を書き替えられません。サーバーが置き場の一番上のフォルダーと .mmv-owner に書き込めるように権限を直してから、もう一度確かめてください"}
 )
 
 // EditOwner is the BookDetail.PageEditBlocked of a book in a place whose tag does
@@ -58,7 +60,7 @@ const (
 	PlaceOther       PlaceState = "other"
 	PlaceBroken      PlaceState = "broken"
 	PlaceNewer       PlaceState = "newer"
-	PlaceUnreadable  PlaceState = "unreadable" // or no file: a person must remove it
+	PlaceUnreadable  PlaceState = "unreadable" // no permission, or no file: only a person can help
 	PlaceUnreachable PlaceState = "unreachable"
 	PlaceChanged     PlaceState = "changed" // not the registered folder
 	// PlaceUnwritable is a place whose top folder takes no tag. Folders below it may

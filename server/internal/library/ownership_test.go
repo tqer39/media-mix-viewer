@@ -577,6 +577,16 @@ func TestTagThatCannotBeRewritten(t *testing.T) {
 	}
 }
 
+// Whoever looks first after a tag is gone owns the place without being asked, so
+// what people are told must never lead a copy's administrator there.
+func TestNoTextSuggestsRemovingTheTag(t *testing.T) {
+	for _, issue := range []EditIssue{issueOwner, issueSwapped, issueTag, issueTop, issueKept, issueLeft} {
+		if strings.Contains(issue.Text, "消") {
+			t.Error(issue.Text)
+		}
+	}
+}
+
 // Folders that take edits below a top folder that takes no tag: edits stop, the
 // reason says what to do, and it goes away without a restart once that is done.
 func TestUnwritableTopFolder(t *testing.T) {
