@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import {
   enterPageFullscreen,
@@ -8,7 +8,8 @@ import {
   pageFullscreenAvailable,
 } from "./fullscreen";
 import "./pairing"; // first: takes a one-time code out of the URL before anything is drawn
-import { guardLinks, href, type Route, useRoute } from "./router";
+import { replaceHere, screenHash } from "./media";
+import { guardLinks, href, parseRoute, type Route, useRoute } from "./router";
 import { ActiveScreen } from "./screen";
 import { contentKey, endpointTagOf, findServer, loadServers, serversChanged } from "./servers";
 import { leaveSettings, openSettings, useShortcut } from "./shortcuts";
@@ -25,7 +26,7 @@ import { More } from "./views/More";
 import { Nav } from "./views/Nav";
 import { NotFound } from "./views/NotFound";
 import { PairClaim } from "./views/PairClaim";
-import { Reader } from "./views/Reader";
+import { type CurrentPage, Reader } from "./views/Reader";
 import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
 import { ShortcutHelp } from "./views/ShortcutHelp";
@@ -34,7 +35,13 @@ import { StorageNotice } from "./views/StorageNotice";
 import { Tags } from "./views/Tags";
 import "./address"; // after ./pairing: corrects the address before anything is drawn
 
-function App({ route, page }: { route: Route; page: { current: number | undefined } }) {
+function App(props: {
+  route: Route;
+  page: CurrentPage;
+  opened: number;
+  writePage: (page: number) => boolean;
+}) {
+  const { route, page } = props;
   switch (route.name) {
     case "settings":
       return null;
@@ -65,12 +72,13 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
       return (
         <WorkServer.Provider value={route.serverId}>
           <Reader
-            key={JSON.stringify([route.serverId, route.bookId, route.page ?? null])}
+            key={props.opened}
             serverId={route.serverId}
             bookId={route.bookId}
             startAt={page.current}
             list={route.list}
             currentPage={page}
+            writePage={props.writePage}
           />
         </WorkServer.Provider>
       );
@@ -89,19 +97,40 @@ export function RoutedViews() {
   // page and state need no restoring. Other screens are left as usual and open again from
   // their URL (lists keep their scroll position, listing.ts). Any other route replaces it.
   const content = useRef<Route | undefined>(undefined);
-  if (!settings && (!content.current || href(content.current) !== href(route)))
+  // The address of that screen. The reader writes its page there while it stays the same
+  // reader; any other address opens a new one, also of the same book (Back, a bookmark).
+  const address = useRef("");
+  const opened = useRef(0);
+  if (!settings && (!content.current || address.current !== href(route))) {
     content.current = route;
+    address.current = href(route);
+    opened.current++;
+  }
   if (settings && content.current?.name !== "reader") content.current = undefined;
   const shown = content.current;
-  const page = useMemo(() => {
+  const page = useMemo((): CurrentPage => {
     if (shown?.name !== "reader") return { current: undefined };
     // A volume change asks for its start page once (volumes.ts).
     const server = findServer(shown.serverId);
     const start = takeStart(server ? contentKey(server, shown.bookId) : null);
     // A page in the URL applies only on the endpoint it was chosen on (see endpointTag).
     const foreign = shown.at !== undefined && shown.at !== endpointTagOf(shown.serverId);
-    return { current: start ?? (foreign ? undefined : shown.page) };
+    if (start !== undefined || foreign) return { current: start };
+    return { current: shown.page, revisit: shown.page !== undefined };
   }, [shown]);
+  // False when the browser did not take it (it limits how often an address may change).
+  const writePage = useCallback((n: number) => {
+    const route = parseRoute(location.hash);
+    // Settings, or another screen that is about to be drawn, has its own address.
+    if (route.name !== "reader" || href(route) !== address.current) return true;
+    const to = href({ ...route, page: n, at: endpointTagOf(route.serverId) });
+    if (to === address.current) return true;
+    // Before it is announced: this is still the same reader.
+    address.current = to;
+    const written = replaceHere(to) && screenHash(location.hash) === to;
+    if (!written) address.current = screenHash(location.hash);
+    return written;
+  }, []);
   const [revision, setRevision] = useState(0);
   useLayoutEffect(() => {
     const rebuild = () => setRevision((n) => n + 1);
@@ -182,8 +211,10 @@ export function RoutedViews() {
         // Keep the live page for credential changes, never across endpoints.
         if (shown.name === "reader") {
           const previousKey = active && contentKey(active, shown.bookId);
-          if (!previousKey || !next || previousKey !== contentKey(next, shown.bookId))
+          if (!previousKey || !next || previousKey !== contentKey(next, shown.bookId)) {
             page.current = undefined;
+            page.revisit = false;
+          }
         }
         active = next;
       }
@@ -199,7 +230,13 @@ export function RoutedViews() {
       {shown && (
         <div style={{ display: settings ? "none" : "contents" }}>
           <ActiveScreen.Provider value={!settings}>
-            <App key={revision} route={shown} page={page} />
+            <App
+              key={revision}
+              route={shown}
+              page={page}
+              opened={opened.current}
+              writePage={writePage}
+            />
           </ActiveScreen.Provider>
         </div>
       )}

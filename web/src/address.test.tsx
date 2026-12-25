@@ -110,6 +110,15 @@ describe("the form of an address", () => {
     ["#/s/self/book/b1?at-page=0", "#/s/self/book/b1"],
     ["#/s/self/book/b1?at-page=1", "#/s/self/book/b1"],
     ["#/settings/keys?x=1", "#/settings/keys"],
+    ["#/s/self/read/b1?page=0&in=c1&at=x1", "#/s/self/read/b1?p=1&in=c1&at=x1"],
+    ["#/s/self/read/b1?page=4&media=list", "#/s/self/read/b1?p=5&media=list"],
+    ["#/s/self/read/b1?p=3&page=9", "#/s/self/read/b1?p=3"],
+    ["#/s/self/read/b1?p=0", "#/s/self/read/b1"],
+    ["#/s/self/read/b1?p=-2", "#/s/self/read/b1"],
+    ["#/s/self/read/b1?p=2.5", "#/s/self/read/b1"],
+    ["#/s/self/read/b1?p=x", "#/s/self/read/b1"],
+    ["#/s/self/read/b1?p=", "#/s/self/read/b1"],
+    ["#/s/self/read/b1?p=99999999999999999999", "#/s/self/read/b1"],
     ["#/settings/nope", "#/unknown"],
     ["#/?media=nope", "#/"],
     ["#/more?media=", "#/more"],
@@ -140,7 +149,7 @@ describe("the form of an address", () => {
     "#/?size=24&shelf.self=k1",
     "#/?draft=4&size=24&shelf.self=k1&q=a&group.self=g1",
     "#/tags?server=self&kind=collection&group=g1&page=2",
-    "#/s/self/read/b1?page=0&in=c1&at=x1",
+    "#/s/self/read/b1?p=1&in=c1&at=x1",
     "#/s/self/book/b1?edit=pages",
     "#/tags?server=self&kind=tag&category=content&find=%E3%82%B4",
     "#/s/self/book/b1?at-page=25",
@@ -157,7 +166,7 @@ describe("the form of an address", () => {
     "#/?media=list&media-server=a~b",
     "#/?media=list~w1",
     "#/settings/keys?media=list",
-    "#/s/self/read/b1?page=0&at=x1&media=srv-1~w1",
+    "#/s/self/read/b1?p=1&at=x1&media=srv-1~w1",
     // Ordinary addresses that look a little like a link for connecting.
     "#/?q=pair",
     "#/manga?q=pair%2FABCDEFGHIJKLMNOPQRSTUVWX23",
@@ -167,7 +176,7 @@ describe("the form of an address", () => {
     "#/tags?server=pair&kind=tag&group=pair",
     "#/s/pair/book/pair",
     "#/s/self/series/ABCDEFGHIJKLMNOPQRSTUVWX23",
-    "#/s/self/read/pair?page=0&in=pair",
+    "#/s/self/read/pair?p=1&in=pair",
   ])("leaves %j alone", (hash) => {
     expect(settled(hash)).toBe(hash);
   });
@@ -322,8 +331,9 @@ async function connect(value: string) {
   root.querySelector(".connect")?.dispatchEvent(new Event("submit", { cancelable: true }));
 }
 
-// The reader is left out: it keeps the reading position, as before.
+// Without a page the reader goes on from the saved position and keeps it, as before.
 it.each([
+  "#/s/self/read/b1?p=2",
   "#/",
   "#/manga?q=a&browse=author",
   "#/tags?server=self&kind=tag",

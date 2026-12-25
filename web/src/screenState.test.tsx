@@ -233,7 +233,7 @@ it("keeps the place in the list of pages in the URL, and unsaved input with it",
   await listsPages("25〜48");
   // The page picked for reading is where the list stands on the way back.
   find('a[aria-label="30 ページから読む"]').click();
-  await vi.waitFor(() => expect(location.hash).toContain("/read/b1?page=29"));
+  await vi.waitFor(() => expect(location.hash).toContain("/read/b1?p=30"));
   history.back();
   await at("#/s/self/book/b1?at-page=30");
   await vi.waitFor(() =>
@@ -753,12 +753,18 @@ const SCREENS = [
   "#/s/self/series/s1",
   "#/s/self/spreads/b1",
   "#/s/self/read/b1",
+  "#/s/self/read/b1?p=2",
 ];
 const ACTIONS: Record<string, () => void | Promise<void>> = {
   "#/s/self/book/b1": async () => {
     button("次へ", ".page-list").click();
     await listsPages("25〜48");
     find('a[aria-label="30 ページから読む"]').click();
+  },
+  // The page is written after a pause.
+  "#/s/self/read/b1?p=2": async () => {
+    dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+    await vi.waitFor(() => expect(location.hash).toMatch(/\?p=3&at=/), { timeout: 3000 });
   },
   "#/?browse=author": async () => {
     await vi.waitFor(() => find(".facet-list li button").click());
@@ -819,7 +825,7 @@ it.each(SCREENS)("every address the screens write is known: %s", async (screen) 
     }
     if (ACTIONS[screen]) {
       await open(screen);
-      await vi.waitFor(() => expect(root.querySelector("main")).toBeTruthy());
+      await vi.waitFor(() => expect(root.querySelector("main, .page-img")).toBeTruthy());
       await new Promise((resolve) => setTimeout(resolve, 60));
       await ACTIONS[screen]();
       await tick();

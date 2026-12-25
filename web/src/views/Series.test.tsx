@@ -68,7 +68,7 @@ it("offers to read again when every volume is finished", async () => {
   render(<Series serverId="self" seriesId="s" />, root);
   await vi.waitFor(() => expect(root.textContent).toContain("すべて読み終えました"));
   expect(root.querySelector(".read-actions a")?.getAttribute("href")).toBe(
-    `#/s/self/read/1?page=0&at=${endpointTag(DEFAULT_SERVER)}`,
+    `#/s/self/read/1?p=1&at=${endpointTag(DEFAULT_SERVER)}`,
   );
 });
 

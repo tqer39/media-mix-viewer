@@ -39,7 +39,7 @@ it("bounds the rendered range, repeats a continued chapter and restores the chos
   const last = root.querySelectorAll("a")[1];
   if (!last) throw new Error("missing last page");
   vi.stubGlobal("scrollBy", vi.fn());
-  expect(last.hash).toContain("page=25");
+  expect(last.hash).toContain("p=26");
   expect(last.hash).toContain(`at=${endpointTagOf("self")}`);
   last.addEventListener("click", (e) => e.preventDefault());
   last.click();

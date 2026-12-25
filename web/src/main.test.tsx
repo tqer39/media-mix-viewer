@@ -139,7 +139,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await settings();
     press({ key: "Escape" });
     await until(() => expect(title()).toBeUndefined());
-    expect(location.hash).toBe("#/s/self/read/b2");
+    expect(location.hash).toBe(`#/s/self/read/b2?p=8&at=${endpointTag(DEFAULT_SERVER)}`);
     expect(img()).toBe("ページ 8");
     await wait(400);
     expect(get).not.toHaveBeenCalled();
@@ -164,7 +164,9 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await until(() => expect(img()).toBe("ページ 9"));
     expect(get).not.toHaveBeenCalled();
     // A finished book stays finished: last page, settings, back.
-    location.hash = "#/s/self/read/b2?page=20";
+    location.hash = "#/s/self/read/b2?page=19";
+    await until(() => expect(img()).toBe("ページ 20"));
+    press({ key: "ArrowLeft" });
     await until(() => expect(img()).toBe("ページ 21"));
     await wait(400);
     expect(pages().at(-1)).toEqual([20, true]);
@@ -183,14 +185,14 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await settings();
     press({ key: "Escape" });
     await until(() => expect(img()).toBe("ページ 5"));
-    expect(location.hash).toBe("#/s/self/read/b2?page=3");
+    await until(() => expect(location.hash).toContain("#/s/self/read/b2?p=5&"));
     // From settings to another book through a link: its own URL page is used.
     await settings();
     location.hash = "#/s/self/read/b1?page=7";
     await until(() => expect(img()).toBe("ページ 8"));
     await wait(400);
-    expect(put.mock.calls.at(-1)?.[0]).toBe("b1");
-    expect(put.mock.calls.at(-1)?.[1].page).toBe(7);
+    // Opening an address is not reading.
+    expect(put.mock.calls.at(-1)?.[0]).toBe("b2");
     // A page turned right before settings opens is saved once, then nothing more.
     put.mockClear();
     press({ key: "ArrowLeft" });
@@ -262,7 +264,8 @@ it("preserves the current reader page across unrelated and necessary updates", a
       return slow.getBook(id);
     });
     acquired.mockClear();
-    location.hash = "#/s/self/read/b1?page=23";
+    await slow.putProgress("b1", { page: 23, completed: false });
+    location.hash = "#/s/self/read/b1";
     await until(() => expect(root.querySelector(".reader")).not.toBeNull());
     put.mockClear();
     press({ key: ",", ctrlKey: true });
@@ -274,7 +277,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     press({ key: "Escape" });
     await until(() => expect(img()).toBe("ページ 24"));
     await wait(400);
-    expect(pages()).toEqual([[23, true]]);
+    expect(pages()).toEqual([[23, false]]);
     // Reopen the same restart link after switching endpoints without changing IDs.
     const a = { ...DEFAULT_SERVER, baseUrl: "/moved" };
     const restart = href({

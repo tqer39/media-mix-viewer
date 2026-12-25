@@ -16,11 +16,9 @@ import {
   candidates,
   DIRECT_KEY,
   firstOpenable,
-  keepPage,
   loadSequence,
   type Neighbour,
   rememberStart,
-  takeKeptPage,
 } from "../volumes";
 import { EDGE_MS, useWheel } from "../wheel";
 import { ErrorNote, Thumb, useAsync } from "./common";
@@ -220,6 +218,21 @@ function VolumeGuide(props: {
   );
 }
 
+/** The page address changes at most this often: Safari takes 100 changes in 30 seconds. */
+const ADDRESS_MS = 1000;
+/** After the browser refused one. */
+const REFUSED_MS = 10_000;
+
+/** The page on screen, kept while the reader is rebuilt for a changed connection. */
+export interface CurrentPage {
+  current: number | undefined;
+  /**
+   * The page came from the address and nothing was read yet: it is not saved until the
+   * reader moves, as the book may have been read further since.
+   */
+  revisit?: boolean;
+}
+
 /** What is saved instead of the page on screen: a position, or nothing at all. */
 type Held = { page: number; last: boolean } | "nothing";
 
@@ -228,13 +241,9 @@ function ReaderBody(props: {
   client: ApiClient;
   book: BookDetail;
   startAt?: number;
-  /**
-   * startAt comes from the history or an address, not from reading: nothing is saved until
-   * the reader moves, as the book may have been read further since.
-   */
-  revisit?: boolean;
   list?: string;
-  currentPage: { current: number | undefined };
+  currentPage: CurrentPage;
+  writePage?: (page: number) => boolean;
 }) {
   const { server, client, book, list } = props;
   const serverId = server.id;
@@ -277,10 +286,15 @@ function ReaderBody(props: {
   // reader moves. The same goes for opening the book where it was left, possibly in the
   // other mode. (The first page always starts a spread, so there is nothing to keep.)
   const [held, setHeld] = useState<Held | null>(() => {
-    if (props.revisit) return "nothing";
+    // Unless it is where this device left off and the server does not know that yet.
+    const unsent = saved !== book.progress && page === saved?.page;
+    if (props.currentPage.revisit && !unsent) return "nothing";
     return saved && page > 0 && page === saved.page ? { page, last: saved.completed } : null;
   });
+  // Whether the page came from the address, also after reading on from there.
+  const opened = useRef(!!props.currentPage.revisit);
   props.currentPage.current = page;
+  props.currentPage.revisit = held === "nothing";
   const setPage = useCallback((n: number) => {
     showPage(n);
     setHeld(null);
@@ -427,19 +441,25 @@ function ReaderBody(props: {
   latest.current = position;
   const shown = useRef(active);
   shown.current = active;
+  // Sends the position on screen. `taken` is the last one sent, once the server has it.
+  const sending = useRef(0);
+  const taken = useRef("");
+  const send = (p: Exclude<Held, "nothing">, opts?: { keepalive: boolean }) => {
+    const turn = ++sending.current;
+    taken.current = "";
+    void saveProgress(client, server, book.id, p.page, p.last, opts).then((ok) => {
+      if (ok && turn === sending.current) taken.current = `${p.page} ${p.last}`;
+    });
+  };
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     if (!shown.current || !save) return;
-    pending.current = setTimeout(() => {
-      void saveProgress(client, server, book.id, save.page, save.last);
-    }, 300);
+    pending.current = setTimeout(() => send(save), 300);
     return () => clearTimeout(pending.current);
   }, [client, server, book.id, save?.page, save?.last]);
   const flush = useRef(() => {});
   flush.current = () => {
-    if (latest.current === "nothing") return;
-    const { page: p, last: l } = latest.current;
-    void saveProgress(client, server, book.id, p, l, { keepalive: true });
+    if (latest.current !== "nothing") send(latest.current, { keepalive: true });
   };
   useEffect(() => {
     if (active) return;
@@ -450,12 +470,43 @@ function ReaderBody(props: {
     const leave = () => {
       if (shown.current) flush.current();
     };
-    addEventListener("pagehide", leave);
+    // A tab reloaded or closed later on: the book may have been read further in another
+    // one, so a position the server already has is not sent again.
+    const close = () => {
+      const p = latest.current;
+      if (p !== "nothing" && taken.current !== `${p.page} ${p.last}`) leave();
+    };
+    addEventListener("pagehide", close);
     return () => {
-      removeEventListener("pagehide", leave);
+      removeEventListener("pagehide", close);
       leave();
     };
   }, [client, server, book.id]);
+
+  // The address follows the page that is saved, shortly after the last turn, so that a
+  // reload, a bookmark and Back show it again.
+  const written = useRef(Number.NEGATIVE_INFINITY);
+  const address = useRef((): boolean => true);
+  address.current = () => {
+    written.current = performance.now();
+    return props.writePage?.(save?.page ?? page) ?? true;
+  };
+  const addressPage = save?.page ?? page;
+  useEffect(() => {
+    if (!active) return;
+    let timer = setTimeout(
+      function write() {
+        if (!address.current()) timer = setTimeout(write, REFUSED_MS);
+      },
+      Math.max(300, written.current + ADDRESS_MS - performance.now()),
+    );
+    const close = () => void address.current();
+    addEventListener("pagehide", close);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener("pagehide", close);
+    };
+  }, [active, addressPage]);
 
   const act = useCallback(
     (a: Action) => {
@@ -538,6 +589,7 @@ function ReaderBody(props: {
     });
   };
   useShortcut("up", () => {
+    address.current();
     location.hash = href({ name: "book", serverId, bookId: book.id });
   });
   useShortcut("nextVolume", volume("next"));
@@ -639,6 +691,29 @@ function ReaderBody(props: {
     if (byPointer.current && focused instanceof HTMLElement) focused.blur();
   };
   const pages = `${current.map((i) => i + 1).join("-")} / ${book.pageCount}`;
+  // Opened from an address at a page before the one the book was read to. A finished book
+  // has nothing to go on with.
+  const further =
+    saved &&
+    !saved.completed &&
+    saved.page > (current[current.length - 1] ?? 0) &&
+    saved.page < book.pageCount
+      ? saved.page
+      : undefined;
+  const goOn = further !== undefined && opened.current && (
+    <button
+      type="button"
+      class="reader-further"
+      onClick={() => {
+        showPage(further);
+        setHeld({ page: further, last: false });
+        setEdge(null);
+        setNotice(null);
+      }}
+    >
+      続きは{further + 1}ページ
+    </button>
+  );
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: only watches its controls
@@ -743,8 +818,7 @@ function ReaderBody(props: {
         onClick={(e) => {
           const pressed = e.target instanceof Element && e.target.closest("a, button");
           const other = e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
-          if (pressed instanceof HTMLAnchorElement && !other)
-            keepPage(contentKey(server, book.id), page);
+          if (pressed instanceof HTMLAnchorElement && !other) address.current(); // Back returns to the page on screen
         }}
       >
         {menu && (
@@ -765,6 +839,7 @@ function ReaderBody(props: {
             </p>
           )}
         </div>
+        {held === "nothing" && !edge && goOn}
         {menu && (
           <div class="menu">
             <a href={href({ name: "book", serverId, bookId: book.id })}>← {book.seriesTitle}</a>
@@ -777,6 +852,7 @@ function ReaderBody(props: {
               </a>
             )}
             <span class="menu-pages">{pages}</span>
+            {held !== "nothing" && goOn}
             <button
               type="button"
               onClick={openShortcutHelp}
@@ -872,18 +948,15 @@ export function Reader(props: {
   bookId: string;
   startAt?: number;
   list?: string;
-  currentPage: { current: number | undefined };
+  currentPage: CurrentPage;
+  /** Puts the page into the address; false when the browser refused. */
+  writePage?: (page: number) => boolean;
 }) {
   // One object for the life of the reader (it is remounted when the endpoint changes), so
   // re-rendering it, for example under settings, does not trigger another save.
   const server = useMemo(() => findServer(props.serverId), [props.serverId]);
   // The start page as of opening; currentPage changes with every page turn.
-  // Coming back from a list opened out of the reader: the page left then.
-  const [{ startAt, revisit }] = useState(() => {
-    const kept = takeKeptPage(server ? contentKey(server, props.bookId) : null);
-    if (kept !== undefined) props.currentPage.current = kept;
-    return { startAt: kept ?? props.startAt, revisit: kept !== undefined };
-  });
+  const [startAt] = useState(props.startAt);
   const client = server ? clientFor(server) : null;
   const state = useAsync(
     () =>
@@ -911,9 +984,9 @@ export function Reader(props: {
       client={client}
       book={state.data}
       startAt={startAt}
-      revisit={revisit}
       list={props.list}
       currentPage={props.currentPage}
+      writePage={props.writePage}
     />
   );
 }

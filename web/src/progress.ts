@@ -37,6 +37,7 @@ export function startPage(p: Progress | null, pageCount: number): number {
   return Math.min(Math.max(0, p.page), Math.max(0, pageCount - 1));
 }
 
+/** Resolves to true once the server has the position. */
 export function saveProgress(
   client: ApiClient,
   server: Endpoint,
@@ -44,13 +45,17 @@ export function saveProgress(
   page: number,
   completed: boolean,
   opts: { keepalive?: boolean; guide?: boolean } = {},
-): Promise<void> {
+): Promise<boolean> {
   // A queued volume may already have progress on another device. A local
   // timestamp here could mask the real position even if the server kept it.
   if (opts.guide) {
-    return client.putProgress(bookId, { page, completed, guide: true }).catch((err: unknown) => {
-      console.warn("next volume could not be queued", err);
-    });
+    return client.putProgress(bookId, { page, completed, guide: true }).then(
+      () => true,
+      (err: unknown) => {
+        console.warn("next volume could not be queued", err);
+        return false;
+      },
+    );
   }
   const p = {
     page,
@@ -60,7 +65,11 @@ export function saveProgress(
   };
   const key = contentKey(server, bookId);
   if (key) writeDevice(`${PREFIX}v2.${key}`, JSON.stringify(p));
-  return client.putProgress(bookId, { page, completed }, opts).catch((err: unknown) => {
-    console.warn("progress not saved to server; kept on this device", err);
-  });
+  return client.putProgress(bookId, { page, completed }, opts).then(
+    () => true,
+    (err: unknown) => {
+      console.warn("progress not saved to server; kept on this device", err);
+      return false;
+    },
+  );
 }
