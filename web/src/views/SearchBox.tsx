@@ -163,6 +163,26 @@ export function SearchBox(props: {
     else if (bottom > box.current.scrollTop + box.current.clientHeight)
       box.current.scrollTop = bottom - box.current.clientHeight;
   }, [index]);
+  // The list ends inside the visible part of a low window, or above an on-screen keyboard.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!shown || !el) return;
+    const view = globalThis.visualViewport;
+    const fit = () => {
+      const bottom = view ? view.offsetTop + view.height : innerHeight;
+      const below = (el.parentElement?.offsetHeight ?? 0) - el.offsetHeight;
+      const room = bottom - el.getBoundingClientRect().top - below;
+      el.style.setProperty("--room", `${Math.floor(room)}px`);
+    };
+    fit();
+    const sources = [globalThis, ...(view ? [view] : [])];
+    for (const s of sources)
+      for (const type of ["resize", "scroll"]) s.addEventListener(type, fit, { passive: true });
+    return () => {
+      for (const s of sources)
+        for (const type of ["resize", "scroll"]) s.removeEventListener(type, fit);
+    };
+  }, [shown]);
 
   const pick = (s: Suggestion) => {
     setOpen(false);

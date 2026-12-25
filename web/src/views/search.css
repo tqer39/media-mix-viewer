@@ -24,7 +24,8 @@
 }
 .suggestions {
   position: absolute;
-  z-index: 9;
+  /* Above the selection bar and the dock: they would hide the chosen line in a low window. */
+  z-index: 56;
   inset: calc(100% + 4px) 0 auto;
   border: 1px solid #4a6076;
   border-radius: 8px;
@@ -34,7 +35,8 @@
 }
 .suggestions [role="listbox"] {
   position: relative;
-  max-height: min(360px, 60vh);
+  /* --room is what the window has left (see SearchBox); two lines always show. */
+  max-height: min(360px, 60vh, max(88px, var(--room, 100vh)));
   overflow: auto;
 }
 .suggestions [role="option"] {
