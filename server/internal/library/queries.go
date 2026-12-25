@@ -101,6 +101,7 @@ type Store struct {
 	// swapIssues keeps the last EditIssue of each book in page_swap.
 	swapIssues sync.Map
 	metaMu     sync.Mutex
+	bulk       bulkHistory
 }
 
 // ListSeries returns one window of the series that have visible books, by

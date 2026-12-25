@@ -176,6 +176,11 @@ func Open(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate tag fields: %w", err)
 	}
+	// Last: its triggers name columns that the steps above add.
+	if _, err := db.Exec(bulkWatch); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("watch bulk edits: %w", err)
+	}
 	return db, nil
 }
 
