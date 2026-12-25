@@ -471,26 +471,12 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                       />
                     }
                   >
-                    <span class="card-title">{item.book.meta?.title ?? item.book.title}</span>
+                    <span class="card-title">
+                      {item.book.meta?.title ?? item.book.title}
+                      {item.book.linked && <LinkMark />}
+                    </span>
+                    {servers.length > 1 && <span class="card-sub">{server.name}</span>}
                   </CoverCard>
-                </div>
-                <div class="resume-body">
-                  <a
-                    tabIndex={copy ? -1 : undefined}
-                    class="resume-title"
-                    href={href({ name: "book", serverId: server.id, bookId: item.book.id })}
-                  >
-                    {item.book.seriesTitle}
-                  </a>
-                  <span class="card-sub">
-                    {item.book.meta?.title ?? item.book.title}
-                    {item.book.linked && <LinkMark />}
-                    {servers.length > 1 && ` · ${server.name}`}
-                  </span>
-                  <span class="resume-pages">
-                    {at}/{item.book.pageCount}
-                    <span class="visually-hidden"> ページ</span>
-                  </span>
                 </div>
               </li>
             );
