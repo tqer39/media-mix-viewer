@@ -1519,6 +1519,8 @@ export interface components {
       circles: components["schemas"]["MetaValue"][];
       /** @description Fields an administrator corrected by hand */
       overrides: ("title" | "authors" | "circles")[];
+      /** @description Fields whose values were imported from Komga because the book's ComicInfo.xml has none. A field never mixes both. */
+      fromKomga?: ("genre" | "character" | "original")[];
     };
     WorkMetaEdit: {
       title?: string | null;

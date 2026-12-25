@@ -220,6 +220,7 @@ it("shows each book's own information after a correction elsewhere", async () =>
       labels: id === "a" ? ["架空文庫"] : [],
       genres: id === "a" ? ["Mystery", "History"] : [],
       characters: id === "a" ? ["Iris"] : [],
+      fromKomga: id === "a" ? ["genre", "original"] : undefined,
       fanzaNumbers: id === "a" ? ["d_000012", "d_123456"] : [],
     },
   });
@@ -246,6 +247,13 @@ it("shows each book's own information after a correction elsewhere", async () =>
     "Mystery",
     "History",
     "Iris",
+  ]);
+  const imported = [...root.querySelectorAll("p")].filter((p) =>
+    p.textContent?.endsWith("Komga から"),
+  );
+  expect(imported.map((p) => p.textContent)).toEqual([
+    "ジャンル MysteryHistory Komga から",
+    "原作 架空原作 Komga から",
   ]);
   for (const [field, name] of Object.entries({
     publisher: "架空出版",

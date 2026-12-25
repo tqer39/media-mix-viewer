@@ -35,8 +35,8 @@ run = [
 ]
 
 [tasks."repo:test"]
-description = "server と web のテスト"
-depends = ["server:test", "web:test"]
+description = "server と web と scripts のテスト"
+depends = ["server:test", "web:test", "scripts:test"]
 
 [tasks."repo:build"]
 description = "web をビルドして server に埋め込み、実行ファイルを作る"
@@ -57,6 +57,10 @@ run = ["go vet ./...", "golangci-lint run ./..."]
 [tasks."server:test"]
 dir = "server"
 run = "go test -race -tags nodynamic ./..."
+
+[tasks."scripts:test"]
+description = "取り込みの道具のテスト（Python 3.11 以上）"
+run = "python3 -B -m unittest discover -s scripts"
 
 [tasks."web:lint"]
 dir = "web"

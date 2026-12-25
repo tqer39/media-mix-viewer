@@ -4,6 +4,13 @@ import type { MetaValue, WorkMeta, WorkMetaEdit } from "../api/types";
 import { ErrorNote, useAsync } from "./common";
 import { homeHref } from "./Search";
 
+type KomgaField = NonNullable<WorkMeta["fromKomga"]>[number];
+
+/** Says that a field was imported from Komga, not read from the book itself. */
+function FromKomga({ meta, field }: { meta?: WorkMeta; field: KomgaField }) {
+  return meta?.fromKomga?.includes(field) ? <small class="muted"> Komga から</small> : null;
+}
+
 export function PublicationDetails({ meta }: { meta?: WorkMeta }) {
   return (
     <>
@@ -17,6 +24,7 @@ export function PublicationDetails({ meta }: { meta?: WorkMeta }) {
                 {name}
               </a>
             ))}
+            <FromKomga meta={meta} field={field} />
           </p>
         ) : null;
       })}
@@ -38,6 +46,7 @@ export function PublicationDetails({ meta }: { meta?: WorkMeta }) {
                 <a href={homeHref({ [field]: name })}>{name}</a>
               </span>
             ))}
+            {field === "original" && <FromKomga meta={meta} field={field} />}
           </p>
         ) : null,
       )}

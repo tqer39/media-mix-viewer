@@ -94,6 +94,8 @@ type WorkMeta struct {
 	Circles           []metadata.Value `json:"circles"`
 	// Overrides lists the fields an administrator set by hand.
 	Overrides []string `json:"overrides"`
+	// FromKomga lists the fields whose values were imported from Komga.
+	FromKomga []string `json:"fromKomga,omitempty"`
 }
 
 // comicFormat is raised when ParseComicInfo keeps more of the file than
@@ -776,9 +778,10 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 	}
 	query = `WITH requested AS (SELECT work_id FROM work_meta WHERE work_id IN (` + in + `))
  SELECT work_id, role, name, source, position FROM effective_people JOIN requested USING(work_id)
- UNION ALL SELECT work_id, role, name, 'comicinfo', position FROM visible_facets JOIN requested USING(work_id)
+ UNION ALL SELECT work_id, role, name, source, position FROM visible_facets WHERE work_id IN (` + in + `)
  ORDER BY position`
-	rows, err = s.DB.QueryContext(ctx, query, ids...)
+	// The list itself reaches both halves of the view; a join would build all of it.
+	rows, err = s.DB.QueryContext(ctx, query, slices.Concat(ids, ids)...)
 	if err != nil {
 		return err
 	}
@@ -790,6 +793,10 @@ func (s *Store) scanMetaRows(ctx context.Context, out map[string]*WorkMeta, in s
 			return err
 		}
 		v := metadata.Value{Name: name, Source: metadata.Source(source)}
+		// A field has one source: imported values only fill an empty one.
+		if m := out[id]; source == sourceKomga && !slices.Contains(m.FromKomga, role) {
+			m.FromKomga = append(m.FromKomga, role)
+		}
 		switch role {
 		case "original":
 			out[id].Originals = append(out[id].Originals, name)
