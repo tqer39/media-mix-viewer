@@ -14,14 +14,27 @@ function clear(bar: HTMLElement | null) {
 
 /**
  * How many works are chosen, including those on other pages of the list. `children` are
- * the actions on the choice, after the button that must always be in view.
+ * the actions on the choice, after the button that must always be in view. `note` tells what
+ * the last one did; it stays when the choice is gone, until it is closed.
  */
-export function SelectionBar({ children }: { children?: ComponentChildren }) {
+export function SelectionBar(props: {
+  children?: ComponentChildren;
+  /** Always there, so that a screen reader hears it change; `noted` says it has a text. */
+  note?: ComponentChildren;
+  noted?: boolean;
+  onCloseNote?: () => void;
+  hidden?: boolean;
+}) {
+  const { children, noted, hidden } = props;
   const { size } = useSelection();
   const bar = useRef<HTMLDivElement>(null);
-  const shown = size > 0;
+  const some = size > 0 && !hidden;
+  const shown = !hidden && (some || !!noted);
   // Last: Esc first closes whatever is open, one thing at a time.
-  useShortcut("back", () => clear(bar.current), { enabled: shown, priority: -10 });
+  useShortcut("back", () => (some ? clear(bar.current) : props.onCloseNote?.()), {
+    enabled: some || (shown && !!props.onCloseNote),
+    priority: -10,
+  });
   // The dock's list and the end of the page stay clear of the bar, however tall it is: large
   // text and more actions wrap it onto several lines.
   useLayoutEffect(() => {
@@ -65,13 +78,14 @@ export function SelectionBar({ children }: { children?: ComponentChildren }) {
   }, [shown]);
   return (
     <div ref={bar} class={shown ? "selection-bar" : undefined}>
-      <span role="status">{shown && `${size.toLocaleString()} 件を選択中`}</span>
-      {shown && (
+      <span role="status">{some && `${size.toLocaleString()} 件を選択中`}</span>
+      {some && (
         <button type="button" onClick={() => clear(bar.current)}>
           選択を解除
         </button>
       )}
-      {shown && children}
+      {some && children && <div class="selection-actions">{children}</div>}
+      {props.note}
     </div>
   );
 }

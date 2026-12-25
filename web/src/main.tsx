@@ -18,12 +18,12 @@ import "./style.css";
 import { applyLayout } from "./layout";
 import { Admin } from "./views/Admin";
 import { Book } from "./views/Book";
+import { BulkGroups } from "./views/BulkGroups";
 import { Home } from "./views/Home";
 import { More } from "./views/More";
 import { Nav } from "./views/Nav";
 import { PairClaim } from "./views/PairClaim";
 import { Reader } from "./views/Reader";
-import { SelectionBar } from "./views/SelectionBar";
 import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
 import { ShortcutHelp } from "./views/ShortcutHelp";
@@ -174,7 +174,7 @@ export function RoutedViews() {
       )}
       {settings && <Settings />}
       {/* The choice outlives its list, so its count is on every screen but the reader. */}
-      {route.name !== "reader" && <SelectionBar />}
+      <BulkGroups hidden={route.name === "reader"} />
     </>
   );
 }

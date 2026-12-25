@@ -2,6 +2,7 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
 import { ApiError, type ListFilter, type Segment } from "../api/types";
+import { useGroupChanges } from "../groupChanges";
 import { pageCount } from "../listing";
 import { href } from "../router";
 import { endpointTagOf, findServer } from "../servers";
@@ -49,7 +50,8 @@ export function Groups({
   /** The token was refused while loading: the owner shows the token form instead. */
   onUnauthorized?: () => void;
 }) {
-  const [version, refresh] = useState(0);
+  const [edits, refresh] = useState(0);
+  const version = edits + useGroupChanges();
   const filterKey = JSON.stringify(filter ?? {});
   // Up and down swap neighbours in the whole collection, so they only make
   // sense while every book of it is listed.
