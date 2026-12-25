@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ApiClient, ApiError } from "../api/types";
 import { thumbCache } from "../images";
 import { href } from "../router";
+import { findServer, loadServers, serversChanged } from "../servers";
+import { Connect } from "./Connect";
 
 /** True once `el` is within `margin` of the viewport; false again when it leaves. */
 export function useVisible(el: { current: Element | null }, margin = "300px"): boolean {
@@ -97,7 +100,56 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], keepPrevious 
   return state;
 }
 
+/** Asks for the screen to be built again: a connection works now, or a retry was asked for. */
+export const screenRetry = "mmv:screen-retry";
+
+/**
+ * The connection of the reader, whose only ErrorNote is the one shown when its book
+ * cannot be opened. Inside it every ErrorNote (also by way of LoadFailure on a 401)
+ * is a WorkFailure for the whole screen: do not use them for a part of the reader.
+ */
+export const WorkServer = createContext<string | undefined>(undefined);
+
+/**
+ * Shown when the work an address names cannot be opened. The address stays as it is:
+ * connecting here opens that same work, and another connection is never tried instead.
+ */
+export function WorkFailure({ serverId, error }: { serverId: string; error: unknown }) {
+  // Connect saves the whole list and compares it with the one it was given. Another tab
+  // may change other connections meanwhile, which does not rebuild this screen.
+  const [, redraw] = useState(0);
+  useLayoutEffect(() => {
+    const changed = () => redraw((n) => n + 1);
+    addEventListener(serversChanged, changed);
+    return () => removeEventListener(serversChanged, changed);
+  }, []);
+  const server = findServer(serverId);
+  const retry = () => dispatchEvent(new Event(screenRetry));
+  const status = error instanceof ApiError ? error.status : undefined;
+  return (
+    <>
+      <h1>作品を開けません</h1>
+      {!server ? (
+        <p class="notice" role="alert">
+          接続先が見つかりません。<a href={href({ name: "settings" })}>設定を開く</a>
+        </p>
+      ) : status === 401 ? (
+        <Connect server={server} servers={loadServers()} alone={false} onConnected={retry} />
+      ) : status === 404 ? (
+        // Never says which: a hidden work must look like one that is gone.
+        <p class="notice" role="alert">
+          見つかりません。隠されたか、削除された可能性があります。
+        </p>
+      ) : (
+        <LoadFailure error={error} onRetry={retry} />
+      )}
+    </>
+  );
+}
+
 export function ErrorNote(props: { error: unknown }) {
+  const serverId = useContext(WorkServer);
+  if (serverId !== undefined) return <WorkFailure serverId={serverId} error={props.error} />;
   if (props.error instanceof ApiError && props.error.status === 401) {
     return (
       <p class="error">

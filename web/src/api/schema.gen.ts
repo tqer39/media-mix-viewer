@@ -732,8 +732,9 @@ export interface paths {
     };
     /**
      * Names to choose while typing in the search box
-     * @description Names of visible works that begin with q, then those that contain it, each with
-     *     the most books first and at most three of a kind. Full and half width, letter
+     * @description Names of visible works that contain q: series, titles and then the other kinds,
+     *     each kind together with at most three names. Within a kind, names that begin
+     *     with q come first, then those with the most books. Full and half width, letter
      *     case and hiragana and katakana count as the same. One to three Latin letters
      *     after kana, as an unfinished conversion leaves them, may be ignored. Volumes that
      *     begin with the name of their series are left out beside that series. Mounts
@@ -1021,7 +1022,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** Save per-book reader settings; omitted singlePages keep their saved value */
+    /** Save per-book reader settings; omitted ones keep their saved value */
     put: operations["putBookSettings"];
     post?: never;
     delete?: never;
@@ -1981,10 +1982,21 @@ export interface components {
        *     pages. Pairing restarts after each. Sorted and without duplicates.
        */
       singlePages: number[];
+      landscapeMode?: components["schemas"]["PageMode"];
+      portraitMode?: components["schemas"]["PageMode"];
     };
+    /**
+     * @description Pages shown side by side in the reader, kept per book and separately for landscape
+     *     and portrait windows. "auto" shows two in landscape and one in portrait. Servers
+     *     older than this setting leave it out, which means "auto".
+     * @enum {string}
+     */
+    PageMode: "auto" | "double" | "single";
     BookSettingsInput: {
+      landscapeMode?: components["schemas"]["PageMode"];
+      portraitMode?: components["schemas"]["PageMode"];
       /** @description See BookSettings */
-      shift: boolean;
+      shift?: boolean;
       /**
        * @description See BookSettings. When omitted, the saved list is kept, so switching only the
        *     shift never overwrites pages chosen on another device.
@@ -2088,12 +2100,13 @@ export interface components {
      */
     Limit: number;
     /**
-     * @description Part of the display title, original name, an author or a circle. Full and half width,
+     * @description Part of the display title, original name, an author, a circle, a publisher or
+     *     another name that target can limit it to. Full and half width,
      *     letter case and hiragana and katakana count as the same when searching for works.
      */
     Q: string;
     /**
-     * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
+     * @description Limits q to the display and original titles, to author, circle, publisher, label, original, genre or character names, to tag
      *     names and aliases of any kind (tag) or of one tag kind (for example character).
      */
     Target: string;
@@ -3739,12 +3752,13 @@ export interface operations {
          */
         limit?: components["parameters"]["Limit"];
         /**
-         * @description Part of the display title, original name, an author or a circle. Full and half width,
+         * @description Part of the display title, original name, an author, a circle, a publisher or
+         *     another name that target can limit it to. Full and half width,
          *     letter case and hiragana and katakana count as the same when searching for works.
          */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
+         * @description Limits q to the display and original titles, to author, circle, publisher, label, original, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -4016,12 +4030,13 @@ export interface operations {
          */
         limit?: components["parameters"]["Limit"];
         /**
-         * @description Part of the display title, original name, an author or a circle. Full and half width,
+         * @description Part of the display title, original name, an author, a circle, a publisher or
+         *     another name that target can limit it to. Full and half width,
          *     letter case and hiragana and katakana count as the same when searching for works.
          */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
+         * @description Limits q to the display and original titles, to author, circle, publisher, label, original, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];
@@ -4107,7 +4122,8 @@ export interface operations {
           | "original"
           | "fanza";
         /**
-         * @description Part of the display title, original name, an author or a circle. Full and half width,
+         * @description Part of the display title, original name, an author, a circle, a publisher or
+         *     another name that target can limit it to. Full and half width,
          *     letter case and hiragana and katakana count as the same when searching for works.
          */
         q?: components["parameters"]["Q"];
@@ -4145,7 +4161,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Best suggestion first; empty if nothing matches */
+      /** @description Series first, then titles, then the other kinds; empty if nothing matches */
       200: {
         headers: {
           [name: string]: unknown;
@@ -4163,7 +4179,8 @@ export interface operations {
       query: {
         role: "author" | "circle";
         /**
-         * @description Part of the display title, original name, an author or a circle. Full and half width,
+         * @description Part of the display title, original name, an author, a circle, a publisher or
+         *     another name that target can limit it to. Full and half width,
          *     letter case and hiragana and katakana count as the same when searching for works.
          */
         q?: components["parameters"]["Q"];
@@ -4399,12 +4416,13 @@ export interface operations {
          */
         limit?: components["parameters"]["Limit"];
         /**
-         * @description Part of the display title, original name, an author or a circle. Full and half width,
+         * @description Part of the display title, original name, an author, a circle, a publisher or
+         *     another name that target can limit it to. Full and half width,
          *     letter case and hiragana and katakana count as the same when searching for works.
          */
         q?: components["parameters"]["Q"];
         /**
-         * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
+         * @description Limits q to the display and original titles, to author, circle, publisher, label, original, genre or character names, to tag
          *     names and aliases of any kind (tag) or of one tag kind (for example character).
          */
         target?: components["parameters"]["Target"];

@@ -141,6 +141,12 @@ func run(log *slog.Logger) error {
 	if err := srv.Store.PrepareMetadata(context.Background()); err != nil {
 		return fmt.Errorf("prepare metadata: %w", err)
 	}
+	// A second start fails here, before it takes from a running server what that
+	// one needs to undo. Requests wait until Serve.
+	ln, err := net.Listen("tcp", settings.Listen)
+	if err != nil {
+		return err
+	}
 	if err := srv.Store.ForgetBulkEdits(context.Background()); err != nil {
 		// Left-over rows do no harm, and the next bulk edit drops them too.
 		log.Warn("old bulk edit records not cleared", "err", err)
@@ -155,14 +161,13 @@ func run(log *slog.Logger) error {
 	}
 
 	hs := &http.Server{
-		Addr:              settings.Listen,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errCh := make(chan error, 1)
 	go func() {
 		log.Info("listening", "addr", settings.Listen, "version", version, "format", settings.ImageFormat)
-		errCh <- hs.ListenAndServe()
+		errCh <- hs.Serve(ln)
 	}()
 	select {
 	case err := <-errCh:

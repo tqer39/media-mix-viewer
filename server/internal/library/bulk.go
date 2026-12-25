@@ -163,8 +163,9 @@ BEGIN UPDATE bulk_watch SET changed=1 WHERE book_id=NEW.target
  AND COALESCE(json_extract(NEW.value,'$.groupId'),'') IN ('',group_id); END;`
 
 // ForgetBulkEdits drops what an earlier run of the server watched: its edits
-// can no longer be undone. Only the server itself may call this, not Open: a
-// command run beside a live server opens the same database.
+// can no longer be undone. Only a server that has its port, but takes no
+// requests yet, may call this. Open may not: a command run beside a live server
+// opens the same database.
 func (s *Store) ForgetBulkEdits(ctx context.Context) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM bulk_watch`)
 	return err

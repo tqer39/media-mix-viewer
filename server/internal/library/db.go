@@ -198,22 +198,26 @@ func Open(path string) (*sql.DB, error) {
 // migrate adds columns introduced after a database was first created. Each step
 // checks first, so running it again is harmless.
 func migrate(db *sql.DB) error {
-	versioned, err := hasColumn(db, "playback_position", "revision")
-	if err != nil {
-		return err
-	}
-	if !versioned {
-		if _, err := db.Exec("ALTER TABLE playback_position ADD COLUMN revision TEXT NOT NULL DEFAULT ''"); err != nil {
+	for _, add := range []struct{ table, column, definition string }{
+		{"playback_position", "revision", "TEXT NOT NULL DEFAULT ''"},
+		// JSON array of zero-based page indices always shown alone.
+		{"book_settings", "single_pages", "TEXT NOT NULL DEFAULT '[]'"},
+		// A PageMode for each shape of window.
+		{"book_settings", "landscape_mode", "TEXT NOT NULL DEFAULT 'auto'"},
+		{"book_settings", "portrait_mode", "TEXT NOT NULL DEFAULT 'auto'"},
+	} {
+		has, err := hasColumn(db, add.table, add.column)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		if _, err := db.Exec("ALTER TABLE " + add.table + " ADD COLUMN " + add.column + " " + add.definition); err != nil {
 			return err
 		}
 	}
-	has, err := hasColumn(db, "book_settings", "single_pages")
-	if err != nil || has {
-		return err
-	}
-	// JSON array of zero-based page indices always shown alone.
-	_, err = db.Exec(`ALTER TABLE book_settings ADD COLUMN single_pages TEXT NOT NULL DEFAULT '[]'`)
-	return err
+	return nil
 }
 
 func hasColumn(db *sql.DB, table, column string) (bool, error) {
