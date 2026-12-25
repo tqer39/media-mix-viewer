@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,6 +34,11 @@ func endWithParent(t *testing.T, c *exec.Cmd) {
 }
 
 func watchParent() {
+	if os.Getenv("MMV_TEST_LEAVE") != "" {
+		// Linux ends a server at its next log line once nobody reads the log. That
+		// may take a while, and it would hide here that nothing else ends it.
+		signal.Ignore(syscall.SIGPIPE)
+	}
 	if os.Getenv("MMV_TEST_LIKE_EARLIER") != "" {
 		return
 	}
