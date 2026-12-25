@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
+	osexec "os/exec" // exec is a helper of other tests here
 	"path/filepath"
 	"slices"
 	"strings"
@@ -163,7 +163,7 @@ func TestImportKomgaScript(t *testing.T) {
 	python := ""
 	for _, name := range []string{"python3", "python"} {
 		// Windows has a python3 that only opens the store.
-		if exec.CommandContext(t.Context(), name, "-c", "import sys; sys.exit(sys.version_info < (3, 11))").Run() == nil { //nolint:gosec // G204: a fixed name
+		if osexec.CommandContext(t.Context(), name, "-c", "import sys; sys.exit(sys.version_info < (3, 11))").Run() == nil { //nolint:gosec // G204: a fixed name
 			python = name
 			break
 		}
@@ -215,7 +215,7 @@ func TestImportKomgaScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The script itself knows how its files are signed.
-		cmd := exec.CommandContext(ctx, python, "-c", "import json,sys; sys.path.insert(0,sys.argv[1]); import import_komga as k; v=json.load(sys.stdin); json.dump("+code+",sys.stdout)", filepath.Dir(script)) //nolint:gosec // G204: fixed code
+		cmd := osexec.CommandContext(ctx, python, "-c", "import json,sys; sys.path.insert(0,sys.argv[1]); import import_komga as k; v=json.load(sys.stdin); json.dump("+code+",sys.stdout)", filepath.Dir(script)) //nolint:gosec // G204: fixed code
 		cmd.Stdin = strings.NewReader(string(in))
 		cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 		out, err := cmd.Output()
@@ -235,7 +235,7 @@ func TestImportKomgaScript(t *testing.T) {
 	}
 	run := func(args ...string) map[string]any {
 		t.Helper()
-		out, err := exec.CommandContext(ctx, python, append([]string{"-I", script, "--db", file}, args...)...).CombinedOutput() //nolint:gosec // G204: the script under test
+		out, err := osexec.CommandContext(ctx, python, append([]string{"-I", script, "--db", file}, args...)...).CombinedOutput() //nolint:gosec // G204: the script under test
 		if err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
