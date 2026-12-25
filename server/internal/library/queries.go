@@ -73,8 +73,10 @@ type BookSettings struct {
 }
 
 type BookDetail struct {
-	PageEdit     *EditState `json:"pageEdit,omitempty"`
-	PageRevision string     `json:"pageRevision,omitempty"`
+	PageEdit *EditState `json:"pageEdit,omitempty"`
+	// PageEditBlocked says why page edits are off, for administrators only.
+	PageEditBlocked EditIssue `json:"pageEditBlocked,omitempty"`
+	PageRevision    string    `json:"pageRevision,omitempty"`
 	BookSummary
 	Pages    []Page       `json:"pages"`
 	Settings BookSettings `json:"settings"`
@@ -96,8 +98,10 @@ type Store struct {
 	Layouts metadata.Layouts
 
 	editMu sync.Mutex
-	metaMu sync.Mutex
-	bulk   bulkHistory
+	// swapIssues keeps the last EditIssue of each book in page_swap.
+	swapIssues sync.Map
+	metaMu     sync.Mutex
+	bulk       bulkHistory
 }
 
 // ListSeries returns one window of the series that have visible books, by

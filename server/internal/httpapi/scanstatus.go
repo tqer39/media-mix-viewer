@@ -22,6 +22,8 @@ type ScanStatus struct {
 	Removed    int     `json:"removed"`
 	Failed     int     `json:"failed"`
 	Error      *string `json:"error"`
+	// PageEditIssues is for administrators only.
+	PageEditIssues []library.UnfinishedEdit `json:"pageEditIssues,omitempty"`
 }
 
 // scanState tracks the current or last scan.

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -29,6 +30,13 @@ func (s *Server) pageWrite(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+// unfinishedEdits waits for a running edit, whose record is not a problem.
+func (s *Server) unfinishedEdits(r *http.Request) ([]library.UnfinishedEdit, error) {
+	s.pageGate.RLock()
+	defer s.pageGate.RUnlock()
+	return s.Store.UnfinishedEdits(r.Context())
 }
 
 func (s *Server) editPages(w http.ResponseWriter, r *http.Request) {
@@ -72,6 +80,11 @@ func (s *Server) editPages(w http.ResponseWriter, r *http.Request) {
 	in := library.PageAction{Action: body.Action, Version: body.Version, First: *body.First, Last: *body.Last, Pages: pages}
 	if err := s.Store.EditPages(r.Context(), r.PathValue("bookId"), s.Settings.PageTrash, in); err != nil {
 		s.Log.Warn("page edit failed", "err", err)
+		var issue library.EditIssue
+		if errors.As(err, &issue) {
+			writeError(w, 409, issue.Error())
+			return
+		}
 		writeError(w, 409, "page edit unavailable")
 		return
 	}

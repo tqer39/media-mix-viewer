@@ -1808,6 +1808,14 @@ export interface components {
       failed: number;
       /** @description Why the last scan stopped, when it failed as a whole */
       error: string | null;
+      /** @description Books whose page edit was interrupted and could not be cleaned up (administrators only) */
+      pageEditIssues?: {
+        bookId: string;
+        /** @description Empty when the book is no longer in the catalogue */
+        title: string;
+        mount: string;
+        reason: string;
+      }[];
     };
     UploadManifest: {
       name: string;
@@ -1928,6 +1936,8 @@ export interface components {
     };
     BookDetail: {
       pageRevision?: string;
+      /** @description Why page edits of this book are off until an interrupted one is cleaned up (administrators only) */
+      pageEditBlocked?: string;
       pageEdit?: {
         version: string;
         depth: number;
