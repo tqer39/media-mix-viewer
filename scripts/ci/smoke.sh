@@ -11,7 +11,7 @@ token=ci-token-0123456789
 base=http://127.0.0.1:18080
 lib=${RUNNER_TEMP:-$PWD/.smoke}/lib
 
-trap 'docker ps -a; docker logs mmv || true; docker rm -f mmv >/dev/null 2>&1 || true; docker volume rm mmv-state mmv-cache >/dev/null 2>&1 || true' EXIT
+trap 'docker ps -a; docker logs mmv || true; docker rm -f mmv mmv-second >/dev/null 2>&1 || true; docker volume rm mmv-state mmv-cache >/dev/null 2>&1 || true' EXIT
 
 mkdir -p "$lib/series"
 python3 "$(dirname "$0")/sample-cbz.py" "$lib/series/book.cbz"
@@ -53,4 +53,22 @@ curl -fsS "${auth[@]}" -X PUT -H 'Content-Type: application/json' \
   -d '{"page":1,"completed":false}' "$base/api/v1/books/$book/progress"
 curl -fsS "${auth[@]}" "$base/api/v1/continue" | grep -q "$book"
 curl -fsS "$base/" | grep -q '<div id="app">'
+
+# A second container on the same volume must end without serving, and one that was
+# killed must start again although its lock file is still there.
+code=0
+second=$(timeout 60 docker run --name mmv-second --read-only -e MMV_API_TOKEN=$token \
+  -v "$lib:/data/comics:ro" -v mmv-state:/state -v mmv-cache:/cache "$image" 2>&1) || code=$?
+echo "second server: exit $code: $second"
+[ "$code" = 75 ]
+grep -q '別のサーバーが使っています' <<<"$second"
+curl -fsS "$base/healthz"
+docker kill mmv >/dev/null
+docker cp mmv:/state/library.db.lock - >/dev/null
+docker start mmv >/dev/null
+for _ in $(seq 1 30); do
+  curl -fsS "$base/healthz" && break
+  sleep 1
+done
+curl -fsS "${auth[@]}" "$base/api/v1/continue" | grep -q "$book"
 echo "smoke test passed"
