@@ -30,6 +30,7 @@ import (
 // The test binary stands in for the real program, so startup is tested as is.
 func TestMain(m *testing.M) {
 	if os.Getenv("MMV_TEST_SERVE") != "" {
+		watchParent()
 		if d, err := time.ParseDuration(os.Getenv("MMV_TEST_LOCK_WAIT")); err == nil {
 			lockWait = d
 		}
@@ -112,16 +113,18 @@ func bootAt(t *testing.T, addr, base string, mounts []config.Mount) ([]editIssue
 		"MMV_API_TOKEN="+bootView, "MMV_ADMIN_TOKEN="+bootAdmin, "MMV_SCAN_ON_STARTUP=false", "MMV_MOUNTS="+string(raw))
 	out := &ownLog{listening: make(chan struct{})}
 	c.Stdout, c.Stderr = out, out
+	endWithParent(t, c)
 	if err := c.Start(); err != nil {
 		t.Fatal(err)
 	}
 	var exit error
 	done := make(chan struct{})
 	go func() { exit = c.Wait(); close(done) }()
+	t.Cleanup(func() { _ = c.Process.Kill(); <-done })
 	get := func(token string) (map[string]json.RawMessage, error) {
 		req, _ := http.NewRequestWithContext(t.Context(), "GET", "http://"+addr+"/api/v1/scan", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
-		res, err := http.DefaultClient.Do(req)
+		res, err := client.Do(req)
 		if err != nil {
 			return nil, err
 		}

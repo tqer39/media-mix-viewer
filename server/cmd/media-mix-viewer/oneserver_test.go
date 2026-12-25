@@ -63,6 +63,7 @@ func command(t *testing.T, env []string, args ...string) (int, string) {
 	defer cancel()
 	c := exec.CommandContext(ctx, os.Args[0], args...) //nolint:gosec // the test binary itself
 	c.Env = append(append(os.Environ(), "MMV_TEST_SERVE=1", "MMV_TEST_LOCK_WAIT=100ms"), env...)
+	endWithParent(t, c)
 	out, err := c.CombinedOutput()
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
@@ -159,6 +160,10 @@ func TestStartWaitsForTheStoppingServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = c.Close() }()
+		limit := time.Now().Add(patience)
+		if err := c.SetDeadline(limit); err != nil {
+			t.Fatal(err)
+		}
 		body := `{"page":0,"completed":false}`
 		id := library.ID("book", "page-edit", "dummy.cbz")
 		if _, err = io.WriteString(c, "PUT /api/v1/books/"+id+"/progress HTTP/1.1\r\nHost: "+first.addr+"\r\nAuthorization: Bearer "+bootView+
@@ -179,6 +184,9 @@ func TestStartWaitsForTheStoppingServer(t *testing.T) {
 				break
 			}
 			_ = d.Close()
+			if time.Now().After(limit) {
+				t.Fatal("the stopping server keeps its port")
+			}
 		}
 		finish = func() {
 			_, _ = io.WriteString(c, body)
