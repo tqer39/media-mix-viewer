@@ -246,6 +246,7 @@ it("combines a tag with other conditions as the list does, and says what audio f
   await vi.waitFor(() => expect(location.hash).toBe("#/manga?size=24&shelf.self=t"));
   await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("旅の本"));
   // Another tag chosen in the list changes the draft, not the saved shelf.
+  await vi.waitFor(() => expect(named("タグ・コレクション")).toBeTruthy());
   const choice = named("タグ・コレクション") as HTMLSelectElement;
   choice.value = "";
   choice.dispatchEvent(new Event("change"));
