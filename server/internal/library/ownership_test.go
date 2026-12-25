@@ -9,6 +9,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -61,12 +62,12 @@ func (l *ownerLab) files() map[string]string {
 	l.Helper()
 	found := map[string]string{}
 	for _, dir := range []string{l.root, l.imports, l.trash} {
-		entries, err := os.ReadDir(dir)
-		l.ck(err)
-		for _, e := range entries {
-			path := filepath.Join(dir, e.Name())
-			found[path] = l.read(path)
-		}
+		l.ck(filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+			if err == nil && !e.IsDir() {
+				found[path] = l.read(path)
+			}
+			return err
+		}))
 	}
 	return found
 }
