@@ -1,6 +1,6 @@
 // Hash-based routes. They work from any static host, inside a desktop wrapper and
 // without server-side rewrites.
-import { useLayoutEffect, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 
 export type AdminFocus = "mounts" | "upload" | "scan";
 
@@ -186,8 +186,7 @@ export function guardLinks(root: Document = document): () => void {
 
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
-  // A layout effect: an address opened right after the first drawing is not missed.
-  useLayoutEffect(() => {
+  useEffect(() => {
     const on = () => setRoute(parseRoute(location.hash));
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
