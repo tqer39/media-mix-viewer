@@ -406,7 +406,7 @@ it("keeps the connection chosen in the list in the URL", async () => {
   saveServers([DEFAULT_SERVER, OTHER]);
   await open("#/more");
   button("音声・動画", ".app-nav").click();
-  await at("#/more?media=list");
+  await at("#/more?media=list&media-server=self");
   await says("Clip w1");
   expect(asked(OTHER.baseUrl)).toBe(0);
   const select = find<HTMLSelectElement>(".catalog select");
@@ -452,6 +452,55 @@ it("opens the list again for the connection chosen last", async () => {
   await at("#/more?media=list&media-server=srv-1");
 });
 
+it("does not list the next connection for an address of the removed first one", async () => {
+  saveServers([DEFAULT_SERVER, OTHER]);
+  await open("#/more");
+  button("音声・動画", ".app-nav").click();
+  await says("Clip w1");
+  const kept = location.hash;
+  pressEscape();
+  await at("#/more");
+  saveServers([OTHER]);
+  calls = [];
+  await open(kept);
+  await says("接続先が見つかりません");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(location.hash).toBe(kept);
+  expect(calls.filter((c) => c.url.includes("/playback"))).toEqual([]);
+  expect(listed()?.textContent).not.toContain("Clip");
+});
+
+it("lists the only connection left when it is chosen over a removed one's screen", async () => {
+  saveServers([OTHER]);
+  await open("#/s/self/book/b1");
+  button("音声・動画", ".app-nav").click();
+  await vi.waitFor(() => expect(listed()?.textContent).toContain("接続先が見つかりません"));
+  choose("srv-1");
+  await at("#/s/self/book/b1?media=list&media-server=srv-1");
+  await says("Clip w1");
+  expect(listOf()).toBe("srv-1");
+  expect(asked("")).toBe(0);
+});
+
+it("names the connection of the screen below, too", async () => {
+  saveServers([DEFAULT_SERVER, OTHER]);
+  await open("#/s/srv-1/book/b1");
+  button("音声・動画", ".app-nav").click();
+  await at("#/s/srv-1/book/b1?media=list&media-server=srv-1");
+  await vi.waitFor(() => expect(listOf()).toBe("srv-1"));
+});
+
+it("still opens the usual list for an address without a connection", async () => {
+  saveServers([DEFAULT_SERVER, OTHER]);
+  await open("#/more?media=list");
+  await says("Clip w1");
+  expect(listOf()).toBe("self");
+  expect(asked(OTHER.baseUrl)).toBe(0);
+  expect(location.hash).toBe("#/more?media=list");
+  await open("#/s/srv-1/book/b1?media=list");
+  await vi.waitFor(() => expect(listOf()).toBe("srv-1"));
+});
+
 it("never lists another connection in place of a missing one", async () => {
   saveServers([DEFAULT_SERVER, OTHER]);
   await open("#/more?media=list&media-server=srv-gone");
@@ -466,7 +515,7 @@ it("never lists another connection in place of a missing one", async () => {
   select.value = "self";
   select.dispatchEvent(new Event("change"));
   await says("Clip w1");
-  expect(location.hash).toBe("#/more?media=list"); // the usual one needs no name
+  expect(location.hash).toBe("#/more?media=list&media-server=self");
   // The same goes for the connection of the screen below.
   calls = [];
   await open("#/s/srv-gone/book/b1?media=list");
@@ -493,7 +542,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 it.each<[string, string, () => Promise<void>]>([
   [
     "a work and back to the list",
-    "#/more?media=list",
+    "#/more?media=list&media-server=self",
     async () => {
       await clip();
       await toList();
@@ -509,7 +558,7 @@ it.each<[string, string, () => Promise<void>]>([
   ],
   [
     "another connection and back",
-    "#/more?media=list",
+    "#/more?media=list&media-server=self",
     async () => {
       choose("srv-1");
       await vi.waitFor(() => expect(listOf()).toBe("srv-1"));
@@ -529,6 +578,17 @@ it.each<[string, string, () => Promise<void>]>([
   openMedia("list");
   await vi.waitFor(() => expect(listed()).toBeTruthy());
   pressEscape();
+  await vi.waitFor(() => expect(listed()).toBeNull(), { timeout: 500 });
+  expect(location.hash).toBe("#/more");
+});
+
+it("closes the list opened by an address without a connection after a work", async () => {
+  saveServers([DEFAULT_SERVER, OTHER]);
+  await open("#/more?media=list");
+  await clip();
+  await toList();
+  await at("#/more?media=list&media-server=self");
+  button("閉じる", ".catalog").click();
   await vi.waitFor(() => expect(listed()).toBeNull(), { timeout: 500 });
   expect(location.hash).toBe("#/more");
 });

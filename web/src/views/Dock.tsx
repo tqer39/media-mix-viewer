@@ -154,8 +154,10 @@ export function Dock() {
       : panel === "library"
         ? usual
         : (chosen ?? usual);
-  function openList(of = chosen) {
-    openMedia(of && of !== usual ? { list: of.id } : "list");
+  // With several connections the address always says which one: "the usual one" would
+  // quietly become another once a connection is removed.
+  function openList(of = chosen ?? usual) {
+    openMedia(of && (servers.length > 1 || of !== usual) ? { list: of.id } : "list");
   }
   const connections = useRef(
     new Map<
