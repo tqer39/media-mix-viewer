@@ -4,8 +4,8 @@ import { useEffect, useState } from "preact/hooks";
 import { href, parseRoute, type Route } from "./router";
 
 /**
- * The list (of the connection the screen is about, or of the chosen one), or one work of
- * it. Naming a work only shows it; nothing plays.
+ * The list (of the named connection, or else of the one the screen is about or the first),
+ * or one work of it. Naming a work only shows it; nothing plays.
  */
 export type Media = "list" | { list: string } | { server: string; work: string };
 
