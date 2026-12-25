@@ -112,7 +112,7 @@ export function RoutedViews() {
     if (route.name !== "settings") openSettings();
   });
   // Set once the reader under settings is gone: Esc then no longer leads back to it, also
-  // from the entries of other parts of settings.
+  // from an entry of settings below the list of audio and video.
   const dropped = useRef(false);
   if (!settings) dropped.current = false;
   useShortcut(

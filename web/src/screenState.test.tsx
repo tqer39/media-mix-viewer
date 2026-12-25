@@ -257,6 +257,7 @@ it("opens a part of settings, and Esc still leads back to where settings came fr
   openSettings();
   await vi.waitFor(() => expect(root.querySelector(".server-form input")).toBeTruthy());
   type(".server-form input", "Unsaved name");
+  const before = history.length;
   const link = (part: string) =>
     find<HTMLAnchorElement>(`.section-links a[href="#/settings/${part}"]`);
   link("keys").click();
@@ -267,14 +268,34 @@ it("opens a part of settings, and Esc still leads back to where settings came fr
   expect(link("keys").getAttribute("aria-current")).toBe("page");
   link("servers").click();
   await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("接続先"));
-  history.back();
+  await at("#/settings/servers");
+  expect(history.length).toBe(before);
+  // The list of audio and video over settings closes; the part stays.
+  openMedia("list");
+  await says("Clip w1");
+  link("keys").click();
+  await vi.waitFor(() => expect(listed()).toBeNull());
   await at("#/settings/keys");
-  await vi.waitFor(() => expect(link("keys").getAttribute("aria-current")).toBe("page"));
   // What was typed is neither lost nor saved.
   expect(find<HTMLInputElement>(".server-form input").value).toBe("Unsaved name");
   expect(find(".server-form").dataset.dirty).toBe("yes");
   pressEscape();
   await at("#/more");
+});
+
+it("leaves settings with one step back, however many parts were seen", async () => {
+  await open("#/more");
+  openSettings();
+  await vi.waitFor(() => expect(root.querySelector(".section-links")).toBeTruthy());
+  for (const part of ["keys", "servers", "playback", "phone", "keys"]) {
+    find<HTMLAnchorElement>(`.section-links a[href="#/settings/${part}"]`).click();
+    await at(`#/settings/${part}`);
+  }
+  history.back();
+  await at("#/more");
+  history.forward();
+  await at("#/settings/keys"); // the address kept the last one
+  await vi.waitFor(() => expect(find(".section-links [aria-current]").textContent).toBe("キー"));
 });
 
 it("opens a part of settings directly", async () => {
@@ -290,8 +311,8 @@ it("does not lead back to a reader whose connection changed in settings", async 
   await vi.waitFor(() => expect(root.querySelector(".reader")).toBeTruthy());
   openSettings();
   await vi.waitFor(() => expect(root.querySelector(".section-links")).toBeTruthy());
-  find<HTMLAnchorElement>('.section-links a[href="#/settings/keys"]').click();
-  await at("#/settings/keys");
+  openMedia("list");
+  await at("#/settings?media=list");
   saveServers([{ ...DEFAULT_SERVER, token: "b" }]);
   await vi.waitFor(() => expect(root.querySelector(".reader")).toBeNull());
   history.back();
@@ -457,6 +478,142 @@ it("never lists another connection in place of a missing one", async () => {
   saveServers([DEFAULT_SERVER]);
   await says("接続先が見つかりません");
   expect(listed()?.textContent).not.toContain("Clip");
+});
+
+const choose = (id: string) => {
+  const select = find<HTMLSelectElement>(".catalog select");
+  select.value = id;
+  select.dispatchEvent(new Event("change"));
+};
+const clip = () => vi.waitFor(() => button("動画 · Clip w1 · 1 件", ".catalog").click());
+const toList = () => vi.waitFor(() => button("← 音声・動画の一覧", ".catalog").click());
+const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+// Each of these comes back to the very address it began with.
+it.each<[string, string, () => Promise<void>]>([
+  [
+    "a work and back to the list",
+    "#/more?media=list",
+    async () => {
+      await clip();
+      await toList();
+    },
+  ],
+  [
+    "the list and back to the work",
+    "#/more?media=self~w1",
+    async () => {
+      await toList();
+      await clip();
+    },
+  ],
+  [
+    "another connection and back",
+    "#/more?media=list",
+    async () => {
+      choose("srv-1");
+      await vi.waitFor(() => expect(listOf()).toBe("srv-1"));
+      choose("self");
+    },
+  ],
+])("closes the list opened by URL after %s", async (_, hash, visit) => {
+  saveServers([DEFAULT_SERVER, OTHER]);
+  await open(hash);
+  await vi.waitFor(() => expect(listed()).toBeTruthy());
+  await visit();
+  await at(hash);
+  button("閉じる", ".catalog").click();
+  await vi.waitFor(() => expect(listed()).toBeNull(), { timeout: 500 });
+  expect(location.hash).toBe("#/more");
+  // And again: nothing is left over from the first time.
+  openMedia("list");
+  await vi.waitFor(() => expect(listed()).toBeTruthy());
+  pressEscape();
+  await vi.waitFor(() => expect(listed()).toBeNull(), { timeout: 500 });
+  expect(location.hash).toBe("#/more");
+});
+
+it("closes the list opened by URL when playing starts from it", async () => {
+  await open("#/more?media=list");
+  await clip();
+  await toList();
+  await vi.waitFor(() => button("再生", ".catalog").click());
+  await vi.waitFor(() => expect(find("video").getAttribute("src")).toBe("/stream"));
+  await vi.waitFor(() => expect(listed()).toBeNull(), { timeout: 500 });
+});
+
+it.each([
+  ["back", () => history.back()],
+  ["forward", () => history.forward()],
+])("can still be closed after %s was pressed while closing", async (_, press) => {
+  for (const order of ["after", "before"]) {
+    await open("#/admin");
+    location.hash = "#/more";
+    await says("その他");
+    openMedia("list");
+    await says("Clip w1");
+    await clip();
+    await toList();
+    await settle();
+    history.back(); // so that there is something to go forward to
+    await at("#/more?media=self~w1");
+    if (order === "before") press();
+    closeMedia();
+    if (order === "after") press();
+    await settle();
+    expect(location.hash).toMatch(/^#\/(more|admin)(\?|$)/);
+    // Wherever that led, no screen took another one's address, and the list closes.
+    expect(root.querySelector("main h1")?.textContent).toBe(
+      location.hash.startsWith("#/more") ? "その他" : "ライブラリ管理",
+    );
+    closeMedia();
+    await vi.waitFor(() => expect(listed()).toBeNull(), { timeout: 500 });
+    openMedia("list");
+    await vi.waitFor(() => expect(listed()).toBeTruthy());
+    closeMedia();
+    await vi.waitFor(() => expect(listed()).toBeNull(), { timeout: 500 });
+  }
+});
+
+it("closes the list also when the browser goes nowhere", async () => {
+  await open("#/more");
+  openMedia("list");
+  await says("Clip w1");
+  vi.spyOn(history, "go").mockImplementation(() => {});
+  closeMedia();
+  await vi.waitFor(() => expect(listed()).toBeNull(), { timeout: 2000 });
+  expect(location.hash).toBe("#/more");
+});
+
+it.each([
+  ["closing it", () => pressEscape()],
+  ["going back", () => history.back()],
+])("keeps what was typed next to the open list after %s", async (_, leave) => {
+  await open(TAGS);
+  await vi.waitFor(() => expect(names()).toHaveLength(3));
+  openMedia("list");
+  await says("Clip w1");
+  type(".groups input[type=search]", "alpha");
+  await at(`${TAGS}&find=alpha&media=list`);
+  leave();
+  await vi.waitFor(() => expect(listed()).toBeNull());
+  await at(`${TAGS}&find=alpha`);
+  await shows("Alpha", "Alphabet");
+  expect(find<HTMLInputElement>(".groups input[type=search]").value).toBe("alpha");
+  await reload();
+  await shows("Alpha", "Alphabet");
+});
+
+it("keeps a search for a name next to the open list, too", async () => {
+  await open("#/?size=48&browse=author");
+  await vi.waitFor(() => expect(root.querySelector(".facet-list li")).toBeTruthy());
+  openMedia("list");
+  await clip();
+  type('[aria-label="作者名で検索"]', "x");
+  await at("#/?size=48&browse=author&browseQ=x&media=self~w1");
+  pressEscape();
+  await at("#/?size=48&browse=author&browseQ=x");
+  await vi.waitFor(() => expect(listed()).toBeNull());
 });
 
 it("closes the list when playing starts", async () => {

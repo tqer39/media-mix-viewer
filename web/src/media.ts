@@ -44,6 +44,9 @@ const currentState = (): State => {
   return state && typeof state === "object" ? { ...state } : {};
 };
 
+/** The number of entries the open list added up to here; 0 on the entry it was opened from. */
+const added = () => Number(currentState().mmvMedia) || 0;
+
 /**
  * Adds a history entry for another state of the same screen. It keeps what
  * history.state says about the way back, which is one entry longer now. Nobody is
@@ -55,18 +58,21 @@ export function pushHere(to: Route | string, extra: State = {}) {
   if (target === location.hash) return;
   const state = currentState();
   delete state.mmvMedia;
+  delete state.mmvList;
   // How many entries settings is away from the screen it was opened over (shortcuts.ts).
   if (state.mmvReturn) state.mmvReturn = Number(state.mmvReturn) + 1;
   location.hash = target;
   history.replaceState({ ...state, ...extra }, "");
+  note();
 }
 
 /**
  * Corrects the address of the screen in place, keeping history.state and the list.
  * False when the browser refuses (Safari limits how often an address may change).
  */
-export function replaceHere(to: Route, extra: State = {}): boolean {
-  return replace(withMedia(href(to), mediaOf(location.hash)), extra);
+export function replaceHere(to: Route | string, extra: State = {}): boolean {
+  const target = typeof to === "string" ? to : href(to);
+  return replace(withMedia(target, mediaOf(location.hash)), extra);
 }
 function replace(to: string, extra: State = {}): boolean {
   try {
@@ -78,6 +84,7 @@ function replace(to: string, extra: State = {}): boolean {
   } catch {
     return false;
   }
+  note();
   // replaceState tells nobody.
   dispatchEvent(new HashChangeEvent("hashchange"));
   return true;
@@ -86,22 +93,55 @@ function replace(to: string, extra: State = {}): boolean {
 const mediaChanged = "mmv:media-changed";
 // The list on a screen whose address takes nothing. It lasts until the next move.
 let unaddressed: Media | undefined;
-// The address history.go is leaving, so that a second Esc does not go back twice.
-let closing: string | undefined;
+
+// The entry the list was opened from and those the list added show one screen. They
+// share a mark (`mmvList` in history.state), so that what replaceHere changed on one of
+// them, such as a search typed next to the open list, is there on the others too.
+let shown: { list: unknown; screen: string };
+function note() {
+  shown = { list: currentState().mmvList, screen: screenHash(location.hash) };
+}
+note();
+
+// Set while history.go is on its way, so that a second Esc does not go back twice.
+let closing: { list: unknown; hash: string; added: number; timer: number } | undefined;
+function stopClosing() {
+  clearTimeout(closing?.timer);
+  closing = undefined;
+}
+
+// Not hashchange: going back to an entry with the same address changes no hash.
+addEventListener("popstate", () => {
+  const { mmvList } = currentState();
+  let media = mediaOf(location.hash);
+  // A push reports itself too, and that can come late: then this is still the same entry.
+  if (closing && (location.hash !== closing.hash || added() !== closing.added)) {
+    // The address this began with may have had the list already.
+    if (added() === 0 && mmvList === closing.list) media = undefined;
+    stopClosing();
+  }
+  const here = screenHash(location.hash);
+  const screen = mmvList && mmvList === shown.list ? shown.screen : here;
+  if (screen !== here || withMedia("", media) !== withMedia("", mediaOf(location.hash)))
+    replace(withMedia(screen, media));
+  note();
+});
 addEventListener("hashchange", () => {
   unaddressed = undefined;
-  // Late news of the move that opened what is being closed.
-  if (closing === undefined || closing === location.hash) return;
-  closing = undefined;
-  // The list was open already in the address this began with.
-  if (mediaOf(location.hash)) replace(screenHash(location.hash));
+  note();
 });
 export const currentMedia = () => mediaOf(location.hash) ?? unaddressed;
 
 export function openMedia(media: Media) {
   const to = withMedia(screenHash(location.hash), media);
-  if (mediaOf(to)) pushHere(to, { mmvMedia: (Number(currentState().mmvMedia) || 0) + 1 });
-  else unaddressed = media;
+  if (!mediaOf(to)) unaddressed = media;
+  else if (to !== location.hash) {
+    const before = added();
+    if (before === 0)
+      history.replaceState({ ...currentState(), mmvList: `${Date.now()}-${Math.random()}` }, "");
+    const { mmvList } = currentState();
+    pushHere(to, { mmvMedia: before + 1, mmvList });
+  }
   dispatchEvent(new Event(mediaChanged));
 }
 
@@ -112,12 +152,20 @@ export function closeMedia() {
     dispatchEvent(new Event(mediaChanged));
     return;
   }
-  if (closing === location.hash || !mediaOf(location.hash)) return;
-  const added = Number(currentState().mmvMedia) || 0;
-  if (added > 0) {
-    closing = location.hash;
-    history.go(-added);
-  } else replace(screenHash(location.hash));
+  if (closing || !mediaOf(location.hash)) return;
+  const back = added();
+  if (back === 0) {
+    replace(screenHash(location.hash));
+    return;
+  }
+  const { hash } = location;
+  // Should the browser not go anywhere, the list still closes.
+  const timer = window.setTimeout(() => {
+    stopClosing();
+    if (location.hash === hash) replace(screenHash(hash));
+  }, 1000);
+  closing = { list: currentState().mmvList, hash, added: back, timer };
+  history.go(-back);
 }
 
 export function useMedia(): Media | undefined {

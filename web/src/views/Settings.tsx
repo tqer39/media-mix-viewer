@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { connectionError, tokenValue } from "../connection";
-import { pushHere } from "../media";
+import { closeMedia, replaceHere } from "../media";
 import { href, SETTINGS_SECTIONS, type SettingsSection } from "../router";
 import {
   newServerId,
@@ -244,9 +244,10 @@ export function Settings({ section }: { section?: SettingsSection }) {
             onClick={(e) => {
               if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              // Keeps the way back to the screen settings was opened over.
-              pushHere({ name: "settings", section: part });
-              if (section === part) reveal(part);
+              // In place, so that one step back leaves settings however many parts were seen.
+              const moved = section !== part && replaceHere({ name: "settings", section: part });
+              if (!moved) reveal(part);
+              closeMedia();
             }}
           >
             {SECTION_NAMES[part]}

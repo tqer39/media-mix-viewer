@@ -5,7 +5,7 @@
 1. URL は `#` の中だけを使う。何を見ているかはパス、どう見ているかはクエリーに置く。
 2. 作品は「接続先の ID ＋ 作品の ID」で表す。題名は入れない。
 3. トークン、接続先のアドレス、接続コード、再生用の URL、ファイルのパスは入れない。
-4. 利用者が決めた移動や条件は履歴に積む。ページ送り、入力の途中、値の直しは置き換える。`history.state` は残す。
+4. 利用者が決めた移動や条件は履歴に積む。ページ送り、入力の途中、値の直し、設定の区分は置き換える。設定は、区分をいくつ見ても1回の「戻る」で抜けるため。`history.state` は残す。
 5. 開いているメニュー、確認の画面、入力の途中、選択は入れない。URL を開いただけで、変更・削除・接続・再生を始めない。ただし今は、リーダーを開くと読書の位置を保存する。
 6. 知らない値は使わず、正しい形に置き換える。見つからない作品と見えない作品は、同じ文で伝える。
 7. 古い URL は読み続ける。形を変えたら `router.test.ts` に古い例を足す。
@@ -73,7 +73,7 @@ URL を扱う新しい処理は、必ず 1 の後で動かす。
 - 一覧のクエリーに足すときは、使える値を `listing.ts` の `withKnownParams` か `Search.tsx` の `knownListParams` にも足す。足さないと、知らない値として URL から消える。
 - `address.test.tsx` の「開くだけでは読み取りしかしない」試験に、その URL を足す。
 - タグ・コレクションのクエリーに足すときは、`address.ts` の `TAGS` にも足す。
-- 同じ画面の中で URL を変えるときは、`media.ts` の `pushHere`（履歴に積む）か `replaceHere`（置き換える）を使う。`pushHere` は設定から元の画面に戻る道を保ち、`replaceHere` は `history.state` と、開いている音声・動画の一覧を保つ。
+- 同じ画面の中で URL を変えるときは、`media.ts` の `pushHere`（履歴に積む）か `replaceHere`（置き換える）を使う。`pushHere` は設定から元の画面に戻る道を保ち、`replaceHere` は `history.state` と、開いている音声・動画の一覧を保つ。一覧を開いたまま `replaceHere` で変えた URL は、一覧を閉じても、戻っても残る。
 - `location.hash` を画面の URL と比べるときは、先に `media.ts` の `screenHash` で `media` を外す。
 - 画面が URL に書くキーを、知っている URL の一覧に足し忘れると、`screenState.test.tsx` の「every address the screens write is known」が落ちる。新しい画面や、押して初めて URL に出る状態は、その試験の `SCREENS` か `ACTIONS` に足す。
 - 画面の中の状態を足すときは、`screenState.test.tsx` に、再読み込み、戻る/進む、未保存の入力の試験を足す。

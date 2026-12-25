@@ -223,9 +223,9 @@ describe("settings return", () => {
     const go = vi.spyOn(history, "go").mockImplementation(() => {});
     leaveSettings();
     expect(go).toHaveBeenCalledWith(-1);
-    // Parts of settings opened from there are passed over together.
-    pushHere({ name: "settings", section: "keys" });
-    pushHere({ name: "settings", section: "servers" });
+    // Entries added over settings are passed over together.
+    pushHere("#/settings?media=list");
+    pushHere("#/settings?media=self~w1");
     leaveSettings();
     expect(go).toHaveBeenLastCalledWith(-3);
   });

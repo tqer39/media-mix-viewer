@@ -19,7 +19,7 @@ import {
   withList,
   withPageSize,
 } from "../listing";
-import { mediaOf, screenHash, withMedia } from "../media";
+import { replaceHere, screenHash } from "../media";
 import { localProgress, newestProgress, startPage } from "../progress";
 import { href, parseRoute } from "../router";
 import { selectionKey } from "../selection";
@@ -78,7 +78,7 @@ function go(change: (params: ListParams) => ListParams, replace = false) {
     name: route.name,
     params: change(route.params ?? {}),
   });
-  if (replace) location.replace(withMedia(url, mediaOf(location.hash)));
+  if (replace) replaceHere(url);
   else location.hash = url;
 }
 
