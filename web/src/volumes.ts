@@ -22,6 +22,24 @@ export function takeStart(key: string | null): number | undefined {
   return s && key !== null && s.key === key ? s.page : undefined;
 }
 
+const KEPT = "mmvReaderPage";
+
+/**
+ * Notes the page on screen in the reader's own history entry when a link leaves it, so Back
+ * shows that page again: the saved position may be another one (a finished book starts over).
+ */
+export function keepPage(key: string | null, page: number): void {
+  if (key !== null) history.replaceState({ ...history.state, [KEPT]: { key, page } }, "");
+}
+
+/** Takes the page noted by keepPage, once, so that a later reload resumes as usual. */
+export function takeKeptPage(key: string | null): number | undefined {
+  const { [KEPT]: kept, ...rest } = history.state ?? {};
+  if (!kept) return undefined;
+  history.replaceState(rest, "");
+  return key !== null && kept.key === key ? kept.page : undefined;
+}
+
 /** Read the next volume right away instead of showing the guide first. */
 export const DIRECT_KEY = "nextVolumeDirect";
 
