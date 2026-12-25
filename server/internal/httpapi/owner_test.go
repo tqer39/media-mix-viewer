@@ -177,6 +177,28 @@ func TestUploadStopsWhenThePlaceChangesHands(t *testing.T) {
 	}
 }
 
+// Nobody has to open the administrator's page or restart to see that it is over.
+func TestBookFollowsTheRepairedTag(t *testing.T) {
+	f := newOwnerFixture(t)
+	path := filepath.Join(f.edit, owner.Name)
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.report()
+	book := func() library.BookDetail {
+		return decodeJSON[library.BookDetail](t, f.do("GET", "/api/v1/books/"+f.book, nil))
+	}
+	if d := book(); d.PageEdit != nil || d.PageEditBlocked != library.EditOwner {
+		t.Fatalf("%+v", d)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if d := book(); d.PageEdit == nil || d.PageEditBlocked != "" {
+		t.Fatalf("%+v", d)
+	}
+}
+
 func identity(t *testing.T, path string) string {
 	t.Helper()
 	file, err := os.Open(path)

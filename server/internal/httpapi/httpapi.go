@@ -292,17 +292,16 @@ func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 		if state, e := s.Store.PageEditState(r.Context(), v.ID); e == nil {
 			v.PageEdit = &state
 		}
-		var issues []library.UnfinishedEdit
-		issues, err = s.Store.UnfinishedEdits(r.Context())
-		for _, issue := range issues {
-			if issue.BookID == v.ID {
-				v.PageEditBlocked, v.PageEditReason = library.EditUnfinished, issue.Reason
-			}
-		}
-		if err == nil {
-			var stopped string
-			if stopped, err = s.Store.EditStopped(r.Context(), v.ID); stopped != "" {
-				v.PageEdit, v.PageEditBlocked, v.PageEditReason = nil, library.EditOwner, stopped
+		var stopped string
+		if stopped, err = s.Store.EditStopped(r.Context(), v.ID); stopped != "" {
+			v.PageEdit, v.PageEditBlocked, v.PageEditReason = nil, library.EditOwner, stopped
+		} else if err == nil {
+			var issues []library.UnfinishedEdit
+			issues, err = s.Store.UnfinishedEdits(r.Context())
+			for _, issue := range issues {
+				if issue.BookID == v.ID {
+					v.PageEditBlocked, v.PageEditReason = library.EditUnfinished, issue.Reason
+				}
 			}
 		}
 	}

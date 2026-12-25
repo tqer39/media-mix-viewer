@@ -36,6 +36,7 @@ var (
 	issueOwner   = EditIssue{"owner", "別の DB が使っているため止めています"}
 	issueSwapped = EditIssue{"replaced", "DB のファイルが入れ替わりました。サーバーを起動し直してください"}
 	issueTag     = EditIssue{"tag", "本の置き場の印を確かめられません"}
+	issueTop     = EditIssue{"tag", "置き場の一番上のフォルダーに、サーバーが書き込めません。下のフォルダーだけでなく、一番上にも書き込めるようにしてください"}
 	issueKept    = EditIssue{"tag", "本の置き場の印を書き替えられません。サーバーが置き場に書き込めることを確かめ、置き場にある .mmv-owner を手で消してから、もう一度確かめてください"}
 )
 
@@ -60,7 +61,10 @@ const (
 	PlaceUnreadable  PlaceState = "unreadable" // or no file: a person must remove it
 	PlaceUnreachable PlaceState = "unreachable"
 	PlaceChanged     PlaceState = "changed" // not the registered folder
-	PlaceUnwritable  PlaceState = "unwritable"
+	// PlaceUnwritable is a place whose top folder takes no tag. Folders below it may
+	// take edits all the same, but without a tag nothing tells a copy from the
+	// original, so edits stop until a person lets the server write at the top.
+	PlaceUnwritable PlaceState = "unwritable"
 )
 
 // writable lists the states that let an edit asked for by a person go on.
@@ -135,6 +139,8 @@ func (v *ownerSurvey) check(mount string) (OwnerPlace, error) {
 			return p, nil
 		case p.State == PlaceUnreachable || p.State == PlaceChanged:
 			return p, issueMount
+		case p.State == PlaceUnwritable:
+			return p, issueTop
 		default:
 			return p, issueTag
 		}
@@ -344,6 +350,8 @@ func (s *Store) note(ctx context.Context, v *ownerSurvey) {
 			log.Warn("cannot tell a copy of the database from the original here: keep it on an ordinary disk of this computer", "mount", p.ID)
 		case p.State == PlaceWaiting:
 			log.Warn("this place has no tag, and gets one when all places can be checked", "mount", p.ID)
+		case p.State == PlaceUnwritable:
+			log.Warn("cannot write to the top folder of this place, so it gets no tag: changes to its books are off", "mount", p.ID)
 		case p.State != PlaceOwn:
 			log.Warn("cannot check the tag of this place: changes to its books are off", "mount", p.ID, "state", p.State)
 		}
@@ -486,8 +494,10 @@ func (s *Store) allowBook(ctx context.Context, book string) (writeClaim, error) 
 	return s.allowWrite(ctx, mount)
 }
 
-// EditStopped explains why no book of the place can be edited, from the last
-// comparison. It is only for showing: the edit itself compares again.
+// EditStopped explains why no book of the place can be edited. It is only for
+// showing, so the last comparison will do while edits are allowed: the edit itself
+// compares again. A reason to stop is looked at anew, or it would stay on the
+// screen after a person did what it says.
 func (s *Store) EditStopped(ctx context.Context, book string) (string, error) {
 	v := s.owner.last.Load()
 	if v == nil {
@@ -500,12 +510,29 @@ func (s *Store) EditStopped(ctx context.Context, book string) (string, error) {
 	if m, ok := s.Mount(mount); !ok || !m.PageEdit {
 		return "", nil
 	}
-	_, err := v.check(mount)
-	var issue EditIssue
-	if errors.As(err, &issue) && issue != issueMount {
-		return issue.Text, nil
+	if _, err := v.check(mount); !ownerIssue(err) {
+		return "", nil
+	}
+	s.owner.mu.Lock()
+	v, err := s.survey(ctx, true)
+	s.owner.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	if _, err = v.check(mount); ownerIssue(err) {
+		return issueOf(err).Text, nil
 	}
 	return "", nil
+}
+
+// allowedNow is the last comparison, for showing only.
+func (s *Store) allowedNow(mount string) bool {
+	v := s.owner.last.Load()
+	if v == nil {
+		return false
+	}
+	_, err := v.check(mount)
+	return err == nil
 }
 
 // OwnerReport is what an administrator sees before deciding that this database
@@ -709,5 +736,5 @@ func (s *Store) rewriteTags(ctx context.Context, token string) error {
 // ownerIssue tells a refusal by the tags from a fault of the place.
 func ownerIssue(err error) bool {
 	var issue EditIssue
-	return errors.As(err, &issue) && (issue == issueOwner || issue == issueSwapped || issue == issueTag)
+	return errors.As(err, &issue) && (issue.Kind == issueOwner.Kind || issue.Kind == issueSwapped.Kind || issue.Kind == issueTag.Kind)
 }

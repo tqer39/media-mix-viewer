@@ -201,6 +201,9 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	if !ok || !m.CanImport() || ctx.Err() != nil {
 		return ErrUnavailable
 	}
+	// More than the server needs: each upload request compared, and recheck below
+	// does again. It stays so that Publish is safe by itself for any new caller,
+	// and refuses before the slower checks. No test fails without its refusal.
 	claim, err := s.allowImport(ctx, id)
 	if err != nil {
 		return err

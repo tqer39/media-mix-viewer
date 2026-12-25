@@ -1916,7 +1916,7 @@ export interface components {
         /** @description Empty when the book is no longer in the catalogue */
         title: string;
         mount: string;
-        /** @description row, config, mount, files, content, io, trash, owner, replaced or tag. More may be added; treat others as unknown. */
+        /** @description row, config, mount, files, content, io, trash, owner, replaced, tag or left (the tag is in order again, a restart completes the edit). More may be added; treat others as unknown. */
         kind: string;
         /** @description Text to show */
         reason: string;
@@ -1934,14 +1934,14 @@ export interface components {
       bookId?: string;
     };
     LibraryOwner: {
-      /** @description "ok", "stopped" if a mount belongs to another database, or "replaced" if the database file was replaced while the server ran, which only a restart ends. Treat others as stopped. */
+      /** @description "ok", "stopped" if a mount belongs to another database, or "replaced" if the database file was replaced while the server ran, which only a restart ends. Treat others as stopped. With "ok" single mounts may still be stopped: look at the state of each. */
       state: string;
       /** @description Present if the administrator can take over. Send it back to do so. */
       token?: string;
       places: {
         id: string;
         name: string;
-        /** @description own; unsure (this disk cannot tell copies apart, edits go on); waiting (no tag yet, edits go on); other; or a reason why only this mount is stopped: broken, newer (a later version wrote the tag), unreadable (no permission, or something else has its name), unreachable, changed (not the registered folder), unwritable. Taking over ends other and broken; the rest needs something done to the mount first. Treat others as stopped. */
+        /** @description own; unsure (this disk cannot tell copies apart, edits go on); waiting (no tag yet, edits go on); other; or a reason why only this mount is stopped: broken, newer (a later version wrote the tag), unreadable (no permission, or something else has its name), unreachable, changed (not the registered folder), unwritable (the server cannot write to the top folder of the mount, even if it can to folders below). Taking over ends other and broken; the rest needs something done to the mount first. Treat others as stopped. */
         state: string;
         /**
          * Format: date-time
@@ -1963,7 +1963,7 @@ export interface components {
       lastChanged: string | null;
       /** @description Books whose file was not as recorded when this run of the server first saw the tag, before any scan of this run. Null if they could not be counted. Zero does not prove that nothing changed: a scan of an earlier run brings the records in line. */
       mismatched: number | null;
-      /** @description Files in the page trash that this database does not know, or null if unknown */
+      /** @description Files in the page trash that this database does not know, or null if unknown. They need not be of another database: earlier versions could leave one behind when a page edit was refused. */
       unknownTrash: number | null;
       /** @description Books whose interrupted edit is finished by taking over */
       unfinished: number;

@@ -576,6 +576,68 @@ func TestTagThatCannotBeRewritten(t *testing.T) {
 	}
 }
 
+// Folders that take edits below a top folder that takes no tag: edits stop, the
+// reason says what to do, and it goes away without a restart once that is done.
+func TestUnwritableTopFolder(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("every folder can be written to here")
+	}
+	name := "sub/a.cbz"
+	l := newOwnerLab(t, name)
+	l.ck(l.edit(name, "delete"))
+	l.ck(os.Remove(filepath.Join(l.root, owner.Name)))
+	l.ck(os.Chmod(l.root, 0o500))                  //nolint:gosec // a folder
+	defer func() { _ = os.Chmod(l.root, 0o700) }() //nolint:gosec // a folder
+	before := l.files()
+	if err := l.edit(name, "restore"); !errors.Is(err, issueTop) || !maps.Equal(l.files(), before) {
+		t.Fatal(err)
+	}
+	l.is(PlaceUnwritable, PlaceOwn)
+	if r := l.report(); r.State != "ok" || r.Token != "" {
+		t.Fatalf("%+v", r)
+	}
+	if text, err := l.s.EditStopped(t.Context(), l.id(name)); err != nil || text != issueTop.Text {
+		t.Fatal(text, err)
+	}
+	l.ck(l.s.AllowUpload(t.Context(), "extra")) // the other place goes on
+	l.ck(os.Chmod(l.root, 0o700))               //nolint:gosec // a folder
+	if text, err := l.s.EditStopped(t.Context(), l.id(name)); err != nil || text != "" {
+		t.Fatal(text, err)
+	}
+	l.is(PlaceOwn, PlaceOwn)
+	l.ck(l.edit(name, "restore"))
+}
+
+// The page of a book follows what a person repaired by hand. An edit that waited
+// for it does not go on by itself, and says so.
+func TestRepairedTagIsNoticed(t *testing.T) {
+	l := newOwnerLab(t, "a.cbz", "b.cbz")
+	l.swapping("a.cbz")
+	path := filepath.Join(l.root, owner.Name)
+	l.ck(os.WriteFile(path, []byte(`{"v":99}`), 0o600))
+	var blocked BlockedEdits
+	if err := l.s.RecoverPageSwaps(t.Context()); !errors.As(err, &blocked) {
+		t.Fatal(err)
+	}
+	seen := func(text, kind string) {
+		t.Helper()
+		got, err := l.s.EditStopped(t.Context(), l.id("a.cbz"))
+		l.ck(err)
+		list, err := l.s.UnfinishedEdits(t.Context())
+		l.ck(err)
+		if got != text || len(list) != 1 || list[0].Kind != kind {
+			t.Fatalf("%q %+v", got, list)
+		}
+	}
+	seen(issueTag.Text, issueTag.Kind)
+	l.ck(os.Remove(path))
+	seen("", issueLeft.Kind)
+	l.ck(l.s.RecoverPageSwaps(t.Context()))
+	if list, err := l.s.UnfinishedEdits(t.Context()); err != nil || len(list) != 0 {
+		t.Fatal(list, err)
+	}
+}
+
 func TestBrokenTag(t *testing.T) {
 	l := newOwnerLab(t, "a.cbz")
 	path := filepath.Join(l.root, owner.Name)
