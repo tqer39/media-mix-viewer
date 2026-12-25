@@ -64,15 +64,6 @@ func TestWalk(t *testing.T) {
 	}
 }
 
-func TestNaturalLess(t *testing.T) {
-	cases := [][2]string{{"2.jpg", "10.jpg"}, {"a1", "a01x"}, {"p9", "p10"}, {"A", "b"}}
-	for _, c := range cases {
-		if !NaturalLess(c[0], c[1]) || NaturalLess(c[1], c[0]) {
-			t.Errorf("%q should sort before %q", c[0], c[1])
-		}
-	}
-}
-
 func TestResolveWithin(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "series"), 0o755); err != nil {

@@ -42,17 +42,12 @@ func IsImage(name string) bool {
 	return imageExtensions[strings.ToLower(path.Ext(name))]
 }
 
-// NaturalLess orders names so that runs of digits compare numerically.
-func NaturalLess(a, b string) bool {
-	return naturalCompare(a, b) < 0
-}
-
-// NaturalCompare is the three-way form of NaturalLess.
-func NaturalCompare(a, b string) int {
-	return naturalCompare(a, b)
-}
-
-func naturalCompare(a, b string) int {
+// ComparePages orders the page files of a book. Stored reading positions,
+// chapters, single pages and the page trash count pages in this order, so it
+// must not change for a book that has any, even where it is wrong: full width
+// numbers of two or more digits, and numbers of 19 or more, are out of order.
+// Lists use NaturalCompare.
+func ComparePages(a, b string) int {
 	ca, cb := chunks(a), chunks(b)
 	for i := 0; i < len(ca) && i < len(cb); i++ {
 		x, y := ca[i], cb[i]
@@ -117,7 +112,7 @@ func listPages(zr *zip.Reader) []PageEntry {
 		}
 		pages = append(pages, PageEntry{Name: f.Name, Size: int64(f.CompressedSize64)})
 	}
-	slices.SortStableFunc(pages, func(a, b PageEntry) int { return naturalCompare(a.Name, b.Name) })
+	slices.SortStableFunc(pages, func(a, b PageEntry) int { return ComparePages(a.Name, b.Name) })
 	for i := range pages {
 		pages[i].Index = i
 	}

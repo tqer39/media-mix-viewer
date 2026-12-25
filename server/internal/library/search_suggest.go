@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"slices"
@@ -372,7 +373,8 @@ func buildSuggestions(ctx context.Context, tx *sql.Tx) ([]suggestEntry, error) {
 		if a.Kind != b.Kind {
 			return a.order - b.order
 		}
-		return archive.NaturalCompare(a.Name, b.Name)
+		return cmp.Or(archive.NaturalCompare(a.Name, b.Name),
+			strings.Compare(a.SeriesID+a.BookID+a.TagID, b.SeriesID+b.BookID+b.TagID))
 	})
 	return slices.Clip(entries), nil
 }
