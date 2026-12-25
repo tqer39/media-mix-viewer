@@ -132,6 +132,20 @@ func TestOneServerPerDatabase(t *testing.T) {
 	}
 }
 
+// Scans and edits may outlast run, so only the end of the process may release.
+func TestLockOutlastsRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("cannot ask a process to stop")
+	}
+	_, env := editPlace(t)
+	s := startServer(t, os.Args[0], append(env, "MMV_TEST_AFTER_RUN=1")...)
+	if err := s.c.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	s.wait("locked after run: true")
+	s.end(true)
+}
+
 // A stopping server gives up its port at once but may still be changing a book.
 func TestStartWaitsForTheStoppingServer(t *testing.T) {
 	_, env := editPlace(t)

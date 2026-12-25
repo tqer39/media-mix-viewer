@@ -30,11 +30,7 @@ func Acquire(path string, wait time.Duration, waiting func()) (*Lock, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o644) //nolint:gosec // empty, beside a database of the same mode
-	if errors.Is(err, os.ErrPermission) {
-		// Left by another user, such as root running a command once.
-		f, err = os.Open(name) //nolint:gosec // the configured place
-	}
+	f, err := openFile(name)
 	if err != nil {
 		return nil, err
 	}
@@ -65,21 +61,59 @@ func (l *Lock) Release() {
 	}
 }
 
+// openFile makes the file readable for every user, whatever the umask: a command
+// that root runs once must not keep the server's own user out. The mode and owner
+// of a file that is already there stay as they are.
+func openFile(name string) (*os.File, error) {
+	f, err := os.OpenFile(name, os.O_RDWR, 0) //nolint:gosec // the configured place
+	if errors.Is(err, os.ErrNotExist) {
+		f, err = os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // empty, beside a database of the same mode
+		if err == nil {
+			_ = f.Chmod(0o644) // a place without modes has nothing to widen
+			return f, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, fmt.Errorf("DBのフォルダーに、ロックのファイルを作れません: %w", err)
+		}
+		f, err = os.OpenFile(name, os.O_RDWR, 0) //nolint:gosec // another start was faster
+	}
+	if errors.Is(err, os.ErrPermission) {
+		f, err = os.Open(name) //nolint:gosec // reading is enough to lock it
+		if errors.Is(err, os.ErrPermission) {
+			return nil, fmt.Errorf("ロックのファイルを読めません。次のファイルの持ち主か権限を、サーバーの利用者が読めるように直してください: %w", err)
+		}
+	}
+	return f, err
+}
+
 // lockName is the same for every spelling of the database's path and for a link
 // to it, so that two servers cannot miss each other.
 func lockName(path string) (string, error) {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // as library.Open does
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // as library.Open does
 		return "", err
 	}
-	target, err := filepath.EvalSymlinks(path)
-	if errors.Is(err, os.ErrNotExist) { // the first start
-		if dir, err = filepath.EvalSymlinks(dir); err == nil {
-			target = filepath.Join(dir, filepath.Base(path))
+	for range 40 { // as many links as Linux follows
+		target, err := filepath.EvalSymlinks(path)
+		if err == nil {
+			return target + ".lock", nil
 		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		// The first start: no database yet, or a link to where it will be.
+		dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+		if err != nil {
+			return "", err
+		}
+		path = filepath.Join(dir, filepath.Base(path))
+		to, err := os.Readlink(path)
+		if err != nil {
+			return path + ".lock", nil
+		}
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(dir, to)
+		}
+		path = to
 	}
-	if err != nil {
-		return "", err
-	}
-	return target + ".lock", nil
+	return "", errors.New("too many links to the database")
 }

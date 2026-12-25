@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/dblock"
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
 	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
@@ -32,6 +33,10 @@ func TestMain(m *testing.M) {
 			lockWait = d
 		}
 		main()
+		if os.Getenv("MMV_TEST_AFTER_RUN") != "" {
+			_, err := dblock.Acquire(os.Getenv("MMV_DB_PATH"), 0, nil)
+			fmt.Fprintln(os.Stderr, "locked after run:", errors.Is(err, dblock.ErrBusy))
+		}
 		return
 	}
 	os.Exit(m.Run())
