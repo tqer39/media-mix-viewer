@@ -230,7 +230,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, library.ErrLink), errors.Is(err, library.ErrGroup), errors.Is(err, library.ErrFilter), errors.Is(err, library.ErrInvalidMeta), errors.Is(err, library.ErrTagKind), errors.Is(err, library.ErrSuggestion), errors.Is(err, library.ErrShelf):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, library.ErrInvalidSettings):
-		writeError(w, http.StatusBadRequest, "singlePages must list pages of the book")
+		writeError(w, http.StatusBadRequest, "give at least one setting; singlePages must list pages of the book, modes must be auto, double or single")
 	case errors.Is(err, library.ErrInvalidSegment):
 		writeError(w, http.StatusBadRequest, "title must not be empty and pages must lie within the book")
 	case errors.Is(err, library.ErrSegmentChanged):
@@ -412,25 +412,11 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Shift       *bool  `json:"shift"`
-		SinglePages *[]int `json:"singlePages"`
-	}
+	var in library.SettingsChange
 	if !decode(w, r, &in) {
 		return
 	}
-	if in.Shift == nil {
-		writeError(w, http.StatusBadRequest, "shift is required")
-		return
-	}
-	id := r.PathValue("bookId")
-	var err error
-	if in.SinglePages == nil {
-		err = s.Store.SaveShift(r.Context(), id, *in.Shift)
-	} else {
-		err = s.Store.SaveSettings(r.Context(), id, library.BookSettings{Shift: *in.Shift, SinglePages: *in.SinglePages})
-	}
-	if err != nil {
+	if err := s.Store.SaveSettings(r.Context(), r.PathValue("bookId"), in); err != nil {
 		s.fail(w, err)
 		return
 	}
