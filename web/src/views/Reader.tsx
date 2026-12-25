@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { ApiClient, BookDetail } from "../api/types";
+import type { ApiClient, BookDetail, BookSettingsInput } from "../api/types";
 import { pageCache } from "../images";
 import { type Action, swipeAction, tapAction } from "../input";
 import { listHref } from "../listing";
+import { AUTO, isDouble, modeIn, type PageModes } from "../pageMode";
 import { localProgress, newestProgress, saveProgress, startPage } from "../progress";
 import { href } from "../router";
 import { useActiveScreen } from "../screen";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
 import { clientFor, contentKey, type Endpoint, findServer } from "../servers";
-import { openShortcutHelp, useShortcut } from "../shortcuts";
+import { characterKeys, openShortcutHelp, useShortcut } from "../shortcuts";
 import { buildSpreads, differsFrom, neighbourPages, spreadIndexOf } from "../spread";
 import {
   candidates,
@@ -22,14 +23,25 @@ import {
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { readPreference, writePreference } from "./playback";
 import { SegmentEditor } from "./SegmentEditor";
+import "./reader.css";
 
 /** Pages of the next volume loaded ahead, through the shared cache and its fetch limit. */
 const AHEAD = 3;
 
 type Direction = "next" | "prev";
 
-function useLandscape(): boolean {
-  const [match, setMatch] = useState(false);
+interface Shape {
+  /** Undefined until the reader has been measured. */
+  landscape?: boolean;
+  /** A video takes part of the window, which can make the reader upright on any screen. */
+  beside: boolean;
+}
+
+function useShape(onChange: (next: Shape, before: Shape) => void): Shape {
+  const [shape, setShape] = useState<Shape>({ beside: false });
+  const known = useRef(shape);
+  const changed = useRef(onChange);
+  changed.current = onChange;
   useEffect(() => {
     const reader = document.querySelector(".reader");
     if (!reader) return;
@@ -37,14 +49,23 @@ function useLandscape(): boolean {
       // Hidden under settings the reader measures 0 × 0. Keep the layout, so the spread
       // and the "finished" state of the last page do not change while nobody sees it.
       if (!reader.clientWidth || !reader.clientHeight) return;
-      setMatch(reader.clientWidth > reader.clientHeight);
+      const before = known.current;
+      const next = {
+        landscape: reader.clientWidth > reader.clientHeight,
+        // Showing or closing the video beside the pages always resizes the reader.
+        beside: !!document.querySelector(".dock.split"),
+      };
+      if (next.landscape === before.landscape && next.beside === before.beside) return;
+      known.current = next;
+      changed.current(next, before);
+      setShape(next);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(reader);
     return () => observer.disconnect();
   }, []);
-  return match;
+  return shape;
 }
 
 function PageImage(props: { client: ApiClient; serverId: string; bookId: string; index: number }) {
@@ -190,7 +211,20 @@ function ReaderBody(props: {
 }) {
   const { server, client, book, list } = props;
   const serverId = server.id;
-  const landscape = useLandscape();
+  const [modes, setModes] = useState<PageModes>(book.settings);
+  // Beside a video the switch lasts as long as the video is there: the shape of what is
+  // left of the window says nothing about how the book should look on an upright phone.
+  const [passing, setPassing] = useState<"double" | "single">();
+  const { landscape, beside } = useShape((next, before) => {
+    if (next.beside || !before.beside || !passing) return;
+    setHeld(latest.current);
+    setPassing(undefined);
+    setNotice(null);
+  });
+  const mode = modeIn(modes, landscape ?? false);
+  const own = landscape !== undefined && isDouble(mode, landscape);
+  const double = passing ? passing === "double" : own;
+  const chosen = modeIn(modes, true) !== "auto" || modeIn(modes, false) !== "auto";
   const [shift, setShift] = useState(book.settings.shift);
   // What the last press of the shift control did; closed by the next page turn.
   const [notice, setNotice] = useState<{ text: string; check?: boolean; brief?: boolean } | null>(
@@ -201,16 +235,20 @@ function ReaderBody(props: {
     const timer = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(timer);
   }, [notice]);
-  // Shifting regroups the pages without reading on, so the saved position stays as it was
-  // before the shift until the reader moves.
-  const [held, setHeld] = useState<{ page: number; last: boolean } | null>(null);
+  const [saved] = useState(() =>
+    newestProgress(book.progress, localProgress(server, book.id, book.pageRevision)),
+  );
   const [page, showPage] = useState(() =>
     props.startAt !== undefined
       ? Math.min(props.startAt, Math.max(0, book.pageCount - 1))
-      : startPage(
-          newestProgress(book.progress, localProgress(server, book.id, book.pageRevision)),
-          book.pageCount,
-        ),
+      : startPage(saved, book.pageCount),
+  );
+  // Shifting, or switching between two pages and one, regroups the pages without reading
+  // on, so the saved position stays as it was before until the reader moves. The same goes
+  // for opening the book where it was left, possibly in the other mode. (The first page
+  // always starts a spread, so there is nothing to keep.)
+  const [held, setHeld] = useState<{ page: number; last: boolean } | null>(() =>
+    saved && !saved.completed && page > 0 && page === saved.page ? { page, last: false } : null,
   );
   props.currentPage.current = page;
   const setPage = useCallback((n: number) => {
@@ -230,13 +268,13 @@ function ReaderBody(props: {
   }, [chapters, active]);
 
   const layout = useCallback(
-    (shifted: boolean) =>
+    (shifted: boolean, two = double) =>
       buildSpreads(book.pages, {
-        double: landscape,
+        double: two,
         shift: shifted,
         singlePages: book.settings.singlePages,
       }),
-    [book.pages, landscape, book.settings.singlePages],
+    [book.pages, double, book.settings.singlePages],
   );
   const spreads = useMemo(() => layout(shift), [layout, shift]);
   const at = spreadIndexOf(spreads, page);
@@ -393,6 +431,8 @@ function ReaderBody(props: {
   useShortcut("back", () => setEdge(null), { enabled: !!edge, priority: 5 });
   const volume = (d: Direction) => (e: KeyboardEvent) => {
     if (inDock(e)) return false;
+    // Leaving the last spread for the next volume is reading on, as in act().
+    if (d === "next" && last) setHeld(null);
     void open(d);
   };
   useShortcut("up", () => {
@@ -406,9 +446,23 @@ function ReaderBody(props: {
 
   // One save at a time, so quick presses reach the server in order.
   const saving = useRef<Promise<void>>(Promise.resolve());
-  const saves = useRef(0);
+  const latestSave = useRef<{ [K in keyof BookSettingsInput]?: symbol }>({});
+  // Sends only what changed: the rest may have been changed on another device meanwhile.
+  const saveSettings = (change: BookSettingsInput, failed: string) => {
+    const save = Symbol();
+    const keys = Object.keys(change) as (keyof BookSettingsInput)[];
+    for (const key of keys) latestSave.current[key] = save;
+    saving.current = saving.current
+      .then(() => client.putSettings(book.id, change))
+      .catch((err: unknown) => {
+        console.warn("book setting not saved", err);
+        // A later press for the same settings is still to be saved and decides the outcome.
+        if (!keys.some((key) => latestSave.current[key] === save)) return;
+        setNotice({ text: `${failed}を保存できませんでした。次に開くと元に戻ります` });
+      });
+  };
   const toggleShift = () => {
-    if (!landscape) {
+    if (!double) {
       setNotice({ text: "1ページ表示のため、見開きのずらしは効きません", brief: true });
       return;
     }
@@ -427,26 +481,52 @@ function ReaderBody(props: {
     setHeld(position);
     setShift(next);
     setEdge(null);
-    const save = ++saves.current;
     setNotice({
       text: `見開きのずらしを${next ? "オン" : "オフ"}にしました`,
       brief: true,
     });
-    saving.current = saving.current
-      // Only the shift: single pages may have been changed on another device meanwhile.
-      .then(() => client.putSettings(book.id, { shift: next }))
-      .catch((err: unknown) => {
-        console.warn("shift setting not saved", err);
-        // A later press is still to be saved and decides the outcome.
-        if (save !== saves.current) return;
-        setNotice({
-          text: "見開きのずらしを保存できませんでした。次に開くと元に戻ります",
-        });
-      });
+    saveSettings({ shift: next }, "見開きのずらし");
   };
   useShortcut("shiftSpread", (e) => {
     if (inDock(e)) return false;
     toggleShift();
+  });
+
+  // Shows the current page in one or two, without moving the saved position.
+  const regroup = (two: boolean, say: (view: string) => string) => {
+    const after = layout(shift, two);
+    const pages = (after[spreadIndexOf(after, page)] ?? []).map((i) => i + 1).join("から");
+    setHeld(position);
+    setEdge(null);
+    setNotice({
+      text: `${say(two ? "見開き表示" : "1ページ表示")}${pages && `。${pages}ページ`}`,
+      brief: true,
+    });
+  };
+  const toggleMode = () => {
+    if (landscape === undefined) return;
+    const two = !double;
+    if (beside) {
+      setPassing(two === own ? undefined : two ? "double" : "single");
+      regroup(two, (view) =>
+        two === own ? `${view}に戻しました` : `動画を並べている間だけ、${view}にしました`,
+      );
+      return;
+    }
+    const change = { [landscape ? "landscapeMode" : "portraitMode"]: two ? "double" : "single" };
+    setModes({ ...modes, ...change });
+    regroup(two, (view) => `${view}にしました`);
+    saveSettings(change, "表示の選び方");
+  };
+  const resetMode = () => {
+    if (landscape === undefined) return;
+    setModes(AUTO);
+    regroup(landscape, (view) => `自動に戻し、${view}にしました`);
+    saveSettings(AUTO, "表示の選び方");
+  };
+  useShortcut("pageMode", (e) => {
+    if (inDock(e)) return false;
+    toggleMode();
   });
 
   return (
@@ -571,15 +651,30 @@ function ReaderBody(props: {
           >
             ？
           </button>
+          <button type="button" class="page-mode" onClick={toggleMode}>
+            表示：{double ? "見開き" : "1ページ"}・
+            {passing ? "並べている間だけ" : mode === "auto" ? "自動" : "選択中"}
+            {characterKeys() && "（V）"}
+          </button>
+          {chosen && !beside && (
+            <button
+              type="button"
+              class="page-mode-auto"
+              onClick={resetMode}
+              title="この本の、横長の窓と縦長の窓の選び方を両方とも消す"
+            >
+              自動に戻す
+            </button>
+          )}
           <button
             type="button"
             class="shift-spread"
             onClick={toggleShift}
             aria-pressed={shift}
-            disabled={!landscape}
+            disabled={!double}
           >
             見開きを1ページずらす：{shift ? "オン" : "オフ"}
-            {!landscape && "（1ページ表示では効きません）"}
+            {!double && "（1ページ表示のため効きません）"}
           </button>
           <button type="button" onClick={() => setChapters(true)}>
             チャプター（{segments.length}）
