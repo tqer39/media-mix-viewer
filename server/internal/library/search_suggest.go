@@ -20,7 +20,7 @@ import (
 // connection, so the names of the visible works are kept in memory in the
 // folded form they are compared in. The list only ever holds names that a
 // visible work carries now, for viewers and administrators alike, and every
-// answer first compares which mounts can be seen (see suggestState).
+// answer after a change first compares the visible books (see suggestState).
 //
 // What people type is private: it is never logged or put in an error.
 
@@ -54,12 +54,18 @@ var suggestKinds = []string{"series", "title", "author", "circle", "tag", "chara
 type suggestEntry struct {
 	SearchSuggestion
 	tagKind string
+	order   int // of Kind in suggestKinds
+	// tagOnly entries stand behind a plain name (see joinTwins).
+	tagOnly bool
 	// keys are the folded names that find the entry: its name, then aliases.
 	keys []string
 }
 
 // wanted reports whether the entry belongs to a search target (Filter.Target).
 func (e *suggestEntry) wanted(target string) bool {
+	if e.tagOnly {
+		return target == "tag"
+	}
 	switch target {
 	case "", "all":
 		return true
@@ -225,10 +231,6 @@ func (s *Store) suggestEntries(ctx context.Context, now time.Time) ([]suggestEnt
 	x := &s.suggestions
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	state, err := suggestState(ctx, tx, x.maxRow)
-	if err != nil {
-		return nil, err
-	}
 	var change suggestChange
 	if err := tx.QueryRowContext(ctx, `SELECT total_changes(),data_version FROM pragma_data_version`).Scan(&change.own, &change.foreign); err != nil {
 		return nil, err
@@ -236,9 +238,17 @@ func (s *Store) suggestEntries(ctx context.Context, now time.Time) ([]suggestEnt
 	if err := conn.Raw(func(c any) error { change.conn = c; return nil }); err != nil {
 		return nil, err
 	}
-	age := now.Sub(x.built)
-	if x.entries != nil && state == x.state && (change == x.change || age >= 0 && age < suggestMaxAge) {
+	if x.entries != nil && change == x.change {
 		return x.entries, nil
+	}
+	if age := now.Sub(x.built); x.entries != nil && age >= 0 && age < suggestMaxAge {
+		state, err := suggestState(ctx, tx, x.maxRow)
+		if err != nil {
+			return nil, err
+		}
+		if state == x.state {
+			return x.entries, nil
+		}
 	}
 	entries, err := buildSuggestions(ctx, tx)
 	if err != nil {
@@ -248,21 +258,23 @@ func (s *Store) suggestEntries(ctx context.Context, now time.Time) ([]suggestEnt
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(rowid),0) FROM books`).Scan(&maxRow); err != nil {
 		return nil, err
 	}
-	if state, err = suggestState(ctx, tx, maxRow); err != nil {
+	state, err := suggestState(ctx, tx, maxRow)
+	if err != nil {
 		return nil, err
 	}
 	x.entries, x.built, x.state, x.maxRow, x.change = entries, now, state, maxRow, change
 	return entries, nil
 }
 
-// suggestState names the mounts whose books may be offered and how many of the
-// books known at the last build each still has. New books get higher row
-// numbers, so a scan that only adds does not change it; a removal does.
+// suggestState names the books that may be offered, of those known at the last
+// build. New books get higher row numbers, so a scan that only adds does not
+// change it. After a removal the last row number may be given out again, so
+// counting rows would not be enough.
 func suggestState(ctx context.Context, tx *sql.Tx, maxRow int64) (string, error) {
 	var state string
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(group_concat(quote(id)||n,','),'') FROM (
- SELECT m.id,(SELECT count(*) FROM books b WHERE b.root=m.id AND b.rowid<=?) AS n FROM mounts m
- WHERE m.configured AND m.enabled AND m.id NOT IN (SELECT root FROM unavailable_roots) ORDER BY m.id)`, maxRow).Scan(&state)
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(group_concat(id),'') FROM (
+ SELECT id FROM books WHERE rowid<=? AND root IN (SELECT id FROM mounts WHERE configured AND enabled)
+ AND root NOT IN (SELECT root FROM unavailable_roots) ORDER BY rowid)`, maxRow).Scan(&state)
 	return state, err
 }
 
@@ -321,29 +333,30 @@ func buildSuggestions(ctx context.Context, tx *sql.Tx) ([]suggestEntry, error) {
 			return nil, err
 		}
 	}
-	entries = dropTwins(entries)
 	if err := addAliases(ctx, tx, entries); err != nil {
 		return nil, err
 	}
-	order := map[string]int{}
-	for i, kind := range suggestKinds {
-		order[kind] = i
+	entries = joinTwins(entries)
+	for i := range entries {
+		entries[i].order = slices.Index(suggestKinds, entries[i].Kind)
 	}
 	slices.SortStableFunc(entries, func(a, b suggestEntry) int {
 		if a.Books != b.Books {
 			return b.Books - a.Books
 		}
 		if a.Kind != b.Kind {
-			return order[a.Kind] - order[b.Kind]
+			return a.order - b.order
 		}
 		return archive.NaturalCompare(a.Name, b.Name)
 	})
 	return slices.Clip(entries), nil
 }
 
-// dropTwins keeps one of a character or original that is both a tag and a
-// name read from the books: the one with more books, or the tag.
-func dropTwins(entries []suggestEntry) []suggestEntry {
+// joinTwins offers a character or original that is both a tag and a name read
+// from the books once: as the one with more books, or the tag. Such a name is
+// also found by the aliases of the tag, which itself is still offered where
+// only tags are wanted.
+func joinTwins(entries []suggestEntry) []suggestEntry {
 	type name struct{ kind, name string }
 	tags := map[name]int{}
 	for i, e := range entries {
@@ -355,7 +368,8 @@ func dropTwins(entries []suggestEntry) []suggestEntry {
 	for i, e := range entries {
 		if tag, ok := tags[name{e.Kind, e.Name}]; ok && e.TagID == "" {
 			if e.Books > entries[tag].Books {
-				drop[tag] = true
+				entries[tag].tagOnly = true
+				entries[i].keys = entries[tag].keys
 			} else {
 				drop[i] = true
 			}

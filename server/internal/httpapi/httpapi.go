@@ -239,6 +239,10 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, library.ErrSegmentOverlap):
 		writeError(w, http.StatusConflict, "the page range overlaps another segment")
+	case errors.Is(err, context.Canceled):
+		// The browser dropped the request, as it does with every key typed into
+		// the search box. Nobody reads this answer.
+		writeError(w, http.StatusServiceUnavailable, "request cancelled")
 	default:
 		s.Log.Error("request failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")

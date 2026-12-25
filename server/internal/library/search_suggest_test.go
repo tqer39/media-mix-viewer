@@ -127,7 +127,9 @@ func TestSearchSuggestionsAgreeWithFacets(t *testing.T) {
 	}
 	got := map[string]int{}
 	for _, e := range entries {
-		got[e.Kind+":"+e.Name] = e.Books
+		if !e.tagOnly {
+			got[e.Kind+":"+e.Name] = e.Books
+		}
 	}
 	for _, field := range []string{"author", "circle", "character", "original", "genre", "label", "publisher"} {
 		list, err := s.Facets(ctx, field, "")
@@ -161,6 +163,29 @@ func TestSearchSuggestionTags(t *testing.T) {
 	// metaSetup has a book in Japanese.
 	if got := labelsOf(suggested(t, s, "日本", "language", suggestNow)); !slices.Equal(got, []string{"language:日本語:1"}) {
 		t.Errorf("language: %v", got)
+	}
+	// A character from the books hides the tag of the same name with fewer
+	// books, but not where only tags are wanted, and the aliases find both.
+	twin, err := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "character", Name: "ゴンタ"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAliases(ctx, twin.ID, []string{"ごんちゃん"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO group_members(group_id,book_id) VALUES (?,?)`, twin.ID, bookByPath(t, s, "ゴブリン食堂/a.cbz").ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"ゴンタ", "ゴンチャン"} {
+		for target, want := range map[string]SearchSuggestion{
+			"":          {Kind: "character", Name: "ゴンタ", Books: 2},
+			"character": {Kind: "character", Name: "ゴンタ", Books: 2},
+			"tag":       {Kind: "character", Name: "ゴンタ", Books: 1, TagID: twin.ID},
+		} {
+			if got := suggested(t, s, q, target, suggestNow.Add(time.Minute)); !slices.Equal(got, []SearchSuggestion{want}) {
+				t.Errorf("%s in %q: %+v", q, target, got)
+			}
+		}
 	}
 	// A tag nobody can reach through a visible work is offered to nobody.
 	if _, err := s.SaveGroup(ctx, Group{Kind: "tag", Name: "ゴースト"}); err != nil {
@@ -288,6 +313,30 @@ func TestSearchSuggestionsHideUnreachableMounts(t *testing.T) {
 	rescan()
 	if n := count(suggestNow); n != 0 {
 		t.Errorf("removed book: %d names shown", n)
+	}
+}
+
+// SQLite gives the row number of the last book to the next one, so the number of
+// books and their rows can be the same as before.
+func TestSearchSuggestionsForgetReplacedBook(t *testing.T) {
+	s, root := searchSuggestSetup(t)
+	add := func(name string) string {
+		path := filepath.Join(root, name, "1.cbz")
+		testcbz.Write(t, path, testcbz.Mixed()[:1])
+		scan(t, s)
+		return path
+	}
+	path := add("秘密の本")
+	if got := suggested(t, s, "秘密", "", suggestNow); len(got) == 0 {
+		t.Fatal("not offered")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	scan(t, s)
+	add("あとの本")
+	if got := suggested(t, s, "秘密", "", suggestNow); len(got) != 0 {
+		t.Errorf("removed book: %v", labelsOf(got))
 	}
 }
 
