@@ -415,6 +415,9 @@ func TestTrashStaysWithoutItsPlace(t *testing.T) {
 			if err := l.s.RecoverPageSwaps(t.Context()); !errors.As(err, &blocked) {
 				t.Fatal("not blocked", err)
 			}
+			if issue := blocked[l.id("a.cbz")]; name == "row" && issue != issueRow {
+				t.Error("reason", issue)
+			}
 			if got := l.files(); !maps.Equal(got, before) {
 				t.Fatal("deleted", changedFiles(before, got))
 			}
@@ -495,6 +498,25 @@ func TestTakeOverNeedsWhatWasShown(t *testing.T) {
 	}
 	l.ck(c.s.TakeOver(t.Context(), c.report().Token))
 	c.is(PlaceOwn, PlaceOwn)
+}
+
+// What a newer version wrote is not for this one to judge, nor is the rest then.
+func TestNewerTagIsNotTakenOver(t *testing.T) {
+	l := newOwnerLab(t, "a.cbz")
+	c := l.copied()
+	l.ck(os.WriteFile(filepath.Join(l.imports, owner.Name), []byte(`{"v":99}`), 0o600))
+	c.is(PlaceOther, PlaceNewer)
+	if r := c.report(); r.State != "stopped" || r.Token != "" {
+		t.Fatalf("%+v", r)
+	}
+	before := l.files()
+	c.s.owner.mu.Lock()
+	v, err := c.s.survey(t.Context(), false)
+	c.s.owner.mu.Unlock()
+	l.ck(err)
+	if err := c.s.TakeOver(t.Context(), v.token(c.s.owner.self)); !errors.Is(err, ErrOwnerChanged) || !maps.Equal(l.files(), before) {
+		t.Fatal(err)
+	}
 }
 
 func TestBrokenTag(t *testing.T) {
