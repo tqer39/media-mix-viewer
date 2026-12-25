@@ -17,7 +17,7 @@ DB が壊れるわけではないので、整合性の検査では見つかり�
 
 1. 走査と取り込みが終わったのを確かめ、サーバーを止めます。
 2. DB(`MMV_DB_PATH`)を、同じ場所にある `-wal` と `-shm` ごと、別の場所に写します。状態ディレクトリ全体を写しても構いません。
-3. 写しが壊れていないことを確かめます。退避した DB は直接開かず、それをもう一度写した方で `PRAGMA integrity_check` を実行し、`ok` と出れば読み出せています。
+3. 写しが壊れていないことを確かめます。退避した DB は直接開かず、それをもう一度写した方で `PRAGMA integrity_check` を実行し、`ok` と出れば読み出せています。打ち方の例は[下](#写しを確かめる)にあります。
 4. 今動いているイメージの digest(`sha256:…`)か、`sha-<コミット>` のタグを控えます。それから更新します。
 
 `:edge` は更新すると新しい版を指します。公開しているイメージの版の番号はどれも `edge` と出るので、番号を控えても前の版は選べません。
@@ -49,7 +49,24 @@ docker image inspect --format '{{json .RepoDigests}}' \
   "$(docker inspect --format '{{.Image}}' media-mix-viewer)"
 ```
 
-前の版に戻すときは、退避した DB を新しいボリュームに入れます。今のボリュームは触らずに残るので、手順2の代わりになります。
+### 写しを確かめる
+
+退避した `state-backup` をもう一度写し、写した方だけを開きます。`sqlite3` の道具がなくても、Python のイメージで確かめられます。
+
+```sh
+cp -R state-backup state-check
+docker run --rm -v "$PWD/state-check:/db" python:3-alpine \
+  python -c 'import sqlite3; print(sqlite3.connect("file:/db/library.db?mode=rw", uri=True).execute("PRAGMA integrity_check").fetchone()[0])'
+rm -r state-check
+```
+
+`ok` とだけ出れば読み出せています。ほかの表示やエラーが出たら、更新せずに退避をやり直します。
+
+### 退避した DB に戻す
+
+退避した DB を新しいボリュームに入れます。今のボリュームは触らずに残るので、手順2の代わりになります。
+下の例の `media-mix-viewer-state-before` は、戻すたびに、まだ使っていない名前に変えます(`docker volume ls` で確かめられます)。
+同じ名前を2回使うと、前に戻したときのファイルに上書きになり、違う時点の `-wal` が混ざって DB が壊れることがあります。
 サーバーは UID 65532 で動くので、入れたファイルの持ち主も合わせます。
 
 ```sh
