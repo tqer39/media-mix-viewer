@@ -1,0 +1,398 @@
+package library
+
+import (
+	"context"
+	"database/sql"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/archive"
+	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
+)
+
+// Suggestions while typing in the search box.
+//
+// Asking the database for every keystroke would queue up on its one
+// connection, so the names of the visible works are kept in memory in the
+// folded form they are compared in. The list only ever holds names that a
+// visible work carries now, for viewers and administrators alike, and every
+// answer first compares which mounts can be seen (see suggestState).
+//
+// What people type is private: it is never logged or put in an error.
+
+// MaxSearchSuggestions is the longest answer; maxSuggestionsPerKind keeps one
+// kind from filling it.
+const (
+	MaxSearchSuggestions  = 12
+	maxSuggestionsPerKind = 3
+	// suggestMaxAge is how long an added work or a changed name may take to
+	// show up. Saving a reading position also counts as a change, so a list
+	// without any delay would be built again all the time while someone reads.
+	suggestMaxAge = 5 * time.Second
+)
+
+// SearchSuggestion is one name to choose. A series or title leads to its page.
+// A name with TagID narrows by that tag, any other by the exact name.
+type SearchSuggestion struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	// Books counts the visible books behind the name.
+	Books    int    `json:"books"`
+	SeriesID string `json:"seriesId,omitempty"`
+	BookID   string `json:"bookId,omitempty"`
+	TagID    string `json:"tagId,omitempty"`
+}
+
+// suggestKinds in the order of equally good suggestions. Tag kinds without an
+// entry of their own, such as content, are offered as "tag".
+var suggestKinds = []string{"series", "title", "author", "circle", "tag", "character", "original", "genre", "label", "publisher", "language"}
+
+type suggestEntry struct {
+	SearchSuggestion
+	tagKind string
+	// keys are the folded names that find the entry: its name, then aliases.
+	keys []string
+}
+
+// wanted reports whether the entry belongs to a search target (Filter.Target).
+func (e *suggestEntry) wanted(target string) bool {
+	switch target {
+	case "", "all":
+		return true
+	case "title":
+		return e.Kind == "series" || e.Kind == "title"
+	case "tag":
+		return e.TagID != ""
+	default:
+		return e.Kind == target || e.tagKind == target
+	}
+}
+
+type suggestIndex struct {
+	mu sync.Mutex
+	// entries has the most books first. It is replaced, never changed.
+	entries []suggestEntry
+	built   time.Time
+	// state and maxRow describe the visible books, change every write.
+	state  string
+	maxRow int64
+	change suggestChange
+}
+
+// suggestChange is equal as long as nobody wrote to the database. The counters
+// belong to one connection, which database/sql replaces now and then.
+type suggestChange struct {
+	conn         any
+	own, foreign int64
+}
+
+// soundMarks joins the free-standing marks to the letter before them. NFKC
+// would turn them into a space and a mark.
+var soundMarks = strings.NewReplacer("゛", "\u3099", "゜", "\u309a")
+
+// foldName removes the differences that searching ignores: full and half
+// width, letter case, hiragana and katakana, and the way a voiced sound mark is
+// written. An unvoiced letter still differs from the voiced one.
+func foldName(s string) string {
+	if !plainName(s) {
+		s = strings.ToLower(norm.NFKC.String(soundMarks.Replace(s)))
+	}
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			return r + ('a' - 'A')
+		case r >= 'ァ' && r <= 'ヶ', r == 'ヽ', r == 'ヾ':
+			return r - ('ァ' - 'ぁ')
+		}
+		return r
+	}, s)
+}
+
+// plainName reports whether s only has ASCII, kana and common kanji, which
+// NFKC leaves alone. Most names are like that, and a search folds every name.
+func plainName(s string) bool {
+	for _, r := range s {
+		switch {
+		case r < 0x80, r >= 'ぁ' && r <= 'ゖ', r >= 'ァ' && r <= 'ヾ', r >= 0x4e00 && r <= 0x9fff:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// withoutRomaji drops the letters that an unfinished conversion leaves behind
+// kana, as in "ごb" on the way to "ごぶ".
+func withoutRomaji(folded string) string {
+	base := strings.TrimRight(folded, "abcdefghijklmnopqrstuvwxyz")
+	r := []rune(base)
+	if n := len(folded) - len(base); n < 1 || n > 3 || len(r) == 0 {
+		return ""
+	}
+	if last := r[len(r)-1]; last != 'ー' && (last < 'ぁ' || last > 'ゟ') {
+		return ""
+	}
+	return base
+}
+
+// SearchSuggestions returns the names that begin with q, then those that
+// contain it, each with the most books first. A limit of 0 is the maximum.
+func (s *Store) SearchSuggestions(ctx context.Context, q, target string, limit int, now time.Time) ([]SearchSuggestion, error) {
+	q = strings.TrimSpace(q)
+	if q == "" || len([]rune(q)) > 200 || limit < 0 || limit > MaxSearchSuggestions || !targetPattern.MatchString(target) {
+		return nil, ErrFilter
+	}
+	if limit == 0 {
+		limit = MaxSearchSuggestions
+	}
+	entries, err := s.suggestEntries(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	folded := foldName(q)
+	return pickSuggestions(entries, folded, withoutRomaji(folded), target, limit), nil
+}
+
+// pickSuggestions prefers what was typed over the text without its romaji
+// ending, and a beginning over a match further in.
+func pickSuggestions(entries []suggestEntry, q, kana, target string, limit int) []SearchSuggestion {
+	ranked := make([][]*suggestEntry, 4)
+	for i := range entries {
+		e := &entries[i]
+		if !e.wanted(target) {
+			continue
+		}
+		rank := len(ranked)
+		for _, key := range e.keys {
+			if at := strings.Index(key, q); at >= 0 {
+				rank = min(rank, min(at, 1))
+			} else if kana != "" {
+				if at := strings.Index(key, kana); at >= 0 {
+					rank = min(rank, 2+min(at, 1))
+				}
+			}
+		}
+		if rank < len(ranked) {
+			ranked[rank] = append(ranked[rank], e)
+		}
+	}
+	out := []SearchSuggestion{}
+	kinds := map[string]int{}
+	series := map[string]string{}
+	for _, matches := range ranked {
+		for _, e := range matches {
+			if len(out) == limit {
+				return out
+			}
+			if kinds[e.Kind] == maxSuggestionsPerKind {
+				continue
+			}
+			// "Name 1", "Name 2" say nothing beside the series "Name", which
+			// comes first: it matches at least as well and has as many books.
+			if name := series[e.SeriesID]; e.Kind == "title" && name != "" && strings.HasPrefix(e.keys[0], name) {
+				continue
+			}
+			if e.Kind == "series" {
+				series[e.SeriesID] = e.keys[0]
+			}
+			kinds[e.Kind]++
+			out = append(out, e.SearchSuggestion)
+		}
+	}
+	return out
+}
+
+// suggestEntries returns the current list, building it again if a mount or a
+// book went away, or if anything was written since and the list is old.
+func (s *Store) suggestEntries(ctx context.Context, now time.Time) ([]suggestEntry, error) {
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = conn.Close() }()
+	// A browser drops the request when the next key is pressed. Cancelling a
+	// query would close the connection and throw a nearly finished list away.
+	ctx = context.WithoutCancel(ctx)
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	x := &s.suggestions
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	state, err := suggestState(ctx, tx, x.maxRow)
+	if err != nil {
+		return nil, err
+	}
+	var change suggestChange
+	if err := tx.QueryRowContext(ctx, `SELECT total_changes(),data_version FROM pragma_data_version`).Scan(&change.own, &change.foreign); err != nil {
+		return nil, err
+	}
+	if err := conn.Raw(func(c any) error { change.conn = c; return nil }); err != nil {
+		return nil, err
+	}
+	age := now.Sub(x.built)
+	if x.entries != nil && state == x.state && (change == x.change || age >= 0 && age < suggestMaxAge) {
+		return x.entries, nil
+	}
+	entries, err := buildSuggestions(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	var maxRow int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(rowid),0) FROM books`).Scan(&maxRow); err != nil {
+		return nil, err
+	}
+	if state, err = suggestState(ctx, tx, maxRow); err != nil {
+		return nil, err
+	}
+	x.entries, x.built, x.state, x.maxRow, x.change = entries, now, state, maxRow, change
+	return entries, nil
+}
+
+// suggestState names the mounts whose books may be offered and how many of the
+// books known at the last build each still has. New books get higher row
+// numbers, so a scan that only adds does not change it; a removal does.
+func suggestState(ctx context.Context, tx *sql.Tx, maxRow int64) (string, error) {
+	var state string
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(group_concat(quote(id)||n,','),'') FROM (
+ SELECT m.id,(SELECT count(*) FROM books b WHERE b.root=m.id AND b.rowid<=?) AS n FROM mounts m
+ WHERE m.configured AND m.enabled AND m.id NOT IN (SELECT root FROM unavailable_roots) ORDER BY m.id)`, maxRow).Scan(&state)
+	return state, err
+}
+
+// The first column refines the kind. Books only: a search lists books, so a name that only audio or video works
+// carry would lead to an empty list. Books of a mount whose last scan failed
+// are left out, as in the name lists.
+const (
+	suggestSeries = `SELECT '',COALESCE(m.manual_title,NULLIF(m.auto_title,''),public_name(s.title)),count(*),s.id,'',''
+ FROM visible_series s JOIN visible_books b ON b.series_id=s.id LEFT JOIN work_meta m ON m.work_id=s.id
+ WHERE b.root NOT IN (SELECT root FROM unavailable_roots) GROUP BY s.id`
+	suggestTitles = `SELECT '',COALESCE(m.manual_title,NULLIF(m.auto_title,''),b.title),1,b.series_id,b.id,''
+ FROM visible_books b LEFT JOIN work_meta m ON m.work_id=b.id
+ WHERE b.root NOT IN (SELECT root FROM unavailable_roots)`
+	// The same people as facetSource, both roles at once: a quarter of the time.
+	suggestPeople = `SELECT role,name,count(DISTINCT id),'','','' FROM (
+ SELECT e.role,e.name,b.id FROM effective_people e JOIN visible_books b ON b.id=e.work_id
+ WHERE b.root NOT IN (SELECT root FROM unavailable_roots)
+ UNION ALL SELECT e.role,e.name,b.id FROM effective_people e JOIN visible_series s ON s.id=e.work_id
+ JOIN visible_books b ON b.series_id=s.id
+ WHERE e.source='manual' AND b.root NOT IN (SELECT root FROM unavailable_roots)) GROUP BY role,name`
+	suggestTags = `SELECT g.tag_kind,g.name,count(DISTINCT m.book_id),'','',g.id
+ FROM library_groups g JOIN group_members m ON m.group_id=g.id JOIN visible_books b ON b.id=m.book_id
+ WHERE g.kind='tag' AND b.root NOT IN (SELECT root FROM unavailable_roots) GROUP BY g.id`
+)
+
+func buildSuggestions(ctx context.Context, tx *sql.Tx) ([]suggestEntry, error) {
+	entries := []suggestEntry{}
+	add := func(kind, query string) error {
+		rows, err := tx.QueryContext(ctx, query)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			e := suggestEntry{SearchSuggestion: SearchSuggestion{Kind: kind}}
+			if err := rows.Scan(&e.tagKind, &e.Name, &e.Books, &e.SeriesID, &e.BookID, &e.TagID); err != nil {
+				return err
+			}
+			if e.Name == "" || e.Name == "/" {
+				continue
+			}
+			if e.tagKind != metadata.KindContent && slices.Contains(suggestKinds, e.tagKind) {
+				e.Kind = e.tagKind
+			}
+			e.keys = []string{foldName(e.Name)}
+			entries = append(entries, e)
+		}
+		return rows.Err()
+	}
+	queries := [][2]string{{"series", suggestSeries}, {"title", suggestTitles}, {"tag", suggestTags}, {"author", suggestPeople}}
+	for _, field := range []string{"character", "original", "genre", "label", "publisher"} {
+		queries = append(queries, [2]string{field, `SELECT '',name,count(DISTINCT work_id),'','','' FROM (` + facetSource(field) + `) GROUP BY name`})
+	}
+	for _, q := range queries {
+		if err := add(q[0], q[1]); err != nil {
+			return nil, err
+		}
+	}
+	entries = dropTwins(entries)
+	if err := addAliases(ctx, tx, entries); err != nil {
+		return nil, err
+	}
+	order := map[string]int{}
+	for i, kind := range suggestKinds {
+		order[kind] = i
+	}
+	slices.SortStableFunc(entries, func(a, b suggestEntry) int {
+		if a.Books != b.Books {
+			return b.Books - a.Books
+		}
+		if a.Kind != b.Kind {
+			return order[a.Kind] - order[b.Kind]
+		}
+		return archive.NaturalCompare(a.Name, b.Name)
+	})
+	return slices.Clip(entries), nil
+}
+
+// dropTwins keeps one of a character or original that is both a tag and a
+// name read from the books: the one with more books, or the tag.
+func dropTwins(entries []suggestEntry) []suggestEntry {
+	type name struct{ kind, name string }
+	tags := map[name]int{}
+	for i, e := range entries {
+		if e.TagID != "" {
+			tags[name{e.Kind, e.Name}] = i
+		}
+	}
+	drop := map[int]bool{}
+	for i, e := range entries {
+		if tag, ok := tags[name{e.Kind, e.Name}]; ok && e.TagID == "" {
+			if e.Books > entries[tag].Books {
+				drop[tag] = true
+			} else {
+				drop[i] = true
+			}
+		}
+	}
+	kept := entries[:0]
+	for i, e := range entries {
+		if !drop[i] {
+			kept = append(kept, e)
+		}
+	}
+	return kept
+}
+
+// addAliases lets a tag be found by its aliases, like the search does.
+func addAliases(ctx context.Context, tx *sql.Tx, entries []suggestEntry) error {
+	tags := map[string]*suggestEntry{}
+	for i := range entries {
+		if entries[i].TagID != "" {
+			tags[entries[i].TagID] = &entries[i]
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT group_id,alias FROM tag_aliases ORDER BY group_id,alias`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, alias string
+		if err := rows.Scan(&id, &alias); err != nil {
+			return err
+		}
+		if e := tags[id]; e != nil {
+			if key := foldName(alias); !slices.Contains(e.keys, key) {
+				e.keys = append(e.keys, key)
+			}
+		}
+	}
+	return rows.Err()
+}

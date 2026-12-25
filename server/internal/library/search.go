@@ -22,7 +22,8 @@ func MetadataFields() []string {
 
 // Filter narrows and orders a list. Zero values list everything by title.
 type Filter struct {
-	// Q matches the display title, the original name, authors and circles.
+	// Q matches the display title, the original name, authors and circles,
+	// ignoring the spelling differences of foldName.
 	Q string
 	// Target limits Q to "title", "author", "circle", "tag" (any kind) or one
 	// tag kind such as "character"; empty or "all" searches all of them.
@@ -166,7 +167,7 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 		}
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
-		p := likePattern(q)
+		p := nameMatchKey(q)
 		var parts []string
 		// role and kind are "" for any; "-" never matches and leaves them out.
 		titles, role, kind := true, "", ""
@@ -182,22 +183,22 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 			titles, role, kind = false, "-", f.Target
 		}
 		if titles {
-			parts = append(parts, displayTitle(original)+` LIKE ? ESCAPE '\'`, original+` LIKE ? ESCAPE '\'`)
+			parts = append(parts, nameMatches(displayTitle(original)), nameMatches(original))
 			args = append(args, p, p)
 			if books {
 				parts = append(parts, series(`SELECT x.id FROM visible_books x LEFT JOIN work_meta xm ON xm.work_id=x.id
- WHERE COALESCE(xm.manual_title, NULLIF(xm.auto_title,''), x.title) LIKE ? ESCAPE '\' OR x.title LIKE ? ESCAPE '\'`))
+ WHERE name_match(COALESCE(xm.manual_title, NULLIF(xm.auto_title,''), x.title), ?) OR name_match(x.title, ?)`))
 				args = append(args, p, p)
 			}
 		}
-		const people = `SELECT work_id FROM effective_people WHERE name LIKE ? ESCAPE '\' AND ? IN ('', role)`
+		const people = `SELECT work_id FROM effective_people WHERE name_match(name, ?) AND ? IN ('', role)`
 		const tags = `SELECT m.book_id FROM group_members m JOIN library_groups g ON g.id=m.group_id
  WHERE g.kind='tag' AND ? IN ('', g.tag_kind)
- AND (g.name LIKE ? ESCAPE '\' OR g.id IN (SELECT group_id FROM tag_aliases WHERE alias LIKE ? ESCAPE '\'))`
+ AND (name_match(g.name, ?) OR g.id IN (SELECT group_id FROM tag_aliases WHERE name_match(alias, ?)))`
 		parts = append(parts, self+` IN (`+people+`)`, self+` IN (`+tags+`)`)
 		args = append(args, p, role, kind, p, p)
 		if f.Target == "" || f.Target == "all" || f.Target == "original" || f.Target == "label" || f.Target == "genre" || f.Target == "character" {
-			parts = append(parts, facet(`SELECT work_id FROM visible_facets WHERE name LIKE ? ESCAPE '\' AND ? IN ('','all',role)`))
+			parts = append(parts, facet(`SELECT work_id FROM visible_facets WHERE name_match(name, ?) AND ? IN ('','all',role)`))
 			args = append(args, p, f.Target)
 		}
 		if bookSeries {
@@ -206,7 +207,7 @@ func (f Filter) where(self, original string, books bool) (string, []any) {
 			if titles {
 				// Books also match through the series title shown on Home.
 				parts = append(parts, `b.series_id IN (SELECT x.id FROM visible_series x LEFT JOIN work_meta xm ON xm.work_id=x.id
- WHERE COALESCE(xm.manual_title, NULLIF(xm.auto_title,''), public_name(x.title)) LIKE ? ESCAPE '\')`)
+ WHERE name_match(COALESCE(xm.manual_title, NULLIF(xm.auto_title,''), public_name(x.title)), ?))`)
 				args = append(args, p)
 			}
 		}
