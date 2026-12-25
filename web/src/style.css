@@ -545,10 +545,6 @@ body:has(.app-nav):has(.selection-bar) :is(.dock .catalog, .dockError) {
   min-height: 44px;
   padding-inline: 0.5rem;
 }
-.menu-title {
-  flex: 1;
-  min-width: 8rem;
-}
 .seek {
   flex-basis: 100%;
 }
@@ -623,9 +619,6 @@ h3 {
   border-radius: 6px;
   padding: 0.3rem;
   max-width: 50vw;
-}
-.menu-segment {
-  color: var(--accent);
 }
 .check-bar {
   position: sticky;

@@ -16,13 +16,16 @@ import {
   candidates,
   DIRECT_KEY,
   firstOpenable,
+  keepPage,
   loadSequence,
   type Neighbour,
   rememberStart,
+  takeKeptPage,
 } from "../volumes";
 import { EDGE_MS, useWheel } from "../wheel";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { readPreference, writePreference } from "./playback";
+import { ReaderInfo, useWorkTagList } from "./ReaderInfo";
 import { SegmentEditor } from "./SegmentEditor";
 import "./reader.css";
 
@@ -101,8 +104,9 @@ function VolumeGuide(props: {
   book: BookDetail;
   list?: string;
   open: (direction: Direction, resume?: boolean) => void;
+  unfocus: () => void;
 }) {
-  const { direction, neighbour, unsure, server, client, book, list, open } = props;
+  const { direction, neighbour, unsure, server, client, book, list, open, unfocus } = props;
   const next = direction === "next";
   const [direct, setDirect] = useState(() => readPreference(DIRECT_KEY, false));
   // Taps on the guide's own controls must not also turn the page.
@@ -204,6 +208,7 @@ function VolumeGuide(props: {
                 onChange={(e) => {
                   setDirect(e.currentTarget.checked);
                   writePreference(DIRECT_KEY, e.currentTarget.checked);
+                  unfocus();
                 }}
               />{" "}
               次からは案内を出さずに続けて開く
@@ -215,13 +220,26 @@ function VolumeGuide(props: {
   );
 }
 
+/** The page on screen, kept while the reader is built again (a retry, a new token). */
+export interface CurrentPage {
+  current: number | undefined;
+  /**
+   * The page comes from the history or an address, not from reading: nothing is saved until
+   * the reader moves, as the book may have been read further since.
+   */
+  revisit?: boolean;
+}
+
+/** What is saved instead of the page on screen: a position, or nothing at all. */
+type Held = { page: number; last: boolean } | "nothing";
+
 function ReaderBody(props: {
   server: Endpoint;
   client: ApiClient;
   book: BookDetail;
   startAt?: number;
   list?: string;
-  currentPage: { current: number | undefined };
+  currentPage: CurrentPage;
 }) {
   const { server, client, book, list } = props;
   const serverId = server.id;
@@ -263,10 +281,12 @@ function ReaderBody(props: {
   // the pages without reading on, so the saved position stays as it was before until the
   // reader moves. The same goes for opening the book where it was left, possibly in the
   // other mode. (The first page always starts a spread, so there is nothing to keep.)
-  const [held, setHeld] = useState<{ page: number; last: boolean } | null>(() =>
-    saved && !saved.completed && page > 0 && page === saved.page ? { page, last: false } : null,
-  );
+  const [held, setHeld] = useState<Held | null>(() => {
+    if (props.currentPage.revisit) return "nothing";
+    return saved && page > 0 && page === saved.page ? { page, last: saved.completed } : null;
+  });
   props.currentPage.current = page;
+  props.currentPage.revisit = held === "nothing";
   const setPage = useCallback((n: number) => {
     showPage(n);
     setHeld(null);
@@ -389,6 +409,7 @@ function ReaderBody(props: {
     if (!newestProgress(target.progress, localProgress(server, target.id)))
       void saveProgress(client, server, target.id, 0, false, { guide: true });
   }, [active, edge, neighbours.next, client, server]);
+  const tags = useWorkTagList(client, book.id, menu && active);
   // A segment starting anywhere on screen counts as the current one. "Next" looks past
   // the last page shown, "previous" from the first.
   const segment = segmentForSpread(segments, current);
@@ -406,21 +427,23 @@ function ReaderBody(props: {
   // Save the position on every page turn (debounced), and once more when leaving, as on
   // main. Hidden under settings no save starts: opening settings counts as leaving (one
   // save, as when the reader closes), and showing the reader again saves nothing.
-  const position = held ?? { page: current[0] ?? 0, last };
+  const position: Held = held ?? { page: current[0] ?? 0, last };
+  const save = position === "nothing" ? null : position;
   const latest = useRef(position);
   latest.current = position;
   const shown = useRef(active);
   shown.current = active;
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    if (!shown.current) return;
+    if (!shown.current || !save) return;
     pending.current = setTimeout(() => {
-      void saveProgress(client, server, book.id, position.page, position.last);
+      void saveProgress(client, server, book.id, save.page, save.last);
     }, 300);
     return () => clearTimeout(pending.current);
-  }, [client, server, book.id, position.page, position.last]);
+  }, [client, server, book.id, save?.page, save?.last]);
   const flush = useRef(() => {});
   flush.current = () => {
+    if (latest.current === "nothing") return;
     const { page: p, last: l } = latest.current;
     void saveProgress(client, server, book.id, p, l, { keepalive: true });
   };
@@ -614,8 +637,26 @@ function ReaderBody(props: {
     toggleMode();
   });
 
+  // A control pressed with the mouse gives its focus up, so that Space closes the menu
+  // instead of pressing it again. One reached with the keyboard keeps it.
+  const byPointer = useRef(false);
+  const unfocus = () => {
+    const focused = document.activeElement;
+    if (byPointer.current && focused instanceof HTMLElement) focused.blur();
+  };
+  const pages = `${current.map((i) => i + 1).join("-")} / ${book.pageCount}`;
+
   return (
-    <div class="reader">
+    // biome-ignore lint/a11y/noStaticElementInteractions: only watches its controls
+    <div
+      class="reader"
+      onPointerDown={() => {
+        byPointer.current = true;
+      }}
+      onKeyDown={() => {
+        byPointer.current = false;
+      }}
+    >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: keyboard is handled on window */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: keyboard is handled on window */}
       <div
@@ -654,6 +695,7 @@ function ReaderBody(props: {
             book={book}
             list={list}
             open={open}
+            unfocus={unfocus}
           />
         ) : (
           <div class={`spread ${current.length > 1 ? "two" : "one"}`}>
@@ -661,21 +703,6 @@ function ReaderBody(props: {
               <PageImage key={i} client={client} serverId={serverId} bookId={book.id} index={i} />
             ))}
           </div>
-        )}
-      </div>
-      <div class="reader-notice" role="status">
-        {notice && (
-          <p>
-            {notice.text}
-            {notice.check && (
-              <>
-                {" "}
-                <a href={href({ name: "spreads", serverId, bookId: book.id, page })}>
-                  見開きの確認
-                </a>
-              </>
-            )}
-          </p>
         )}
       </div>
       {chapters && active && (
@@ -711,107 +738,137 @@ function ReaderBody(props: {
           />
         </dialog>
       )}
-      {menu && (
-        <div class="menu">
-          <a href={href({ name: "book", serverId, bookId: book.id })}>← {book.seriesTitle}</a>
-          {client instanceof HttpClient && book.pageEdit && book.pageCount > 0 && (
-            <a
-              class="edit-pages"
-              href={href({ name: "book", serverId, bookId: book.id, editPages: true })}
-            >
-              ページを編集
-            </a>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: only watches its controls */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the controls inside take the keys */}
+      <div
+        class="reader-over"
+        // Before the button acts: a dialog it opens gives the focus back to what had it.
+        onClickCapture={(e) => {
+          if (e.detail > 0 && e.target instanceof Element && e.target.closest("button")) unfocus();
+        }}
+        onClick={(e) => {
+          const pressed = e.target instanceof Element && e.target.closest("a, button");
+          const other = e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
+          if (pressed instanceof HTMLAnchorElement && !other)
+            keepPage(contentKey(server, book.id), page);
+        }}
+      >
+        {menu && (
+          <ReaderInfo serverId={serverId} book={book} segment={segment} pages={pages} tags={tags} />
+        )}
+        <div class="reader-notice" role="status">
+          {notice && (
+            <p>
+              {notice.text}
+              {notice.check && (
+                <>
+                  {" "}
+                  <a href={href({ name: "spreads", serverId, bookId: book.id, page })}>
+                    見開きの確認
+                  </a>
+                </>
+              )}
+            </p>
           )}
-          <span class="menu-title">
-            {book.title}
-            {segment && <span class="menu-segment"> · {segment.title}</span>}
-          </span>
-          <span>
-            {current.map((i) => i + 1).join("-")} / {book.pageCount}
-          </span>
-          <button
-            type="button"
-            onClick={openShortcutHelp}
-            aria-label="操作ガイド"
-            title="操作ガイド"
-          >
-            ？
-          </button>
-          <button type="button" class="page-mode" onClick={toggleMode}>
-            表示：{double ? "見開き" : "1ページ"}・
-            {passing ? "並べている間だけ" : mode === "auto" ? "自動" : "選択中"}
-            {characterKeys() && "（V）"}
-          </button>
-          {chosen && !beside && (
+        </div>
+        {menu && (
+          <div class="menu">
+            <a href={href({ name: "book", serverId, bookId: book.id })}>← {book.seriesTitle}</a>
+            {client instanceof HttpClient && book.pageEdit && book.pageCount > 0 && (
+              <a
+                class="edit-pages"
+                href={href({ name: "book", serverId, bookId: book.id, editPages: true })}
+              >
+                ページを編集
+              </a>
+            )}
+            <span class="menu-pages">{pages}</span>
             <button
               type="button"
-              class="page-mode-auto"
-              onClick={resetMode}
-              title="この本の、横長の窓と縦長の窓の選び方を両方とも消す"
+              onClick={openShortcutHelp}
+              aria-label="操作ガイド"
+              title="操作ガイド"
             >
-              自動に戻す
+              ？
             </button>
-          )}
-          <button
-            type="button"
-            class="shift-spread"
-            onClick={toggleShift}
-            aria-pressed={shift}
-            disabled={!double}
-          >
-            見開きを1ページずらす：{shift ? "オン" : "オフ"}
-            {!double && "（1ページ表示のため効きません）"}
-          </button>
-          <button type="button" onClick={() => setChapters(true)}>
-            チャプター（{segments.length}）
-          </button>
-          {segments.length > 0 && (
-            <span class="segment-nav">
+            <button type="button" class="page-mode" onClick={toggleMode}>
+              表示：{double ? "見開き" : "1ページ"}・
+              {passing ? "並べている間だけ" : mode === "auto" ? "自動" : "選択中"}
+              {characterKeys() && "（V）"}
+            </button>
+            {chosen && !beside && (
               <button
                 type="button"
-                disabled={!nextSeg}
-                onClick={() => nextSeg && setPage(nextSeg.startPage)}
-                title="次のチャプター"
+                class="page-mode-auto"
+                onClick={resetMode}
+                title="この本の、横長の窓と縦長の窓の選び方を両方とも消す"
               >
-                ← 次のチャプター
+                自動に戻す
               </button>
-              <select
-                aria-label="チャプターへ移動"
-                value={segment?.id ?? ""}
-                onChange={(e) => {
-                  const g = segments.find((x) => x.id === e.currentTarget.value);
-                  if (g) setPage(g.startPage);
-                }}
-              >
-                {!segment && <option value="">（チャプターの外）</option>}
-                {segments.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.title}（{pageRangeLabel(g)}）
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={!prevSeg}
-                onClick={() => prevSeg && setPage(prevSeg.startPage)}
-                title="前のチャプター"
-              >
-                前のチャプター →
-              </button>
-            </span>
-          )}
-          <input
-            type="range"
-            class="seek"
-            dir="rtl"
-            min={0}
-            max={Math.max(0, spreads.length - 1)}
-            value={at}
-            onInput={(e) => setPage(spreads[Number(e.currentTarget.value)]?.[0] ?? 0)}
-            aria-label="ページ移動"
-          />
-        </div>
-      )}
+            )}
+            <button
+              type="button"
+              class="shift-spread"
+              onClick={toggleShift}
+              aria-pressed={shift}
+              disabled={!double}
+            >
+              見開きを1ページずらす：{shift ? "オン" : "オフ"}
+              {!double && "（1ページ表示のため効きません）"}
+            </button>
+            <button type="button" onClick={() => setChapters(true)}>
+              チャプター（{segments.length}）
+            </button>
+            {segments.length > 0 && (
+              <span class="segment-nav">
+                <button
+                  type="button"
+                  disabled={!nextSeg}
+                  onClick={() => nextSeg && setPage(nextSeg.startPage)}
+                  title="次のチャプター"
+                >
+                  ← 次のチャプター
+                </button>
+                <select
+                  aria-label="チャプターへ移動"
+                  value={segment?.id ?? ""}
+                  onChange={(e) => {
+                    const g = segments.find((x) => x.id === e.currentTarget.value);
+                    if (g) setPage(g.startPage);
+                    unfocus();
+                  }}
+                >
+                  {!segment && <option value="">（チャプターの外）</option>}
+                  {segments.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title}（{pageRangeLabel(g)}）
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!prevSeg}
+                  onClick={() => prevSeg && setPage(prevSeg.startPage)}
+                  title="前のチャプター"
+                >
+                  前のチャプター →
+                </button>
+              </span>
+            )}
+            <input
+              type="range"
+              class="seek"
+              dir="rtl"
+              min={0}
+              max={Math.max(0, spreads.length - 1)}
+              value={at}
+              onInput={(e) => setPage(spreads[Number(e.currentTarget.value)]?.[0] ?? 0)}
+              aria-label="ページ移動"
+              aria-valuetext={`${book.pageCount}ページ中 ${current.map((i) => i + 1).join("から")}ページ`}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -821,13 +878,20 @@ export function Reader(props: {
   bookId: string;
   startAt?: number;
   list?: string;
-  currentPage: { current: number | undefined };
+  currentPage: CurrentPage;
 }) {
   // One object for the life of the reader (it is remounted when the endpoint changes), so
   // re-rendering it, for example under settings, does not trigger another save.
   const server = useMemo(() => findServer(props.serverId), [props.serverId]);
   // The start page as of opening; currentPage changes with every page turn.
-  const [startAt] = useState(props.startAt);
+  // Coming back from a list opened out of the reader: the page left then.
+  const [startAt] = useState(() => {
+    const kept = takeKeptPage(server ? contentKey(server, props.bookId) : null);
+    if (kept === undefined) return props.startAt;
+    props.currentPage.current = kept;
+    props.currentPage.revisit = true;
+    return kept;
+  });
   const client = server ? clientFor(server) : null;
   const state = useAsync(
     () =>
