@@ -70,18 +70,21 @@ export function MetadataProposals({
   serverId,
   client,
   workId,
+  revision = 0,
   onAccepted,
 }: {
   serverId: string;
   client: HttpClient;
   workId: string;
+  /** A new number reads the proposals and held tags again. */
+  revision?: number;
   onAccepted: () => void | Promise<void>;
 }) {
   const [showTargets, setShowTargets] = useState(false);
   const [reload, setReload] = useState(0);
   const review = useAsync(
     async () => ((await client.getScanStatus()).admin ? client.reviewMetadata(workId) : null),
-    [client, workId, reload],
+    [client, workId, reload, revision],
     true,
   );
   const [busy, setBusy] = useState(false);

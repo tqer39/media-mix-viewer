@@ -385,6 +385,163 @@ func TestLanguageKeepsEarlierDecisions(t *testing.T) {
 	})
 }
 
+// The aliases of a language tag keep working when it gets its own kind,
+// whether the tag itself changes or a content tag a person used stays.
+func TestLanguageKeepsAliases(t *testing.T) {
+	ctx := context.Background()
+	const one, two, later = "Demo/1.cbz", "Demo/2.cbz", "Demo/3.cbz"
+	id := ID("book", RootLibrary, one)
+	setup := func(t *testing.T, aliases ...string) *keepFixture {
+		f := newKeepFixture(t)
+		f.write(map[string]string{one: "<LanguageISO>ja</LanguageISO>", two: "<LanguageISO>ja</LanguageISO>"})
+		// As the previous version left it.
+		f.exec(`UPDATE library_groups SET tag_kind='content' WHERE name='日本語'`)
+		if err := f.SetAliases(ctx, groupID(t, f.Store, "日本語"), aliases); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	update := func(f *keepFixture) {
+		f.exec(`UPDATE work_meta SET version='2|'`)
+		f.reopen()
+	}
+	language := func(f *keepFixture, name string) Group {
+		f.t.Helper()
+		groups, err := f.Groups(ctx, "", true)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		for _, g := range groups {
+			if g.TagKind == "language" && g.Name == name {
+				return g
+			}
+		}
+		f.t.Fatalf("no language %s: %+v", name, groups)
+		return Group{}
+	}
+	check := func(f *keepFixture, name string, aliases ...string) {
+		f.t.Helper()
+		got := language(f, name).Aliases
+		slices.Sort(got)
+		slices.Sort(aliases)
+		if !slices.Equal(got, aliases) {
+			f.t.Fatalf("aliases of %s: %q, want %q", name, got, aliases)
+		}
+	}
+	found := func(f *keepFixture, filter Filter, want int) {
+		f.t.Helper()
+		filter.Admin = true
+		books, err := f.searchBooksAll(ctx, filter)
+		if err != nil || len(books) != want {
+			f.t.Fatalf("%+v: %d books, want %d, %v", filter, len(books), want, err)
+		}
+	}
+	// use checks the list, search and filter, then a book read later whose
+	// file spells the language as the alias, all again after a second start.
+	use := func(f *keepFixture) {
+		f.t.Helper()
+		books := 2
+		for range 2 {
+			check(f, "日本語", "nihongo", "にほんご")
+			for _, q := range []string{"日本語", "にほんご", "NIHONGO"} {
+				found(f, Filter{Q: q}, books)
+				found(f, Filter{Q: q, Target: "language"}, books)
+			}
+			found(f, Filter{Group: language(f, "日本語").ID}, books)
+			books = 3
+			f.write(map[string]string{later: "<LanguageISO>nihongo</LanguageISO>"})
+			if got := kindsOf(f.t, f.Store, ID("book", RootLibrary, later)); len(got) != 1 || !got[kindTag{"language", "日本語"}] {
+				f.t.Fatal(got)
+			}
+			update(f)
+		}
+	}
+	t.Run("automatic", func(t *testing.T) {
+		f := setup(t, "nihongo", "にほんご")
+		before := groupID(t, f.Store, "日本語")
+		update(f)
+		use(f)
+		if language(f, "日本語").ID != before {
+			t.Fatal("another tag")
+		}
+		// Collected as content, the alias still leads to the tag.
+		f.write(map[string]string{later: "<Tags>にほんご</Tags>"})
+		if got := kindsOf(t, f.Store, ID("book", RootLibrary, later)); len(got) != 1 || !got[kindTag{"language", "日本語"}] {
+			t.Fatal(got)
+		}
+	})
+	for name, keep := range map[string]string{
+		"manual": `UPDATE group_members SET origin='manual' WHERE book_id=?`,
+		"held": `INSERT INTO tag_field_review(group_id,book_id,role,reason)
+ SELECT group_id,book_id,'unknown','no_evidence' FROM group_members WHERE book_id=?`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t, "nihongo", "にほんご")
+			content := groupID(t, f.Store, "日本語")
+			f.exec(keep, id)
+			update(f)
+			if language(f, "日本語").ID == content {
+				t.Fatal("the content tag changed")
+			}
+			use(f)
+			if got := f.one(`SELECT (SELECT tag_kind FROM library_groups WHERE id=?1)||(SELECT count(*) FROM tag_aliases WHERE group_id=?1)`, content); got != "content2" {
+				t.Fatal(got)
+			}
+		})
+	}
+	t.Run("merged", func(t *testing.T) {
+		f := setup(t, "にほんご")
+		if _, err := f.SaveGroup(ctx, Group{Kind: "tag", TagKind: "content", Name: "nihongo"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.MergeTags(ctx, groupID(t, f.Store, "nihongo"), groupID(t, f.Store, "日本語")); err != nil {
+			t.Fatal(err)
+		}
+		update(f)
+		use(f)
+	})
+	t.Run("taken", func(t *testing.T) {
+		f := setup(t, "nihongo", "にほんご", "Other")
+		if _, err := f.SaveGroup(ctx, Group{Kind: "tag", TagKind: "language", Name: "別の言語"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.SetAliases(ctx, groupID(t, f.Store, "別の言語"), []string{"NIHONGO"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.SaveGroup(ctx, Group{Kind: "tag", TagKind: "language", Name: "other"}); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			update(f)
+			check(f, "日本語", "にほんご")
+			check(f, "別の言語", "NIHONGO")
+			check(f, "other")
+		}
+		// The language that shows the alias is the one it leads to.
+		f.write(map[string]string{later: "<LanguageISO>nihongo</LanguageISO>"})
+		if got := kindsOf(t, f.Store, ID("book", RootLibrary, later)); len(got) != 1 || !got[kindTag{"language", "別の言語"}] {
+			t.Fatal(got)
+		}
+	})
+	t.Run("removed", func(t *testing.T) {
+		f := setup(t, "nihongo", "にほんご", "けした")
+		tag := groupID(t, f.Store, "日本語")
+		if err := f.SetAliases(ctx, tag, []string{"nihongo", "にほんご"}); err != nil {
+			t.Fatal(err)
+		}
+		update(f)
+		check(f, "日本語", "nihongo", "にほんご")
+		found(f, Filter{Q: "けした"}, 0)
+		if err := f.SetAliases(ctx, tag, []string{"にほんご"}); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			update(f)
+			check(f, "日本語", "にほんご")
+		}
+	})
+}
+
 func TestComicInfoReaderResumes(t *testing.T) {
 	ctx := context.Background()
 	f := newKeepFixture(t)
@@ -479,6 +636,7 @@ func TestAliasedContentIsNotHeldByARestart(t *testing.T) {
 	id := ID("book", RootLibrary, rel)
 	for _, c := range []struct{ name, body, rename, want string }{
 		{"listed", "<Tags>日常</Tags>", "", ""},
+		{"listed in another case", "<Tags>Daily Life</Tags>", "daily life", ""},
 		{"listed under the alias", "<Tags>日常</Tags>", "日々", ""},
 		{"also a genre", "<Tags>日常</Tags><Genre>日常</Genre>", "", "genre/content_conflict"},
 		{"alias is an author", "<Tags>日常</Tags><Writer>くらし</Writer>", "", "unknown/alias"},
@@ -486,7 +644,7 @@ func TestAliasedContentIsNotHeldByARestart(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newKeepFixture(t)
 			f.write(map[string]string{rel: c.body})
-			group := Group{ID: groupID(t, f.Store, "日常"), Name: "日常"}
+			group := Group{ID: f.one(`SELECT group_id FROM group_members`), Name: f.one(`SELECT name FROM library_groups`)}
 			if err := f.SetAliases(ctx, group.ID, []string{"くらし"}); err != nil {
 				t.Fatal(err)
 			}
@@ -517,6 +675,24 @@ func TestAliasedContentIsNotHeldByARestart(t *testing.T) {
 			}
 		})
 	}
+	t.Run("accepted", func(t *testing.T) {
+		for body, want := range map[string]string{"<Tags>日常</Tags>": "", "<LanguageISO>ja</LanguageISO>": "accepted"} {
+			f := newKeepFixture(t)
+			f.write(map[string]string{rel: body})
+			// Languages were content tags in the previous version.
+			f.exec(`UPDATE library_groups SET tag_kind='content'`)
+			f.exec(`INSERT INTO suggestions(id,kind,target,value,value_key,source,created_at,state)
+ SELECT 'choice','add_tag',book_id,json_object('groupId',group_id),'key','decision','','accepted' FROM group_members`)
+			f.exec(`UPDATE work_meta SET version='2|'`)
+			for range 2 {
+				f.reopen()
+				if got := f.one(`SELECT COALESCE((SELECT reason FROM tag_field_review),'')||(SELECT count(*) FROM group_members m
+ JOIN library_groups g ON g.id=m.group_id WHERE g.tag_kind='content')`); got != want+"1" {
+					t.Fatalf("%s: %q", body, got)
+				}
+			}
+		}
+	})
 	t.Run("already held", func(t *testing.T) {
 		f := newKeepFixture(t)
 		f.write(map[string]string{rel: "<Tags>日常</Tags>"})

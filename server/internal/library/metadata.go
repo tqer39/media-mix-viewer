@@ -329,6 +329,11 @@ func applyAutoTags(ctx context.Context, tx *sql.Tx, id string, tags []metadata.T
 			if _, err := tx.ExecContext(ctx, `INSERT INTO library_groups(id,kind,name,tag_kind) VALUES (?,'tag',?,?)`, group, t.Name, t.Kind); err != nil {
 				return err
 			}
+			if t.Kind == metadata.KindLanguage {
+				if err := keepLanguageAliases(ctx, tx, group, t.Name); err != nil {
+					return err
+				}
+			}
 		}
 		var suppressed bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tag_suppressions WHERE work_id=? AND group_id=?)`, id, group).Scan(&suppressed); err != nil {

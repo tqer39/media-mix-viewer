@@ -30,6 +30,7 @@ function BookDetail(props: { serverId: string; bookId: string; editPages?: boole
   );
   const [changed, setSegments] = useState<Segment[]>();
   const [proposalRevision, setProposalRevision] = useState(0);
+  const [tagRevision, setTagRevision] = useState(0);
   const segments = changed ?? state.data?.segments ?? [];
   // A correction belongs to one book on one server; the view is reused across both.
   const workKey = JSON.stringify([props.serverId, props.bookId]);
@@ -139,6 +140,7 @@ function BookDetail(props: { serverId: string; bookId: string; editPages?: boole
               key={JSON.stringify(meta)}
               client={client}
               workId={book.id}
+              revision={tagRevision}
               onAccepted={async () => {
                 setProposalRevision((x) => x + 1);
                 const updated = await client.getBook(book.id);
@@ -153,6 +155,7 @@ function BookDetail(props: { serverId: string; bookId: string; editPages?: boole
               workId={book.id}
               serverId={props.serverId}
               segments={segments}
+              onChange={() => setTagRevision((x) => x + 1)}
             />
           )}
           {server && <Links key={book.id} server={server} id={book.id} />}

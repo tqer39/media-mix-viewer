@@ -25,6 +25,8 @@ export function WorkTags(props: {
   /** False where a surrounding control already says "タグ". */
   heading?: boolean;
   onBrowse?: () => void;
+  /** Called after a tag was added or removed. */
+  onChange?: () => void;
 }) {
   const { client, workId, segments = [] } = props;
   const [version, refresh] = useState(0);
@@ -66,6 +68,7 @@ export function WorkTags(props: {
     try {
       await fn();
       refresh((v) => v + 1);
+      props.onChange?.();
     } catch (e) {
       setError(e);
     } finally {
