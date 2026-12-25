@@ -704,12 +704,12 @@ func decideAgain(s *running, label string) {
 func replaced(label string) (changed, gone []string) {
 	one, two, edited := library.ID("book", "library", "本/1.cbz"), library.ID("book", "library", "本/2.cbz"), library.ID("book", "page-edit", "編集/1.cbz")
 	changed = []string{"進捗: book_id=" + one + " ", "本の設定: book_id=" + two + " ", "読書の記録: .* book=" + one + " ", "参照頻度: .* opens="}
-	gone = []string{"保留: reason=alias "}
 	if label == onCurrent {
 		changed = append(changed, "再生の位置: work=.* track=", "本: id="+edited+" ", "ページの版: book="+edited+" ")
-		gone = append(gone, "ページ: book_id="+edited+" ")
+		gone = []string{"保留: reason=alias kind=character ", "ページ: book_id=" + edited + " "}
 	} else {
 		changed = append(changed, "手直しした題名: work_id="+two+" ")
+		gone = []string{"保留: reason=alias kind=content "}
 	}
 	return changed, gone
 }
