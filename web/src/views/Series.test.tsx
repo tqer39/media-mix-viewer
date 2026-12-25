@@ -142,7 +142,7 @@ it("names the server in the details to continue only when there are several, and
   render(<Home />, root);
   await vi.waitFor(() => expect(root.querySelectorAll(".resume")).toHaveLength(2));
   expect(marks()).toBe(2);
-  expect(texts(".resume .card-sub")).toEqual(["One", "4/10 ページ", "Two", "4/10 ページ"]);
+  expect(texts(".resume .card-sub")).toEqual(["4/10 ページ", "One", "4/10 ページ", "Two"]);
 });
 
 it.each([".quick-read", ".cover-select", ".cover-shade"])(

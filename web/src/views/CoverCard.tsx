@@ -97,6 +97,8 @@ export function CoverCard(props: {
   meta?: CoverMeta;
   series?: string;
   progress?: { at: number; total: number; volume?: string };
+  /** Where the work is, for a list of several servers. */
+  serverName?: string;
   children: ComponentChildren;
 }) {
   const [open, setOpen] = useState(false);
@@ -254,6 +256,7 @@ export function CoverCard(props: {
                 {props.progress.at}/{props.progress.total} ページ
               </span>
             )}
+            {props.serverName && <span class="card-sub">{props.serverName}</span>}
           </a>
           <Metadata copy={props.copy} meta={props.meta} series={props.series} />
         </div>

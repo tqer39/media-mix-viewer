@@ -462,6 +462,7 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                     meta={item.book.meta}
                     series={item.book.seriesTitle}
                     progress={{ at, total: item.book.pageCount }}
+                    serverName={servers.length > 1 ? server.name : undefined}
                     cover={
                       <Thumb
                         client={clientFor(server)}
@@ -475,7 +476,6 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
                       {item.book.meta?.title ?? item.book.title}
                       {item.book.linked && <LinkMark />}
                     </span>
-                    {servers.length > 1 && <span class="card-sub">{server.name}</span>}
                   </CoverCard>
                 </div>
               </li>
