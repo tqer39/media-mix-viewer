@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -53,7 +54,7 @@ var decisions = []struct{ name, tables, query string }{
 	// Recomputing may mark an accepted tag as automatic; it stays on the work.
 	{"採用したタグ", "group_members", `SELECT m.group_id,m.book_id,m.segment_id FROM group_members m WHERE EXISTS(SELECT 1 FROM suggestions s
  WHERE s.target=m.book_id AND s.segment_id=m.segment_id AND s.source='decision' AND s.state='accepted' AND json_extract(s.value,'$.groupId')=m.group_id)`},
-	{"保留", "tag_field_review", `SELECT r.reason,g.tag_kind AS kind,r.role,g.name,m.origin FROM tag_field_review r JOIN group_members m USING(group_id,book_id,segment_id) JOIN library_groups g ON g.id=r.group_id`},
+	{"保留", "tag_field_review", `SELECT r.reason,g.tag_kind AS kind,r.role,g.name,m.origin,r.book_id,r.segment_id FROM tag_field_review r JOIN group_members m USING(group_id,book_id,segment_id) JOIN library_groups g ON g.id=r.group_id`},
 	{"公開をやめた階層の保留", "withdrawn_tag_review", `SELECT reason,role,group_id,book_id,name FROM withdrawn_tag_review`},
 	{"外したタグ", "tag_suppressions", `SELECT work_id,group_id FROM tag_suppressions`},
 	{"以前の形で外したタグ", "auto_tag_suppressions", `SELECT work_id,name FROM auto_tag_suppressions`},
@@ -63,7 +64,7 @@ var decisions = []struct{ name, tables, query string }{
 	{"確かめたキャラクター", "character_confirmed", `SELECT character_id FROM character_confirmed`},
 	{"候補の採用と非表示", "suggestions", `SELECT kind,target,segment_id,value,value_key,state,decided_at FROM suggestions WHERE source='decision'`},
 	// identity follows the automatic values.
-	{"作品情報の候補", "metadata_proposals", `SELECT id,work_id,field,value,url,reason,status,decided_at,detached_group FROM metadata_proposals`},
+	{"作品情報の候補", "metadata_proposals", `SELECT id,work_id,field,value,url,reason,source,observed_at,status,created_at,decided_at,detached_group FROM metadata_proposals`},
 	{"採用した作品情報", "metadata_publication work_facets work_fanza", `SELECT work_id,role,name FROM metadata_publication
  UNION ALL SELECT p.work_id,p.field,p.value FROM metadata_proposals p WHERE p.status='accepted' AND (EXISTS(SELECT 1 FROM work_facets f WHERE f.work_id=p.work_id AND f.role=p.field AND f.name=p.value)
  OR EXISTS(SELECT 1 FROM work_fanza f WHERE f.work_id=p.work_id AND p.field='fanza' AND f.number=p.value))`},
@@ -73,7 +74,7 @@ var decisions = []struct{ name, tables, query string }{
 	{"棚", "shelves", `SELECT id,name,position,filter,tag_id,tag_name FROM shelves`},
 	{"進捗", "progress", `SELECT book_id,page,completed,updated_at FROM progress`},
 	{"再生の位置", "playback_position", `SELECT work,track,seconds,revision FROM playback_position`},
-	{"本の設定", "book_settings", `SELECT book_id,shift,single_pages FROM book_settings`},
+	{"本の設定", "book_settings", `SELECT book_id,shift,single_pages,landscape_mode,portrait_mode FROM book_settings`},
 	{"章", "segments", `SELECT id,book_id,title,start_page,end_page,created_at,updated_at FROM segments`},
 	{"出典", "work_sources", `SELECT id,work_id,url FROM work_sources`},
 	{"作品の紐付け", "work_links", `SELECT a,b FROM work_links`},
@@ -98,6 +99,55 @@ var notCompared = strings.Fields(`
  work_tag_moves superseded_tag_fields publisher_review book_publishers metadata_review_versions meta_state
  page_empty page_discard page_swap pending_publications
  bulk_watch`) // read from the files or computed; work in progress; one server's undo
+
+// notAgain are the kinds that decideAgain has no example of: those that only
+// recomputing, earlier versions, an import, a command or the setup make.
+var notAgain = strings.Fields("保留 公開をやめた階層の保留 以前の形で外したタグ 移した本 置き場 取り込んだ値 取り込みで外した名前")
+
+// added are the compared columns that an earlier version may not have, with
+// what stands for them there: what this version shows then.
+var added = map[string]string{"landscape_mode": "'auto'", "portrait_mode": "'auto'"}
+
+// columns sorts those of the compared tables: compared, and not. One that is
+// in neither fails the test, so that a new one is not forgotten.
+var columns = map[string]struct{ compared, not string }{
+	"adopted_books":         {"book rel root", ""},
+	"auto_tag_suppressions": {"name work_id", ""},
+	"book_settings":         {"book_id landscape_mode portrait_mode shift single_pages", ""},
+	"books":                 {"id mtime_ns page_count rel_path root series_id size title", ""},
+	"character_confirmed":   {"character_id", ""},
+	"deleted_tags":          {"name tag_kind", ""},
+	"group_members":         {"book_id group_id origin position segment_id", ""},
+	"import_exclusions":     {"added name role source", ""},
+	"imported_fields":       {"admitted field held name position role run source work_id", ""},
+	"library_groups":        {"id kind name tag_kind", ""},
+	"metadata_proposals":    {"created_at decided_at detached_group field id observed_at reason source status url value work_id", "comparison identity"},
+	"metadata_publication":  {"name role work_id", ""},
+	"mounts":                {"configured enabled id", ""},
+	"page_backup":           {"directory_id file_id token unlinking", ""},
+	"page_revisions":        {"book revision", ""},
+	"page_trash":            {"after_hash before_hash book edited first_idx last_idx seq snapshot token", ""},
+	"pages":                 {"book_id height idx name width", ""},
+	"playback_position":     {"revision seconds track work", ""},
+	"progress":              {"book_id completed page updated_at", ""},
+	"reading_frequency":     {"field opens owner pages recent updated value", ""},
+	"reading_pages":         {"book owner page", ""},
+	"reading_sessions":      {"book owner touched", ""},
+	"segments":              {"book_id created_at end_page id start_page title updated_at", ""},
+	"shelves":               {"filter id name position tag_id tag_name", ""},
+	"suggestions":           {"decided_at kind segment_id source state target value value_key", "confidence created_at id reason source_version"},
+	"tag_aliases":           {"alias group_id tag_kind", ""},
+	"tag_field_review":      {"book_id group_id reason role segment_id", ""},
+	"tag_links":             {"character_id origin original_id", ""},
+	"tag_suppressions":      {"group_id work_id", ""},
+	"withdrawn_tag_review":  {"book_id group_id name reason role", ""},
+	"work_facets":           {"name role work_id", "position"},
+	"work_fanza":            {"number work_id", "migrated"},
+	"work_links":            {"a b", ""},
+	"work_meta":             {"manual_authors manual_circles manual_title work_id", "auto_title auto_title_source comic_stamp comicinfo kind version"},
+	"work_people":           {"manual name position role work_id", "source"},
+	"work_sources":          {"id url work_id", ""},
+}
 
 // held lists the reasons to hold a tag for every kind that can have them, with
 // what makes the earlier version hold it: a stored ComicInfo.xml extract naming
@@ -174,9 +224,12 @@ func readDecisions(t *testing.T, path string) decided {
 	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_foreign_key_check").Scan(&broken); err != nil || broken != 0 {
 		t.Fatal("foreign_key_check:", broken, err)
 	}
-	known := slices.Clone(notCompared)
+	known, read := slices.Clone(notCompared), map[string]string{}
 	for _, d := range decisions {
-		known = append(known, strings.Fields(d.tables)...)
+		for _, table := range strings.Fields(d.tables) {
+			known = append(known, table)
+			read[table] += d.query
+		}
 	}
 	var tables string
 	if err := db.QueryRow("SELECT group_concat(name,' ') FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&tables); err != nil {
@@ -188,12 +241,39 @@ func readDecisions(t *testing.T, path string) decided {
 			t.Errorf("the table %s is new: say in decisions or notCompared whether it holds what people decided", table)
 		}
 	}
+	has := map[string]bool{}
+	for _, table := range present {
+		if slices.Contains(notCompared, table) {
+			continue
+		}
+		var names string
+		if err := db.QueryRow("SELECT group_concat(name,' ') FROM pragma_table_xinfo(?)", table).Scan(&names); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range strings.Fields(names) {
+			has[name] = true
+			if !slices.Contains(strings.Fields(columns[table].compared+" "+columns[table].not), name) {
+				t.Errorf("the column %s.%s is new: say in columns whether it holds what people decided", table, name)
+			}
+		}
+		for _, name := range strings.Fields(columns[table].compared) {
+			if !regexp.MustCompile(`\b` + name + `\b`).MatchString(read[table]) {
+				t.Errorf("no query in decisions reads %s.%s", table, name)
+			}
+		}
+	}
 	out := decided{}
 	for _, d := range decisions {
 		if slices.ContainsFunc(strings.Fields(d.tables), func(table string) bool { return !slices.Contains(present, table) }) {
 			continue // not in this version yet
 		}
-		rows, err := db.Query(d.query)
+		query := d.query
+		for name, value := range added {
+			if !has[name] {
+				query = strings.ReplaceAll(query, name, value+" AS "+name)
+			}
+		}
+		rows, err := db.Query(query)
 		if err != nil {
 			t.Fatal(d.name, err)
 		}
@@ -436,16 +516,13 @@ func decide(s *running) {
 		do("PUT", "/groups/"+group+"/books", object{"action": action, "bookId": book, "segmentId": segment})
 	}
 	one, two, three := library.ID("book", "library", "本/1.cbz"), library.ID("book", "library", "本/2.cbz"), library.ID("book", "library", "本/3.cbz")
-	voice := call[[]struct {
-		ID     string
-		Tracks []struct{ ID string }
-	}](s, "GET", "/playback", nil)[0]
+	voice := voiceOf(s)
 
 	chapter := call[struct{ ID string }](s, "POST", "/books/"+one+"/segments", object{"title": "章", "startPage": 1, "endPage": 2}).ID
 	tag, unused := group("tag", "content", "手のタグ"), group("tag", "content", "消すタグ")
 	hero, origin := group("tag", "character", "手の人物"), group("tag", "original", "手の原作")
 	member(tag, "add", one, "")
-	member(tag, "add", three, chapterOf(s, three))
+	member(tag, "add", three, chapterOf(s, three, 0))
 	member(tag, "add", voice.ID, "")
 	member(hero, "add", one, chapter)
 	member(hero, "add", two, "")
@@ -500,22 +577,38 @@ func decide(s *running) {
 	do("PUT", "/books/"+one+"/progress", object{"page": 2, "completed": false})
 	do("PUT", "/books/"+two+"/progress", object{"page": 4, "completed": true})
 	do("PUT", "/books/"+two+"/settings", object{"shift": true, "singlePages": []int{2}})
-	do("PUT", "/playback/"+voice.ID+"/position", object{"trackId": voice.Tracks[0].ID, "seconds": 12.5, "revision": strings.Repeat("a", 32) + ":000000000001", "base": ""})
+	do("PUT", "/playback/"+voice.ID+"/position", object{"trackId": voice.Tracks[0].ID, "seconds": 12.5, "revision": positions[0], "base": ""})
 	do("POST", "/admin/works/"+one+"/sources", object{"url": "https://example.org/item"})
 	do("PUT", "/works/"+one+"/links/"+voice.ID, nil)
 
-	// Proposals: some accepted, one rejected, one still waiting.
+	propose(s, three, "候補")
+
+	deletePage(s)
+}
+
+// deletePage moves the first page of a book to the trash.
+func deletePage(s *running) {
+	s.t.Helper()
+	edited := library.ID("book", "page-edit", "編集/1.cbz")
+	version := call[struct{ PageEdit struct{ Version string } }](s, "GET", "/books/"+edited, nil).PageEdit.Version
+	call[any](s, "POST", "/admin/books/"+edited+"/pages", object{"action": "delete", "version": version, "first": 1, "last": 1})
+}
+
+// propose has some proposals accepted, one rejected, and one still waiting.
+func propose(s *running, book, value string) {
+	s.t.Helper()
+	do := func(method, path string, body any) { s.t.Helper(); call[any](s, method, path, body) }
 	type review struct {
 		Version string
 		Items   []struct{ ID, Field string }
 	}
-	proposals := "/admin/works/" + three + "/metadata-proposals"
+	proposals := "/admin/works/" + book + "/metadata-proposals"
 	r := call[review](s, "GET", proposals, nil)
 	fields := []string{"author", "circle", "genre", "character", "publisher"}
-	grant := call[struct{ Token string }](s, "POST", "/works/"+three+"/metadata-grant", object{"terms": []string{"候補"}, "fields": fields, "version": r.Version})
+	grant := call[struct{ Token string }](s, "POST", "/works/"+book+"/metadata-grant", object{"terms": []string{value}, "fields": fields, "version": r.Version})
 	s.token = grant.Token
 	for _, f := range fields {
-		do("POST", "/works/"+three+"/metadata-agent", object{"field": f, "value": "候補", "url": "https://example.org/item", "reason": "Example", "observedAt": time.Now().UTC().Format(time.RFC3339), "version": r.Version})
+		do("POST", "/works/"+book+"/metadata-agent", object{"field": f, "value": value, "url": "https://example.org/item", "reason": "Example", "observedAt": time.Now().UTC().Format(time.RFC3339), "version": r.Version})
 	}
 	s.token = bootAdmin
 	for f, action := range map[string]string{"author": "accept", "character": "accept", "publisher": "accept", "circle": "reject"} {
@@ -526,32 +619,80 @@ func decide(s *running) {
 		}
 		do("POST", proposals+"/"+r.Items[i].ID+"/"+action, object{"version": r.Version})
 	}
-
-	edited := library.ID("book", "page-edit", "編集/1.cbz")
-	version := call[struct{ PageEdit struct{ Version string } }](s, "GET", "/books/"+edited, nil).PageEdit.Version
-	do("POST", "/admin/books/"+edited+"/pages", object{"action": "delete", "version": version, "first": 1, "last": 1})
 }
 
-// decideAgain is what people decide while they are back on the earlier version.
-func decideAgain(s *running) {
+// decideAgain is what people decide later, while they are on one of the
+// versions: label tells which.
+func decideAgain(s *running, label string) {
 	s.t.Helper()
 	do := func(method, path string, body any) { s.t.Helper(); call[any](s, method, path, body) }
-	one, two := library.ID("book", "library", "本/1.cbz"), library.ID("book", "library", "本/2.cbz")
-	for kind, name := range map[string]string{"tag": "戻してからのタグ", "collection": "戻してからの順"} {
-		g := call[struct{ ID string }](s, "POST", "/groups", object{"kind": kind, "name": name}).ID
-		do("PUT", "/groups/"+g+"/books", object{"action": "add", "bookId": one})
-		do("PUT", "/groups/"+g+"/books", object{"action": "add", "bookId": two})
+	one, two, three := library.ID("book", "library", "本/1.cbz"), library.ID("book", "library", "本/2.cbz"), library.ID("book", "library", "本/3.cbz")
+	groups := map[string]string{}
+	for _, g := range [][3]string{{"tag", "content", "タグ"}, {"tag", "character", "人物"}, {"tag", "original", "原作"}, {"tag", "content", "消すタグ"}, {"collection", "", "順"}} {
+		in := object{"kind": g[0], "name": label + "の" + g[2]}
+		if g[1] != "" {
+			in["tagKind"] = g[1]
+		}
+		id := call[struct{ ID string }](s, "POST", "/groups", in).ID
+		groups[g[2]] = id
+		do("PUT", "/groups/"+id+"/books", object{"action": "add", "bookId": one})
+		do("PUT", "/groups/"+id+"/books", object{"action": "add", "bookId": three})
 	}
-	alias := held[slices.IndexFunc(held, func(h hold) bool { return h.reason == "alias" })]
-	do("PUT", "/groups/"+alias.group()+"/books", object{"action": "remove", "bookId": alias.book()})
-	do("PUT", "/books/"+one+"/progress", object{"page": 3, "completed": false})
-	do("PUT", "/admin/works/"+two+"/metadata", object{"title": "戻してからの題名"})
-	do("POST", "/shelves", object{"name": "戻してからの棚", "filter": object{"author": []string{"手の作者"}}})
+	do("PUT", "/groups/"+groups["タグ"]+"/books", object{"action": "add", "bookId": two, "segmentId": chapterOf(s, two, map[bool]int{true: 0, false: 2}[label == onCurrent])})
+	do("PUT", "/groups/"+groups["タグ"]+"/aliases", object{"aliases": []string{label + "の別名"}})
+	do("PUT", "/groups/"+groups["人物"]+"/originals", object{"originals": []string{groups["原作"]}})
+	do("DELETE", "/groups/"+groups["消すタグ"], nil)
+	do("PUT", "/groups/"+groups["順"]+"/books", object{"action": "up", "bookId": three})
+	accepted := call[struct{ ID string }](s, "POST", "/groups", object{"kind": "tag", "name": label + "の採用"}).ID
+	do("POST", "/admin/works/"+two+"/suggestions", object{"action": "accept", "items": []object{{"key": "g:" + accepted}}})
+
+	// Decide on a tag that is held, as people are asked to.
+	i := slices.IndexFunc(held, func(h hold) bool { return h.reason == "alias" && (h.kind == "character") == (label == onCurrent) })
+	do("PUT", "/groups/"+held[i].group()+"/books", object{"action": "remove", "bookId": held[i].book()})
+
+	do("PUT", "/books/"+one+"/progress", object{"page": 3, "completed": label == onCurrent})
+	title := object{"title": label + "の題名"}
+	if label == onCurrent {
+		title["authors"], title["circles"] = []string{label + "の作者"}, []string{label + "のサークル"}
+	}
+	do("PUT", "/admin/works/"+two+"/metadata", title)
+	do("POST", "/shelves", object{"name": label + "の棚", "filter": object{"author": []string{"手の作者"}}})
+	do("POST", "/admin/works/"+two+"/sources", object{"url": "https://example.org/" + map[bool]string{true: "current", false: "earlier"}[label == onCurrent]})
+	do("PUT", "/works/"+two+"/links/"+map[bool]string{true: one, false: three}[label == onCurrent], nil)
+	propose(s, library.ID("book", "library", "候補/"+label+".cbz"), label+"の候補")
+	if label == onCurrent { // what only this version lets people decide
+		do("PUT", "/books/"+two+"/settings", object{"landscapeMode": "single", "portraitMode": "double"})
+		do("PUT", "/books/"+three+"/settings", object{"landscapeMode": "double", "portraitMode": "single"})
+		deletePage(s)
+		voice := voiceOf(s)
+		do("PUT", "/playback/"+voice.ID+"/position", object{"trackId": voice.Tracks[0].ID, "seconds": 20, "revision": positions[1], "base": positions[0]})
+	} else { // it does not know those, and must leave them
+		do("PUT", "/books/"+two+"/settings", object{"shift": false, "singlePages": []int{1}})
+	}
 }
 
-func chapterOf(s *running, book string) string {
+// The labels for decideAgain.
+const (
+	onCurrent = "今の版で"
+	onEarlier = "戻してから"
+)
+
+// positions are the revisions of where the voice was left.
+var positions = []string{strings.Repeat("a", 32) + ":000000000001", strings.Repeat("a", 32) + ":000000000002"}
+
+type voiceWork struct {
+	ID     string
+	Tracks []struct{ ID string }
+}
+
+func voiceOf(s *running) voiceWork {
 	s.t.Helper()
-	return call[struct{ ID string }](s, "POST", "/books/"+book+"/segments", object{"title": "話", "startPage": 0, "endPage": 1}).ID
+	return call[[]voiceWork](s, "GET", "/playback", nil)[0]
+}
+
+func chapterOf(s *running, book string, first int) string {
+	s.t.Helper()
+	return call[struct{ ID string }](s, "POST", "/books/"+book+"/segments", object{"title": "話", "startPage": first, "endPage": first + 1}).ID
 }
 
 // collected leaves the automatic side as earlier collections did, which the
@@ -672,6 +813,8 @@ func TestVersionsKeepDecisions(t *testing.T) {
 	book("", "lib", "階層のタグ", "題", "1.cbz")
 	book("", "edit", "編集", "1.cbz")
 	book("", "lib", "移す本", "1.cbz")
+	book("", "lib", "候補", onCurrent+".cbz")
+	book("", "lib", "候補", onEarlier+".cbz")
 	for _, h := range held {
 		if h.reason != "missing_meta" {
 			book(h.fill(h.archive), "lib", filepath.FromSlash(h.path()))
@@ -747,9 +890,29 @@ func TestVersionsKeepDecisions(t *testing.T) {
 
 	updated := work.twice(current)
 	compare(t, "上げる", made, updated)
+	// With the saved database nothing is lost, whatever is recorded. Before
+	// anyone edits a file on the current version: the files do not go back.
+	restored := saved.twice(earlier)
+	if diff := changes(made, restored); len(diff) > 0 {
+		t.Errorf("going back with the saved database changed what people decided:\n%s", strings.Join(diff, "\n"))
+	}
+	compare(t, "上げる", restored, saved.twice(current))
+
 	// What the importer keeps came after some earlier versions.
 	work.edit(`INSERT INTO imported_fields(source,work_id,role,name,field,held,run,position,admitted) VALUES ('komga',?1,'genre','取り込んだ名前','genre','','1',0,0);
  INSERT INTO import_exclusions(source,role,name,added) VALUES ('komga','genre','外した名前','1')`, library.ID("book", "library", "本/3.cbz"))
+	// People go on to decide there, which going back may not take from them.
+	imported := work.decisions()
+	s = work.start(current)
+	decideAgain(s, onCurrent)
+	s.stop()
+	updated = work.decisions()
+	for _, d := range decisions {
+		if !slices.Contains(notAgain, d.name) && !slices.ContainsFunc(changes(imported, updated), func(row string) bool { return strings.HasPrefix(row, "+ "+d.name+": ") }) {
+			t.Errorf("nothing decided on the current version for %s", d.name)
+		}
+	}
+	compare(t, "上げて決め、起動し直す", updated, work.twice(current))
 	updated = work.decisions()
 	for _, d := range decisions { // or the comparisons prove nothing
 		if len(updated[d.name]) == 0 {
@@ -761,8 +924,15 @@ func TestVersionsKeepDecisions(t *testing.T) {
 	back := func(t *testing.T, at place, name string, before decided) {
 		compare(t, name+"に戻す", before, at.twice(earlier))
 		s := at.start(earlier)
-		decideAgain(s)
+		decideAgain(s, onEarlier)
 		s.stop()
+		for book, modes := range map[string]string{"2": " landscape_mode=single portrait_mode=double", "3": " landscape_mode=double portrait_mode=single"} {
+			if id := library.ID("book", "library", "本/"+book+".cbz"); !slices.ContainsFunc(at.decisions()["本の設定"], func(row string) bool {
+				return strings.HasPrefix(row, "book_id="+id+" ") && strings.HasSuffix(row, modes)
+			}) {
+				t.Errorf("%sに戻す: the earlier version changed how book %s is shown: %q", name, book, at.decisions()["本の設定"])
+			}
+		}
 		compare(t, name+"に戻し、また上げる", at.decisions(), at.twice(current))
 	}
 	reading := work.copyTo(in("reading"))
@@ -781,16 +951,6 @@ func TestVersionsKeepDecisions(t *testing.T) {
 			read := at.twice(current)
 			compare(t, "上げて ComicInfo.xml を読み直す", updated, read)
 			back(t, at, "読み直した後", read)
-		})
-		// With the saved database nothing is lost, whatever is recorded.
-		t.Run("saved", func(t *testing.T) {
-			t.Parallel()
-			at := saved.in(t)
-			restored := at.twice(earlier)
-			if diff := changes(made, restored); len(diff) > 0 {
-				t.Errorf("going back with the saved database changed what people decided:\n%s", strings.Join(diff, "\n"))
-			}
-			compare(t, "上げる", restored, at.twice(current))
 		})
 	})
 
