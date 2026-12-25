@@ -35,6 +35,7 @@ const field = () => root.querySelector("input[type=search]") as HTMLInputElement
 const options = () => [...root.querySelectorAll<HTMLElement>("[role=option]")];
 const selected = () => root.querySelector("[aria-selected=true] .name")?.textContent;
 const type = (value: string, init?: InputEventInit) => {
+  field().focus();
   field().value = value;
   field().dispatchEvent(new InputEvent("input", { bubbles: true, ...init }));
 };
@@ -253,6 +254,141 @@ it("does not let one server hold up or break the others", async () => {
   // A tag or page of one server says whose it is; a plain name counts everywhere.
   expect(options()[0]?.textContent).toBe("シリーズゴブリン食堂5 冊 · 一号");
   expect(options()[2]?.textContent).toBe("作者ゴトウ3 冊");
+});
+
+/** Two servers that answer only when told to; the text says which request. */
+function byHand() {
+  const waiting = new Map<string, { done: (v: unknown) => void; fail: (e: Error) => void }>();
+  serve(
+    (url) =>
+      new Promise((done, fail) =>
+        waiting.set(`${url.host[0] === "o" ? 1 : 2}${url.searchParams.get("q")}`, { done, fail }),
+      ),
+  );
+  const at = async (key: string) => {
+    await vi.waitFor(() => expect(waiting.has(key)).toBe(true));
+    return waiting.get(key) as NonNullable<ReturnType<typeof waiting.get>>;
+  };
+  return {
+    answer: async (key: string, items: SearchSuggestion[] = []) => (await at(key)).done(items),
+    fail: async (key: string) => (await at(key)).fail(new TypeError("offline")),
+  };
+}
+/** Nothing is left to choose: Enter searches the text and the arrow finds nothing. */
+async function nothingToChoose() {
+  expect(options()).toHaveLength(0);
+  expect(field().getAttribute("aria-expanded")).toBe("false");
+  press("ArrowDown");
+  await settle(20);
+  expect(selected()).toBeUndefined();
+  expect(field().hasAttribute("aria-activedescendant")).toBe(false);
+  expect(press("Enter")).toBe(true);
+  expect(location.hash).toBe("");
+}
+
+it("drops the previous suggestions at once when the text changes", async () => {
+  const servers = byHand();
+  show([one, two]);
+  type("ゴ");
+  await servers.answer("1ゴ", found);
+  await shows(5);
+  press("ArrowDown");
+  await vi.waitFor(() => expect(selected()).toBe("ゴブリン食堂"));
+  // No server has answered yet.
+  type("ゴ無い語");
+  await settle();
+  await nothingToChoose();
+});
+
+it("does not go back to earlier suggestions while one server never answers", async () => {
+  const servers = byHand();
+  show([one, two]);
+  type("ゴ");
+  await servers.answer("1ゴ", found);
+  await shows(5);
+  type("ゴ無い語");
+  await servers.answer("1ゴ無い語");
+  await settle(150);
+  await nothingToChoose();
+});
+
+it("shows nothing while no server answers, then each answer as it comes", async () => {
+  const servers = byHand();
+  show([one, two]);
+  type("ゴ");
+  await servers.answer("1ゴ", found);
+  await shows(5);
+  type("ゴム");
+  await settle(150);
+  expect(options()).toHaveLength(0);
+  await servers.answer("2ゴム");
+  await settle(20);
+  expect(options()).toHaveLength(0);
+  await servers.answer("1ゴム", found.slice(4));
+  await shows(1);
+});
+
+it("ignores answers to an earlier text, in whatever order they come", async () => {
+  const servers = byHand();
+  show([one, two]);
+  type("ゴ");
+  await servers.answer("1ゴ", found.slice(0, 2));
+  await shows(2);
+  type("ゴム");
+  await servers.answer("2ゴム", found.slice(4));
+  await shows(1);
+  await servers.answer("2ゴ", found);
+  await settle(20);
+  expect(options().map((o) => o.querySelector(".name")?.textContent)).toEqual(["ゴム出版"]);
+  // Back at the first text, its old answers do not count either.
+  await servers.answer("1ゴム");
+  type("ゴ");
+  await settle();
+  await nothingToChoose();
+});
+
+it("drops the previous suggestions when servers fail", async () => {
+  const servers = byHand();
+  show([one, two]);
+  type("ゴ");
+  await servers.answer("1ゴ", found);
+  await shows(5);
+  type("ゴ無い語");
+  await servers.fail("2ゴ無い語");
+  await settle(20);
+  expect(options()).toHaveLength(0);
+  await servers.fail("1ゴ無い語");
+  await settle(20);
+  await nothingToChoose();
+});
+
+it("drops the previous suggestions when the target changes", async () => {
+  const servers = byHand();
+  show([one]);
+  type("ゴ");
+  await servers.answer("1ゴ", found);
+  await shows(5);
+  const select = root.querySelector("select") as HTMLSelectElement;
+  select.value = "genre";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+  await nothingToChoose();
+});
+
+it("stays closed when input arrives after the field was left", async () => {
+  show();
+  type("ゴ");
+  await shows(5);
+  field().blur();
+  await shows(0);
+  field().value = "ゴブ";
+  field().dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await settle(150);
+  expect(options()).toHaveLength(0);
+  expect(field().value).toBe("ゴブ");
+  field().focus();
+  field().click();
+  await shows(5);
 });
 
 it("joins the same names of two servers and keeps each server's tag", async () => {

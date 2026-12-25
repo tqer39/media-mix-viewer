@@ -121,17 +121,19 @@ export function SearchBox(props: {
   const { servers, target, value } = props;
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [list, setList] = useState<Suggestion[]>([]);
+  const [found, setFound] = useState<{ request: string; list: Suggestion[] }>();
   const [chosen, choose] = useState("");
   const text = value.trim();
   const usable = text !== "" && [...text].length <= MAX_QUERY;
+  // Suggestions for an earlier text are never shown: Enter would open one of them.
+  const request = JSON.stringify([text, target, servers.map((s) => s.id)]);
+  const list = found?.request === request ? found.list : [];
   useEffect(() => {
     if (!open || !usable) {
-      setList([]);
+      setFound(undefined);
       choose("");
       return;
     }
-    // The previous list stays until there is an answer, so it does not flicker.
     const abort = new AbortController();
     const timer = setTimeout(() => {
       const answers: (Answer | undefined)[] = servers.map(() => undefined);
@@ -140,16 +142,14 @@ export function SearchBox(props: {
         if (abort.signal.aborted) return;
         answers[i] = { server, items };
         // A server that is slow or gone does not hold up the others.
-        const here = answers.filter((a) => a !== undefined);
-        const next = mergeSuggestions(here);
-        if (next.length > 0 || here.length === servers.length) setList(next);
+        setFound({ request, list: mergeSuggestions(answers.filter((a) => a !== undefined)) });
       });
     }, DELAY);
     return () => {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [open, usable, text, target, servers.map((s) => s.id).join()]);
+  }, [open, usable, request]);
 
   const shown = open && usable && list.length > 0;
   const index = shown ? list.findIndex((s) => s.key === chosen) : -1;
@@ -185,9 +185,9 @@ export function SearchBox(props: {
         e.preventDefault();
         pick(s);
       } else setOpen(false);
-    } else if (e.key === "Escape" && shown) {
+    } else if (e.key === "Escape") {
       // The browser would also clear the field.
-      e.preventDefault();
+      if (shown) e.preventDefault();
       setOpen(false);
     }
   };
@@ -208,7 +208,8 @@ export function SearchBox(props: {
         value={value}
         onInput={(e) => {
           choose("");
-          setOpen(true);
+          // Some input methods hand over their text only after the field was left.
+          setOpen(document.activeElement === e.currentTarget);
           props.onInput(e.currentTarget.value);
         }}
         onClick={() => setOpen(true)}
