@@ -36,6 +36,7 @@ var (
 	issueOwner   = EditIssue{"owner", "別の DB が使っているため止めています"}
 	issueSwapped = EditIssue{"replaced", "DB のファイルが入れ替わりました。サーバーを起動し直してください"}
 	issueTag     = EditIssue{"tag", "本の置き場の印を確かめられません"}
+	issueKept    = EditIssue{"tag", "本の置き場の印を書き替えられません。サーバーが置き場に書き込めることを確かめ、置き場にある .mmv-owner を手で消してから、もう一度確かめてください"}
 )
 
 // EditOwner is the BookDetail.PageEditBlocked of a book in a place whose tag does
@@ -56,7 +57,7 @@ const (
 	PlaceOther       PlaceState = "other"
 	PlaceBroken      PlaceState = "broken"
 	PlaceNewer       PlaceState = "newer"
-	PlaceUnreadable  PlaceState = "unreadable"
+	PlaceUnreadable  PlaceState = "unreadable" // or no file: a person must remove it
 	PlaceUnreachable PlaceState = "unreachable"
 	PlaceChanged     PlaceState = "changed" // not the registered folder
 	PlaceUnwritable  PlaceState = "unwritable"
@@ -68,7 +69,8 @@ func (p PlaceState) writable() bool {
 	return p == PlaceOwn || p == PlaceUnsure || p == PlaceWaiting
 }
 
-// asks lists the states that a person can end by taking over.
+// asks lists the states that a person can end by taking over. The others need
+// something done to the place first, so no button is offered for them.
 func (p PlaceState) asks() bool { return p == PlaceOther || p == PlaceBroken }
 
 // OwnerPlace is one place this server may write to.
@@ -291,7 +293,7 @@ func (s *Store) readTag(dir *os.Root, p *OwnerPlace) {
 	case errors.Is(err, owner.ErrNewer):
 		p.State = PlaceNewer
 		return
-	case errors.Is(err, owner.ErrBroken):
+	case errors.Is(err, owner.ErrBroken) && seen != "":
 		p.State = PlaceBroken
 		return
 	case err != nil:
@@ -681,6 +683,9 @@ func (s *Store) rewriteTags(ctx context.Context, token string) error {
 		err := owner.Replace(dir, owner.Tag{ID: s.owner.self, Since: time.Now()}, p.seen)
 		if errors.Is(err, owner.ErrChanged) {
 			err = ErrOwnerChanged
+		} else if err != nil {
+			s.logger().Warn("cannot rewrite the tag of this place", "mount", p.ID, "err", err)
+			err = issueKept
 		}
 		mu.Lock()
 		defer mu.Unlock()

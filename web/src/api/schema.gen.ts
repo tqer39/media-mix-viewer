@@ -1941,7 +1941,7 @@ export interface components {
       places: {
         id: string;
         name: string;
-        /** @description own; unsure (this disk cannot tell copies apart, edits go on); waiting (no tag yet, edits go on); other; or a reason why only this mount is stopped: broken, newer, unreadable, unreachable, changed, unwritable. Treat others as stopped. */
+        /** @description own; unsure (this disk cannot tell copies apart, edits go on); waiting (no tag yet, edits go on); other; or a reason why only this mount is stopped: broken, newer (a later version wrote the tag), unreadable (no permission, or something else has its name), unreachable, changed (not the registered folder), unwritable. Taking over ends other and broken; the rest needs something done to the mount first. Treat others as stopped. */
         state: string;
         /**
          * Format: date-time

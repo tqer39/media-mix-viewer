@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -515,6 +516,62 @@ func TestNewerTagIsNotTakenOver(t *testing.T) {
 	c.s.owner.mu.Unlock()
 	l.ck(err)
 	if err := c.s.TakeOver(t.Context(), v.token(c.s.owner.self)); !errors.Is(err, ErrOwnerChanged) || !maps.Equal(l.files(), before) {
+		t.Fatal(err)
+	}
+}
+
+// A folder in place of the tag, or a tag nobody can read, cannot be rewritten: no
+// button that would do nothing, and the books come back once it is removed.
+func TestTagThatOnlyAPersonCanRemove(t *testing.T) {
+	for name, block := range map[string]func(*ownerLab, string){
+		"folder": func(l *ownerLab, path string) { l.ck(os.Mkdir(path, 0o700)) },
+		"unreadable": func(l *ownerLab, path string) {
+			if runtime.GOOS == "windows" || os.Getuid() == 0 {
+				l.Skip("every file can be read here")
+			}
+			l.ck(os.WriteFile(path, []byte("x"), 0o200))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newOwnerLab(t, "a.cbz")
+			path := filepath.Join(l.root, owner.Name)
+			l.ck(os.Remove(path))
+			block(l, path)
+			l.is(PlaceUnreadable, PlaceOwn)
+			if r := l.report(); r.Token != "" || r.State != "ok" {
+				t.Fatalf("%+v", r)
+			}
+			if err := l.edit("a.cbz", "delete"); !errors.Is(err, issueTag) {
+				t.Fatal(err)
+			}
+			l.ck(os.Remove(path))
+			l.ck(l.edit("a.cbz", "delete"))
+			l.is(PlaceOwn, PlaceOwn)
+		})
+	}
+}
+
+// What the place does not allow is told with what to do about it.
+func TestTagThatCannotBeRewritten(t *testing.T) {
+	l := newOwnerLab(t, "a.cbz")
+	c := l.copied()
+	token := c.report().Token
+	path := filepath.Join(l.root, owner.Name)
+	if runtime.GOOS == "windows" {
+		l.ck(os.Chmod(path, 0o400)) // read-only files keep their name there
+		defer func() { _ = os.Chmod(path, 0o600) }()
+	} else {
+		if os.Getuid() == 0 {
+			t.Skip("root may write anywhere")
+		}
+		l.ck(os.Chmod(l.root, 0o500))
+		defer func() { _ = os.Chmod(l.root, 0o700) }()
+	}
+	err := c.s.TakeOver(t.Context(), token)
+	if !errors.Is(err, issueKept) || strings.Contains(err.Error(), l.root) {
+		t.Fatal(err)
+	}
+	if err := c.edit("a.cbz", "delete"); !errors.Is(err, issueOwner) {
 		t.Fatal(err)
 	}
 }
