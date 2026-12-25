@@ -3,15 +3,19 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,16 +42,58 @@ const (
 
 type editIssue struct{ BookID, Title, Mount, Kind, Reason string }
 
+// Every address freeAddr has given out. The system may offer a closed port again
+// while the server it was meant for is still starting.
+var given sync.Map
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	for {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := l.Addr().String()
+		_ = l.Close()
+		if _, again := given.LoadOrStore(addr, true); !again {
+			return addr
+		}
+	}
+}
+
+// ownLog is what one process wrote. listening is closed once it has the port.
+type ownLog struct {
+	mu        sync.Mutex
+	text      bytes.Buffer
+	listening chan struct{}
+	once      sync.Once
+}
+
+func (l *ownLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n, err := l.text.Write(p)
+	if bytes.Contains(l.text.Bytes(), []byte("msg=listening")) {
+		l.once.Do(func() { close(l.listening) })
+	}
+	return n, err
+}
+
 // boot starts the program, reads the administrator's notices and stops it.
 // Only the process started here is stopped.
 func boot(t *testing.T, base string, mounts []config.Mount) ([]editIssue, string) {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	issues, log, err := bootAt(t, freeAddr(t), base, mounts)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v\n%s", err, log)
 	}
-	addr := l.Addr().String()
-	_ = l.Close()
+	return issues, log
+}
+
+// bootAt asks only after the process itself says that it has the port: until
+// then another server there, such as one of a parallel test, would answer.
+func bootAt(t *testing.T, addr, base string, mounts []config.Mount) ([]editIssue, string, error) {
+	t.Helper()
 	raw, err := json.Marshal(mounts)
 	if err != nil {
 		t.Fatal(err)
@@ -56,8 +102,8 @@ func boot(t *testing.T, base string, mounts []config.Mount) ([]editIssue, string
 	c.Env = append(os.Environ(), "MMV_TEST_SERVE=1", "MMV_LIBRARY_DIR="+filepath.Join(base, "lib"), "MMV_DB_PATH="+filepath.Join(base, "s.db"),
 		"MMV_CACHE_DIR="+filepath.Join(base, "cache"), "MMV_PAGE_TRASH="+filepath.Join(base, "trash"), "MMV_LISTEN="+addr,
 		"MMV_API_TOKEN="+bootView, "MMV_ADMIN_TOKEN="+bootAdmin, "MMV_SCAN_ON_STARTUP=false", "MMV_MOUNTS="+string(raw))
-	var out bytes.Buffer
-	c.Stdout, c.Stderr = &out, &out
+	out := &ownLog{listening: make(chan struct{})}
+	c.Stdout, c.Stderr = out, out
 	if err := c.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -72,40 +118,56 @@ func boot(t *testing.T, base string, mounts []config.Mount) ([]editIssue, string
 			return nil, err
 		}
 		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("status %s", res.Status)
+		}
 		var v map[string]json.RawMessage
 		return v, json.NewDecoder(res.Body).Decode(&v)
 	}
-	deadline := time.After(30 * time.Second)
-	for {
-		select {
-		case <-done:
-			t.Fatalf("did not start: %v\n%s", exit, out.String())
-		case <-deadline:
-			_ = c.Process.Kill()
-			<-done
-			t.Fatalf("did not listen\n%s", out.String())
-		case <-time.After(50 * time.Millisecond):
-		}
-		status, err := get(bootAdmin)
-		if err != nil {
-			continue
-		}
-		viewer, err := get(bootView)
+	stop := func() string { // the log is complete once the process is gone
 		_ = c.Process.Kill()
 		<-done
-		if err != nil {
+		return out.text.String()
+	}
+	select {
+	case <-out.listening:
+	case <-done:
+		return nil, out.text.String(), fmt.Errorf("did not start: %w", exit)
+	case <-time.After(30 * time.Second):
+		return nil, stop(), errors.New("did not listen")
+	}
+	status, err := get(bootAdmin)
+	viewer, viewErr := get(bootView)
+	log := stop()
+	if err := errors.Join(err, viewErr); err != nil {
+		return nil, log, err
+	}
+	if viewer["pageEditIssues"] != nil {
+		t.Error("a viewer can see unfinished edits")
+	}
+	var issues []editIssue
+	if raw := status["pageEditIssues"]; raw != nil {
+		if err := json.Unmarshal(raw, &issues); err != nil {
 			t.Fatal(err)
 		}
-		if viewer["pageEditIssues"] != nil {
-			t.Error("a viewer can see unfinished edits")
-		}
-		var issues []editIssue
-		if raw := status["pageEditIssues"]; raw != nil {
-			if err := json.Unmarshal(raw, &issues); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return issues, out.String()
+	}
+	return issues, log, nil
+}
+
+// Another server on the port must not be taken for the one started here, neither
+// for its notices nor for having none.
+func TestBootHearsOnlyItsOwnServer(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer other.Close()
+	base := t.TempDir()
+	if err := os.Mkdir(filepath.Join(base, "lib"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	addr := other.Listener.Addr().String()
+	if issues, log, err := bootAt(t, addr, base, []config.Mount{}); err == nil || !strings.Contains(log, "listen tcp "+addr) {
+		t.Fatalf("heard another server: %v %v\n%s", issues, err, log)
 	}
 }
 
