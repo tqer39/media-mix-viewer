@@ -448,6 +448,25 @@ it.each<[string, () => void, string]>([
   vi.restoreAllMocks();
 });
 
+it("does not go on waiting for a second press after the focus left the checkbox", async () => {
+  show("abcdefgh");
+  press(0);
+  box(2).focus();
+  over(7);
+  shift(true);
+  space(2);
+  await vi.waitFor(() => expect(status()).toContain("もう一度押すと"));
+  // The mouse is over this cover by now, so the range stays when the focus goes to its title.
+  const matches = Element.prototype.matches;
+  tile(2).matches = (s: string) => s === ":hover" || matches.call(tile(2), s);
+  tile(2).querySelector<HTMLElement>(".cover-open")?.focus();
+  await vi.waitFor(() => expect(status()).toBe("1 件を選択中"));
+  expect(marks()).toBe("s+ + +(2件を選ぶ) . . . . .");
+  over(4);
+  await marked("s+ + + + +(4件を選ぶ) . . .");
+  expect(chosen()).toEqual([0]);
+});
+
 it.each(["touch", "pen"])("does by %s with Shift only what was shown", async (kind) => {
   touch(true);
   show("abcdefg");

@@ -243,7 +243,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "suggestClose",
     group: "検索の候補（検索欄にフォーカスがあるとき）",
     keys: ["Esc"],
-    label: "候補だけを閉じる。入力した文字は残る",
+    label: "候補が出ているとき、候補だけを閉じる。入力した文字は残る",
     via: "focus",
     match: (e) => plain(e) && !e.shiftKey && e.key === "Escape",
   },

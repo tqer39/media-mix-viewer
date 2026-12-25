@@ -201,6 +201,8 @@ export function trackRange(): () => void {
     update();
   });
   listen(["focusout"], (e) => {
+    // Another press of the key would no longer be for the range it has shown.
+    if (e.target instanceof Element && e.target.matches(".cover-select")) held = undefined;
     if (!picking && end && coverOf(e.target) === end && !end.matches(":hover")) end = undefined;
     // The focus has not moved yet.
     queueMicrotask(update);
