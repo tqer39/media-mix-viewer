@@ -69,6 +69,16 @@ func TestGroupSelection(t *testing.T) {
 	if groups := decodeJSON[[]library.Group](t, h.do("GET", "/api/v1/groups", nil)); len(groups) != 0 {
 		t.Fatalf("created tag left: %+v", groups)
 	}
+	r = decodeJSON[library.BulkResult](t, h.do("POST", path+"/edit", edit))
+	if _, err := h.srv.Store.DB.Exec(`DELETE FROM bulk_watch`); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.do("POST", path+"/undo", map[string]string{"undo": r.Undo}).Code; got != 410 {
+		t.Fatal("record of later changes lost", got)
+	}
+	if h.do("DELETE", "/api/v1/groups/"+r.GroupID, nil).Code != 204 {
+		t.Fatal("cleanup")
+	}
 	// The confirmation said "off 0 volumes"; meanwhile another device added the tag.
 	made := decodeJSON[library.Group](t, h.do("POST", "/api/v1/groups", map[string]string{"kind": "tag", "name": "Later"}))
 	remove := map[string]any{"items": items, "revision": state.Revision, "action": "remove", "groupId": made.ID,

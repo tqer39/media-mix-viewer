@@ -872,6 +872,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "410":
+          description: The record of what changed since the edit is lost, so it cannot be told what is safe to restore; nothing was restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/v1/books/{bookId}/groups:
     parameters:
     - name: bookId

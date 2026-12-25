@@ -270,6 +270,17 @@ it("tells how many volumes an undo left alone", async () => {
   await says("「旅」の変更は元に戻しませんでした。13 冊は、後から変更された");
 });
 
+it("does not blame a later change when the record of changes is lost", async () => {
+  await open();
+  await click("内容のタグ「旅」を付ける");
+  await click("11 冊に付ける");
+  onUndo = () => new Response(null, { status: 410 });
+  await click("元に戻す");
+  await says("確かめる記録が失われたため、元に戻せません。何も変えていません。");
+  expect(root.textContent).not.toContain("後から変更されたか見つからない");
+  expect(named("元に戻す")).toBeUndefined();
+});
+
 it("does not claim that nothing changed after a failure in the server", async () => {
   await open();
   await click("内容のタグ「旅」を付ける");

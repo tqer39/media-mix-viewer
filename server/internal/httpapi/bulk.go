@@ -42,6 +42,8 @@ func bulk[In, Out any](s *Server, run func(context.Context, In) (Out, error)) ht
 			writeError(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, library.ErrBulkChanged):
 			writeError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, library.ErrBulkUnwatched):
+			writeError(w, http.StatusGone, err.Error())
 		case err != nil:
 			s.fail(w, err)
 		default:

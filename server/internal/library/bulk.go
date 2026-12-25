@@ -28,8 +28,11 @@ const (
 )
 
 var (
-	ErrBulkLimit   = errors.New("too many works in one request")
-	ErrBulkChanged = errors.New("the works or the group changed since they were shown; reload and try again")
+	ErrBulkLimit = errors.New("too many works in one request")
+	// ErrBulkUnwatched means that nobody can tell any more what was changed
+	// after an edit, so its undo could take back someone's decision.
+	ErrBulkUnwatched = errors.New("the record of later changes is lost; nothing was restored")
+	ErrBulkChanged   = errors.New("the works or the group changed since they were shown; reload and try again")
 )
 
 // SelectedWork is one chosen card: a series or a single volume.
@@ -107,7 +110,7 @@ type BulkResult struct {
 }
 
 // bulkHistory keeps recent edits in memory: undo is for a slip noticed at
-// once, not a history, so it needs no table and ends with the process.
+// once, not a history, so what to restore ends with the process.
 type bulkHistory struct {
 	// one runs a single edit or undo at a time, so that the edits and the
 	// rows of bulk_watch belong together.
@@ -126,32 +129,35 @@ type bulkUndo struct {
 
 // bulkWatch notices what others do to the memberships an edit changed, also
 // when they end up as the edit left them: an undo must not take back what a
-// person decided since. Triggers see every writer. Like bulkHistory it lives
-// as long as the connection; without its rows an undo restores nothing.
+// person decided since. Triggers see every writer. This is an ordinary table
+// because a connection, and with it any temporary table, ends whenever a request
+// is cancelled in the middle of a query. Rows of edits that bulkHistory no longer
+// knows, such as those before a restart, mean nothing and go with the next edit.
+// An older version ignores the table; the triggers only ever write to it.
 // Setting an origin again counts, moving a member within its collection does
 // not. by_edit names the later bulk edit that made the change, so that undoing
 // that one lets this one be undone too.
 const bulkWatch = `
-CREATE TEMP TABLE IF NOT EXISTS bulk_watch(
+CREATE TABLE IF NOT EXISTS bulk_watch(
  token TEXT NOT NULL, group_id TEXT NOT NULL, book_id TEXT NOT NULL,
  changed INTEGER NOT NULL DEFAULT 0, by_edit TEXT NOT NULL DEFAULT '', PRIMARY KEY(token,book_id));
-CREATE INDEX IF NOT EXISTS temp.bulk_watch_member ON bulk_watch(book_id,group_id);
-CREATE TEMP TRIGGER IF NOT EXISTS bulk_member_added AFTER INSERT ON main.group_members WHEN NEW.segment_id=''
+CREATE INDEX IF NOT EXISTS bulk_watch_member ON bulk_watch(book_id,group_id);
+CREATE TRIGGER IF NOT EXISTS bulk_member_added AFTER INSERT ON group_members WHEN NEW.segment_id=''
 BEGIN UPDATE bulk_watch SET changed=1 WHERE book_id=NEW.book_id AND group_id=NEW.group_id; END;
-CREATE TEMP TRIGGER IF NOT EXISTS bulk_member_set AFTER UPDATE OF origin,group_id,book_id,segment_id ON main.group_members
+CREATE TRIGGER IF NOT EXISTS bulk_member_set AFTER UPDATE OF origin,group_id,book_id,segment_id ON group_members
 BEGIN UPDATE bulk_watch SET changed=1 WHERE book_id=OLD.book_id AND group_id=OLD.group_id AND OLD.segment_id=''
  OR book_id=NEW.book_id AND group_id=NEW.group_id AND NEW.segment_id=''; END;
-CREATE TEMP TRIGGER IF NOT EXISTS bulk_member_gone AFTER DELETE ON main.group_members WHEN OLD.segment_id=''
+CREATE TRIGGER IF NOT EXISTS bulk_member_gone AFTER DELETE ON group_members WHEN OLD.segment_id=''
 BEGIN UPDATE bulk_watch SET changed=1 WHERE book_id=OLD.book_id AND group_id=OLD.group_id; END;
 -- BEFORE, to see a tag taken off again although it is off already.
-CREATE TEMP TRIGGER IF NOT EXISTS bulk_kept_off BEFORE INSERT ON main.tag_suppressions
+CREATE TRIGGER IF NOT EXISTS bulk_kept_off BEFORE INSERT ON tag_suppressions
 BEGIN UPDATE bulk_watch SET changed=1 WHERE book_id=NEW.work_id AND group_id=NEW.group_id; END;
 -- A decision on a term that has no tag yet names none, so it counts for all.
-CREATE TEMP TRIGGER IF NOT EXISTS bulk_decided AFTER INSERT ON main.suggestions
+CREATE TRIGGER IF NOT EXISTS bulk_decided AFTER INSERT ON suggestions
  WHEN NEW.source='decision' AND NEW.kind='add_tag' AND NEW.segment_id=''
 BEGIN UPDATE bulk_watch SET changed=1 WHERE book_id=NEW.target
  AND COALESCE(json_extract(NEW.value,'$.groupId'),'') IN ('',group_id); END;
-CREATE TEMP TRIGGER IF NOT EXISTS bulk_redecided AFTER UPDATE ON main.suggestions
+CREATE TRIGGER IF NOT EXISTS bulk_redecided AFTER UPDATE ON suggestions
  WHEN NEW.source='decision' AND NEW.kind='add_tag' AND NEW.segment_id=''
 BEGIN UPDATE bulk_watch SET changed=1 WHERE book_id=NEW.target
  AND COALESCE(json_extract(NEW.value,'$.groupId'),'') IN ('',group_id); END;`
@@ -159,9 +165,6 @@ BEGIN UPDATE bulk_watch SET changed=1 WHERE book_id=NEW.target
 // watchBulk starts before an edit writes: what the edit changes in the reach
 // of earlier ones is marked as its own.
 func (s *Store) watchBulk(ctx context.Context, tx *sql.Tx, undo *bulkUndo, books string) error {
-	if _, err := tx.ExecContext(ctx, bulkWatch); err != nil {
-		return err
-	}
 	kept, err := json.Marshal(s.bulk.tokens())
 	if err != nil {
 		return err
@@ -689,8 +692,12 @@ func (s *Store) UndoBulk(ctx context.Context, token string) (BulkResult, error) 
 	}
 	var restored []string
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, bulkWatch); err != nil {
+		var watched int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM bulk_watch WHERE token=?`, token).Scan(&watched); err != nil {
 			return err
+		}
+		if watched != len(undo.books) {
+			return ErrBulkUnwatched
 		}
 		still, err := column(ctx, tx, `SELECT w.book_id FROM bulk_watch w JOIN library_groups g ON g.id=w.group_id
  JOIN books b ON b.id=w.book_id WHERE w.token=? AND w.changed=0`, token)

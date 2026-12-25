@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
 import { HttpClient } from "../api/http";
+import { groupsChanged } from "../groupChanges";
 import { WorkTags } from "./WorkTags";
 
 // All names are invented.
@@ -121,6 +122,19 @@ it("adds through an alias instead of creating a variant", async () => {
   add.click();
   await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith("/groups/o/books"))).toBe(true));
   expect(calls.some((c) => c.url.endsWith("/api/v1/groups") && c.body)).toBe(false);
+});
+
+it("loads the tags again after a bulk change", async () => {
+  document.body.append(root);
+  const calls: { url: string; body?: unknown }[] = [];
+  serve(true, calls);
+  const client = new HttpClient("", "t");
+  render(<WorkTags client={client} workId="w" serverId="self" />, root);
+  const loaded = () => calls.some((c) => c.url.endsWith("/works/w/groups"));
+  await vi.waitFor(() => expect(root.textContent).toContain("日常"));
+  calls.length = 0;
+  groupsChanged();
+  await vi.waitFor(() => expect(loaded()).toBe(true));
 });
 
 it("shows viewers links, not editing controls", async () => {

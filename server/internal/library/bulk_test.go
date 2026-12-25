@@ -3,11 +3,13 @@ package library
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 // All names are invented. Series "s" has volumes 1, 2 and 10; "o" has one.
@@ -584,6 +586,129 @@ func TestBulkUndoKeepsUsedGroup(t *testing.T) {
 			}
 			same(t, "volumes", order(t, s, r.GroupID), []string{})
 		})
+	}
+}
+
+// A cancelled request ends the connection to the database. That is no change
+// to any tag, and changes made on the next connection are still noticed.
+func TestBulkUndoOutlastsTheConnection(t *testing.T) {
+	ctx := context.Background()
+	// A temporary table lives exactly as long as the connection.
+	mark := func(t *testing.T, s *Store) { t.Helper(); exec(t, s, `CREATE TEMP TABLE same_connection(x)`) }
+	replaced := func(t *testing.T, s *Store) bool {
+		t.Helper()
+		var there bool
+		if err := s.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM temp.sqlite_master WHERE name='same_connection')`).Scan(&there); err != nil {
+			t.Fatal(err)
+		}
+		return !there
+	}
+	for name, replace := range map[string]func(*testing.T, *Store){
+		"queries cancelled half way": func(t *testing.T, s *Store) {
+			for range 10 {
+				short, cancel := context.WithTimeout(ctx, 5*time.Millisecond)
+				var n int
+				err := s.DB.QueryRowContext(short, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n) SELECT COUNT(*) FROM n`).Scan(&n)
+				cancel()
+				if err == nil {
+					t.Fatal("not cancelled")
+				}
+			}
+		},
+		"connection given up": func(t *testing.T, s *Store) {
+			c, err := s.DB.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Raw(func(any) error { return driver.ErrBadConn }); !errors.Is(err, driver.ErrBadConn) {
+				t.Fatal(err)
+			}
+			_ = c.Close()
+		},
+	} {
+		for _, action := range []string{"add", "remove"} {
+			t.Run(name+", "+action, func(t *testing.T) {
+				s, _ := bulkSetup(t)
+				exec(t, s, `INSERT INTO group_members(group_id,book_id,position,origin) VALUES ('tag','v1',1,'auto')`)
+				if action == "remove" {
+					exec(t, s, `INSERT INTO group_members(group_id,book_id,position) VALUES ('tag','v2',2),('tag','v10',3)`)
+				}
+				before := tables(t, s)
+				in := BulkEdit{Items: []SelectedWork{series("s")}, Action: action, GroupID: "tag"}
+				lose := func() {
+					t.Helper()
+					mark(t, s)
+					replace(t, s)
+					if !replaced(t, s) {
+						t.Fatal("still the same connection, so this test shows nothing")
+					}
+				}
+				r := edit(t, s, in)
+				lose()
+				undo(t, s, r)
+				same(t, "untouched", tables(t, s), before)
+
+				// A person's decision counts before and after the connection ends.
+				r = edit(t, s, in)
+				for _, id := range []string{"v1", "v2"} {
+					for _, a := range []string{"remove", "add"} {
+						if err := s.EditMember(ctx, "tag", MemberEdit{Action: a, BookID: id}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					lose()
+				}
+				undoSome(t, s, r, 2)
+				for _, id := range []string{"v1", "v2"} {
+					var origin string
+					if err := s.DB.QueryRow(`SELECT origin FROM group_members WHERE group_id='tag' AND book_id=?`, id).Scan(&origin); err != nil || origin != "manual" {
+						t.Fatal(id, origin, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestBulkUndoAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	s, file := bulkSetup(t)
+	in := BulkEdit{Items: []SelectedWork{series("s")}, Action: "add", GroupID: "tag"}
+	old := edit(t, s, in)
+	now := tables(t, s)
+	s.DB.Close()
+	s = &Store{}
+	reopenFieldDB(t, s, file)
+	if _, err := s.UndoBulk(ctx, old.Undo); !errors.Is(err, ErrNotFound) {
+		t.Fatal("undo from before the restart:", err)
+	}
+	same(t, "after the restart", tables(t, s), now)
+	// Edits after it are watched as usual, and the old rows are gone.
+	in.Action = "remove"
+	r := edit(t, s, in)
+	var tokens int
+	if err := s.DB.QueryRow(`SELECT COUNT(DISTINCT token) FROM bulk_watch`).Scan(&tokens); err != nil || tokens != 1 {
+		t.Fatal("rows from before the restart", tokens, err)
+	}
+	undo(t, s, r)
+	same(t, "undone", tables(t, s), now)
+}
+
+// Without the record of later changes there is no telling what a person
+// decided, so nothing is restored and the reason is not "changed since".
+func TestBulkUndoWithoutItsRecord(t *testing.T) {
+	ctx := context.Background()
+	for name, lose := range map[string]string{"all": `DELETE FROM bulk_watch`, "part": `DELETE FROM bulk_watch WHERE book_id='v1'`} {
+		s, _ := bulkSetup(t)
+		r := edit(t, s, BulkEdit{Items: []SelectedWork{series("s")}, Action: "add", GroupID: "tag"})
+		exec(t, s, lose)
+		now := tables(t, s)
+		for range 2 {
+			if _, err := s.UndoBulk(ctx, r.Undo); !errors.Is(err, ErrBulkUnwatched) {
+				t.Fatal(name, err)
+			}
+		}
+		same(t, name, tables(t, s), now)
 	}
 }
 

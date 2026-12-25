@@ -3897,6 +3897,15 @@ export interface operations {
           "application/json": components["schemas"]["Error"];
         };
       };
+      /** @description The record of what changed since the edit is lost, so it cannot be told what is safe to restore; nothing was restored */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
     };
   };
   listMemberships: {
