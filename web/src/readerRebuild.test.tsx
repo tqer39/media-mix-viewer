@@ -178,15 +178,25 @@ it.each(Object.keys(PATHS))(
 it("sends a page turned to while the token was refused, once there is a new one", async () => {
   goBack();
   await see(6);
-  const proto = Object.getPrototypeOf(clientFor(DEFAULT_SERVER));
+  const old = clientFor(DEFAULT_SERVER);
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  const refused = vi.spyOn(proto, "putProgress").mockRejectedValue(new ApiError(401, "no"));
+  // The old token stays refused, also while its reader closes: only the one built again
+  // can save the page.
+  const refused = vi.fn();
+  vi.spyOn(Object.getPrototypeOf(old), "putProgress").mockImplementation(async function (
+    this: unknown,
+    id,
+    p,
+  ) {
+    if (this === old) {
+      refused();
+      throw new ApiError(401, "no");
+    }
+    await mock.putProgress(String(id), p as { page: number; completed: boolean });
+  });
   press("ArrowLeft");
   await see(7);
   await vi.waitFor(() => expect(refused).toHaveBeenCalled());
-  refused.mockImplementation((id, p) =>
-    mock.putProgress(String(id), p as { page: number; completed: boolean }),
-  );
   expect(await record()).toBe(16);
   otherTab("example");
   await vi.waitFor(async () => expect(await record()).toBe(6));
