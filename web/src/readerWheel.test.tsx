@@ -1,0 +1,205 @@
+import { render } from "preact";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { MockClient } from "./api/mock";
+import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
+import { Reader } from "./views/Reader";
+import { flick, type Sample, seeded } from "./wheelInputs";
+
+vi.mock("./images", () => ({
+  pageCache: {
+    acquire: () => ({ url: Promise.resolve("blob:test"), release: () => {} }),
+    prefetch: () => {},
+  },
+  thumbCache: {
+    acquire: () => ({ url: Promise.resolve("blob:thumb"), release: () => {} }),
+    prefetch: () => {},
+  },
+}));
+
+let root: HTMLElement;
+let mock: MockClient;
+/** The clock of the page and of the wheel events; it only moves when a test moves it. */
+let now = 0;
+
+beforeEach(() => {
+  now += 10_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  saveServers([DEFAULT_SERVER]);
+  mock = new MockClient();
+  const proto = Object.getPrototypeOf(clientFor(DEFAULT_SERVER));
+  for (const name of ["getBook", "getSeries", "putProgress", "putSettings"] as const)
+    vi.spyOn(proto, name).mockImplementation((...args: unknown[]) =>
+      (mock[name] as (...a: unknown[]) => unknown)(...args),
+    );
+  root = document.createElement("div");
+  document.body.append(root);
+});
+afterEach(async () => {
+  render(null, root);
+  await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+  root.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const page = () => root.querySelector(".page-img")?.getAttribute("alt")?.replace("ページ ", "");
+const see = (n: string) => vi.waitFor(() => expect(page()).toBe(n));
+const guide = () => root.querySelector(".volume-guide")?.textContent ?? "";
+
+function send(time: number, init: WheelEventInit, target?: Element | null) {
+  const e = new WheelEvent("wheel", { bubbles: true, ...init });
+  Object.defineProperty(e, "timeStamp", { value: time });
+  (target ?? root.querySelector(".page-img, .volume-guide") ?? document.body).dispatchEvent(e);
+}
+/** One notch, 100 ms after the last. */
+function notch(deltaY = 100, init: WheelEventInit = {}, target?: Element | null) {
+  now += 100;
+  send(now, { deltaY, ...init }, target);
+}
+function open(bookId: string, startAt: number) {
+  history.replaceState(null, "", `#/s/self/read/${bookId}`);
+  render(
+    <Reader
+      key={bookId}
+      serverId="self"
+      bookId={bookId}
+      startAt={startAt}
+      currentPage={{ current: undefined }}
+    />,
+    root,
+  );
+  return see(String(startAt + 1));
+}
+
+// Mock series s1: b1 (24 pages), b2 (21), b6 (5), b5 (6). The reader shows single pages here.
+it("turns to the next page downwards and to the previous one upwards", async () => {
+  await open("b2", 9);
+  notch();
+  await see("11");
+  notch();
+  await see("12");
+  notch(-100);
+  await see("11");
+});
+
+it("leaves zooming and sideways movement to the browser", async () => {
+  await open("b2", 9);
+  notch(100, { ctrlKey: true });
+  notch(60, { deltaX: 100 });
+  vi.stubGlobal("visualViewport", { scale: 1.5 });
+  notch();
+  vi.stubGlobal("visualViewport", { scale: 1 });
+  await wait(30);
+  expect(page()).toBe("10");
+  notch();
+  await see("11");
+});
+
+it("works over the pages only, not over the menu or a video", async () => {
+  const dock = document.createElement("aside");
+  dock.className = "dock split";
+  document.body.append(dock);
+  await open("b2", 9);
+  dispatchEvent(new KeyboardEvent("keydown", { key: " ", cancelable: true }));
+  await vi.waitFor(() => expect(root.querySelector(".menu")).not.toBeNull());
+  notch(100, {}, root.querySelector(".menu"));
+  notch(100, {}, dock);
+  // The pointer moves onto the page while the flick is still fading.
+  const input = flick(seeded(3), 6100);
+  now += 300;
+  input.forEach((s: Sample, i) => {
+    send(now + s.time, { deltaY: s.delta }, i < 10 ? dock : null);
+  });
+  now += 5000;
+  await wait(30);
+  expect(page()).toBe("10");
+  notch();
+  await see("11");
+  dock.remove();
+});
+
+it("does nothing under settings or after the reader is closed", async () => {
+  await open("b2", 9);
+  render(null, root);
+  notch();
+  await open("b2", 9);
+  await wait(30);
+  expect(page()).toBe("10");
+});
+
+it("stops at the guide, and opens the next volume only with a later movement", async () => {
+  const put = vi.spyOn(mock, "putProgress");
+  await open("b2", 20);
+  notch();
+  await vi.waitFor(() => expect(guide()).toContain("Volume 3"));
+  notch();
+  notch();
+  notch();
+  await wait(50);
+  expect(location.hash).toBe("#/s/self/read/b2");
+  now += 300;
+  notch();
+  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
+  await vi.waitFor(() =>
+    expect(put.mock.calls.some(([id, p]) => id === "b2" && p.page === 20 && p.completed)).toBe(
+      true,
+    ),
+  );
+});
+
+it("waits on the last page as well when the guide is turned off", async () => {
+  localStorage.setItem("mmv.nextVolumeDirect", "true");
+  await open("b2", 19);
+  notch();
+  await see("21");
+  await wait(100); // the next volume is looked up
+  notch();
+  notch();
+  await wait(50);
+  expect(guide()).toBe("");
+  expect(location.hash).toBe("#/s/self/read/b2");
+  now += 300;
+  notch();
+  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
+});
+
+it("does not turn pages of the next volume with the rest of the flick that opened it", async () => {
+  await open("b2", 20);
+  notch();
+  await vi.waitFor(() => expect(guide()).toContain("Volume 3"));
+  const input = flick(seeded(5), 6100);
+  const start = now + 700;
+  const play = (part: Sample[]) => {
+    for (const s of part) send(start + s.time, { deltaY: s.delta });
+  };
+  play(input.slice(0, 12));
+  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
+  render(<div class="reader" />, root); // the next volume is loading
+  play(input.slice(12, 20));
+  await open("b6", 0);
+  play(input.slice(20));
+  await wait(50);
+  expect(page()).toBe("1");
+  now = start + 6000;
+  notch();
+  await see("2");
+});
+
+it("finishes a volume opened on its last page when the wheel reads on", async () => {
+  await mock.putProgress("b5", { page: 5, completed: false });
+  const put = vi.spyOn(mock, "putProgress");
+  await open("b5", 5);
+  now += 700;
+  notch();
+  await vi.waitFor(() => expect(guide()).toContain("最後の巻です"));
+  await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1]).toEqual({ page: 5, completed: true }));
+});

@@ -31,6 +31,7 @@ export type ShortcutId =
   | "menu"
   | "next"
   | "prev"
+  | "wheel"
   | "nextVolume"
   | "prevVolume"
   | "pageMode"
@@ -150,6 +151,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     via: "window",
     repeat: true,
     match: (e) => plain(e) && !e.shiftKey && (e.key === "ArrowRight" || e.key === "PageUp"),
+  },
+  {
+    id: "wheel",
+    group: "リーダー",
+    keys: ["ホイールを下", "ホイールを上"],
+    label:
+      "ページの上で、下に回すと次のページ、上に回すと前のページ。1目盛り、またはトラックパッドの1回の払いで1回進む。動画やメニューの上、拡大中は働かない",
+    via: "focus",
+    match: () => false,
   },
   {
     id: "nextVolume",

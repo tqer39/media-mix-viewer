@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ApiClient, BookDetail, BookSettingsInput } from "../api/types";
 import { pageCache } from "../images";
@@ -20,6 +20,7 @@ import {
   type Neighbour,
   rememberStart,
 } from "../volumes";
+import { EDGE_MS, useWheel } from "../wheel";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { readPreference, writePreference } from "./playback";
 import { SegmentEditor } from "./SegmentEditor";
@@ -157,8 +158,8 @@ function VolumeGuide(props: {
               </p>
               <p class="muted">
                 {next
-                  ? "もう一度進む（← キー・左側のタップ）と開きます。戻る操作でこの巻に戻ります。"
-                  : "もう一度戻る（→ キー・右側のタップ）と開きます。進む操作でこの巻に戻ります。"}
+                  ? "もう一度進む（← キー・左側のタップ・ホイールの下）と開きます。戻る操作でこの巻に戻ります。"
+                  : "もう一度戻る（→ キー・右側のタップ・ホイールの上）と開きます。進む操作でこの巻に戻ります。"}
               </p>
             </>
           ) : (
@@ -440,6 +441,19 @@ function ReaderBody(props: {
     },
     [spreads, at, last, first, page, setPage, edge, open, sequence, book.id, neighbours],
   );
+
+  // The wheel leaves the volume only with a movement made after its end was on screen, so
+  // the rest of a long one cannot skip past the guide or the last page.
+  const arrived = useRef(0);
+  useLayoutEffect(() => {
+    arrived.current = performance.now();
+  }, [edge, at]);
+  useWheel((direction, time) => {
+    const end = direction === "next" ? last : first;
+    const leaves = edge ? edge === direction : end && readPreference(DIRECT_KEY, false);
+    if (leaves && time - arrived.current < EDGE_MS) return;
+    act(direction);
+  }, active);
 
   // Keys aimed at the playback dock stay there.
   const inDock = (e: KeyboardEvent) => e.target instanceof Element && !!e.target.closest(".dock");
