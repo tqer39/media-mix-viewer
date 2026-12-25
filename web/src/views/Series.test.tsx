@@ -107,17 +107,42 @@ it("shows what to continue as a card with its page and a named read button", asy
   expect(root.querySelectorAll(".resume")).toHaveLength(1);
   expect(root.querySelector(".resume-head button")).toBeNull();
   expect(root.querySelector(".resume-cover progress")?.getAttribute("value")).toBe("4");
-  expect(root.querySelector(".resume-pages")?.textContent).toBe("4/10 ページ");
+  // The details over the cover say it all; nothing is repeated below the cover.
+  expect(texts(".resume .cover-open > *")).toEqual(["Vol 2", "4/10 ページ"]);
+  expect(root.querySelector(".resume .cover-field")?.textContent).toBe("シリーズ Series");
+  expect(root.querySelector(".resume")?.textContent).toBe(
+    root.querySelector(".resume .cover-tile")?.textContent,
+  );
   expect(root.querySelector(".resume .quick-read")?.getAttribute("aria-label")).toBe(
     "続きから読む · Series · Vol 2（4 ページ）",
   );
   expect(root.querySelector(".grid .quick-read")?.getAttribute("aria-label")).toBe(
     "すぐ読む · Series",
   );
-  // The cover is the only way into the reader; the text below leads to the volume.
-  expect(
-    Array.from(root.querySelectorAll(".resume-body a"), (link) => link.getAttribute("href")),
-  ).toEqual(["#/s/self/book/2"]);
+  expect(root.querySelector(".resume .cover-open")?.getAttribute("href")).toBe("#/s/self/book/2");
+});
+
+it("names the server in the details to continue only when there are several, and marks linked works", async () => {
+  serve((url) =>
+    url.includes("/continue")
+      ? [{ book: { ...book("2", reading), linked: true }, progress: reading }]
+      : [],
+  );
+  render(<Home />, root);
+  await vi.waitFor(() => expect(root.querySelector(".resume")).toBeTruthy());
+  const marks = () =>
+    root.querySelectorAll('.resume .card-title [aria-label="紐付いた作品あり"]').length;
+  expect(marks()).toBe(1);
+  expect(texts(".resume .card-sub")).toEqual(["4/10 ページ"]);
+  render(null, root);
+  saveServers([
+    { ...DEFAULT_SERVER, name: "One" },
+    { ...DEFAULT_SERVER, id: "two", name: "Two", baseUrl: "http://two.example" },
+  ]);
+  render(<Home />, root);
+  await vi.waitFor(() => expect(root.querySelectorAll(".resume")).toHaveLength(2));
+  expect(marks()).toBe(2);
+  expect(texts(".resume .card-sub")).toEqual(["One", "4/10 ページ", "Two", "4/10 ページ"]);
 });
 
 it.each([".quick-read", ".cover-select", ".cover-shade"])(
@@ -237,7 +262,7 @@ it("shows a saved page past the end as the last page, as the reader opens it", a
   render(null, root);
   render(<Home />, root);
   await vi.waitFor(() => expect(root.querySelector(".resume")).toBeTruthy());
-  expect(root.querySelector(".resume-pages")?.textContent).toBe("5/5 ページ");
+  expect(texts(".resume .card-sub")).toEqual(["5/5 ページ"]);
 });
 
 it("shows reading progress from the series page without fetching the continue shelf", async () => {

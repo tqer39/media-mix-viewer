@@ -50,6 +50,7 @@ func (s *Server) metadataRoutes(api *http.ServeMux) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		writeJSON(w, values)
 	})
+	api.HandleFunc("GET /api/v1/search-suggestions", s.searchSuggestions)
 	api.HandleFunc("GET /api/v1/books", func(w http.ResponseWriter, r *http.Request) {
 		win, ok := window(w, r)
 		if !ok {

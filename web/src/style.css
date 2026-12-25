@@ -1049,33 +1049,6 @@ a.button.primary {
   min-width: 0;
   background: var(--card);
 }
-/* The volume and its pages share a line if they fit; a longer name wraps above the pages. */
-.resume-body {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.15rem 0.3rem;
-  padding: 0.25rem;
-  font-size: 0.75rem;
-  min-width: 0;
-}
-/* One long name must not make the whole shelf tall; the details show it in full. */
-.resume-body .card-sub {
-  display: -webkit-box;
-  min-width: 0;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.resume-title {
-  flex: 0 0 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--fg);
-  font-weight: bold;
-}
 .resume-cover progress,
 .card progress {
   position: absolute;
@@ -1084,17 +1057,6 @@ a.button.primary {
   width: 100%;
   height: 6px;
   accent-color: var(--accent);
-}
-.resume-body .card-sub,
-.resume-pages {
-  color: var(--muted);
-  font-size: 0.6875rem;
-}
-.resume-pages {
-  min-width: 0;
-  margin-left: auto;
-  overflow-wrap: anywhere;
-  text-align: right;
 }
 
 .shortcut-help {
