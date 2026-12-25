@@ -2,3 +2,84 @@
 .menu .page-mode-auto {
   min-height: 44px;
 }
+
+/* Over the pages: the information, the notice below it, and the menu at the bottom. The
+   information gives way to the menu, so the two never overlap in a low window. */
+.reader-over {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+.reader-over > .reader-notice {
+  position: static;
+  flex: none;
+  margin: max(0.8rem, env(safe-area-inset-top)) 1rem 0.8rem;
+}
+.reader-over > .reader-info ~ .reader-notice {
+  margin-top: 0.8rem;
+}
+.reader-over > .menu {
+  position: static;
+  flex: none;
+  max-height: calc(100% - 4rem);
+  margin-top: auto;
+  box-sizing: border-box;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+.menu-pages {
+  flex: 1;
+}
+.reader-info {
+  flex: 0 1 auto;
+  min-height: 4rem;
+  max-height: 50%;
+  box-sizing: border-box;
+  padding: max(0.6rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0.6rem
+    max(1rem, env(safe-area-inset-left));
+  background: rgb(0 0 0 / 0.85);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.reader-info h2 {
+  margin: 0;
+  color: var(--fg);
+  font-size: 1.1rem;
+}
+.reader-info dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+  gap: 0.1rem 0.8rem;
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+}
+.reader-info dt {
+  color: var(--muted);
+}
+.reader-info dt,
+.reader-info dd {
+  margin: 0;
+  padding-block: 0.15rem;
+}
+.reader-info dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.8rem;
+}
+.reader-info .tag {
+  padding: 0 0.6rem;
+  border: 1px solid currentcolor;
+  border-radius: 999px;
+}
+/* Room for a finger. */
+@media (pointer: coarse) {
+  .reader-info a,
+  .reader-info .tag {
+    padding-block: 0.4rem;
+  }
+}

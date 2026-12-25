@@ -25,7 +25,7 @@ import { More } from "./views/More";
 import { Nav } from "./views/Nav";
 import { NotFound } from "./views/NotFound";
 import { PairClaim } from "./views/PairClaim";
-import { Reader } from "./views/Reader";
+import { type CurrentPage, Reader } from "./views/Reader";
 import { Series } from "./views/Series";
 import { Settings } from "./views/Settings";
 import { ShortcutHelp } from "./views/ShortcutHelp";
@@ -34,7 +34,7 @@ import { StorageNotice } from "./views/StorageNotice";
 import { Tags } from "./views/Tags";
 import "./address"; // after ./pairing: corrects the address before anything is drawn
 
-function App({ route, page }: { route: Route; page: { current: number | undefined } }) {
+function App({ route, page }: { route: Route; page: CurrentPage }) {
   switch (route.name) {
     case "settings":
       return null;
@@ -93,7 +93,7 @@ export function RoutedViews() {
     content.current = route;
   if (settings && content.current?.name !== "reader") content.current = undefined;
   const shown = content.current;
-  const page = useMemo(() => {
+  const page = useMemo((): CurrentPage => {
     if (shown?.name !== "reader") return { current: undefined };
     // A volume change asks for its start page once (volumes.ts).
     const server = findServer(shown.serverId);
@@ -182,8 +182,10 @@ export function RoutedViews() {
         // Keep the live page for credential changes, never across endpoints.
         if (shown.name === "reader") {
           const previousKey = active && contentKey(active, shown.bookId);
-          if (!previousKey || !next || previousKey !== contentKey(next, shown.bookId))
+          if (!previousKey || !next || previousKey !== contentKey(next, shown.bookId)) {
             page.current = undefined;
+            page.revisit = false;
+          }
         }
         active = next;
       }
