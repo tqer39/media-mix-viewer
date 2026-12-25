@@ -111,6 +111,11 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
     return () => removeEventListener(serversChanged, changed);
   }, []);
   useLayoutEffect(() => {
+    // With large text the bar may be too tall for the screen and scroll: start at the news.
+    const bar = line.current?.closest(".selection-bar");
+    if (note && bar && line.current) bar.scrollTop = line.current.offsetTop;
+  }, [note]);
+  useLayoutEffect(() => {
     // The button that was pressed went away with its note.
     if (!keepFocus.current) return;
     keepFocus.current = false;
@@ -156,7 +161,9 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
               : `「${name}」に ${volumes(r.changed)}を入れました。`,
           );
         if (r.confirmed)
-          parts.push(`自動で付いていた ${volumes(r.confirmed)}も、手で付けた扱いにしました。`);
+          parts.push(
+            `自動で付いていた ${volumes(r.confirmed)}${r.changed ? "も" : "は"}、手で付けた扱いにしました。`,
+          );
         if (r.unchanged)
           parts.push(
             r.unchanged === r.books
@@ -582,21 +589,23 @@ function BulkDialog(props: {
                 const what = `${kind === "tag" ? `${label(g.tagKind)}のタグ` : noun}「${g.name}」`;
                 return (
                   <li key={g.id}>
-                    <span class="bulk-name">
-                      {kind === "tag" && <small>{label(g.tagKind)} </small>}
-                      {g.name}
-                      {byAlias && <small>（別名: {byAlias}）</small>}
-                    </span>
-                    <span class="bulk-count">
-                      {attached === 0
-                        ? "なし"
-                        : attached === total
-                          ? `全 ${volumes(total)}`
-                          : `${volumes(total)}中 ${volumes(attached)}`}
-                      {auto > 0 && <small>自動 {volumes(auto)}</small>}
-                      {held > 0 && <small>うち役割を確認中 {volumes(held)}</small>}
-                      {chapters > 0 && <small>話に付いている本 {volumes(chapters)}</small>}
-                    </span>
+                    <div class="bulk-what">
+                      <span class="bulk-name">
+                        {kind === "tag" && <small>{label(g.tagKind)} </small>}
+                        {g.name}
+                        {byAlias && <small>（別名: {byAlias}）</small>}
+                      </span>
+                      <span class="bulk-count">
+                        {attached === 0
+                          ? "なし"
+                          : attached === total
+                            ? `全 ${volumes(total)}`
+                            : `${volumes(total)}中 ${volumes(attached)}`}
+                        {auto > 0 && <small>自動 {volumes(auto)}</small>}
+                        {held > 0 && <small>うち役割を確認中 {volumes(held)}</small>}
+                        {chapters > 0 && <small>話に付いている本 {volumes(chapters)}</small>}
+                      </span>
+                    </div>
                     <span class="bulk-buttons">
                       {(attached < total || auto > 0) && (
                         <button
