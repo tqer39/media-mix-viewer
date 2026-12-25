@@ -263,6 +263,8 @@ function Confirm(props: {
     const d = dialog.current;
     const opener = document.activeElement;
     d?.showModal();
+    // Right away: the browser puts it on the first button, and Enter must not decide this.
+    stop.current?.focus();
     return () => {
       // The page is inert until the dialog is closed, not only removed.
       if (typeof d?.close === "function") d.close();
@@ -270,7 +272,7 @@ function Confirm(props: {
     };
   }, []);
   useEffect(() => {
-    if (!busy) stop.current?.focus(); // Enter must not decide this
+    if (!busy) stop.current?.focus(); // again after a failure
   }, [busy]);
   const edited = (report.mismatched ?? 0) > 0;
   const trash = (report.unknownTrash ?? 0) > 0;

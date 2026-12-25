@@ -414,6 +414,24 @@ it("gives the focus back, or puts it on what became of it", async () => {
   expect(root.querySelector("[role=alert]")).toBeNull();
 });
 
+it("never has the focus on the button that decides, not even right after opening", async () => {
+  document.body.append(root);
+  await show(stopped);
+  const showModal = HTMLDialogElement.prototype.showModal;
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    value(this: HTMLDialogElement) {
+      showModal.call(this);
+      this.querySelector("button")?.focus(); // as browsers do
+    },
+    configurable: true,
+  });
+  button("この DB を本番で使う")?.click();
+  // Only microtasks: an effect that runs after the first paint would be too late.
+  for (let i = 0; i < 20 && !dialog(); i++) await Promise.resolve();
+  expect(dialog()?.open).toBe(true);
+  expect(document.activeElement?.textContent).toBe("やめる");
+});
+
 it("says that all is well after looking again", async () => {
   document.body.append(root);
   await show({ ...ok, places: [{ id: "a", name: "編集用", state: "newer", placed: false }] });
