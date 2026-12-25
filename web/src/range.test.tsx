@@ -370,6 +370,12 @@ it("only shows the range at first when the key is for another cover than the one
   await vi.waitFor(() => expect(status()).toBe("もう一度押すと、1 件を選びます。2 件を選択中"));
   shift(false);
   await vi.waitFor(() => expect(status()).toBe("2 件を選択中"));
+  // Shown again it is an ordinary range: nobody pressed yet.
+  shift(true);
+  await marked(". . s+(1件を選ぶ) . . . . .");
+  expect(status()).toBe("2 件を選択中");
+  shift(false);
+  await marked(". . . . . . . .");
   // Shift pressed where the page could not hear it: nothing was shown yet.
   space(2);
   await marked(". . s+(1件を選ぶ) . . . . .");
