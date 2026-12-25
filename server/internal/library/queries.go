@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -190,13 +192,14 @@ func (s *Store) GetSeries(ctx context.Context, id string) (SeriesDetail, error) 
 	return d, s.withMeta(ctx, d.Books)
 }
 
+// volumeOrder is the order of sortBooks in SQL.
+const volumeOrder = `title COLLATE NATSORT, id`
+
+// sortBooks puts the volumes of a series in order: "Vol 2" before "Vol 10".
 func sortBooks(books []BookSummary) {
-	// Natural order, so "Vol 2" precedes "Vol 10".
-	for i := 1; i < len(books); i++ {
-		for j := i; j > 0 && archive.NaturalLess(books[j].Title, books[j-1].Title); j-- {
-			books[j], books[j-1] = books[j-1], books[j]
-		}
-	}
+	slices.SortFunc(books, func(a, b BookSummary) int {
+		return cmp.Or(archive.NaturalCompare(a.Title, b.Title), strings.Compare(a.ID, b.ID))
+	})
 }
 
 func (s *Store) GetBook(ctx context.Context, id string) (BookDetail, error) {

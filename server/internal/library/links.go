@@ -8,6 +8,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 )
 
 const linkSchema = `
@@ -169,7 +171,7 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 		out = append(out, v)
 	}
 	slices.SortFunc(out, func(a, b LinkedWork) int {
-		return cmp.Or(cmp.Compare(b.score, a.score), strings.Compare(a.Title, b.Title), strings.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(b.score, a.score), archive.NaturalCompare(a.Title, b.Title), strings.Compare(a.ID, b.ID))
 	})
 	if search && len(out) > 50 {
 		out = out[:50]

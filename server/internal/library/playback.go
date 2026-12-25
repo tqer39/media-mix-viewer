@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -10,7 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
@@ -161,7 +162,7 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		return res, err
 	}
 	for folder, tracks := range folders {
-		sort.SliceStable(tracks, func(i, j int) bool { return archive.NaturalLess(tracks[i].Name, tracks[j].Name) })
+		slices.SortStableFunc(tracks, func(a, b Track) int { return archive.NaturalCompare(a.Name, b.Name) })
 		raw, err := json.Marshal(tracks)
 		if err != nil {
 			return res, err
@@ -225,11 +226,8 @@ func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Title == out[j].Title {
-			return out[i].ID < out[j].ID
-		}
-		return out[i].Title < out[j].Title
+	slices.SortFunc(out, func(a, b Work) int {
+		return cmp.Or(archive.NaturalCompare(a.Title, b.Title), strings.Compare(a.ID, b.ID))
 	})
 	fallback := make(map[string]string, len(out))
 	for _, w := range out {

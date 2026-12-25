@@ -266,7 +266,7 @@ func (f Filter) orderBy(self, original string, path ...string) string {
 	for i, p := range path {
 		keys[i] = p + ` COLLATE NATSORT` + dir
 	}
-	paths := strings.Join(keys, ", ")
+	paths := strings.Join(append(keys, self+dir), ", ")
 	title := displayTitle(original) + ` COLLATE NATSORT` + dir
 	first := func(role string) string {
 		col := `(SELECT e.name FROM effective_people e WHERE e.work_id=` + self + ` AND e.role='` + role + `' ORDER BY e.position LIMIT 1)`
@@ -342,8 +342,8 @@ func (s *Store) SearchSeries(ctx context.Context, f Filter, w Window) ([]SeriesS
 	rows, err := tx.QueryContext(ctx, `
 		SELECT s.root, s.id, public_name(s.title),
 		  (SELECT COUNT(*) FROM visible_books b WHERE b.series_id = s.id),
-		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = s.id ORDER BY b2.rel_path LIMIT 1)`+from+`
-		ORDER BY `+f.orderBy("s.id", "public_name(s.title)", "public_name(s.title)", "s.id")+` LIMIT ? OFFSET ?`,
+		  (SELECT b2.id FROM visible_books b2 WHERE b2.series_id = s.id ORDER BY page_count=0, `+volumeOrder+` LIMIT 1)`+from+`
+		ORDER BY `+f.orderBy("s.id", "public_name(s.title)", "public_name(s.title)")+` LIMIT ? OFFSET ?`,
 		append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
@@ -465,7 +465,7 @@ func (s *Store) searchBooks(ctx context.Context, f Filter, w Window) ([]BookSumm
 	//nolint:gosec // G202: cond and the order are fixed fragments; values are bound
 	rows, err := tx.QueryContext(ctx, bookSummarySelect+`
 		LEFT JOIN work_meta m ON m.work_id = b.id
-		WHERE `+cond+` ORDER BY `+f.orderBy("b.id", "b.title", "public_name(s.title)", "b.title", "b.id")+` LIMIT ? OFFSET ?`,
+		WHERE `+cond+` ORDER BY `+f.orderBy("b.id", "b.title", "public_name(s.title)", "b.title")+` LIMIT ? OFFSET ?`,
 		append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
@@ -546,7 +546,7 @@ func (s *Store) People(ctx context.Context, role, q string) ([]Person, error) {
  UNION SELECT e.name, b.id, 'manga' FROM effective_people e JOIN visible_series s ON s.id=e.work_id
  JOIN visible_books b ON b.series_id=s.id
  WHERE e.source='manual' AND e.role=? AND e.name LIKE ? ESCAPE '\' AND b.root NOT IN (SELECT root FROM unavailable_roots))
- GROUP BY name ORDER BY COUNT(*) DESC, name COLLATE NOCASE`, role, p, role, p)
+ GROUP BY name ORDER BY COUNT(*) DESC, name COLLATE NOCASE, name`, role, p, role, p)
 	if err != nil {
 		return nil, err
 	}

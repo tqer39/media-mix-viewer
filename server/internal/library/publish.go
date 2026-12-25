@@ -188,15 +188,7 @@ func (s *Store) Publish(ctx context.Context, dir *os.Root, id, part, target stri
 	if len(pages) == 0 {
 		return ErrInvalidArchive
 	}
-	slices.SortStableFunc(pages, func(a, b pageRow) int {
-		if archive.NaturalLess(a.name, b.name) {
-			return -1
-		}
-		if archive.NaturalLess(b.name, a.name) {
-			return 1
-		}
-		return 0
-	})
+	slices.SortStableFunc(pages, func(a, b pageRow) int { return archive.ComparePages(a.name, b.name) })
 	st, err := file.Stat()
 	if err != nil || st.Size() != size {
 		return ErrInvalidArchive
