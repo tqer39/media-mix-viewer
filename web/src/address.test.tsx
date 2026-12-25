@@ -249,7 +249,8 @@ describe("the address of a work", () => {
         (shown) => shown instanceof Element || String(shown).includes("Volume 1"),
       ),
     );
-    expect(location.hash).toBe(hash);
+    // The reader then adds its page.
+    expect(location.hash.replace(/\?p=1&at=.*/, "")).toBe(hash);
     expect(history.length).toBe(length);
     expect(loadServers()[0]?.token).toBe("example");
   });

@@ -84,11 +84,11 @@ it("moves between volumes through the guide, keeping Back and the saved position
     await vi.waitFor(() => expect(guide()).toContain("Volume 3"));
     expect(guide()).toContain("前の巻の最後へ");
     press({ key: "ArrowRight" });
-    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
+    await vi.waitFor(() => expect(location.hash).toMatch(/\/read\/b6(\?|$)/));
     await vi.waitFor(() => expect(img()).toBe("ページ 5"));
     // Shift + ← jumps straight to the next volume.
     press({ key: "ArrowLeft", shiftKey: true });
-    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b5"));
+    await vi.waitFor(() => expect(location.hash).toMatch(/\/read\/b5(\?|$)/));
     // The last volume says so and offers the way back to the series.
     location.replace("#/s/self/read/b5?page=5");
     await vi.waitFor(() => expect(img()).toBe("ページ 6"));

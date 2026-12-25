@@ -485,6 +485,17 @@ it("keeps a page-specific reader route when playing its partner", async () => {
   expect(location.hash).toBe(hash);
 });
 
+it("plays the partner although the reader's page in the address moves meanwhile", async () => {
+  history.replaceState(null, "", "#/s/self/read/demo?p=5&at=x");
+  fetchMock.mockImplementationOnce(async () => {
+    history.replaceState(null, "", "#/s/self/read/demo?p=6&at=x");
+    return reply(work);
+  });
+  dockRequests.dispatchEvent(new OpenPair(DEFAULT_SERVER, work.id, "demo"));
+  await vi.waitFor(() => expect(video().getAttribute("src")).toBe("/stream"));
+  expect(location.hash).toBe("#/s/self/read/demo?p=6&at=x");
+});
+
 it("names the linked-work marker in the catalog", async () => {
   fetchMock.mockResolvedValueOnce(reply([{ ...work, linked: true }]));
   button("音声・動画を選ぶ").click();

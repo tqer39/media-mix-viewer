@@ -139,7 +139,9 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await settings();
     press({ key: "Escape" });
     await until(() => expect(title()).toBeUndefined());
-    expect(location.hash).toBe(`#/s/self/read/b2?p=8&at=${endpointTag(DEFAULT_SERVER)}`);
+    await until(() =>
+      expect(location.hash).toBe(`#/s/self/read/b2?p=8&at=${endpointTag(DEFAULT_SERVER)}`),
+    );
     expect(img()).toBe("ページ 8");
     await wait(400);
     expect(get).not.toHaveBeenCalled();

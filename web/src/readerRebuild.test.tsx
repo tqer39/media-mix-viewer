@@ -207,6 +207,37 @@ it("sends a page turned to while the token was refused, once there is a new one"
   await see(7);
 });
 
+it("keeps what was read also when this device's clock is behind the server's", async () => {
+  const get = mock.getBook.bind(mock);
+  vi.spyOn(mock, "getBook").mockImplementation(async (id) => {
+    const book = await get(id);
+    const updatedAt = "2999-01-01T00:00:00Z"; // the copy on this device looks older
+    return { ...book, progress: book.progress && { ...book.progress, updatedAt } };
+  });
+  goBack();
+  await see(6);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const old = clientFor(DEFAULT_SERVER);
+  const refused = vi.fn();
+  vi.spyOn(Object.getPrototypeOf(old), "putProgress").mockImplementation(async function (
+    this: unknown,
+    id,
+    p,
+  ) {
+    if (this === old) {
+      refused();
+      throw new ApiError(401, "no");
+    }
+    await mock.putProgress(String(id), p as { page: number; completed: boolean });
+  });
+  press("ArrowLeft");
+  await see(7);
+  await vi.waitFor(() => expect(refused).toHaveBeenCalled());
+  otherTab("example");
+  await vi.waitFor(async () => expect(await record()).toBe(6));
+  await see(7);
+});
+
 it("goes on from the record when the address of the server changes", async () => {
   goBack();
   await see(6);

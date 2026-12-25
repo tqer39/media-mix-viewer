@@ -175,6 +175,207 @@ it("does not move the position by opening an address, and offers to go on", asyn
   await address(`#/s/self/read/b1?p=21&${AT}`);
 });
 
+const CHAPTERS = [
+  { id: "c1", title: "One", startPage: 0, endPage: 5 },
+  { id: "c2", title: "Two", startPage: 6, endPage: 12 },
+];
+async function chaptered() {
+  const get = mock.getBook.bind(mock);
+  vi.spyOn(mock, "getBook").mockImplementation(async (id) => {
+    const segments = CHAPTERS.map((c) => ({ ...c, bookId: id, tags: [] }));
+    return { ...(await get(id)), segments } as unknown as Awaited<ReturnType<typeof get>>;
+  });
+}
+const stage = () => root.querySelector(".stage") as HTMLElement;
+const touch = (type: string, x: number) => {
+  const e = new Event(type, { bubbles: true });
+  const at = [{ clientX: x, clientY: 100 }];
+  Object.assign(e, { touches: at, changedTouches: at });
+  stage().dispatchEvent(e);
+};
+const inMenu = async (selector: string, act: (el: HTMLInputElement) => void) => {
+  press(" ");
+  await vi.waitFor(() => expect(root.querySelector(selector)).toBeTruthy());
+  act(root.querySelector(selector) as HTMLInputElement);
+};
+/** Each leaves the page on screen as it is: at the first page, or anywhere. */
+const back = () => press("ArrowRight");
+const slider = () =>
+  inMenu(".seek", (el) => el.dispatchEvent(new Event("input", { bubbles: true })));
+const chapter = (id: string) =>
+  inMenu(".segment-nav select", (el) => {
+    el.value = id;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+const STILL: [string, string, number, () => unknown][] = [
+  ["the key back", "b1", 1, back],
+  ["PageUp", "b1", 1, () => press("PageUp")],
+  [
+    "a tap on the right",
+    "b1",
+    1,
+    () => {
+      vi.spyOn(stage(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 800));
+      stage().dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 390 }));
+    },
+  ],
+  [
+    "a swipe back",
+    "b1",
+    1,
+    () => {
+      touch("touchstart", 300);
+      touch("touchend", 100);
+    },
+  ],
+  [
+    "the wheel upwards",
+    "b1",
+    1,
+    () =>
+      root
+        .querySelector(".page-img")
+        ?.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 })),
+  ],
+  ["the slider", "b1", 1, slider],
+  ["the slider elsewhere", "b1", 5, slider],
+  ["the chapter on screen", "b1", 1, () => chapter("c1")],
+  ["the chapter on screen elsewhere", "b1", 7, () => chapter("c2")],
+  // b6 has a volume before it: its guide covers the page and is closed again.
+  [
+    "the guide to the volume before",
+    "b6",
+    1,
+    async () => {
+      back();
+      await vi.waitFor(() => expect(root.querySelector(".volume-guide")).toBeTruthy());
+      press("Escape");
+    },
+  ],
+  [
+    "the guide to the volume before, left by going on",
+    "b6",
+    1,
+    async () => {
+      back();
+      await vi.waitFor(() => expect(root.querySelector(".volume-guide")).toBeTruthy());
+      press("ArrowLeft");
+    },
+  ],
+];
+it.each(STILL)("%s moves nothing, so the position stays", async (_, id, page, act) => {
+  await chaptered();
+  await mock.putProgress(id, { page: 3 + page, completed: false });
+  await load(`#/s/self/read/${id}?p=${page}`);
+  await see(String(page));
+  const go = `続きは${4 + page}ページ`;
+  expect(further()?.textContent).toBe(go);
+  await act();
+  await wait(400);
+  await see(String(page));
+  expect(further()?.textContent).toBe(go);
+  dispatchEvent(new Event("pagehide"));
+  await wait(20);
+  expect(put).not.toHaveBeenCalled();
+  // The next turn is reading on.
+  press("ArrowLeft");
+  await see(String(page + 1));
+  await recorded(id, page);
+});
+
+it("choosing the second page of the two on screen moves nothing either", async () => {
+  wide = true;
+  await chaptered();
+  await mock.putProgress("b1", { page: 20, completed: false });
+  await load("#/s/self/read/b1?p=6");
+  await see("6", "7");
+  await chapter("c2"); // starts at page 7
+  await wait(400);
+  await see("6", "7");
+  expect(await record("b1")).toEqual([20, false]);
+  expect(put).not.toHaveBeenCalled();
+});
+
+it("opening the volume before from its guide leaves the position of this one", async () => {
+  await mock.putProgress("b6", { page: 3, completed: false });
+  await load("#/s/self/read/b6?p=1");
+  await see("1");
+  back();
+  await vi.waitFor(() => expect(root.querySelector(".volume-guide")).toBeTruthy());
+  await wait(50);
+  back();
+  await see("21");
+  expect(await record("b6")).toEqual([3, false]);
+});
+
+it("going on from the last page finishes the book, also when opened there", async () => {
+  await mock.putProgress("b1", { page: 5, completed: false });
+  await load("#/s/self/read/b1?p=24");
+  await see("24");
+  await wait(400);
+  expect(await record("b1")).toEqual([5, false]);
+  press("ArrowLeft");
+  await recorded("b1", 23, true);
+});
+
+it("a reload right after one turn opens the page turned to", async () => {
+  await load("#/s/self/read/b1?p=3");
+  await see("3");
+  await address(`#/s/self/read/b1?p=3&${AT}`);
+  await wait(1000);
+  press("ArrowLeft");
+  await see("4");
+  await wait(20);
+  expect(location.hash).toBe(`#/s/self/read/b1?p=4&${AT}`); // without pagehide
+});
+
+it("sends a position that was not taken once more when the tab closes", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  await load("#/s/self/read/b1?p=3");
+  await see("3");
+  put.mockRejectedValue(new Error("offline"));
+  press("ArrowLeft");
+  await see("4");
+  await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  await wait(10);
+  put.mockImplementation((id, p) => mock.putProgress(id, p));
+  dispatchEvent(new Event("pagehide"));
+  await recorded("b1", 3);
+});
+
+it("an older answer does not stand for the last position sent", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  await load("#/s/self/read/b1?p=3");
+  await see("3");
+  let answer = () => {};
+  put.mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
+  press("ArrowLeft"); // page 4: the answer is slow
+  await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  press("ArrowLeft"); // page 5 is taken
+  await recorded("b1", 4);
+  put.mockRejectedValueOnce(new Error("offline"));
+  press("ArrowRight"); // page 4 again is not
+  await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(3));
+  answer();
+  await wait(10);
+  dispatchEvent(new Event("pagehide"));
+  await recorded("b1", 3);
+});
+
+it("Backspace right after quick turns leaves the last page to come back to", async () => {
+  await load("#/s/self/read/b1?p=3");
+  await see("3");
+  press("ArrowLeft");
+  await see("4");
+  press("ArrowLeft");
+  await see("5");
+  press("Backspace");
+  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/book/b1"));
+  await vi.waitFor(() => expect(root.querySelector(".reader")).toBeNull());
+  history.back();
+  await see("5");
+});
+
 it("has nothing to go on with in a finished book, and leaves it finished", async () => {
   await mock.putProgress("b1", { page: 23, completed: true });
   await load("#/s/self/read/b1?p=5");
@@ -370,13 +571,17 @@ it("changes the address seldom while pages are turned quickly, and lands on the 
   await see("1");
   await address(`#/s/self/read/b1?p=1&${AT}`);
   const replace = vi.spyOn(history, "replaceState");
-  for (let i = 0; i < 8; i++) {
+  const start = performance.now();
+  for (let i = 0; i < 20; i++) {
     press("ArrowLeft");
-    await wait(320); // slower than one pause, so each turn alone would be written
+    await wait(100);
   }
-  await see("9");
-  await address(`#/s/self/read/b1?p=9&${AT}`);
-  expect(replace.mock.calls.length).toBeLessThanOrEqual(4);
+  await see("21");
+  await address(`#/s/self/read/b1?p=21&${AT}`);
+  // Also while the turns go on, but at most once a second.
+  const seconds = (performance.now() - start) / 1000;
+  expect(replace.mock.calls.length).toBeGreaterThan(1);
+  expect(replace.mock.calls.length).toBeLessThanOrEqual(Math.ceil(seconds) + 1);
 });
 
 it("goes on reading when the browser refuses to change the address, and tries again", async () => {
@@ -401,13 +606,16 @@ it("goes on reading when the browser refuses to change the address, and tries ag
   await vi.waitFor(() => expect(replace).toHaveBeenCalled(), { timeout: 2000 });
   await wait(50);
   expect(shown()).toEqual(["6"]);
-  press("ArrowLeft");
-  await see("7");
-  replace.mockClear();
-  // It is tried again by itself, after 10 seconds: here at once.
+  // It is tried again by itself, after 10 seconds: here soon.
   const later = globalThis.setTimeout;
   vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) =>
-    later(run, ms === 10_000 ? 50 : ms)) as typeof setTimeout);
+    later(run, ms === 10_000 ? 300 : ms)) as typeof setTimeout);
+  press("ArrowLeft");
+  await see("7");
+  await vi.waitFor(() => expect(replace.mock.calls.at(-1)?.[2]).toContain("p=7&"), {
+    timeout: 2000,
+  });
+  replace.mockClear();
   await vi.waitFor(() => expect(replace).toHaveBeenCalled(), { timeout: 2000 });
   replace.mockImplementation(real);
   await address(`#/s/self/read/b1?p=7&${AT}`);

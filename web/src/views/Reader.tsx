@@ -220,6 +220,8 @@ function VolumeGuide(props: {
 
 /** The page address changes at most this often: Safari takes 100 changes in 30 seconds. */
 const ADDRESS_MS = 1000;
+/** When it last changed, by any reader: volumes can follow each other quickly. */
+let addressAt = Number.NEGATIVE_INFINITY;
 /** After the browser refused one. */
 const REFUSED_MS = 10_000;
 
@@ -300,11 +302,6 @@ function ReaderBody(props: {
   const opened = useRef(!!props.currentPage.revisit);
   props.currentPage.current = page;
   props.currentPage.revisit = held === "nothing";
-  const setPage = useCallback((n: number) => {
-    showPage(n);
-    setHeld(null);
-    setNotice(null);
-  }, []);
   const [menu, setMenu] = useState(false);
   const [segments, setSegments] = useState(book.segments);
   // Hidden under settings the reader is inert: nothing is fetched, preloaded or saved.
@@ -330,6 +327,16 @@ function ReaderBody(props: {
   const current = spreads[at] ?? [];
   const last = at >= spreads.length - 1;
   const first = at === 0;
+  // Only another spread is reading on. Choosing the one on screen (the slider, a chapter)
+  // leaves the saved position alone, like every other action that moves nothing.
+  const setPage = useCallback(
+    (n: number) => {
+      showPage(n);
+      if (spreadIndexOf(spreads, n) !== at) setHeld(null);
+      setNotice(null);
+    },
+    [spreads, at],
+  );
 
   // The neighbouring volumes are looked up once the reader reaches either end, or when
   // Shift + an arrow asks for one from the middle of the volume.
@@ -488,23 +495,27 @@ function ReaderBody(props: {
     };
   }, [client, server, book.id]);
 
-  // The address follows the page that is saved, shortly after the last turn, so that a
-  // reload, a bookmark and Back show it again.
-  const written = useRef(Number.NEGATIVE_INFINITY);
+  // The address follows the page that is saved, so that a reload, a bookmark and Back show
+  // it again: at once after a pause, and while pages are turned quickly once in a while.
   const address = useRef((): boolean => true);
   address.current = () => {
-    written.current = performance.now();
-    return props.writePage?.(save?.page ?? page) ?? true;
+    const before = location.hash;
+    const written = props.writePage?.(save?.page ?? page) ?? true;
+    // It may have been right already.
+    if (!written || location.hash !== before) addressAt = performance.now();
+    return written;
   };
   const addressPage = save?.page ?? page;
-  useEffect(() => {
+  // Before the page is drawn: a reload can follow at any time.
+  useLayoutEffect(() => {
     if (!active) return;
-    let timer = setTimeout(
-      function write() {
-        if (!address.current()) timer = setTimeout(write, REFUSED_MS);
-      },
-      Math.max(300, written.current + ADDRESS_MS - performance.now()),
-    );
+    let timer: ReturnType<typeof setTimeout>;
+    const write = () => {
+      if (!address.current()) timer = setTimeout(write, REFUSED_MS);
+    };
+    const rest = addressAt + ADDRESS_MS - performance.now();
+    if (rest > 0) timer = setTimeout(write, rest);
+    else write();
     const close = () => void address.current();
     addEventListener("pagehide", close);
     return () => {
@@ -517,9 +528,10 @@ function ReaderBody(props: {
     (a: Action) => {
       if (a === "menu") setMenu((m) => !m);
       if (!a || a === "menu") return;
-      // Reading on: the position counts again, also on the last spread. Not from the guide:
-      // it covers the pages, so what was read before it opened stays as it is.
-      if (!edge) setHeld(null);
+      // Going on from the last spread finishes the book. Not from the guide: it covers the
+      // pages, so what was read before it opened stays as it is. Going back from the first
+      // one moves nothing; every other step is counted by setPage.
+      if (!edge && a === "next" && last) setHeld(null);
       setNotice(null);
       const ask = () => void resolve(a).catch(() => {});
       if (edge === a && unsure[a]) ask();
