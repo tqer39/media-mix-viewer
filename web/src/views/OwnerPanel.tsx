@@ -165,7 +165,11 @@ function Confirm(props: {
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  useEffect(() => dialog.current?.showModal(), []);
+  const stop = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+    stop.current?.focus(); // Enter must not decide this
+  }, []);
   const traces = (report.mismatched ?? 0) > 0 || (report.unknownTrash ?? 0) > 0;
   const uncounted = report.mismatched === null || report.unknownTrash === null;
   const submit = async () => {
@@ -211,7 +215,7 @@ function Confirm(props: {
         <button type="button" disabled={busy} onClick={() => void submit()}>
           本番で使う
         </button>
-        <button type="button" disabled={busy} onClick={() => props.onClose(false)}>
+        <button ref={stop} type="button" disabled={busy} onClick={() => props.onClose(false)}>
           やめる
         </button>
       </div>

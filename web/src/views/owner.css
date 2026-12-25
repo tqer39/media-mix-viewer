@@ -24,6 +24,10 @@
 .owner-confirm::backdrop {
   background: #0009;
 }
+.owner-confirm h3 {
+  color: var(--fg);
+  font-size: 1.1rem;
+}
 .owner-confirm .actions {
   justify-content: flex-end;
 }

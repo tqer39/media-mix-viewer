@@ -46,12 +46,15 @@ beforeEach(() => {
     return answer();
   });
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
-    value: vi.fn(),
+    value(this: HTMLDialogElement) {
+      this.open = true; // or nothing in it can have the focus
+    },
     configurable: true,
   });
 });
 afterEach(() => {
   render(null, root);
+  root.remove();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
@@ -109,8 +112,10 @@ it("explains a stop and takes over only after the question", async () => {
 });
 
 it("does nothing when the person stops", async () => {
+  document.body.append(root);
   await show(stopped);
   await open();
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("やめる"));
   button("やめる")?.click();
   await vi.waitFor(() => expect(dialog()).toBeNull());
   expect(posts).toEqual([]);
@@ -202,7 +207,11 @@ it("is quiet with servers that know no tags", async () => {
   expect(root.textContent).toBe("");
 });
 
-it("stands above every part of the administration, once", async () => {
+it.each([
+  ["mounts", "置き場の管理"],
+  ["scan", "走査・進捗"],
+  ["upload", undefined],
+] as const)("is seen once in the part %s, below its heading", async (focus, heading) => {
   const status: ScanStatus = {
     admin: true,
     running: false,
@@ -230,7 +239,15 @@ it("stands above every part of the administration, once", async () => {
     ),
   );
   const client = new HttpClient("https://server.test", "token");
-  render(<ScanPanel serverId="self" client={client} focus="upload" />, root);
+  render(<ScanPanel serverId="self" client={client} focus={focus} />, root);
   await vi.waitFor(() => expect(root.querySelector(".owner-notice")).toBeTruthy());
   expect(root.querySelectorAll("[role=alert]")).toHaveLength(1);
+  const notice = root.querySelector(".owner-notice");
+  expect(notice?.closest("[hidden]")).toBeNull();
+  const top = heading
+    ? Array.from(root.querySelectorAll("h3")).find((h) => h.textContent === heading)
+    : root.querySelector("[aria-label=漫画の取り込み]");
+  expect(
+    Number(notice && top?.compareDocumentPosition(notice)) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 });

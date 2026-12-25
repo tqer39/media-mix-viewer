@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { type ApiClient, ApiError, type Mount, type ScanStatus } from "../api/types";
@@ -88,6 +89,14 @@ export function ScanPanel(props: {
     (issue) => !["owner", "replaced", "tag"].includes(issue.kind),
   );
   const section = status.admin ? (props.focus ?? "mounts") : "scan";
+  // Below the heading that opening a part scrolls to, or a small screen would hide it.
+  const owner = status.admin && client instanceof HttpClient && (
+    <OwnerPanel
+      client={client}
+      detail={section === "mounts"}
+      onChange={() => setTick((n) => n + 1)}
+    />
+  );
   return (
     <div class="scan">
       <p>
@@ -115,13 +124,6 @@ export function ScanPanel(props: {
           task={`${status.canScan === false ? "走査・" : ""}置き場の登録・漫画の取り込み`}
         />
       )}
-      {status.admin && client instanceof HttpClient && (
-        <OwnerPanel
-          client={client}
-          detail={section === "mounts"}
-          onChange={() => setTick((n) => n + 1)}
-        />
-      )}
       {unfinished.length > 0 && (
         <div class="notice" role="alert">
           <p>
@@ -146,6 +148,7 @@ export function ScanPanel(props: {
         <h3 ref={scanHeading} tabIndex={-1}>
           走査・進捗
         </h3>
+        {section === "scan" && owner}
         <dl class="scan-stats">
           <dt>見た冊数</dt>
           <dd>{status.seen}</dd>
@@ -195,6 +198,7 @@ export function ScanPanel(props: {
           running={status.running}
           scan={rescan}
           focus={props.focus}
+          owner={section === "scan" ? null : owner}
         />
       )}
     </div>
@@ -203,6 +207,7 @@ export function ScanPanel(props: {
 
 function Mounts({
   focus,
+  owner,
   secure,
   serverId,
   client,
@@ -210,6 +215,7 @@ function Mounts({
   scan,
 }: {
   focus?: AdminFocus;
+  owner: ComponentChildren;
   secure: boolean;
   serverId: string;
   client: ApiClient;
@@ -256,6 +262,7 @@ function Mounts({
           置き場の管理
         </h3>
         <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
+        {focus !== "upload" && owner}
       </div>
       {state.error instanceof ApiError && state.error.status === 426 ? (
         <p>置き場の管理と取り込みには、接続先の HTTPS が必要です。</p>
@@ -269,6 +276,7 @@ function Mounts({
         tabIndex={-1}
         aria-label="漫画の取り込み"
       >
+        {focus === "upload" && owner}
         {blocked && <h3>漫画の取り込み</h3>}
         {problem && <p class="notice">{problem}</p>}
         {client.uploads && !blocked && (
