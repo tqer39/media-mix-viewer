@@ -115,8 +115,9 @@ export function ScanPanel(props: {
           <p>
             ページ編集の片付けが終わっていない本があります（{status.pageEditIssues.length}
             冊）。その本のページ編集だけを止めています。残っているファイル（*.old
-            など）は、消したり名前を変えたりしないでください。原因を直して viewer
-            を再起動すると、自動でやり直します。
+            など）は、消したり、上書きしたり、名前を変えたりしないでください。原因を直して viewer
+            を再起動すると、自動でやり直します。それでも直らないときは、手順書（docs/page-edit.md
+            の「片付けが終わらない本を直す」）に従ってください。
           </p>
           <ul>
             {status.pageEditIssues.map((issue) => (

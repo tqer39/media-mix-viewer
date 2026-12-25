@@ -14,22 +14,40 @@ import (
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 )
 
-// EditIssue says why one book's unfinished edit cannot be cleaned up yet. It
-// is shown to administrators and logged, so it never names a file or path.
-type EditIssue string
+// EditIssue says why one book's unfinished edit cannot be cleaned up yet. Kind
+// is for programs. Text is shown to administrators and logged, so it never
+// names a file or path.
+type EditIssue struct{ Kind, Text string }
 
-func (e EditIssue) Error() string { return string(e) }
+func (e EditIssue) Error() string { return e.Text }
 
 func (e EditIssue) Is(target error) bool { return target == ErrPageConflict }
 
-const (
-	issueRow    EditIssue = "本の記録が一覧にありません"
-	issueConfig EditIssue = "置き場が設定にないか、ページ編集用ではありません"
-	issueMount  EditIssue = "置き場のフォルダーを確認できません"
-	issueFiles  EditIssue = "ファイルが編集の記録と合いません"
-	issueIO     EditIssue = "ファイルを読み書きできません"
-	issueTrash  EditIssue = "ゴミ箱に退避したファイルを片付けられません"
+var (
+	issueRow     = EditIssue{"row", "本の記録が一覧にありません"}
+	issueConfig  = EditIssue{"config", "置き場が設定にないか、ページ編集用ではありません"}
+	issueMount   = EditIssue{"mount", "置き場のフォルダーを確認できません"}
+	issueFiles   = EditIssue{"files", "ファイルが編集の記録と合いません"}
+	issueContent = EditIssue{"content", "ファイルの中身が編集の記録と合いません"}
+	issueIO      = EditIssue{"io", "ファイルを読み書きできません"}
+	issueTrash   = EditIssue{"trash", "ゴミ箱に退避したファイルを片付けられません"}
 )
+
+// EditUnfinished is the BookDetail.PageEditBlocked of a book in BlockedEdits.
+const EditUnfinished = "unfinished"
+
+// issueOf keeps a known reason and otherwise names the kind of file error.
+func issueOf(err error) EditIssue {
+	var issue EditIssue
+	switch {
+	case errors.As(err, &issue):
+		return issue
+	case errors.Is(err, ErrPageConflict):
+		return issueFiles
+	default:
+		return issueIO
+	}
+}
 
 // BlockedEdits maps the ID of each book left as it was to the reason. Only
 // these books are affected; any other error is a fault of the database.
@@ -39,10 +57,11 @@ func (b BlockedEdits) Error() string { return fmt.Sprintf("%d unfinished page ed
 
 // UnfinishedEdit is one book whose page edits stay off until it is cleaned up.
 type UnfinishedEdit struct {
-	BookID string    `json:"bookId"`
-	Title  string    `json:"title"`
-	Mount  string    `json:"mount"`
-	Reason EditIssue `json:"reason"`
+	BookID string `json:"bookId"`
+	Title  string `json:"title"`
+	Mount  string `json:"mount"`
+	Kind   string `json:"kind"`
+	Reason string `json:"reason"`
 }
 
 // UnfinishedEdits lists what is still recorded. An edit in progress has a
@@ -66,13 +85,14 @@ func (s *Store) UnfinishedEdits(ctx context.Context) ([]UnfinishedEdit, error) {
 		if m, ok := s.Mount(e.Mount); ok {
 			e.Mount = m.Name
 		}
-		e.Reason = issueTrash
+		issue := issueTrash
 		if swap {
-			e.Reason = issueFiles
-			if reason, ok := s.swapIssues.Load(e.BookID); ok {
-				e.Reason = reason.(EditIssue)
-			}
+			issue = issueFiles
 		}
+		if last, ok := s.editIssues.Load(e.BookID); ok {
+			issue = last.(EditIssue)
+		}
+		e.Kind, e.Reason = issue.Kind, issue.Text
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -175,22 +195,40 @@ func (s *Store) recoverSwap(id string) error {
 		return err
 	}
 	if err = s.settleSwap(mount, rel, identity, witness, oldID, newID, committed); err != nil {
-		var issue EditIssue
-		if !errors.As(err, &issue) {
-			issue = issueIO
-			if errors.Is(err, ErrPageConflict) {
-				issue = issueFiles
-			}
-		}
-		s.swapIssues.Store(id, issue)
+		issue := issueOf(err)
+		s.editIssues.Store(id, issue)
 		return issue
 	}
-	s.swapIssues.Delete(id)
+	s.editIssues.Delete(id)
 	_, err = s.DB.Exec("DELETE FROM page_swap WHERE book=?", id)
 	return err
 }
 
-// settleSwap only touches files, and only after their identities match.
+// swapName is the common part of the staging and witness names. It carries the
+// start of both digests, so that recovery can tell the edit's own files from
+// later contents written into them. Versions before that used the token alone.
+func swapName(token, before, after string) string {
+	return token + "-" + before[:32] + "-" + after[:32]
+}
+
+// checkContent reports issueContent unless the file still has the digest.
+func checkContent(dir *os.Root, name, digest string) error {
+	f, _, err := pageFile(dir, name)
+	if err != nil {
+		return err
+	}
+	sum, err := fileDigest(f)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(sum, digest) {
+		return issueContent
+	}
+	return nil
+}
+
+// settleSwap only touches files whose identities match. It removes or replaces
+// one only if both contents are confirmed. Without digests it keeps every file.
 func (s *Store) settleSwap(mount, rel, identity sql.NullString, witness, oldID, newID string, committed bool) error {
 	if !rel.Valid {
 		return issueRow
@@ -232,11 +270,18 @@ func (s *Store) settleSwap(mount, rel, identity sql.NullString, witness, oldID, 
 	if held != "" && held != oldID {
 		return ErrPageConflict
 	}
+	parts := strings.Split(strings.TrimSuffix(witness, ".old"), "-")
+	known := len(parts) == 3
+	if known && current == newID && held != "" {
+		if err = errors.Join(checkContent(dir, witness, parts[1]), checkContent(dir, name, parts[2])); err != nil {
+			return err
+		}
+	}
 	if committed {
 		if current != newID {
 			return ErrPageConflict
 		}
-		if held != "" {
+		if held != "" && known {
 			if err = dir.Remove(witness); err != nil {
 				return err
 			}
@@ -244,6 +289,14 @@ func (s *Store) settleSwap(mount, rel, identity sql.NullString, witness, oldID, 
 	} else if current != oldID {
 		if held != oldID || (current != "" && current != newID) {
 			return ErrPageConflict
+		}
+		if current != "" && !known {
+			if _, err = dir.Lstat(temp); !errors.Is(err, os.ErrNotExist) {
+				return ErrPageConflict
+			}
+			if err = dir.Rename(name, temp); err != nil {
+				return err
+			}
 		}
 		if err = dir.Rename(witness, name); err != nil {
 			return err

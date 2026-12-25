@@ -115,8 +115,8 @@ it("lists books whose page edit is unfinished", async () => {
       running: false,
       admin: true,
       pageEditIssues: [
-        { bookId: "a", title: "見本", mount: "編集用", reason: "理由A" },
-        { bookId: "b", title: "", mount: "", reason: "理由B" },
+        { bookId: "a", title: "見本", mount: "編集用", kind: "files", reason: "理由A" },
+        { bookId: "b", title: "", mount: "", kind: "row", reason: "理由B" },
       ],
     }),
     listMounts: async () => [],

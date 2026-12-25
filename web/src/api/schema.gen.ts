@@ -1834,6 +1834,9 @@ export interface components {
         /** @description Empty when the book is no longer in the catalogue */
         title: string;
         mount: string;
+        /** @description row, config, mount, files, content, io or trash. More may be added; treat others as unknown. */
+        kind: string;
+        /** @description Text to show */
         reason: string;
       }[];
     };
@@ -1956,8 +1959,10 @@ export interface components {
     };
     BookDetail: {
       pageRevision?: string;
-      /** @description Why page edits of this book are off until an interrupted one is cleaned up (administrators only) */
+      /** @description Kind of reason why page edits of this book are off (administrators only). "unfinished" means an interrupted edit is not cleaned up. More may be added; treat others as unknown. */
       pageEditBlocked?: string;
+      /** @description Text to show with pageEditBlocked, if there is more to say */
+      pageEditReason?: string;
       pageEdit?: {
         version: string;
         depth: number;
