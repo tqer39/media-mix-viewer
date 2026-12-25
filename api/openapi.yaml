@@ -1888,7 +1888,9 @@ components:
     Q:
       name: q
       in: query
-      description: Part of the display title, original name, an author or a circle
+      description: |
+        Part of the display title, original name, an author or a circle. Full and half width,
+        letter case and hiragana and katakana count as the same when searching for works.
       schema: { type: string, maxLength: 200 }
     Target:
       name: target

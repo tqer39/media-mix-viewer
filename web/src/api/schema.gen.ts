@@ -2087,7 +2087,10 @@ export interface components {
      *     clients from before paging; new clients should always send it.
      */
     Limit: number;
-    /** @description Part of the display title, original name, an author or a circle */
+    /**
+     * @description Part of the display title, original name, an author or a circle. Full and half width,
+     *     letter case and hiragana and katakana count as the same when searching for works.
+     */
     Q: string;
     /**
      * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
@@ -3735,7 +3738,10 @@ export interface operations {
          *     clients from before paging; new clients should always send it.
          */
         limit?: components["parameters"]["Limit"];
-        /** @description Part of the display title, original name, an author or a circle */
+        /**
+         * @description Part of the display title, original name, an author or a circle. Full and half width,
+         *     letter case and hiragana and katakana count as the same when searching for works.
+         */
         q?: components["parameters"]["Q"];
         /**
          * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
@@ -4009,7 +4015,10 @@ export interface operations {
          *     clients from before paging; new clients should always send it.
          */
         limit?: components["parameters"]["Limit"];
-        /** @description Part of the display title, original name, an author or a circle */
+        /**
+         * @description Part of the display title, original name, an author or a circle. Full and half width,
+         *     letter case and hiragana and katakana count as the same when searching for works.
+         */
         q?: components["parameters"]["Q"];
         /**
          * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
@@ -4097,7 +4106,10 @@ export interface operations {
           | "label"
           | "original"
           | "fanza";
-        /** @description Part of the display title, original name, an author or a circle */
+        /**
+         * @description Part of the display title, original name, an author or a circle. Full and half width,
+         *     letter case and hiragana and katakana count as the same when searching for works.
+         */
         q?: components["parameters"]["Q"];
       };
       header?: never;
@@ -4150,7 +4162,10 @@ export interface operations {
     parameters: {
       query: {
         role: "author" | "circle";
-        /** @description Part of the display title, original name, an author or a circle */
+        /**
+         * @description Part of the display title, original name, an author or a circle. Full and half width,
+         *     letter case and hiragana and katakana count as the same when searching for works.
+         */
         q?: components["parameters"]["Q"];
       };
       header?: never;
@@ -4383,7 +4398,10 @@ export interface operations {
          *     clients from before paging; new clients should always send it.
          */
         limit?: components["parameters"]["Limit"];
-        /** @description Part of the display title, original name, an author or a circle */
+        /**
+         * @description Part of the display title, original name, an author or a circle. Full and half width,
+         *     letter case and hiragana and katakana count as the same when searching for works.
+         */
         q?: components["parameters"]["Q"];
         /**
          * @description Limits q to the display and original titles, to author, circle, label, original, genre or character names, to tag
