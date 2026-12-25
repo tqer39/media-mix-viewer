@@ -3,6 +3,8 @@
 import { useEffect, useState } from "preact/hooks";
 
 export type AdminFocus = "mounts" | "upload" | "scan";
+export const SETTINGS_SECTIONS = ["phone", "playback", "servers", "keys"] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export type Route =
   /** `params` holds the list state (page, page size, filter) so that going back restores it. */
@@ -14,13 +16,15 @@ export type Route =
   | { name: "admin"; server?: string; focus?: AdminFocus }
   /** Administration, settings and help on narrow screens. */
   | { name: "more" }
-  | { name: "settings" }
+  /** `section` brings one part of the page into view; without it, the top. */
+  | { name: "settings"; section?: SettingsSection }
   /** Connecting this device with a one-time code; pairing.ts takes the code out of the URL. */
   | { name: "pair" }
   /** An address no screen answers to. It holds nothing of that address (see NotFound). */
   | { name: "unknown" }
   | { name: "series"; serverId: string; seriesId: string }
-  | { name: "book"; editPages?: boolean; serverId: string; bookId: string }
+  /** `atPage` (counted from 1) is where the list of pages stands; left out on page 1. */
+  | { name: "book"; editPages?: boolean; serverId: string; bookId: string; atPage?: number }
   /** `page` (zero-based) scrolls to the spread holding that page. */
   | { name: "spreads"; serverId: string; bookId: string; page?: number }
   /**
@@ -52,6 +56,7 @@ export function parseRoute(hash: string): Route {
     return { name: "unknown" }; // a broken % sequence
   }
   const params = Object.fromEntries(new URLSearchParams(query));
+  delete params.media; // belongs to no screen (media.ts)
   const listed = Object.keys(params).length > 0 ? { params } : {};
   if (parts.length === 0) return { name: "home", ...listed };
   if (parts.length === 1) {
@@ -70,15 +75,22 @@ export function parseRoute(hash: string): Route {
     }
     if (name === "settings" || name === "more") return { name };
   }
+  if (parts.length === 2 && parts[0] === "settings") {
+    const section = SETTINGS_SECTIONS.find((s) => s === parts[1]);
+    if (section) return { name: "settings", section };
+  }
   if (parts.length === 4 && parts[0] === "s" && parts[1] && parts[3]) {
     if (parts[2] === "series") return { name: "series", serverId: parts[1], seriesId: parts[3] };
-    if (parts[2] === "book")
+    if (parts[2] === "book") {
+      const atPage = /^\d+$/.test(params["at-page"] ?? "") ? Number(params["at-page"]) : 1;
       return {
         name: "book",
         serverId: parts[1],
         bookId: parts[3],
         ...(params.edit === "pages" ? { editPages: true } : {}),
+        ...(Number.isSafeInteger(atPage) && atPage > 1 ? { atPage } : {}),
       };
+    }
     const page = /^\d+$/.test(params.page ?? "") ? { page: Number(params.page) } : {};
     if (parts[2] === "spreads")
       return { name: "spreads", serverId: parts[1], bookId: parts[3], ...page };
@@ -119,13 +131,20 @@ export function href(route: Route): string {
     }
     case "more":
     case "pair":
-    case "settings":
     case "unknown":
       return `#/${route.name}`;
+    case "settings":
+      return route.section ? `#/settings/${route.section}` : "#/settings";
     case "series":
       return `#/s/${e(route.serverId)}/series/${e(route.seriesId)}`;
-    case "book":
-      return `#/s/${e(route.serverId)}/book/${e(route.bookId)}${route.editPages ? "?edit=pages" : ""}`;
+    case "book": {
+      const query = new URLSearchParams();
+      if (route.editPages) query.set("edit", "pages");
+      if (route.atPage !== undefined && route.atPage > 1)
+        query.set("at-page", String(route.atPage));
+      const q = query.toString();
+      return `#/s/${e(route.serverId)}/book/${e(route.bookId)}${q ? `?${q}` : ""}`;
+    }
     case "spreads":
       return `#/s/${e(route.serverId)}/spreads/${e(route.bookId)}${
         route.page === undefined ? "" : `?page=${route.page}`

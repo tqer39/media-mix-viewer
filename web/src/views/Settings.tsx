@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { connectionError, tokenValue } from "../connection";
-import { href } from "../router";
+import { pushHere } from "../media";
+import { href, SETTINGS_SECTIONS, type SettingsSection } from "../router";
 import {
   newServerId,
   refreshServers,
@@ -173,11 +174,27 @@ function Disconnected({ unsaved }: { unsaved: boolean }) {
   );
 }
 
-export function Settings() {
+const SECTION_NAMES: Record<SettingsSection, string> = {
+  phone: "スマホをつなぐ",
+  playback: "再生",
+  servers: "接続先",
+  keys: "キー",
+};
+
+/** All parts stay on the page, so moving between them never loses what was typed. */
+export function Settings({ section }: { section?: SettingsSection }) {
   const [{ servers, status }, setState] = useState(serverState);
   const page = useRef<HTMLElement>(null);
   const [saved, setSaved] = useState<string>();
   const [left, setLeft] = useState<string>();
+  const reveal = (part: SettingsSection | undefined) => {
+    const heading = page.current?.querySelector<HTMLElement>(`[data-section="${part}"] h2`);
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView?.({ block: "start" });
+  };
+  useEffect(() => reveal(section), [section]);
   // Backspace: like "← 戻る". Text fields (URL, token) keep Backspace for editing.
   useShortcut("up", () => {
     location.hash = href({ name: "home" });
@@ -190,6 +207,7 @@ export function Settings() {
     }, 900);
     return () => clearTimeout(timer);
   }, [saved]);
+  const canPair = servers.length > 0 && (status === "ready" || status === "unsaved");
   const update = (list: ServerConfig[], checked?: string) => {
     const result = saveServers(list, servers);
     setState(result);
@@ -217,12 +235,36 @@ export function Settings() {
           ？ 操作ガイド
         </button>
       </header>
+      <nav class="section-links" aria-label="設定の区分">
+        {SETTINGS_SECTIONS.filter((part) => part !== "phone" || canPair).map((part) => (
+          <a
+            key={part}
+            href={href({ name: "settings", section: part })}
+            aria-current={section === part ? "page" : undefined}
+            onClick={(e) => {
+              if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              // Keeps the way back to the screen settings was opened over.
+              pushHere({ name: "settings", section: part });
+              if (section === part) reveal(part);
+            }}
+          >
+            {SECTION_NAMES[part]}
+          </a>
+        ))}
+      </nav>
       <p class="muted">
         置き場の登録・走査・漫画の取り込みは<a href={href({ name: "admin" })}>管理</a>
         にあります。
       </p>
-      {(status === "ready" || status === "unsaved") && <PairPhone servers={servers} />}
-      <h2>再生</h2>
+      {canPair && (
+        <div data-section="phone">
+          <PairPhone servers={servers} />
+        </div>
+      )}
+      <div data-section="playback">
+        <h2>再生</h2>
+      </div>
       <label>
         <input
           style={{ width: "auto" }}
@@ -250,7 +292,9 @@ export function Settings() {
         />{" "}
         巻の最後で案内を出さずに次の巻を開く
       </label>
-      <h2>接続先</h2>
+      <div data-section="servers">
+        <h2>接続先</h2>
+      </div>
       <p class="muted">
         トークンはこの端末にだけ保存されます。サーバーごとに別のトークンを設定できます。
       </p>
@@ -345,7 +389,9 @@ export function Settings() {
           接続先を追加
         </button>
       )}
-      <ShortcutSummary />
+      <div data-section="keys">
+        <ShortcutSummary />
+      </div>
     </main>
   );
 }

@@ -1,0 +1,407 @@
+// The states that lie inside a screen: each survives a reload and answers to back and
+// forward, opening one starts nothing, and what is unsaved stays as it was.
+import { render } from "preact";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { settleAddress } from "./address";
+import { RoutedViews } from "./main";
+import { closeMedia, openMedia } from "./media";
+import { guardLeaving } from "./router";
+import { DEFAULT_SERVER, saveServers } from "./servers";
+import { openSettings } from "./shortcuts";
+import { Dock } from "./views/Dock";
+
+const root = document.createElement("div");
+const BOOK = {
+  id: "b1",
+  seriesId: "s1",
+  seriesTitle: "Series",
+  title: "Volume 1",
+  pageCount: 60,
+  progress: null,
+  pages: Array.from({ length: 60 }, () => ({ width: 10, height: 15 })),
+  segments: [],
+  settings: { shift: false, singlePages: [] },
+};
+const GROUPS = [
+  { id: "g1", name: "Alpha", kind: "tag", tagKind: "content", count: 1 },
+  { id: "g2", name: "Beta", kind: "tag", tagKind: "original", count: 1 },
+  { id: "g3", name: "Alphabet", kind: "tag", tagKind: "original", count: 1 },
+];
+const KINDS = [
+  { id: "content", label: "内容" },
+  { id: "original", label: "原作" },
+];
+const WORKS = ["w1", "w2"].map((id) => ({
+  id,
+  title: `Clip ${id}`,
+  tracks: [{ id: `${id}-t`, name: `${id}.mp4`, mime: "video/mp4" }],
+}));
+let calls: { url: string; method: string }[];
+let missing: string[];
+let token: string | undefined;
+let admin: boolean;
+let unguard = () => {};
+
+beforeEach(() => {
+  document.body.append(root);
+  calls = [];
+  missing = [];
+  token = undefined;
+  admin = false;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("scrollTo", vi.fn());
+  for (const method of ["load", "pause"] as const)
+    vi.spyOn(HTMLMediaElement.prototype, method).mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+    calls.push({ url, method: init.method ?? "GET" });
+    if (token && new Headers(init.headers).get("Authorization") !== `Bearer ${token}`)
+      return new Response(null, { status: 401 });
+    if (missing.some((part) => url.endsWith(part))) return new Response(null, { status: 404 });
+    const work = WORKS.find((w) => url.endsWith(`/playback/${w.id}`));
+    if (work) return Response.json(work);
+    if (url.endsWith("/playback")) return Response.json(WORKS);
+    if (url.endsWith("/position")) return Response.json({ trackId: "", seconds: 0, revision: "" });
+    if (url.endsWith("/ticket")) return Response.json({ url: "/stream" });
+    if (url.endsWith("/books/b1")) return Response.json(BOOK);
+    if (url.endsWith("/links")) return Response.json({ works: [], admin: false });
+    if (url.endsWith("/scan")) return Response.json({ running: false, admin });
+    if (url.endsWith("/groups")) return Response.json(GROUPS);
+    if (url.includes("kinds")) return Response.json(KINDS);
+    if (url.includes("/metadata"))
+      return Response.json({ version: "v", missing: [], items: [], held: [] });
+    if (url.includes("/suggestions")) return Response.json({ open: [], accepted: [], hidden: [] });
+    return Response.json([]);
+  });
+});
+afterEach(async () => {
+  render(null, root);
+  unguard();
+  unguard = () => {};
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  root.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  dispatchEvent(new StorageEvent("storage", { key: null }));
+  history.replaceState(null, "", "#/");
+});
+
+/** Draws the page as loading this address does; the entry keeps its state, as on a reload. */
+async function reload(hash = location.hash, state: unknown = history.state) {
+  render(null, root);
+  history.replaceState(state, "", hash);
+  settleAddress();
+  const listen = vi.spyOn(window, "addEventListener");
+  render(
+    <>
+      <RoutedViews />
+      <Dock />
+    </>,
+    root,
+  );
+  await vi.waitFor(() =>
+    expect(listen.mock.calls.filter(([type]) => type === "hashchange").length).toBeGreaterThan(2),
+  );
+  listen.mockRestore();
+}
+const open = (hash: string) => reload(hash, null);
+const says = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
+const at = (hash: string) => vi.waitFor(() => expect(location.hash).toBe(hash));
+const find = <T extends Element = HTMLElement>(selector: string) => {
+  const el = root.querySelector<T>(selector);
+  if (!el) throw new Error(selector);
+  return el;
+};
+const button = (name: string, within = "") => {
+  const el = Array.from(root.querySelectorAll<HTMLElement>(`${within} button`)).find(
+    (b) => (b.getAttribute("aria-label") ?? b.textContent)?.trim() === name,
+  );
+  if (!el) throw new Error(name);
+  return el;
+};
+const type = (selector: string, value: string) => {
+  const input = find<HTMLInputElement>(selector);
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const pressEscape = () =>
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+const writes = () => calls.filter((c) => c.method !== "GET");
+
+const TAGS = "#/tags?server=self&kind=tag";
+const names = () =>
+  Array.from(root.querySelectorAll(".group-options button strong"), (b) =>
+    b.previousSibling?.previousSibling?.textContent?.trim(),
+  );
+const shows = (...expected: string[]) => vi.waitFor(() => expect(names()).toEqual(expected));
+
+it("keeps the search for a tag in the URL without filling the history", async () => {
+  await open(TAGS);
+  await vi.waitFor(() => expect(names()).toHaveLength(3));
+  const before = history.length;
+  for (const text of ["a", "al", "alp", "alpha"]) type(".groups input[type=search]", text);
+  await shows("Alpha", "Alphabet");
+  expect(location.hash).toBe(`${TAGS}&find=alpha`);
+  expect(history.length).toBe(before);
+  const search = find(".groups input[type=search]");
+  // A category is a condition: back undoes it, and the search stays.
+  const select = find<HTMLSelectElement>('[aria-label="種類で絞り込み"]');
+  select.value = "original";
+  select.dispatchEvent(new Event("change"));
+  await shows("Alphabet");
+  expect(location.hash).toBe(`${TAGS}&category=original&find=alpha`);
+  expect(history.length).toBe(before + 1);
+  expect(find(".groups input[type=search]")).toBe(search); // not rebuilt while typing
+  await reload();
+  await shows("Alphabet");
+  expect(find<HTMLInputElement>(".groups input[type=search]").value).toBe("alpha");
+  history.back();
+  await shows("Alpha", "Alphabet");
+  history.forward();
+  await shows("Alphabet");
+  // Choosing one keeps both; its page starts over.
+  button("原作 Alphabet 1", ".group-options").click();
+  await at("#/tags?server=self&kind=tag&group=g3&category=original&find=alpha");
+  expect(writes()).toEqual([]);
+});
+
+it("drops an unknown category and keeps typing when the browser refuses the change", async () => {
+  await open(`${TAGS}&category=nope&find=beta`);
+  await shows("Beta");
+  await at(`${TAGS}&find=beta`);
+  vi.spyOn(history, "replaceState").mockImplementation(() => {
+    throw new DOMException("too many", "SecurityError");
+  });
+  type(".groups input[type=search]", "alphabet");
+  await shows("Alphabet");
+  expect(find<HTMLInputElement>(".groups input[type=search]").value).toBe("alphabet");
+});
+
+const pages = () => find(".page-list > p[aria-live]").textContent;
+const listsPages = (text: string) =>
+  vi.waitFor(() =>
+    expect(root.querySelector(".page-list > p[aria-live]")?.textContent).toContain(text),
+  );
+
+it("keeps the place in the list of pages in the URL, and unsaved input with it", async () => {
+  admin = true;
+  await open("#/s/self/book/b1");
+  await listsPages("1〜24");
+  await vi.waitFor(() => button("コレクションを編集").click());
+  await vi.waitFor(() => expect(root.querySelector('.groups [aria-label="名前"]')).toBeTruthy());
+  type('.groups [aria-label="名前"]', "Unsaved");
+  const field = find<HTMLInputElement>('.groups [aria-label="名前"]');
+  button("次へ", ".page-list").click();
+  await at("#/s/self/book/b1?at-page=25");
+  await listsPages("25〜48");
+  button("次へ", ".page-list").click();
+  await listsPages("49〜60");
+  history.back();
+  await listsPages("25〜48");
+  history.back();
+  await listsPages("1〜24");
+  history.forward();
+  await listsPages("25〜48");
+  // The screen was never rebuilt.
+  expect(find('.groups [aria-label="名前"]')).toBe(field);
+  expect(field.value).toBe("Unsaved");
+  await reload();
+  await listsPages("25〜48");
+  // The page picked for reading is where the list stands on the way back.
+  find('a[aria-label="30 ページから読む"]').click();
+  await vi.waitFor(() => expect(location.hash).toContain("/read/b1?page=29"));
+  history.back();
+  await at("#/s/self/book/b1?at-page=30");
+  await vi.waitFor(() =>
+    expect(find('.page-grid [aria-current="page"]').getAttribute("aria-label")).toBe(
+      "30 ページから読む",
+    ),
+  );
+});
+
+it("moves a place past the last page into range", async () => {
+  const before = history.length;
+  await open("#/s/self/book/b1?edit=pages&at-page=999");
+  await listsPages("49〜60");
+  await at("#/s/self/book/b1?edit=pages&at-page=60");
+  expect(history.length).toBe(before);
+  expect(pages()).toContain("60");
+});
+
+it("opens a part of settings, and Esc still leads back to where settings came from", async () => {
+  await open("#/more");
+  openSettings();
+  await vi.waitFor(() => expect(root.querySelector(".server-form input")).toBeTruthy());
+  type(".server-form input", "Unsaved name");
+  const link = (part: string) =>
+    find<HTMLAnchorElement>(`.section-links a[href="#/settings/${part}"]`);
+  link("keys").click();
+  await at("#/settings/keys");
+  await vi.waitFor(() =>
+    expect(document.activeElement?.textContent).toBe("キーボードショートカット"),
+  );
+  expect(link("keys").getAttribute("aria-current")).toBe("page");
+  link("servers").click();
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("接続先"));
+  history.back();
+  await at("#/settings/keys");
+  await vi.waitFor(() => expect(link("keys").getAttribute("aria-current")).toBe("page"));
+  // What was typed is neither lost nor saved.
+  expect(find<HTMLInputElement>(".server-form input").value).toBe("Unsaved name");
+  expect(find(".server-form").dataset.dirty).toBe("yes");
+  pressEscape();
+  await at("#/more");
+});
+
+it("opens a part of settings directly", async () => {
+  await open("#/settings/playback");
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("再生"));
+  pressEscape();
+  await at("#/");
+});
+
+it("does not lead back to a reader whose connection changed in settings", async () => {
+  saveServers([{ ...DEFAULT_SERVER, token: "a" }]);
+  await open("#/s/self/read/b1");
+  await vi.waitFor(() => expect(root.querySelector(".reader")).toBeTruthy());
+  openSettings();
+  await vi.waitFor(() => expect(root.querySelector(".section-links")).toBeTruthy());
+  find<HTMLAnchorElement>('.section-links a[href="#/settings/keys"]').click();
+  await at("#/settings/keys");
+  saveServers([{ ...DEFAULT_SERVER, token: "b" }]);
+  await vi.waitFor(() => expect(root.querySelector(".reader")).toBeNull());
+  history.back();
+  await at("#/settings");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  pressEscape();
+  await at("#/");
+});
+
+const listed = () => root.querySelector(".catalog");
+
+it("opens the list and a work of it by URL, and plays nothing", async () => {
+  await open("#/more?media=list");
+  await says("Clip w2");
+  await vi.waitFor(() =>
+    expect(find(".app-nav button").getAttribute("aria-expanded")).toBe("true"),
+  );
+  await open("#/more?media=self~w2");
+  await says("続きから再生");
+  expect(find(".catalog h2").textContent).toContain("Clip w2");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(writes()).toEqual([]);
+  expect(calls.some((c) => c.url.endsWith("/position"))).toBe(false);
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  expect(find<HTMLVideoElement>("video").hasAttribute("src")).toBe(false);
+  // Closing an address opened from outside stays on the screen.
+  const before = history.length;
+  button("閉じる", ".catalog").click();
+  await at("#/more");
+  await vi.waitFor(() => expect(listed()).toBeNull());
+  expect(history.length).toBe(before);
+});
+
+it("goes through list and work with back and forward, over the same screen", async () => {
+  await open("#/s/self/book/b1");
+  await listsPages("1〜24");
+  const screen = find("main");
+  button("音声・動画", ".app-nav").click();
+  await at("#/s/self/book/b1?media=list");
+  await says("Clip w1");
+  button("動画 · Clip w1 · 1 件", ".catalog").click();
+  await at("#/s/self/book/b1?media=self~w1");
+  await says("続きから再生");
+  history.back();
+  await at("#/s/self/book/b1?media=list");
+  await vi.waitFor(() => expect(root.querySelector(".catalog select")).toBeTruthy());
+  history.forward();
+  await says("続きから再生");
+  await reload();
+  await says("続きから再生");
+  // Esc closes the whole list at once, also when pressed twice in a row.
+  pressEscape();
+  pressEscape();
+  await at("#/s/self/book/b1");
+  await vi.waitFor(() => expect(listed()).toBeNull());
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(location.hash).toBe("#/s/self/book/b1");
+  expect(screen.isConnected).toBe(false); // by the reload above
+  const now = find("main");
+  openMedia("list");
+  await vi.waitFor(() => expect(listed()).toBeTruthy());
+  closeMedia();
+  await vi.waitFor(() => expect(listed()).toBeNull());
+  expect(find("main")).toBe(now);
+});
+
+it("closes the list when playing starts", async () => {
+  await open("#/more");
+  openMedia("list");
+  await says("Clip w1");
+  button("再生", ".catalog").click();
+  await vi.waitFor(() => expect(find("video").getAttribute("src")).toBe("/stream"));
+  await at("#/more");
+  await vi.waitFor(() => expect(listed()).toBeNull());
+});
+
+it("does not say whether a work is hidden or gone, nor tries another connection", async () => {
+  missing = ["/playback/w9"];
+  await open("#/more?media=self~w9");
+  await says("見つかりません。隠されたか、削除された可能性があります。");
+  expect(listed()?.textContent).not.toMatch(/w9|404/);
+  calls = [];
+  await open("#/more?media=srv-gone~w1");
+  await says("接続先が見つかりません");
+  expect(calls.filter((c) => c.url.includes("/playback"))).toEqual([]);
+});
+
+it("shows the work once the connection works", async () => {
+  token = "example";
+  await open("#/more?media=self~w1");
+  await says("トークンがないか、違います");
+  saveServers([{ ...DEFAULT_SERVER, token: "example" }]);
+  await says("続きから再生");
+  expect(location.hash).toBe("#/more?media=self~w1");
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+});
+
+it("opens on a screen that keeps nothing in its address", async () => {
+  await open("#/nope");
+  await says("この URL の画面はありません");
+  button("音声・動画を選ぶ").click();
+  await says("Clip w1");
+  expect(location.hash).toBe("#/unknown");
+  pressEscape();
+  await vi.waitFor(() => expect(listed()).toBeNull());
+});
+
+it("asks about unfinished work when leaving, not when the screen stays", async () => {
+  await open("#/admin");
+  await says("ライブラリ管理");
+  const ask = vi.fn((next: { name: string }) => next.name === "admin");
+  unguard = guardLeaving(ask);
+  button("音声・動画", ".app-nav").click();
+  await says("Clip w1");
+  button("動画 · Clip w1 · 1 件", ".catalog").click();
+  await at("#/admin?media=self~w1");
+  pressEscape();
+  await at("#/admin");
+  expect(ask).not.toHaveBeenCalled();
+  openSettings();
+  expect(ask).toHaveBeenCalledOnce();
+  expect(location.hash).toBe("#/admin");
+});

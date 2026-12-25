@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ListFilter, Person, WorkMeta } from "../api/types";
+import { mediaOf, withMedia } from "../media";
 import { href, parseRoute, type Route } from "../router";
 import type { ServerConfig } from "../servers";
 import { clientFor } from "../servers";
@@ -538,7 +539,11 @@ function FacetList({
         aria-label={`${label}名で検索`}
         placeholder={`${label}名で検索`}
         value={term}
-        onInput={(e) => location.replace(browseHref(params, field, e.currentTarget.value))}
+        onInput={(e) =>
+          location.replace(
+            withMedia(browseHref(params, field, e.currentTarget.value), mediaOf(location.hash)),
+          )
+        }
       />
       {frequency.controls}
       <p>選んだ条件をすべて満たす作品を表示します（各項目30件まで）。</p>
