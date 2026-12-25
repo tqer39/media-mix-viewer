@@ -46,6 +46,9 @@
 .tag-kind-original .chip {
   border-color: #7ae;
 }
+.tag-kind-language .chip {
+  border-color: #999;
+}
 .chip.suggest {
   border-style: dashed;
 }

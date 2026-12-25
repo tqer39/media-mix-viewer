@@ -264,3 +264,55 @@ func TestComicInfoLimit(t *testing.T) {
 	run("?limit=50", 50, 1)
 	run("", 1, 0)
 }
+
+// Books that cannot be read do not keep a limited run from the rest, stay
+// counted, and are tried again.
+func TestComicInfoLimitPassesUnreadableBooks(t *testing.T) {
+	const job = "/api/v1/admin/metadata/comicinfo"
+	const admin = "admin-fixture-0123456789"
+	h := newHarnessWithLog(t, func(s *config.Settings) { s.AdminToken = admin }, io.Discard, func(root string) {
+		for i := range 10 {
+			testcbz.Write(t, filepath.Join(root, fmt.Sprintf("%d.cbz", i)), testcbz.Mixed()[:1])
+		}
+	})
+	h.auth = admin
+	db := h.srv.Store.DB
+	exec := func(q string) {
+		t.Helper()
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The first six of the twelve books changed since the last scan.
+	const first = " WHERE id IN (SELECT id FROM books ORDER BY id LIMIT 6)"
+	exec("UPDATE work_meta SET comic_stamp=''")
+	exec("UPDATE books SET size=size+1" + first)
+	run := func(query string, want ComicInfoJob) {
+		t.Helper()
+		if h.do("POST", job+query, nil).Code != http.StatusAccepted {
+			t.Fatal("start")
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for {
+			got := decodeJSON[ComicInfoJob](t, h.do("GET", job, nil))
+			if !got.Running {
+				if got.Error != nil || got.Done != want.Done || got.Failed != want.Failed || got.Pending != want.Pending || got.Unreadable != want.Unreadable {
+					t.Fatalf("%s: %+v, want %+v", query, got, want)
+				}
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("job did not finish")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	run("?limit=5", ComicInfoJob{Failed: 5, Pending: 12, Unreadable: 5})
+	run("?limit=5", ComicInfoJob{Done: 4, Failed: 1, Pending: 8, Unreadable: 6})
+	// Past the last book it starts over with the unreadable ones.
+	run("?limit=5", ComicInfoJob{Done: 2, Failed: 3, Pending: 6, Unreadable: 6})
+	run("?limit=50", ComicInfoJob{Failed: 6, Pending: 6, Unreadable: 6})
+	exec("UPDATE books SET size=size-1" + first)
+	run("?limit=5", ComicInfoJob{Done: 5, Pending: 1, Unreadable: 1})
+	run("", ComicInfoJob{Done: 1})
+}

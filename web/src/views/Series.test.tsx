@@ -337,3 +337,33 @@ it.each([true, false])(
     expect(root.querySelector(".read-actions a")?.textContent).toBe("続きから読む（5 ページ）");
   },
 );
+
+it("counts the held tags again after one was taken off the book", async () => {
+  let held = [{ id: "h", name: "架空のタグ" }];
+  serve(() => ({}));
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.method && init.method !== "GET") {
+      held = [];
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith("/links")) return Response.json({ works: [], admin: true });
+    if (url.endsWith("/scan")) return Response.json({ running: false, admin: true });
+    if (url.endsWith("/tag-kinds"))
+      return Response.json([{ id: "content", label: "内容", weight: 1 }]);
+    if (url.endsWith("/works/1/groups"))
+      return Response.json(held.map((h) => ({ groupId: h.id, segmentId: "", auto: true })));
+    if (url.endsWith("/groups"))
+      return Response.json([{ ...held[0], id: "h", kind: "tag", tagKind: "content", count: 1 }]);
+    if (url.includes("/metadata"))
+      return Response.json({ version: "v", missing: [], items: [], held });
+    if (url.includes("/suggestions")) return Response.json({ open: [], accepted: [], hidden: [] });
+    return Response.json(book("1", null));
+  });
+  render(<Book serverId="self" bookId="1" />, root);
+  await vi.waitFor(() => expect(root.textContent).toContain("保留中のタグ 1件"));
+  await vi.waitFor(() => expect(root.querySelector(".edit-tags")).toBeTruthy());
+  root.querySelector<HTMLButtonElement>(".edit-tags")?.click();
+  await vi.waitFor(() => expect(root.querySelector(".work-tags button.chip")).toBeTruthy());
+  root.querySelector<HTMLButtonElement>(".work-tags button.chip")?.click();
+  await vi.waitFor(() => expect(root.textContent).toContain("作品情報の候補（0件）"));
+});

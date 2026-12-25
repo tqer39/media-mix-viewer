@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
 	"path"
@@ -298,7 +299,42 @@ func (e *tagEvidence) confirmed(name string) bool {
 
 type fieldLink struct {
 	work, group, name, kind string
-	alias, accepted         bool
+	aliases                 []string
+	accepted                bool
+}
+
+// explicitContent reports whether this book's ComicInfo.xml lists the tag, by
+// its name or an alias, among Tags and nowhere else. The current extractor
+// keeps those apart from Genre, so there is no field the tag could belong to
+// instead, and no reason to hold it: an alias or an acceptance only guards a
+// tag against being moved to a field.
+func (e *tagEvidence) explicitContent(l fieldLink) bool {
+	if l.kind != metadata.KindContent || !e.comic.SeparateGenres {
+		return false
+	}
+	reason := func(name string) string {
+		l.name = name
+		role, _, reason := e.classifyLink(l)
+		if role != "unknown" {
+			return role
+		}
+		return reason
+	}
+	listed := false
+	for _, name := range append([]string{l.name}, l.aliases...) {
+		if r := reason(name); r != "no_evidence" && r != "tags_or_genre" {
+			return false
+		}
+		for _, tag := range e.comic.Tags {
+			if strings.EqualFold(tag, name) {
+				if reason(tag) != "tags_or_genre" {
+					return false
+				}
+				listed = true
+			}
+		}
+	}
+	return listed
 }
 
 func migrateTagFields(db *sql.DB) (map[string]fieldCounts, error) {
@@ -346,7 +382,7 @@ func migrateTagFields(db *sql.DB) (map[string]fieldCounts, error) {
 
 func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[string]fieldCounts) error {
 	query := `SELECT book_id,group_id,g.name,g.tag_kind,
- EXISTS(SELECT 1 FROM tag_aliases WHERE group_id=g.id), (1` + acceptedMembership + `)
+ (SELECT json_group_array(alias) FROM tag_aliases WHERE group_id=g.id), (1` + acceptedMembership + `)
  FROM group_members JOIN library_groups g ON g.id=group_id
  WHERE g.kind='tag' AND g.tag_kind IN ('content','character','original') AND origin='auto' AND segment_id=''
  AND NOT (` + fanzaGroup + `)`
@@ -355,11 +391,9 @@ func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[str
 		query += " AND book_id=?"
 		args = append(args, only)
 	}
-	// An accepted proposal is not consent to detach an unselected membership
-	// at the next startup, even when it now matches the effective author.
-	query += ` AND NOT EXISTS (SELECT 1 FROM metadata_proposals p JOIN tag_field_review r ON r.book_id=p.work_id
- WHERE p.work_id=group_members.book_id AND p.status='accepted' AND p.value=g.name
- AND r.group_id=g.id AND r.segment_id='' AND r.role='unknown' AND r.reason='no_evidence')`
+	// A held membership waits for a person. Neither a later read nor a restart
+	// may detach it or change its reason, which confirming it depends on.
+	query += ` AND NOT EXISTS (SELECT 1 FROM tag_field_review r WHERE r.book_id=group_members.book_id AND r.group_id=g.id AND r.segment_id='')`
 	rows, err := tx.QueryContext(ctx, query+" ORDER BY book_id,group_id", args...)
 	if err != nil {
 		return err
@@ -368,7 +402,11 @@ func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[str
 	var links []fieldLink
 	for rows.Next() {
 		var l fieldLink
-		if err := rows.Scan(&l.work, &l.group, &l.name, &l.kind, &l.alias, &l.accepted); err != nil {
+		var aliases string
+		if err := rows.Scan(&l.work, &l.group, &l.name, &l.kind, &aliases, &l.accepted); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(aliases), &l.aliases); err != nil {
 			return err
 		}
 		links = append(links, l)
@@ -393,11 +431,14 @@ func migrateTagLinks(ctx context.Context, tx *sql.Tx, only string, stats map[str
 		if only != "" && role != "original" && role != "label" && role != "genre" && role != "character" && reason != "character_homonym" {
 			continue
 		}
-		if role == "unknown" && reason == "tags_or_genre" && e.comic.SeparateGenres && !l.alias && !l.accepted {
-			// The current extractor stores explicit content separately from Genre.
+		if e.explicitContent(l) {
 			continue
 		}
-		if l.alias {
+		if l.kind == metadata.KindContent && reason == "no_evidence" && metadata.IsLanguage(l.name) && !l.accepted {
+			// The name says what it is; the next refresh gives it its own kind.
+			continue
+		}
+		if len(l.aliases) > 0 {
 			reason = "alias"
 		}
 		if l.accepted {

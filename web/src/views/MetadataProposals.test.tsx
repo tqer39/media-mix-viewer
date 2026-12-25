@@ -99,6 +99,9 @@ it("shares only typed terms and selected fields; detaching a held tag is opt-in"
     root,
   );
   await vi.waitFor(() => expect(root.textContent).toContain("Edition matches"));
+  expect(root.textContent).toContain("保留中のタグ 1件");
+  expect(root.textContent).toContain("「Example」");
+  expect(root.textContent).toContain("「タグを編集」で外せます");
   const button = (text: string) =>
     [...root.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement;
   expect(button("一時トークンを発行").disabled).toBe(true);

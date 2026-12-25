@@ -398,7 +398,7 @@ paths:
   /api/v1/tag-kinds:
     get:
       operationId: listTagKinds
-      summary: Tag kinds (content, character, original) with their matching weights
+      summary: Tag kinds (content, character, original, language) with their matching weights
       responses:
         "200":
           description: In display order
@@ -1086,7 +1086,11 @@ paths:
       parameters:
         - name: limit
           in: query
-          description: Maximum books to attempt, including read failures. Omit to continue in batches of 50 until finished or stopped.
+          description: >-
+            Maximum books to attempt, including read failures. Each limited run goes on behind the last one
+            and starts over past the last book, so unreadable books are tried again without
+            holding up the others. Omit to start at the first pending book and continue in batches of 50
+            until finished or stopped.
           schema: { type: integer, minimum: 1, maximum: 50 }
       responses:
         "202":
@@ -2327,13 +2331,14 @@ components:
     ComicInfoJob:
       type: object
       additionalProperties: false
-      required: [running, total, pending, done, failed, startedAt, finishedAt, error]
+      required: [running, total, pending, done, failed, unreadable, startedAt, finishedAt, error]
       properties:
         running: { type: boolean }
         total: { type: integer, description: Visible books }
-        pending: { type: integer, description: Visible books whose ComicInfo.xml has not been read for the current file }
+        pending: { type: integer, description: 'Visible books whose ComicInfo.xml has not been read for the current file, or was read by a version that kept less of it' }
         done: { type: integer, description: Books read in the current or last run }
         failed: { type: integer, description: Books skipped in the current or last run; a later run retries them }
+        unreadable: { type: integer, description: Pending books that no run since the server started could read }
         startedAt: { oneOf: [{ type: string, format: date-time }, { type: "null" }] }
         finishedAt: { oneOf: [{ type: string, format: date-time }, { type: "null" }] }
         error: { oneOf: [{ type: string }, { type: "null" }] }

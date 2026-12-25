@@ -3,8 +3,10 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -168,6 +170,7 @@ type ComicInfoJob struct {
 	Pending    int     `json:"pending"`
 	Done       int     `json:"done"`
 	Failed     int     `json:"failed"`
+	Unreadable int     `json:"unreadable"`
 	StartedAt  *string `json:"startedAt"`
 	FinishedAt *string `json:"finishedAt"`
 	Error      *string `json:"error"`
@@ -181,6 +184,11 @@ type comicInfoState struct {
 	started, finished time.Time
 	done, failed      int
 	err               string
+	// after is where the last limited run ended, and unread are the books no
+	// run since the server started could read. Both only order the work and
+	// report on it: a restart loses nothing but the place.
+	after  string
+	unread map[string]bool
 }
 
 // comicInfoBatch is how many archives one step opens. Small batches keep
@@ -201,7 +209,14 @@ func (s *Server) comicInfoJob(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		st.mu.Lock()
-		out := ComicInfoJob{Running: st.running, Total: total, Pending: pending, Done: st.done, Failed: st.failed}
+		unread := slices.Collect(maps.Keys(st.unread))
+		st.mu.Unlock()
+		if unread, err = s.Store.StillPending(r.Context(), unread); err != nil {
+			s.fail(w, err)
+			return
+		}
+		st.mu.Lock()
+		out := ComicInfoJob{Running: st.running, Total: total, Pending: pending, Done: st.done, Failed: st.failed, Unreadable: len(unread)}
 		ts := func(t time.Time) *string {
 			if t.IsZero() {
 				return nil
@@ -258,19 +273,30 @@ func (s *Server) runComicInfo(ctx context.Context, batch int, limited bool) {
 	st := &s.comicInfo
 	reader := s.Store.NewComicInfoReader()
 	defer reader.Close()
+	st.mu.Lock()
+	after := st.after
+	st.mu.Unlock()
 	start := time.Now()
 	s.Log.Info("comicinfo job started")
 	var err error
 	for more := true; more && err == nil; {
 		var done, failed int
-		done, failed, more, err = reader.Next(ctx, batch)
-		// A limited run attempts one batch, including unreadable books.
 		if limited {
+			// One batch, including unreadable books.
+			done, failed, after, err = reader.Limited(ctx, batch, after)
 			more = false
+		} else {
+			done, failed, more, err = reader.Next(ctx, batch)
 		}
 		st.mu.Lock()
 		st.done += done
 		st.failed += failed
+		if st.unread == nil {
+			st.unread = map[string]bool{}
+		}
+		for _, id := range reader.Unread() {
+			st.unread[id] = true
+		}
 		st.mu.Unlock()
 		if done > 0 && err == nil {
 			_, err = s.Store.RefreshMetadata(ctx)
@@ -285,6 +311,7 @@ func (s *Server) runComicInfo(ctx context.Context, batch int, limited bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.running, st.finished = false, s.Now()
+	st.after = after
 	st.cancel()
 	switch {
 	case err == nil:
@@ -294,7 +321,7 @@ func (s *Server) runComicInfo(ctx context.Context, batch int, limited bool) {
 		st.err = "処理に失敗しました。もう一度開始すると続きから処理します"
 		s.Log.Error("comicinfo job failed", "err", err)
 	}
-	s.Log.Info("comicinfo job finished", "done", st.done, "failed", st.failed, "took", time.Since(start).Round(time.Millisecond))
+	s.Log.Info("comicinfo job finished", "done", st.done, "failed", st.failed, "invalid", reader.Invalid, "took", time.Since(start).Round(time.Millisecond))
 }
 
 // RefreshMetadata recomputes stale automatic values; it only reads the

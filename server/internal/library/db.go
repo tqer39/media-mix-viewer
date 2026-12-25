@@ -133,6 +133,13 @@ CREATE INDEX IF NOT EXISTS series_title ON series(title, id);
 CREATE INDEX IF NOT EXISTS books_series_path ON books(series_id, rel_path);
 `
 
+// tagIndexes find a tag by name and the end of its list, both once per tag of
+// every recomputed book. migrateTags rebuilds library_groups, so they come after.
+const tagIndexes = `
+CREATE INDEX IF NOT EXISTS group_members_order ON group_members(group_id, position);
+CREATE INDEX IF NOT EXISTS library_groups_name ON library_groups(kind, tag_kind, name COLLATE NOCASE);
+`
+
 // Open opens (creating if needed) the database at path and applies the schema.
 func Open(path string) (*sql.DB, error) {
 	if dir := filepath.Dir(path); dir != "" {
@@ -167,6 +174,10 @@ func Open(path string) (*sql.DB, error) {
 	if err := migrateTags(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate tags: %w", err)
+	}
+	if _, err := db.Exec(tagIndexes); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("index tags: %w", err)
 	}
 	if _, err := migrateFanza(db); err != nil {
 		db.Close()
