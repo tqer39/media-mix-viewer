@@ -46,6 +46,9 @@ book=$(curl -fsS "${auth[@]}" "$base/api/v1/series" |
   python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["coverBookId"])')
 curl -fsS "${auth[@]}" -o /dev/null -w 'page: %{http_code} %{content_type} %{size_download}\n' \
   "$base/api/v1/books/$book/pages/1"
+# The page is served even when it cannot be cached, so look for the file.
+docker cp mmv:/cache - | tar -t | grep -E '\.(webp|avif)$' ||
+  { echo "nothing was written to /cache"; exit 1; }
 curl -fsS "${auth[@]}" -X PUT -H 'Content-Type: application/json' \
   -d '{"page":1,"completed":false}' "$base/api/v1/books/$book/progress"
 curl -fsS "${auth[@]}" "$base/api/v1/continue" | grep -q "$book"
