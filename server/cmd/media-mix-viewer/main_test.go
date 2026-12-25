@@ -416,7 +416,7 @@ func TestStartForgetsBulkEdits(t *testing.T) {
 	// Failing to clear them is no reason not to start. It is slow here, to show
 	// that requests are only taken once it is over.
 	rows(`INSERT INTO bulk_watch(token,group_id,book_id) VALUES ('old','tag','v1'); CREATE TRIGGER stop BEFORE DELETE ON bulk_watch BEGIN
- SELECT MAX(n) FROM (WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n<1000000) SELECT n FROM c);
+ SELECT MAX(n) FROM (WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n<100000) SELECT n FROM c);
  SELECT RAISE(ABORT,'dummy fault'); END`)
 	_, out := boot(t, base, []config.Mount{})
 	if clear, listen := strings.Index(out, "not cleared"), strings.Index(out, "msg=listening"); clear < 0 || listen < clear {

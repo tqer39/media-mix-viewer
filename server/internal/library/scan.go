@@ -261,6 +261,9 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		if _, err := tx.ExecContext(ctx, `DELETE FROM books WHERE id = ?`, e.id); err != nil {
 			return res, err
 		}
+		if err := forgetPlainPages(ctx, tx, e.id); err != nil {
+			return res, err
+		}
 		// The series lists its books' people.
 		if err := markStale(ctx, tx, ID("series", id, seriesPath(rel)), "series"); err != nil {
 			return res, err
@@ -403,6 +406,9 @@ func saveBook(ctx context.Context, tx *sql.Tx, id, rel string, size, mtimeNs int
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO series (id, root, rel_path, title) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
 		seriesID, id, seriesRel, seriesTitle); err != nil {
+		return err
+	}
+	if err := orderPages(ctx, tx, bookID, pages); err != nil {
 		return err
 	}
 	// Scans refresh existing metadata. Imports must never inherit a book's
