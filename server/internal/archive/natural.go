@@ -12,7 +12,7 @@ import (
 // put fewer leading zeros first. Names that are still equal are ordered as
 // written, so only identical names compare as 0 and the order is total.
 //
-// Page files keep their own order, see ComparePages.
+// Pages of a book from before this order keep theirs, see ComparePages.
 func NaturalCompare(a, b string) int {
 	x, y := a, b
 	for x != "" && y != "" {

@@ -83,6 +83,7 @@ var decisions = []struct{ name, tables, query string }{
 	{"参照頻度", "reading_frequency", `SELECT owner,field,value,opens,pages,recent,updated FROM reading_frequency`},
 	{"本", "books", `SELECT id,series_id,root,rel_path,title,size,mtime_ns,page_count FROM books`},
 	{"ページ", "pages", `SELECT book_id,idx,name,width,height FROM pages`},
+	{"ページが新しい順の本", "book_page_order", `SELECT book_id FROM book_page_order`},
 	{"移した本", "adopted_books", `SELECT book,root,rel FROM adopted_books`},
 	{"置き場", "mounts", `SELECT id,configured,enabled FROM mounts`},
 	{"消したページ", "page_trash", `SELECT seq,book,token,before_hash,after_hash,first_idx,last_idx,snapshot,edited FROM page_trash`},
@@ -114,12 +115,13 @@ var notCompared = map[string]string{
 	"page_discard":             "token book digest directory_id",
 	"page_swap":                "book witness old_id new_id committed",
 	"pending_publications":     "root directory_id file_id part target",
+	"left_pages":               "book_id names", // see TestVersionsKeepPageOrder
 	"bulk_watch":               "token group_id book_id changed by_edit",
 }
 
 // notAgain are the kinds that decideAgain has no example of: those that only
-// recomputing, earlier versions, an import, a command or the setup make.
-var notAgain = strings.Fields("保留 公開をやめた階層の保留 以前の形で外したタグ 移した本 置き場 取り込んだ値 取り込みで外した名前")
+// recomputing, scans, earlier versions, an import, a command or the setup make.
+var notAgain = strings.Fields("保留 公開をやめた階層の保留 以前の形で外したタグ 移した本 ページが新しい順の本 置き場 取り込んだ値 取り込みで外した名前")
 
 // added are the compared columns that an earlier version may not have, with
 // what stands for them there: what this version shows then. An example of
@@ -132,6 +134,7 @@ var columns = map[string]struct{ compared, not string }{
 	"adopted_books":         {"book rel root", ""},
 	"auto_tag_suppressions": {"name work_id", ""},
 	"book_settings":         {"book_id landscape_mode portrait_mode shift single_pages", ""},
+	"book_page_order":       {"book_id", ""},
 	"books":                 {"id mtime_ns page_count rel_path root series_id size title", ""},
 	"character_confirmed":   {"character_id", ""},
 	"deleted_tags":          {"name tag_kind", ""},
@@ -967,6 +970,8 @@ func TestVersionsKeepDecisions(t *testing.T) {
 	}
 	compare(t, "上げる", restored, saved.twice(current))
 
+	// A book that comes now has its pages in the new order.
+	book("", "lib", "新しい本", "1.cbz")
 	// People go on to decide there, which going back may not take from them.
 	before, updated := work.decideAgain(current, onCurrent)
 	for _, d := range decisions {
@@ -1041,6 +1046,177 @@ func TestVersionsKeepDecisions(t *testing.T) {
 		raw, err := json.MarshalIndent(found, "", "  ")
 		t.Logf("all differences found, for previous-version.json once each is understood:\n%s\n%v", raw, err)
 	}
+}
+
+// Positions, chapters, single pages and the page trash count pages, so no
+// version may put the pages of a book in another order. The one exception is
+// at the end.
+func TestVersionsKeepPageOrder(t *testing.T) {
+	if os.Getenv("MMV_TEST_VERSIONS") == "" {
+		t.Skip("builds an earlier version: set MMV_TEST_VERSIONS=1")
+	}
+	raw, err := os.ReadFile(filepath.Join("testdata", "previous-version.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var previous previousVersion
+	if err := json.Unmarshal(raw, &previous); err != nil {
+		t.Fatal(err)
+	}
+	earlier, current := buildPrevious(t, previous.Commit), os.Args[0]
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, away := filepath.Join(base, "lib"), filepath.Join(base, "away")
+	for _, d := range []string{lib, away, filepath.Join(base, "cache"), filepath.Join(base, "state")} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := []string{"０１０.png", "００９.png", "５.png", "10.png", "１.png"}
+	asBefore, asNow := []string{"０１０.png", "００９.png", "10.png", "１.png", "５.png"}, []string{"１.png", "５.png", "００９.png", "10.png", "０１０.png"}
+	add := func(books ...string) {
+		t.Helper()
+		for _, b := range books {
+			var entries []testcbz.Entry
+			for i, n := range names {
+				entries = append(entries, testcbz.Entry{Name: n, Data: testcbz.Image(t, n, 8, 10+i)})
+			}
+			testcbz.WriteEntries(t, filepath.Join(lib, b+".cbz"), entries)
+		}
+	}
+	id := func(book string) string { return library.ID("book", "library", book+".cbz") }
+	hour := time.Now().Truncate(time.Second)
+	touch := func(books ...string) { // so that they are read again
+		t.Helper()
+		hour = hour.Add(time.Hour)
+		for _, b := range books {
+			if err := os.Chtimes(filepath.Join(lib, b+".cbz"), hour, hour); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	at := place{t: t, dir: filepath.Join(base, "state"), env: []string{"MMV_LIBRARY_DIR=" + lib, "MMV_CACHE_DIR=" + filepath.Join(base, "cache"),
+		"MMV_API_TOKEN=" + bootView, "MMV_ADMIN_TOKEN=" + bootAdmin, "MMV_SCAN_ON_STARTUP=true"}}
+	leave := func(program string, books ...string) { // and come back later
+		t.Helper()
+		for _, b := range books {
+			if err := os.Rename(filepath.Join(lib, b+".cbz"), filepath.Join(away, b+".cbz")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		at.start(program).stop()
+		for _, b := range books {
+			if slices.ContainsFunc(at.decisions()["本"], func(row string) bool { return strings.Contains(row, id(b)) }) {
+				t.Fatalf("%s is still here", b)
+			}
+			var left int
+			db := openRaw(t, at.path())
+			// The table comes with this version. Then the earlier one fills it too.
+			err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('left_pages')`).Scan(&left)
+			if err == nil && left > 0 {
+				err = db.QueryRow(`SELECT count(*) FROM left_pages WHERE book_id=?`, id(b)).Scan(&left)
+				if left != 1 {
+					t.Errorf("%s left, but its pages were not remembered", b)
+				}
+			}
+			if err := errors.Join(err, db.Close()); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(filepath.Join(away, b+".cbz"), filepath.Join(lib, b+".cbz")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	count := func(s *running, book string) { // records that count pages
+		t.Helper()
+		call[any](s, "PUT", "/books/"+id(book)+"/progress", object{"page": 2, "completed": false})
+		call[any](s, "PUT", "/books/"+id(book)+"/settings", object{"shift": true, "singlePages": []int{1}})
+		chapterOf(s, id(book), 1)
+	}
+	want := map[string][]string{}
+	var counted decided
+	check := func(when string) {
+		t.Helper()
+		now := at.decisions()
+		for book, pages := range want {
+			for i, name := range pages {
+				row := "book_id=" + id(book) + " idx=" + string(rune('0'+i)) + " name=" + name + " width=8 height=" + map[string]string{"０１０.png": "10", "００９.png": "11", "５.png": "12", "10.png": "13", "１.png": "14"}[name]
+				if !slices.Contains(now["ページ"], row) {
+					t.Errorf("%s: page %d of %s is not %s: %q", when, i, book, name, now["ページ"])
+				}
+			}
+		}
+		for _, kind := range []string{"進捗", "本の設定", "章"} {
+			for _, row := range counted[kind] {
+				if !slices.Contains(now[kind], row) {
+					t.Errorf("%s: lost %s: %s", when, kind, row)
+				}
+			}
+		}
+		if len(now["ページ"]) != len(want)*len(names) {
+			t.Errorf("%s: %d pages", when, len(now["ページ"]))
+		}
+	}
+
+	old := []string{"old", "old-left", "old-gone"}
+	add(old...)
+	s := at.start(earlier)
+	count(s, "old")
+	s.stop()
+	for _, b := range old {
+		want[b] = asBefore
+	}
+	counted = at.decisions()
+	check("on the earlier version")
+	leave(earlier, "old-gone") // so that it is away during the update
+
+	at.start(current).stop()
+	check("updated")
+	touch(old...)
+	at.start(current).stop()
+	check("read again")
+	leave(current, "old", "old-left")
+	at.start(current).stop()
+	check("back again")
+
+	add("new", "new-left", "new-read")
+	s = at.start(current)
+	count(s, "new")
+	s.stop()
+	want["new"], want["new-left"], want["new-read"] = asNow, asNow, asNow
+	counted = at.decisions()
+	check("new books")
+	touch("new")
+	leave(current, "new-left")
+	at.start(current).stop()
+	check("new books read again")
+
+	// Going back: the earlier version leaves the pages it has.
+	add("between")
+	want["between"] = asBefore
+	at.twice(earlier)
+	check("gone back")
+	leave(earlier, "old-left")
+	touch("old")
+	at.start(earlier).stop()
+	check("gone back and read again")
+	// A book of the new order that the earlier version reads again gets the
+	// old one. docs/rollback.md warns of it.
+	touch("new-read")
+	at.start(earlier).stop()
+	want["new-read"] = asBefore
+	check("a new book read again by the earlier version")
+
+	at.twice(current)
+	check("updated again")
+	touch("old", "old-left", "old-gone", "new", "new-left", "new-read", "between")
+	at.start(current).stop()
+	check("updated and read again")
+	leave(current, "between")
+	at.start(current).stop()
+	check("a book of the earlier version back again")
 }
 
 // adoptWith moves a book to the mount for page edits, as its command does.

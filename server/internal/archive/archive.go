@@ -42,11 +42,11 @@ func IsImage(name string) bool {
 	return imageExtensions[strings.ToLower(path.Ext(name))]
 }
 
-// ComparePages orders the page files of a book. Stored reading positions,
-// chapters, single pages and the page trash count pages in this order, so it
-// must not change for a book that has any, even where it is wrong: full width
-// numbers of two or more digits, and numbers of 19 or more, are out of order.
-// Lists use NaturalCompare.
+// ComparePages orders the page files of a book that was here before pages
+// followed NaturalCompare. Its reading position, chapters, single pages and
+// page trash count pages in this order, so it must never change, even where it
+// is wrong: full width numbers of two or more digits, and numbers of 19 or
+// more, are out of order.
 func ComparePages(a, b string) int {
 	ca, cb := chunks(a), chunks(b)
 	for i := 0; i < len(ca) && i < len(cb); i++ {
