@@ -1,16 +1,28 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { clearSelection, lastPlace, useSelection } from "../selection";
+import { applyRange, startPicking, stopPicking, trackRange, useRange } from "../range";
+import { clearSelection, lastPlace, rangeNews, useSelection } from "../selection";
 import { useShortcut } from "../shortcuts";
 
 /** With the keyboard, continue from the last chosen cover instead of from the page's start. */
-function clear(bar: HTMLElement | null) {
+function toCover(bar: HTMLElement | null, act: () => void) {
   const back = !!bar?.querySelector(":focus-visible");
+  act();
   const cover = lastPlace();
-  clearSelection();
   if (back && cover instanceof Element && !cover.closest("[aria-hidden]"))
     cover.querySelector<HTMLElement>(".cover-select")?.focus();
 }
+const clear = (bar: HTMLElement | null) => toCover(bar, clearSelection);
+
+/** What a screen reader hears before the count, once, after a range was chosen or unchosen. */
+function RangeNews({ left }: { left: boolean }) {
+  const news = rangeNews();
+  if (!news) return null;
+  const did = `${news.count.toLocaleString()} 件を${news.add ? "選びました" : "外しました"}。`;
+  return <span class="visually-hidden">{left ? did : `${did}選択はありません`}</span>;
+}
+/** A range by touch is for screens like those that show ⓘ (style.css). */
+const touch = () => !!window.matchMedia?.("(hover: none), (any-pointer: coarse)").matches;
 
 /**
  * How many works are chosen, including those on other pages of the list. `children` are
@@ -30,8 +42,16 @@ export function SelectionBar(props: {
   const bar = useRef<HTMLDivElement>(null);
   const some = size > 0 && !hidden;
   const shown = !hidden && (some || !!noted);
+  const range = useRange();
+  const picking = some && range.picking;
+  useLayoutEffect(() => (hidden ? undefined : trackRange()), [hidden]);
+  const esc = () => {
+    if (picking) stopPicking();
+    else if (some) clear(bar.current);
+    else props.onCloseNote?.();
+  };
   // Last: Esc first closes whatever is open, one thing at a time.
-  useShortcut("back", () => (some ? clear(bar.current) : props.onCloseNote?.()), {
+  useShortcut("back", esc, {
     enabled: some || (shown && !!props.onCloseNote),
     priority: -10,
   });
@@ -78,13 +98,32 @@ export function SelectionBar(props: {
   }, [shown]);
   return (
     <div ref={bar} class={shown ? "selection-bar" : undefined}>
-      <span role="status">{some && `${size.toLocaleString()} 件を選択中`}</span>
-      {some && (
+      <span role="status">
+        {!hidden && !picking && <RangeNews left={some} />}
+        {!hidden && range.held && <span class="visually-hidden">{range.held}</span>}
+        {picking ? "終わりの表紙をタップ" : some && `${size.toLocaleString()} 件を選択中`}
+      </span>
+      {picking && range.label && (
+        <button
+          type="button"
+          class={range.add ? "range-apply" : "range-apply remove"}
+          onClick={() => toCover(bar.current, applyRange)}
+        >
+          {range.label}
+        </button>
+      )}
+      {some && !picking && (
         <button type="button" onClick={() => clear(bar.current)}>
           選択を解除
         </button>
       )}
-      {some && children && <div class="selection-actions">{children}</div>}
+      {/* One button for both, so that it keeps the focus. */}
+      {some && (picking || (range.ready && touch())) && (
+        <button type="button" onClick={picking ? stopPicking : startPicking}>
+          {picking ? "やめる" : "範囲"}
+        </button>
+      )}
+      {some && !picking && children && <div class="selection-actions">{children}</div>}
       {props.note}
     </div>
   );
