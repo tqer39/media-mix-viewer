@@ -834,17 +834,19 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "409":
-          description: The volumes no longer match revision; nothing changed
+          description: The volumes, or the group as shown in seen, changed since, or a new name is in use by now; nothing changed
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
   /api/v1/group-selection/undo:
     post:
       operationId: undoGroupSelection
-      summary: Take back a recent editGroupSelection completely (administrator only)
+      summary: Take back a recent editGroupSelection where nothing changed since (administrator only)
       description: |
         Restores how each tag was attached, its review state and its place in a
-        collection. The server remembers the last 20 edits until it restarts.
+        collection. Volumes whose membership someone changed since, even back to the
+        same, and volumes or groups that are gone are left alone and counted in
+        unchanged. The server remembers the last 20 edits until it restarts.
       requestBody:
         required: true
         content:
@@ -866,7 +868,7 @@ paths:
         "403": { description: Administrator token required }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: A membership or the group changed since; nothing was restored
+          description: The stored state does not fit the edit; nothing was restored
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2593,13 +2595,14 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [groupId, attached, auto, held, chapters]
+            required: [groupId, attached, auto, held, chapters, revision]
             properties:
               groupId: { type: string }
               attached: { type: integer, description: Volumes carrying the group as a whole }
               auto: { type: integer, description: "Of these, attached by automatic metadata" }
               held: { type: integer, description: "Of the automatic ones, those whose role is undecided" }
               chapters: { type: integer, description: Volumes with the tag on a chapter }
+              revision: { type: string, description: "Names which volumes carry the group and how; empty if only chapters do" }
     GroupSelectionEdit:
       type: object
       additionalProperties: false
@@ -2612,11 +2615,22 @@ components:
           items: { $ref: "#/components/schemas/SelectedWork" }
         revision: { type: string }
         action: { type: string, enum: [add, remove] }
-        groupId: { type: string, description: Either groupId or new is required }
+        groupId: { type: string, description: "Either groupId, with seen, or new is required" }
+        seen:
+          description: |
+            The group as shown when the edit was confirmed. If it is different by now,
+            nothing changes and the answer is 409.
+          type: object
+          additionalProperties: false
+          required: [name, revision]
+          properties:
+            name: { type: string }
+            tagKind: { type: string, description: Required for tags }
+            revision: { type: string, description: "From GroupSelection.groups, or empty if the group is not listed there" }
         new:
           description: |
-            Only for add. A group of the same kind with this name or alias, ignoring
-            case, is used if there is one; otherwise it is created.
+            Only for add. Creates this group. If one of the same kind uses the name or
+            has it as an alias by now, ignoring case, nothing changes and the answer is 409.
           allOf: [{ $ref: "#/components/schemas/GroupInput" }]
         includeHeld: { type: boolean, default: false }
     GroupSelectionResult:
@@ -2629,7 +2643,7 @@ components:
         books: { type: integer }
         changed: { type: integer, description: Volumes that gained or lost the group }
         confirmed: { type: integer, description: Volumes whose automatic tag is now kept as a manual one }
-        unchanged: { type: integer }
+        unchanged: { type: integer, description: "Volumes that already were as asked; for an undo, those left as they are because they changed since" }
         held: { type: integer, description: "Undecided tags left on, part of unchanged" }
         undo: { type: string, description: Token for undoGroupSelection; absent if nothing changed }
     MemberEdit:

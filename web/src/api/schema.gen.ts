@@ -649,9 +649,11 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Take back a recent editGroupSelection completely (administrator only)
+     * Take back a recent editGroupSelection where nothing changed since (administrator only)
      * @description Restores how each tag was attached, its review state and its place in a
-     *     collection. The server remembers the last 20 edits until it restarts.
+     *     collection. Volumes whose membership someone changed since, even back to the
+     *     same, and volumes or groups that are gone are left alone and counted in
+     *     unchanged. The server remembers the last 20 edits until it restarts.
      */
     post: operations["undoGroupSelection"];
     delete?: never;
@@ -1719,6 +1721,8 @@ export interface components {
         held: number;
         /** @description Volumes with the tag on a chapter */
         chapters: number;
+        /** @description Names which volumes carry the group and how; empty if only chapters do */
+        revision: string;
       }[];
     };
     GroupSelectionEdit: {
@@ -1726,11 +1730,22 @@ export interface components {
       revision: string;
       /** @enum {string} */
       action: "add" | "remove";
-      /** @description Either groupId or new is required */
+      /** @description Either groupId, with seen, or new is required */
       groupId?: string;
       /**
-       * @description Only for add. A group of the same kind with this name or alias, ignoring
-       *     case, is used if there is one; otherwise it is created.
+       * @description The group as shown when the edit was confirmed. If it is different by now,
+       *     nothing changes and the answer is 409.
+       */
+      seen?: {
+        name: string;
+        /** @description Required for tags */
+        tagKind?: string;
+        /** @description From GroupSelection.groups, or empty if the group is not listed there */
+        revision: string;
+      };
+      /**
+       * @description Only for add. Creates this group. If one of the same kind uses the name or
+       *     has it as an alias by now, ignoring case, nothing changes and the answer is 409.
        */
       new?: components["schemas"]["GroupInput"];
       /** @default false */
@@ -1745,6 +1760,7 @@ export interface components {
       changed: number;
       /** @description Volumes whose automatic tag is now kept as a manual one */
       confirmed: number;
+      /** @description Volumes that already were as asked; for an undo, those left as they are because they changed since */
       unchanged: number;
       /** @description Undecided tags left on, part of unchanged */
       held: number;
@@ -3827,7 +3843,7 @@ export interface operations {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description The volumes no longer match revision; nothing changed */
+      /** @description The volumes, or the group as shown in seen, changed since, or a new name is in use by now; nothing changed */
       409: {
         headers: {
           [name: string]: unknown;
@@ -3872,7 +3888,7 @@ export interface operations {
         content?: never;
       };
       404: components["responses"]["NotFound"];
-      /** @description A membership or the group changed since; nothing was restored */
+      /** @description The stored state does not fit the edit; nothing was restored */
       409: {
         headers: {
           [name: string]: unknown;

@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ListFilter, Shelf } from "../api/types";
+import { groupsChanged } from "../groupChanges";
 import { parseRoute, useRoute } from "../router";
 import { clearSelection, toggleSelection } from "../selection";
 import { DEFAULT_SERVER, saveServers } from "../servers";
@@ -604,4 +605,13 @@ it("compares and stores conditions by meaning", () => {
   });
   expect(sameFilter({ genre: ["A", "B"] }, { genre: ["B", "A"], order: "asc" })).toBe(true);
   expect(sameFilter({ genre: "A" }, { genre: "A", order: "desc" })).toBe(false);
+});
+
+it("loads the list and the tags again after a bulk change", async () => {
+  await open("#/manga?size=24&shelf.self=t");
+  await vi.waitFor(() => expect(calls.some((c) => c.url.includes("/groups/g/books?"))).toBe(true));
+  calls = [];
+  groupsChanged();
+  await vi.waitFor(() => expect(calls.some((c) => c.url.includes("/groups/g/books?"))).toBe(true));
+  expect(calls.some((c) => c.url.endsWith("/groups"))).toBe(true);
 });

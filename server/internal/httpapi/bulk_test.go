@@ -69,6 +69,21 @@ func TestGroupSelection(t *testing.T) {
 	if groups := decodeJSON[[]library.Group](t, h.do("GET", "/api/v1/groups", nil)); len(groups) != 0 {
 		t.Fatalf("created tag left: %+v", groups)
 	}
+	// The confirmation said "off 0 volumes"; meanwhile another device added the tag.
+	made := decodeJSON[library.Group](t, h.do("POST", "/api/v1/groups", map[string]string{"kind": "tag", "name": "Later"}))
+	remove := map[string]any{"items": items, "revision": state.Revision, "action": "remove", "groupId": made.ID,
+		"seen": map[string]string{"name": "Later", "tagKind": "content", "revision": ""}}
+	if h.do("PUT", "/api/v1/groups/"+made.ID+"/books", map[string]string{"action": "add", "bookId": books[1].ID}).Code >= 300 {
+		t.Fatal("add")
+	}
+	if got := h.do("POST", path+"/edit", remove).Code; got != 409 {
+		t.Fatal("membership changed since", got)
+	}
+	state = decodeJSON[library.BulkState](t, h.do("POST", path, requests[path]))
+	remove["seen"].(map[string]string)["revision"] = state.Groups[0].Revision
+	if got := decodeJSON[library.BulkResult](t, h.do("POST", path+"/edit", remove)); got.Changed != 1 {
+		t.Fatalf("%+v", got)
+	}
 	edit["items"] = append(items, library.SelectedWork{Kind: "book", ID: "nope"})
 	if h.do("POST", path+"/edit", edit).Code != 404 {
 		t.Fatal("missing work")

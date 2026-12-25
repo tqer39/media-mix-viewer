@@ -33,7 +33,14 @@ interface Note extends Target {
 const volumes = (n: number) => `${n.toLocaleString()} 冊`;
 const same = (a: ServerConfig, b: ServerConfig | undefined) =>
   a.baseUrl === b?.baseUrl && a.token === b.token;
-const plain = (name: string) => name.normalize("NFKC").trim().toLowerCase();
+/** Compares names like the server (metadata.Clean), so that a name in use is not offered as new. */
+const plain = (name: string) =>
+  name
+    .normalize("NFKC")
+    .replace(/\p{Bidi_Control}/gu, "")
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim()
+    .toLowerCase();
 
 /** The chosen works' servers that take changes from this device. */
 function useAdmins(chosen: ChosenWorks[]): ChosenWorks[] {
@@ -58,14 +65,16 @@ function useAdmins(chosen: ChosenWorks[]): ChosenWorks[] {
 }
 
 /** Why nothing was changed, or undefined when the answer does not tell. */
-function refusal(error: unknown, name: string): string | undefined {
+function refusal(error: unknown, name: string, isNew: boolean): string | undefined {
   if (!(error instanceof ApiError) || error.status >= 500) return undefined;
   const why: Record<number, string> = {
     400: "この名前か、選んだ作品の数では変更できません。",
     401: "変更するには管理者トークンが必要です。",
     403: "変更するには管理者トークンが必要です。",
     404: `選んだ作品か「${name}」が見つかりません。`,
-    409: "確かめた後に、対象の巻が変わりました。",
+    409: isNew
+      ? `「${name}」が名前か別名として既に使われているか、確かめた後に対象の巻が変わりました。`
+      : `確かめた後に、対象の巻か「${name}」の付き方・名前・種類が変わりました。`,
   };
   return `${why[error.status] ?? `サーバーが断りました（HTTP ${error.status}）。`}何も変えていません。もう一度開いて確かめてください。`;
 }
@@ -174,7 +183,8 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
       setNote({ ...target, state: "done", text: parts.join(""), undo: r.undo });
     } catch (e) {
       const text =
-        refusal(e, name) ?? (await lookAgain(client, works, target, edit.groupId || undefined));
+        refusal(e, name, !!edit.new) ??
+        (await lookAgain(client, works, target, edit.groupId || undefined));
       setNote({ ...target, state: "failed", text });
     }
     groupsChanged();
@@ -192,15 +202,23 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
     let next: Note;
     try {
       const r = await client.undoGroupSelection(last.undo);
-      const text = `「${last.name}」の変更を元に戻しました（${volumes(r.books)}）。`;
+      const text = [
+        r.changed
+          ? `「${last.name}」の変更を元に戻しました（${volumes(r.changed)}）。`
+          : `「${last.name}」の変更は元に戻しませんでした。`,
+        r.unchanged &&
+          `${volumes(r.unchanged)}は、後から変更されたか見つからないため、今のままにしました。`,
+      ]
+        .filter(Boolean)
+        .join("");
       next = { ...last, state: "done", text, undo: undefined };
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
       const refused: Record<number, string> = {
         401: "元に戻すには管理者トークンが必要です。何も変えていません。",
         403: "元に戻すには管理者トークンが必要です。何も変えていません。",
-        404: "既に元に戻したか、サーバーが再起動したため、この操作はもう戻せません。",
-        409: `「${last.name}」が後から変更されたため、元に戻せません。何も変えていません。`,
+        404: "この操作はもう戻せません。既に戻したか、その後の変更が20回を超えたか、サーバーが再起動しました。",
+        409: `「${last.name}」の今の状態と合わないため、元に戻せません。何も変えていません。`,
       };
       next = {
         ...last,
@@ -286,11 +304,15 @@ interface Plan {
   /** Absent for a new name. */
   groupId?: string;
   tagKind?: string;
+  /** How the works carried the group when this was shown. */
+  revision: string;
   attached: number;
   auto: number;
   held: number;
   chapters: number;
 }
+
+const none = { attached: 0, auto: 0, held: 0, chapters: 0, revision: "" };
 
 /** True while the list behind the dialog can lose works through a change of tags. */
 function listDepends() {
@@ -512,7 +534,15 @@ function BulkDialog(props: {
                 revision: state.revision,
                 action: plan.action,
                 ...(plan.groupId
-                  ? { groupId: plan.groupId }
+                  ? {
+                      groupId: plan.groupId,
+                      // The server refuses if this is not how things are any more.
+                      seen: {
+                        name: plan.name,
+                        revision: plan.revision,
+                        ...(plan.tagKind && { tagKind: plan.tagKind }),
+                      },
+                    }
                   : {
                       new: {
                         kind,
@@ -568,10 +598,7 @@ function BulkDialog(props: {
                         action: "add",
                         name: query.trim(),
                         tagKind: kind === "tag" ? tagKind : undefined,
-                        attached: 0,
-                        auto: 0,
-                        held: 0,
-                        chapters: 0,
+                        ...none,
                       })
                     }
                   >
@@ -582,9 +609,9 @@ function BulkDialog(props: {
             )}
             <ul class="bulk-list" aria-label={`${noun}の一覧`}>
               {found.slice(0, limit).map((g) => {
-                const c = counts.get(g.id) ?? { attached: 0, auto: 0, held: 0, chapters: 0 };
+                const c = counts.get(g.id) ?? none;
                 const { attached, auto, held, chapters } = c;
-                const row = { name: g.name, groupId: g.id, attached, auto, held, chapters };
+                const row = { ...c, name: g.name, groupId: g.id, tagKind: g.tagKind };
                 const byAlias = needle && !plain(g.name).includes(needle) && alias(g);
                 const what = `${kind === "tag" ? `${label(g.tagKind)}のタグ` : noun}「${g.name}」`;
                 return (

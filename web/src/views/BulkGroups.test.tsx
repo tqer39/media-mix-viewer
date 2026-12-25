@@ -12,6 +12,7 @@ interface Count {
   auto: number;
   held: number;
   chapters: number;
+  revision: string;
 }
 let admin: boolean;
 let state: {
@@ -49,11 +50,11 @@ beforeEach(() => {
     books: 16,
     seriesBooks: 14,
     revision: "rev",
-    groups: [{ groupId: "g", attached: 5, auto: 2, held: 1, chapters: 0 }],
+    groups: [{ groupId: "g", attached: 5, auto: 2, held: 1, chapters: 0, revision: "seen" }],
     missing: [],
   };
   onEdit = () => Response.json(result);
-  onUndo = () => Response.json({ books: 13 });
+  onUndo = () => Response.json({ books: 13, changed: 13, unchanged: 0 });
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
     calls.push({ url, body: init.body ? JSON.parse(String(init.body)) : undefined });
     if (url.endsWith("/scan")) return Response.json({ admin });
@@ -142,6 +143,7 @@ it("says what will change, then what did, and takes it back", async () => {
       revision: "rev",
       action: "add",
       groupId: "g",
+      seen: { name: "旅", tagKind: "content", revision: "seen" },
       includeHeld: false,
     },
   ]);
@@ -175,7 +177,7 @@ it("removes held tags only when asked to", async () => {
 });
 
 it("does not remove anything while only held tags are attached", async () => {
-  state.groups = [{ groupId: "g", attached: 2, auto: 2, held: 2, chapters: 0 }];
+  state.groups = [{ groupId: "g", attached: 2, auto: 2, held: 2, chapters: 0, revision: "seen" }];
   await open();
   await click("内容のタグ「旅」を外す");
   await says("役割を確認中の 2 冊だけです");
@@ -206,6 +208,8 @@ it("puts works into a collection", async () => {
   await says("選んだ順で入ります");
   await click("16 冊に入れる");
   await says("「あとで読む」に 11 冊を入れました。");
+  // Nothing had it, and that is what is confirmed.
+  expect(edits()[0].seen).toEqual({ name: "あとで読む", revision: "" });
 });
 
 it("says that nothing changed when the works changed meanwhile", async () => {
@@ -213,7 +217,7 @@ it("says that nothing changed when the works changed meanwhile", async () => {
   await click("内容のタグ「旅」を付ける");
   onEdit = () => new Response(null, { status: 409 });
   await click("11 冊に付ける");
-  await says("確かめた後に、対象の巻が変わりました。何も変えていません。");
+  await says("「旅」の付き方・名前・種類が変わりました。何も変えていません。");
   expect(named("元に戻す")).toBeUndefined();
   await says("3 件を選択中");
 });
@@ -222,7 +226,9 @@ it("looks up how far it got when the answer is lost", async () => {
   await open();
   await click("内容のタグ「旅」を付ける");
   onEdit = () => {
-    state.groups = [{ groupId: "g", attached: 16, auto: 0, held: 0, chapters: 0 }];
+    state.groups = [
+      { groupId: "g", attached: 16, auto: 0, held: 0, chapters: 0, revision: "seen" },
+    ];
     throw new TypeError("network");
   };
   await click("11 冊に付ける");
@@ -241,8 +247,52 @@ it("keeps the button to undo only while undoing may still work", async () => {
   expect(named("元に戻す")).toBeTruthy();
   onUndo = () => new Response(null, { status: 409 });
   await click("元に戻す");
-  await says("後から変更されたため、元に戻せません。何も変えていません。");
+  await says("今の状態と合わないため、元に戻せません。何も変えていません。");
   expect(named("元に戻す")).toBeUndefined();
+});
+
+it("tells how many volumes an undo left alone", async () => {
+  await open();
+  await click("内容のタグ「旅」を付ける");
+  await click("11 冊に付ける");
+  onUndo = () => Response.json({ books: 13, changed: 12, unchanged: 1 });
+  await click("元に戻す");
+  await says(
+    "元に戻しました（12 冊）。1 冊は、後から変更されたか見つからないため、今のままにしました。",
+  );
+  expect(named("元に戻す")).toBeUndefined();
+  // Not one of them.
+  await click("選んだ作品のタグ");
+  await click("内容のタグ「旅」を付ける");
+  await click("11 冊に付ける");
+  onUndo = () => Response.json({ books: 13, changed: 0, unchanged: 13 });
+  await click("元に戻す");
+  await says("「旅」の変更は元に戻しませんでした。13 冊は、後から変更された");
+});
+
+it("does not claim that nothing changed after a failure in the server", async () => {
+  await open();
+  await click("内容のタグ「旅」を付ける");
+  onEdit = () => new Response(null, { status: 502 });
+  await click("11 冊に付ける");
+  await says("結果を受け取れませんでした");
+  await says("16 冊のうち 5 冊に「旅」");
+  expect(root.textContent).not.toContain("何も変えていません");
+});
+
+it("says that a name is in use by now", async () => {
+  await open();
+  search("森");
+  await click("「森」を新しく作る…");
+  onEdit = () => new Response(null, { status: 409 });
+  await click("16 冊に付ける");
+  await says("「森」が名前か別名として既に使われているか");
+});
+
+it("knows a name in use however it is spaced", async () => {
+  await open();
+  search(" Ｔｒｉｐ\u3000");
+  await says("同じ名前か別名のタグがあります");
 });
 
 it("takes works that are gone out of the choice", async () => {

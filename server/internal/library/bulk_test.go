@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -51,7 +52,43 @@ func tryEdit(t *testing.T, s *Store, in BulkEdit) (BulkResult, error) {
 	if in.Revision == "" {
 		in.Revision = state.Revision
 	}
+	if in.Seen == nil && in.GroupID != "" {
+		in.Seen = shown(t, s, state, in.GroupID)
+	}
 	return s.EditBulk(context.Background(), in)
+}
+
+// shown is what the confirmation shows of a group.
+func shown(t *testing.T, s *Store, state BulkState, group string) *BulkSeen {
+	t.Helper()
+	var seen BulkSeen
+	if err := s.DB.QueryRow(`SELECT name, CASE kind WHEN 'tag' THEN tag_kind ELSE '' END FROM library_groups WHERE id=?`, group).Scan(&seen.Name, &seen.TagKind); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	for _, g := range state.Groups {
+		if g.GroupID == group {
+			seen.Revision = g.Revision
+		}
+	}
+	return &seen
+}
+
+func stateOf(t *testing.T, s *Store, items ...SelectedWork) BulkState {
+	t.Helper()
+	state, err := s.BulkState(context.Background(), items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+// counts leaves out the opaque revisions.
+func counts(state BulkState) []BulkGroup {
+	out := append([]BulkGroup{}, state.Groups...)
+	for i := range out {
+		out[i].Revision = ""
+	}
+	return out
 }
 
 // tables lists everything a bulk edit may touch.
@@ -115,8 +152,18 @@ func same(t *testing.T, what string, got, want any) {
 
 func undo(t *testing.T, s *Store, r BulkResult) {
 	t.Helper()
-	if _, err := s.UndoBulk(context.Background(), r.Undo); err != nil {
+	undoSome(t, s, r, 0)
+}
+
+// undoSome expects that many volumes to stay as they are.
+func undoSome(t *testing.T, s *Store, r BulkResult, left int) {
+	t.Helper()
+	got, err := s.UndoBulk(context.Background(), r.Undo)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if n := r.Changed + r.Confirmed; got.Books != n || got.Unchanged != left || got.Changed != n-left {
+		t.Fatalf("undo of %d: %+v, want %d left", n, got, left)
 	}
 }
 
@@ -139,7 +186,7 @@ func TestBulkSeriesStandsForItsVolumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, "state", state.Groups, []BulkGroup{{GroupID: "tag", Attached: 4}})
+	same(t, "state", counts(state), []BulkGroup{{GroupID: "tag", Attached: 4}})
 	if state.Books != 4 || state.SeriesBooks != 3 {
 		t.Fatalf("%+v", state)
 	}
@@ -233,18 +280,11 @@ func TestBulkNewGroup(t *testing.T) {
 		t.Helper()
 		return edit(t, s, BulkEdit{Items: []SelectedWork{volume("v1")}, Action: "add", New: &g})
 	}
-	// The same name or an alias, whatever its case, is the existing group.
-	for _, g := range []BulkNewGroup{{Kind: "tag", Name: "example"}, {Kind: "tag", Name: " SAMPLE "}} {
-		r := add(g)
-		if r.GroupID != "tag" || r.Created {
-			t.Fatalf("%+v", r)
+	// A name or an alias in use by now, whatever its case, is not a new group.
+	for _, g := range []BulkNewGroup{{Kind: "tag", Name: "example"}, {Kind: "tag", Name: " SAMPLE "}, {Kind: "collection", Name: "order"}} {
+		if _, err := tryEdit(t, s, BulkEdit{Items: []SelectedWork{volume("v1")}, Action: "add", New: &g}); !errors.Is(err, ErrBulkChanged) {
+			t.Fatal(g, err)
 		}
-		undo(t, s, r)
-	}
-	if r := add(BulkNewGroup{Kind: "collection", Name: "order"}); r.GroupID != "shelf" || r.Created {
-		t.Fatalf("%+v", r)
-	} else {
-		undo(t, s, r)
 	}
 	same(t, "existing", tables(t, s), before)
 	// The same name in another kind is another tag.
@@ -285,7 +325,7 @@ func TestBulkRemoveHeldAndUndo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, "state", state.Groups, []BulkGroup{{GroupID: "tag", Attached: 3, Auto: 1, Held: 1, Chapters: 1}})
+	same(t, "state", counts(state), []BulkGroup{{GroupID: "tag", Attached: 3, Auto: 1, Held: 1, Chapters: 1}})
 	in := BulkEdit{Items: all, Action: "remove", GroupID: "tag"}
 	r := edit(t, s, in)
 	if r.Changed != 2 || r.Unchanged != 2 || r.Held != 1 {
@@ -308,26 +348,281 @@ func TestBulkRemoveHeldAndUndo(t *testing.T) {
 	same(t, "undo held", tables(t, s), before)
 }
 
-func TestBulkUndoConflict(t *testing.T) {
-	s, _ := bulkSetup(t)
+// The edit does what the confirmation showed, or nothing.
+func TestBulkConfirmedStateMustHold(t *testing.T) {
 	ctx := context.Background()
+	member := func(action, id string) func(*Store) error {
+		return func(s *Store) error { return s.EditMember(ctx, "tag", MemberEdit{Action: action, BookID: id}) }
+	}
+	run := func(query string) func(*Store) error {
+		return func(s *Store) error { _, err := s.DB.Exec(query); return err }
+	}
+	for name, c := range map[string]struct {
+		change func(*Store) error
+		want   error
+	}{
+		"added elsewhere":   {member("add", "v2"), ErrBulkChanged},
+		"removed elsewhere": {member("remove", "v1"), ErrBulkChanged},
+		// The count stays the same, the volumes do not.
+		"another volume": {func(s *Store) error {
+			return errors.Join(member("remove", "v1")(s), member("add", "v2")(s))
+		}, ErrBulkChanged},
+		"automatic became manual": {member("add", "v10"), ErrBulkChanged},
+		"now undecided":           {run(`INSERT INTO tag_field_review(group_id,book_id,role,reason) VALUES ('tag','v10','unknown','no_evidence')`), ErrBulkChanged},
+		"renamed": {func(s *Store) error {
+			_, err := s.SaveGroup(ctx, Group{ID: "tag", Kind: "tag", Name: "Renamed", TagKind: "content"})
+			return err
+		}, ErrBulkChanged},
+		"other kind": {func(s *Store) error {
+			_, err := s.SaveGroup(ctx, Group{ID: "tag", Kind: "tag", Name: "Example", TagKind: "character"})
+			return err
+		}, ErrBulkChanged},
+		"another tag merged into it": {func(s *Store) error { return s.MergeTags(ctx, "src", "tag") }, ErrBulkChanged},
+		"merged away":                {func(s *Store) error { return s.MergeTags(ctx, "tag", "src") }, ErrNotFound},
+		"deleted":                    {func(s *Store) error { return s.DeleteGroup(ctx, "tag") }, ErrNotFound},
+		// Nothing of this was shown, and none of it changes what is done.
+		"new alias":      {func(s *Store) error { return s.SetAliases(ctx, "tag", []string{"Sample", "Second"}) }, nil},
+		"reading":        {run(`INSERT INTO progress(book_id,page,completed,updated_at) VALUES ('v1',3,0,'t')`), nil},
+		"volume outside": {member("add", "solo"), nil},
+		"other tag": {func(s *Store) error {
+			return s.EditMember(ctx, "src", MemberEdit{Action: "add", BookID: "v1"})
+		}, nil},
+	} {
+		for _, action := range []string{"add", "remove"} {
+			t.Run(name+" "+action, func(t *testing.T) {
+				s, _ := bulkSetup(t)
+				exec(t, s, `INSERT INTO group_members(group_id,book_id,position,origin) VALUES ('tag','v1',1,'manual'),('tag','v10',2,'auto');
+ INSERT INTO library_groups(id,kind,name) VALUES ('src','tag','Source'); INSERT INTO group_members(group_id,book_id) VALUES ('src','v2')`)
+				state := stateOf(t, s, series("s"))
+				in := BulkEdit{Items: []SelectedWork{series("s")}, Revision: state.Revision, Action: action, GroupID: "tag", Seen: shown(t, s, state, "tag")}
+				if err := c.change(s); err != nil {
+					t.Fatal(err)
+				}
+				before := tables(t, s)
+				if _, err := s.EditBulk(ctx, in); !errors.Is(err, c.want) {
+					t.Fatalf("got %v, want %v", err, c.want)
+				}
+				if c.want != nil {
+					same(t, "nothing changed", tables(t, s), before)
+				}
+			})
+		}
+	}
+	// An alias taken since is not the new tag that was confirmed.
+	s, _ := bulkSetup(t)
+	in := BulkEdit{Items: []SelectedWork{volume("v1")}, Revision: stateOf(t, s, volume("v1")).Revision, Action: "add", New: &BulkNewGroup{Kind: "tag", Name: "Fresh"}}
+	if err := s.SetAliases(ctx, "tag", []string{"Fresh"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EditBulk(ctx, in); !errors.Is(err, ErrBulkChanged) {
+		t.Fatal(err)
+	}
+	// A tag none of them had is compared as well.
+	in = BulkEdit{Items: in.Items, Revision: in.Revision, Action: "add", GroupID: "tag", Seen: &BulkSeen{Name: "Example", TagKind: "content"}}
+	if err := member("add", "v1")(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EditBulk(ctx, in); !errors.Is(err, ErrBulkChanged) {
+		t.Fatal(err)
+	}
+	in.Seen = nil
+	if _, err := s.EditBulk(ctx, in); !errors.Is(err, ErrGroup) {
+		t.Fatal("edit without what was shown", err)
+	}
+}
+
+// Undo takes back only what nobody touched since, even if it looks the same.
+func TestBulkUndoKeepsLaterDecisions(t *testing.T) {
+	ctx := context.Background()
+	three := []SelectedWork{volume("v1"), volume("v2"), volume("v10")}
+	person := func(t *testing.T, s *Store, actions ...string) {
+		t.Helper()
+		for _, a := range actions {
+			if err := s.EditMember(ctx, "tag", MemberEdit{Action: a, BookID: "v2"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		origin, action string
+		later          []string
+		want           string
+	}{
+		"added, removed":            {"", "add", []string{"remove"}, ""},
+		"added, off and on again":   {"", "add", []string{"remove", "add"}, "manual"},
+		"added, set again":          {"", "add", []string{"add"}, "manual"},
+		"confirmed, set again":      {"auto", "add", []string{"add"}, "manual"},
+		"removed, put back":         {"manual", "remove", []string{"add"}, "manual"},
+		"removed, on and off again": {"manual", "remove", []string{"add", "remove"}, ""},
+		"removed, removed again":    {"auto", "remove", []string{"remove"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := bulkSetup(t)
+			if c.origin != "" {
+				exec(t, s, `INSERT INTO group_members(group_id,book_id,origin) SELECT 'tag',id,?1 FROM books WHERE series_id='s'`, c.origin)
+			}
+			r := edit(t, s, BulkEdit{Items: three, Action: c.action, GroupID: "tag"})
+			person(t, s, c.later...)
+			undoSome(t, s, r, 1)
+			for id, want := range map[string]string{"v1": c.origin, "v2": c.want, "v10": c.origin} {
+				var got string
+				if err := s.DB.QueryRow(`SELECT COALESCE((SELECT origin FROM group_members WHERE group_id='tag' AND book_id=?),'')`, id).Scan(&got); err != nil || got != want {
+					t.Fatalf("%s: %q, want %q %v", id, got, want, err)
+				}
+			}
+			var off bool
+			if err := s.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM tag_suppressions WHERE group_id='tag' AND work_id='v2')`).Scan(&off); err != nil || off != (c.want == "") {
+				t.Fatal("kept off:", off, err)
+			}
+		})
+	}
+
+	t.Run("suggestion turned down", func(t *testing.T) {
+		s, _ := bulkSetup(t)
+		exec(t, s, `INSERT INTO suggestions(id,kind,target,value,value_key,source,created_at,state) VALUES
+ ('b','add_tag','v1','{"name":"Example","tagKind":"content"}','content/example','filename','t','open')`)
+		a := SuggestionAction{Key: "g:tag"}
+		if err := s.AcceptSuggestions(ctx, "v1", []SuggestionAction{a}); err != nil {
+			t.Fatal(err)
+		}
+		r := edit(t, s, BulkEdit{Items: three[:1], Action: "remove", GroupID: "tag"})
+		if err := s.HideSuggestion(ctx, "v1", a, true); err != nil {
+			t.Fatal(err)
+		}
+		now := tables(t, s)
+		undoSome(t, s, r, 1)
+		same(t, "the decision stays", tables(t, s), now)
+	})
+	t.Run("group gone", func(t *testing.T) {
+		s, _ := bulkSetup(t)
+		exec(t, s, `INSERT INTO library_groups(id,kind,name) VALUES ('dst','tag','Target')`)
+		r := edit(t, s, BulkEdit{Items: three, Action: "add", GroupID: "tag"})
+		if err := s.MergeTags(ctx, "tag", "dst"); err != nil {
+			t.Fatal(err)
+		}
+		now := tables(t, s)
+		undoSome(t, s, r, 3)
+		same(t, "merged tag", tables(t, s), now)
+	})
+	t.Run("volume gone", func(t *testing.T) {
+		s, _ := bulkSetup(t)
+		exec(t, s, `INSERT INTO group_members(group_id,book_id) VALUES ('tag','v1'),('tag','v2')`)
+		r := edit(t, s, BulkEdit{Items: three[:2], Action: "remove", GroupID: "tag"})
+		exec(t, s, `DELETE FROM books WHERE id='v1'`)
+		undoSome(t, s, r, 1)
+		same(t, "no row for a volume that is gone", order(t, s, "tag"), []string{"v2"})
+	})
+	t.Run("moved in its collection", func(t *testing.T) {
+		s, _ := bulkSetup(t)
+		r := edit(t, s, BulkEdit{Items: three, Action: "add", GroupID: "shelf"})
+		if err := s.EditMember(ctx, "shelf", MemberEdit{Action: "up", BookID: "v10"}); err != nil {
+			t.Fatal(err)
+		}
+		undo(t, s, r)
+	})
+	t.Run("a refused change does not count", func(t *testing.T) {
+		s, _ := bulkSetup(t)
+		r := edit(t, s, BulkEdit{Items: three, Action: "add", GroupID: "tag"})
+		_ = s.inTx(ctx, func(tx *sql.Tx) error {
+			_, err := tx.Exec(`DELETE FROM group_members`)
+			return errors.Join(err, ErrGroup)
+		})
+		undo(t, s, r)
+	})
+	t.Run("one bulk edit after another", func(t *testing.T) {
+		s, _ := bulkSetup(t)
+		before := tables(t, s)
+		first := edit(t, s, BulkEdit{Items: three, Action: "add", GroupID: "tag"})
+		second := edit(t, s, BulkEdit{Items: three[:2], Action: "remove", GroupID: "tag"})
+		undo(t, s, second)
+		undo(t, s, first)
+		same(t, "both undone", tables(t, s), before)
+		// Out of turn, what the later edit did stays.
+		first = edit(t, s, BulkEdit{Items: three, Action: "add", GroupID: "tag"})
+		second = edit(t, s, BulkEdit{Items: three[:1], Action: "remove", GroupID: "tag"})
+		undoSome(t, s, first, 1)
+		undo(t, s, second)
+		same(t, "only the later", order(t, s, "tag"), []string{"v1"})
+	})
+}
+
+// A created group stays when someone made it theirs.
+func TestBulkUndoKeepsUsedGroup(t *testing.T) {
+	mine := "Mine"
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		kind  string
+		use   func(*Store, string) error
+		stays bool
+	}{
+		"unused tag":        {"tag", func(*Store, string) error { return nil }, false},
+		"unused collection": {"collection", func(*Store, string) error { return nil }, false},
+		"shelf": {"tag", func(s *Store, id string) error {
+			_, err := s.SaveShelf(ctx, "", ShelfInput{Name: &mine, Filter: &ShelfFilter{Tag: id}})
+			return err
+		}, true},
+		"alias": {"tag", func(s *Store, id string) error { return s.SetAliases(ctx, id, []string{"Other"}) }, true},
+		"renamed collection": {"collection", func(s *Store, id string) error {
+			_, err := s.SaveGroup(ctx, Group{ID: id, Kind: "collection", Name: "Mine"})
+			return err
+		}, true},
+		"other kind": {"tag", func(s *Store, id string) error {
+			_, err := s.SaveGroup(ctx, Group{ID: id, Kind: "tag", Name: "Fresh", TagKind: "character"})
+			return err
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := bulkSetup(t)
+			r := edit(t, s, BulkEdit{Items: []SelectedWork{volume("v1")}, Action: "add", New: &BulkNewGroup{Kind: c.kind, Name: "Fresh"}})
+			if err := c.use(s, r.GroupID); err != nil {
+				t.Fatal(err)
+			}
+			undo(t, s, r)
+			var stays bool
+			if err := s.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM library_groups WHERE id=?)`, r.GroupID).Scan(&stays); err != nil || stays != c.stays {
+				t.Fatal("stays:", stays, err)
+			}
+			same(t, "volumes", order(t, s, r.GroupID), []string{})
+		})
+	}
+}
+
+func TestBulkUndoRemembersTwentyEdits(t *testing.T) {
+	s, _ := bulkSetup(t)
+	var all []BulkResult
+	for i := range maxBulkUndo + 1 {
+		all = append(all, edit(t, s, BulkEdit{Items: []SelectedWork{volume("v1")}, Action: []string{"add", "remove"}[i%2], GroupID: "tag"}))
+	}
+	if _, err := s.UndoBulk(context.Background(), all[0].Undo); !errors.Is(err, ErrNotFound) {
+		t.Fatal("the oldest is still there", err)
+	}
+	for i := maxBulkUndo; i > 0; i-- {
+		undo(t, s, all[i])
+	}
+	same(t, "after the first", order(t, s, "tag"), []string{"v1"})
+}
+
+// Tags on chapters are neither counted as the volume's nor touched, and a
+// record of a tag kept off goes and comes back with the tag.
+func TestBulkChaptersAndKeptOff(t *testing.T) {
+	s, _ := bulkSetup(t)
+	exec(t, s, `INSERT INTO segments(id,book_id,title,start_page,end_page,created_at,updated_at) VALUES ('ch','v1','Part',0,0,'t','t'),('c2','v1','Next',0,0,'t','t');
+ INSERT INTO group_members(group_id,book_id,segment_id,position,origin) VALUES ('tag','v1','ch',1,'auto'),('tag','v1','c2',2,'manual'),('tag','v1','',3,'manual');
+ INSERT INTO tag_suppressions(work_id,group_id) VALUES ('v2','tag')`)
+	before := tables(t, s)
 	both := []SelectedWork{volume("v1"), volume("v2")}
-	added := edit(t, s, BulkEdit{Items: both, Action: "add", GroupID: "tag"})
-	if err := s.EditMember(ctx, "tag", MemberEdit{Action: "remove", BookID: "v2"}); err != nil {
-		t.Fatal(err)
+	same(t, "state", counts(stateOf(t, s, both...)), []BulkGroup{{GroupID: "tag", Attached: 1, Chapters: 1}})
+	r := edit(t, s, BulkEdit{Items: both, Action: "remove", GroupID: "tag", IncludeHeld: true})
+	same(t, "chapters stay", counts(stateOf(t, s, both...)), []BulkGroup{{GroupID: "tag", Chapters: 1}})
+	undo(t, s, r)
+	same(t, "undo removal", tables(t, s), before)
+	r = edit(t, s, BulkEdit{Items: both, Action: "add", GroupID: "tag"})
+	var off int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM tag_suppressions`).Scan(&off); err != nil || off != 0 {
+		t.Fatal("still kept off", off, err)
 	}
-	now := tables(t, s)
-	if _, err := s.UndoBulk(ctx, added.Undo); !errors.Is(err, ErrBulkChanged) {
-		t.Fatal(err)
-	}
-	same(t, "nothing undone", tables(t, s), now)
-	removed := edit(t, s, BulkEdit{Items: both, Action: "remove", GroupID: "tag"})
-	if err := s.DeleteGroup(ctx, "tag"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.UndoBulk(ctx, removed.Undo); !errors.Is(err, ErrBulkChanged) {
-		t.Fatal(err)
-	}
+	undo(t, s, r)
+	same(t, "undo adding", tables(t, s), before)
 }
 
 // Adding by hand must outlast whatever the automatic side does later, and
