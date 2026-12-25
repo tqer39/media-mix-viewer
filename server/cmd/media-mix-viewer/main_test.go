@@ -332,15 +332,32 @@ func TestStartForgetsBulkEdits(t *testing.T) {
 	if n := rows(""); n != 2 {
 		t.Fatal("a command took the records of a live server", n)
 	}
+	// Nor may a second server that cannot have the port, as one is running.
+	running, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = running.Close() }()
+	t.Setenv("MMV_LISTEN", running.Addr().String())
+	if err := run(quiet); err == nil {
+		t.Fatal("started on a port in use")
+	}
+	if n := rows(""); n != 2 {
+		t.Fatal("a failed start took the records of the running server", n)
+	}
 	if _, out := boot(t, base, []config.Mount{}); strings.Contains(out, "not cleared") {
 		t.Fatal(out)
 	}
 	if n := rows(""); n != 0 {
 		t.Fatal("records of an earlier run are still there", n)
 	}
-	// Failing to clear them is no reason not to start.
-	rows("INSERT INTO bulk_watch(token,group_id,book_id) VALUES ('old','tag','v1'); CREATE TRIGGER stop BEFORE DELETE ON bulk_watch BEGIN SELECT RAISE(ABORT,'dummy fault'); END")
-	if _, out := boot(t, base, []config.Mount{}); !strings.Contains(out, "not cleared") {
+	// Failing to clear them is no reason not to start. It is slow here, to show
+	// that requests are only taken once it is over.
+	rows(`INSERT INTO bulk_watch(token,group_id,book_id) VALUES ('old','tag','v1'); CREATE TRIGGER stop BEFORE DELETE ON bulk_watch BEGIN
+ SELECT MAX(n) FROM (WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n<1000000) SELECT n FROM c);
+ SELECT RAISE(ABORT,'dummy fault'); END`)
+	_, out := boot(t, base, []config.Mount{})
+	if clear, listen := strings.Index(out, "not cleared"), strings.Index(out, "msg=listening"); clear < 0 || listen < clear {
 		t.Fatal(out)
 	}
 }
