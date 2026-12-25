@@ -1,5 +1,6 @@
 import { HttpClient } from "../api/http";
-import { href, navigate } from "../router";
+import { replaceHere } from "../media";
+import { href, navigate, parseRoute } from "../router";
 import { clientFor, loadServers } from "../servers";
 import { Groups } from "./Groups";
 import "./tags.css";
@@ -11,20 +12,40 @@ export function Tags({ params = {} }: { params?: Record<string, string> }) {
   const kind = params.kind === "collection" ? "collection" : "tag";
   const group = params.server ? (params.group ?? "") : "";
   const page = Number(params.page);
-  const route = (id: string, n = 1) => ({
-    name: "tags" as const,
-    params: {
-      server: server?.id ?? "",
-      kind,
-      ...(id ? { group: id } : {}),
-      ...(n > 1 ? { page: String(n) } : {}),
-    },
-  });
-  function change(id: string, n: number, replace = false) {
-    const to = route(id, n);
-    if (replace) {
-      if (location.hash === href({ name: "tags", params })) location.replace(href(to));
-    } else navigate(to);
+  /** False when the address could not be changed. */
+  function change(
+    next: { group?: string; page?: number; find?: string; category?: string },
+    replace = false,
+  ): boolean {
+    // What was typed since this was drawn is in the address only.
+    const here = parseRoute(location.hash);
+    const now = here.name === "tags" ? (here.params ?? {}) : {};
+    // A correction can finish after the user moved on: then it is about another list.
+    if (
+      replace &&
+      (here.name !== "tags" ||
+        ["server", "kind", "group", "page"].some((key) => now[key] !== params[key]))
+    )
+      return false;
+    const to = {
+      group,
+      page: Number(params.page),
+      find: now.find ?? "",
+      category: kind === "tag" ? (now.category ?? "") : "",
+      ...next,
+    };
+    const route = {
+      name: "tags" as const,
+      params: {
+        server: server?.id ?? "",
+        kind,
+        ...(to.group ? { group: to.group } : {}),
+        ...(to.page > 1 ? { page: String(to.page) } : {}),
+        ...(to.category ? { category: to.category } : {}),
+        ...(to.find ? { find: to.find } : {}),
+      },
+    };
+    return replace ? replaceHere(route) : navigate(route);
   }
   return (
     <main class="page organized">
@@ -71,11 +92,17 @@ export function Tags({ params = {} }: { params?: Record<string, string> }) {
               serverId={server.id}
               browse={kind}
               selected={group}
-              onSelect={(id, replace) => change(id, 1, replace)}
+              onSelect={(id, replace) => change({ group: id, page: 1 }, replace)}
+              names={{
+                find: params.find ?? "",
+                category: kind === "tag" ? (params.category ?? "") : "",
+                onFind: (find) => change({ find }, true),
+                onCategory: (category, replace) => change({ category }, replace),
+              }}
               list={{
                 page: Number.isSafeInteger(page) && page > 0 && page <= 1000000 ? page : 1,
                 size: 48,
-                onPage: (n, replace) => change(group, n, replace),
+                onPage: (page, replace) => change({ page }, replace),
               }}
             />
           ) : (

@@ -24,6 +24,7 @@ export function Groups({
   filter,
   list,
   browse,
+  names,
   onUnauthorized,
 }: {
   client: HttpClient;
@@ -47,6 +48,14 @@ export function Groups({
     onLoaded?: (total: number) => void;
   };
   browse?: "tag" | "collection";
+  /** Where tags and collections are browsed, the search for a name and the category live in the URL. */
+  names?: {
+    find: string;
+    category: string;
+    /** False when the URL could not be changed; the text then stays here. */
+    onFind: (find: string) => boolean;
+    onCategory: (category: string, replace?: boolean) => void;
+  };
   /** The token was refused while loading: the owner shows the token form instead. */
   onUnauthorized?: () => void;
 }) {
@@ -120,9 +129,16 @@ export function Groups({
   // On a book page this panel handles collections; tags have their own
   // section (WorkTags), so the two never show different states of a tag.
   const [editing, setEditing] = useState(false);
-  const [category, setCategory] = useState("");
+  const [ownCategory, setCategory] = useState("");
+  const category = names?.category ?? ownCategory;
   const [limit, setLimit] = useState(24);
-  const [find, setFind] = useState("");
+  // Typed text the URL does not have: without `names`, or when the browser refused it.
+  const [typed, setTyped] = useState<{ over: string; text: string }>();
+  const inUrl = names?.find ?? "";
+  const find = typed?.over === inUrl ? typed.text : inUrl;
+  function setFind(text: string) {
+    setTyped(names?.onFind(text) ? undefined : { over: inUrl, text });
+  }
   const needle = find.trim().toLowerCase();
   const allGroups = data.data?.groups ?? [];
   const named = (g: (typeof allGroups)[number]) =>
@@ -135,6 +151,10 @@ export function Groups({
     : allGroups.filter(
         (g) => g.kind === browse && (!category || g.tagKind === category) && named(g),
       );
+  useEffect(() => {
+    if (category && data.data && !data.data.kinds.some((k) => k.id === category))
+      names?.onCategory("", true);
+  }, [data.data, category]);
   const frequency = useFrequency([client], () => refresh((v) => v + 1));
   if (browse === "tag") matches.sort((a, b) => frequency.compare(a.frequency, b.frequency));
   const kindLabel = (k?: string) => data.data?.kinds.find((x) => x.id === k)?.label ?? "タグ";
@@ -238,7 +258,7 @@ export function Groups({
                 aria-label="種類で絞り込み"
                 value={category}
                 onChange={(e) => {
-                  setCategory(e.currentTarget.value);
+                  (names?.onCategory ?? setCategory)(e.currentTarget.value);
                   setLimit(24);
                 }}
               >
