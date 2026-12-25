@@ -7,6 +7,11 @@
 .owner-notice dd {
   margin: 0;
 }
+.owner-server {
+  margin-top: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .owner-places {
   padding-left: 1.2rem;
   overflow-wrap: anywhere;

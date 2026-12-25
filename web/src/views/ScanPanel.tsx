@@ -4,6 +4,7 @@ import { HttpClient } from "../api/http";
 import { type ApiClient, ApiError, type Mount, type ScanStatus } from "../api/types";
 import { secureConnection } from "../connection";
 import { type AdminFocus, href } from "../router";
+import { findServer } from "../servers";
 import { ComicInfoPanel } from "./ComicInfoPanel";
 import { ErrorNote, useAsync } from "./common";
 import { ViewerNote } from "./Empty";
@@ -38,6 +39,9 @@ export function ScanPanel(props: {
   const [error, setError] = useState<unknown>(undefined);
   const [scanError, setScanError] = useState<unknown>();
   const [tick, setTick] = useState(0);
+  const [explained, setExplained] = useState(true); // until OwnerPanel knows better
+  const [registered, setRegistered] = useState(0);
+  const finished = useRef<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -68,6 +72,11 @@ export function ScanPanel(props: {
     setTick((n) => n + 1);
   };
 
+  // The reasons shown may be older than what OwnerPanel just saw.
+  useEffect(() => {
+    if (!explained) setTick((n) => n + 1);
+  }, [explained]);
+
   const scanHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (props.focus === "scan" && status?.admin) {
@@ -84,16 +93,23 @@ export function ScanPanel(props: {
     );
   if (error !== undefined) return <ErrorNote error={error} />;
   if (!status) return <p class="muted">走査の状態を読み込み中…</p>;
-  // OwnerPanel explains the books of places that are stopped as a whole.
-  const unfinished = (status.pageEditIssues ?? []).filter(
-    (issue) => !["owner", "replaced", "tag"].includes(issue.kind),
-  );
+  if (!status.running) finished.current = status.finishedAt;
   const section = status.admin ? (props.focus ?? "mounts") : "scan";
+  const issues = status.pageEditIssues ?? [];
+  // OwnerPanel explains the books of places that are stopped as a whole, if it can.
+  const unfinished =
+    explained && client instanceof HttpClient
+      ? issues.filter((issue) => !["owner", "replaced", "tag"].includes(issue.kind))
+      : issues;
   // Below the heading that opening a part scrolls to, or a small screen would hide it.
   const owner = status.admin && client instanceof HttpClient && (
     <OwnerPanel
       client={client}
+      server={`${findServer(props.serverId)?.name ?? props.serverId}（${new URL(baseUrl || "/", document.baseURI).host}）`}
       detail={section === "mounts"}
+      revision={`${finished.current} ${registered}`}
+      held={issues.length - unfinished.length}
+      onExplain={setExplained}
       onChange={() => setTick((n) => n + 1)}
     />
   );
@@ -199,6 +215,7 @@ export function ScanPanel(props: {
           scan={rescan}
           focus={props.focus}
           owner={section === "scan" ? null : owner}
+          onRegister={() => setRegistered((n) => n + 1)}
         />
       )}
     </div>
@@ -208,6 +225,7 @@ export function ScanPanel(props: {
 function Mounts({
   focus,
   owner,
+  onRegister,
   secure,
   serverId,
   client,
@@ -216,6 +234,7 @@ function Mounts({
 }: {
   focus?: AdminFocus;
   owner: ComponentChildren;
+  onRegister: () => void;
   secure: boolean;
   serverId: string;
   client: ApiClient;
@@ -252,6 +271,7 @@ function Mounts({
       setError(err);
     } finally {
       refresh((n) => n + 1);
+      onRegister();
       setBusy(false);
     }
   };
