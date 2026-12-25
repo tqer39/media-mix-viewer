@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
 import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 import { Reader } from "./views/Reader";
@@ -58,8 +58,8 @@ afterEach(async () => {
 const shown = () =>
   [...root.querySelectorAll(".page-img")].map((i) => i.getAttribute("alt")?.replace("ページ ", ""));
 const see = (...pages: string[]) => vi.waitFor(() => expect(shown()).toEqual(pages));
-const press = (key: string) =>
-  dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+const press = (key: string, shiftKey = false) =>
+  dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, cancelable: true }));
 const notice = () => root.querySelector(".reader-notice")?.textContent ?? "";
 const button = () => root.querySelector<HTMLButtonElement>(".page-mode");
 const turn = (landscape: boolean) => {
@@ -247,7 +247,7 @@ it("goes back to auto for both shapes, without changing the position", async () 
   await vi.waitFor(() => expect(button()?.textContent).toBe("表示：1ページ・選択中（V）"));
   root.querySelector<HTMLButtonElement>(".page-mode-auto")?.click();
   await see("7", "8");
-  expect(notice()).toBe("自動に戻しました。見開き表示、7から8ページ");
+  expect(notice()).toBe("自動に戻し、見開き表示にしました。7から8ページ");
   expect(button()?.textContent).toBe("表示：見開き・自動（V）");
   expect(root.querySelector(".page-mode-auto")).toBeNull();
   await vi.waitFor(async () =>
@@ -317,6 +317,7 @@ it("keeps the position when a book is opened again in the other mode", async () 
   await see("6", "7");
   await wait(400);
   render(null, root);
+  await wait(50); // the position is saved once more on leaving
   expect(put.mock.calls.every(([, p]) => p.page === 6 && !p.completed)).toBe(true);
   open("b1");
   await see("6", "7");
@@ -339,6 +340,124 @@ it("does not finish a book by opening it on the last spread, but reading on does
       true,
     ),
   );
+});
+
+it("finishes the book when Shift + ← leaves its last spread for the next volume", async () => {
+  await mock.putProgress("b1", { page: 22, completed: false });
+  const put = vi.spyOn(mock, "putProgress");
+  history.replaceState(null, "", "#/s/self/read/b1");
+  open("b1");
+  await see("23", "24");
+  await wait(400);
+  expect(put.mock.calls.every(([, p]) => p.page === 22 && !p.completed)).toBe(true);
+  press("ArrowLeft", true);
+  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b2"));
+  render(null, root); // the next volume takes its place
+  await wait(50);
+  expect(put.mock.calls.at(-1)).toEqual(["b1", { page: 22, completed: true }, { keepalive: true }]);
+});
+
+it("does not move the position when Shift + ← is pressed before the last spread", async () => {
+  await mock.putProgress("b1", { page: 6, completed: false });
+  const put = vi.spyOn(mock, "putProgress");
+  open("b1");
+  await see("6", "7");
+  press("ArrowLeft", true);
+  await wait(400);
+  render(null, root);
+  await wait(50); // the position is saved once more on leaving
+  expect(put.mock.calls.every(([, p]) => p.page === 6 && !p.completed)).toBe(true);
+});
+
+// Mock book b5 is the last volume. Shifted: 1 | 2 | 3-4 | 5-6.
+it("finishes the last volume by reading on, but not by opening and closing it", async () => {
+  await mock.putSettings("b5", { shift: true });
+  await mock.putProgress("b5", { page: 4, completed: false });
+  const put = vi.spyOn(mock, "putProgress");
+  open("b5");
+  await see("5", "6");
+  await wait(400);
+  render(null, root);
+  await wait(50); // the position is saved once more on leaving
+  expect(put.mock.calls.at(-1)?.[1]).toEqual({ page: 4, completed: false });
+  open("b5");
+  await see("5", "6");
+  press("ArrowLeft");
+  await vi.waitFor(() => expect(root.textContent).toContain("最後の巻です"));
+  await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1]).toEqual({ page: 4, completed: true }));
+});
+
+describe("beside a video", () => {
+  let dock: HTMLElement;
+  const split = (on: boolean) => {
+    dock.classList.toggle("split", on);
+    turn(!on); // half the window is upright
+  };
+  beforeEach(() => {
+    dock = document.createElement("aside");
+    dock.className = "dock";
+    document.body.append(dock);
+  });
+  afterEach(() => dock.remove());
+
+  it("switches only while the video is there, and saves nothing", async () => {
+    await mock.putSettings("b1", { landscapeMode: "double" });
+    const put = await opened("b1", 6, "6", "7");
+    const sent = vi.spyOn(mock, "putSettings");
+    split(true);
+    await see("7");
+    await wait(400);
+    press(" ");
+    await vi.waitFor(() => expect(button()?.textContent).toBe("表示：1ページ・自動（V）"));
+    // This one would change the book everywhere.
+    expect(root.querySelector(".page-mode-auto")).toBeNull();
+    const saves = put.mock.calls.length;
+    press("v");
+    await see("6", "7");
+    expect(notice()).toBe("動画を並べている間だけ、見開き表示にしました。6から7ページ");
+    expect(button()?.textContent).toBe("表示：見開き・並べている間だけ（V）");
+    button()?.click();
+    await see("7");
+    expect(notice()).toBe("1ページ表示に戻しました。7ページ");
+    expect(button()?.textContent).toBe("表示：1ページ・自動（V）");
+    press("v");
+    await see("6", "7");
+    await wait(400);
+    expect(put.mock.calls.length).toBe(saves);
+
+    split(false);
+    await vi.waitFor(() => expect(button()?.textContent).toBe("表示：見開き・選択中（V）"));
+    split(true); // starts from the book's own choice again
+    await see("7");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("keeps the position when the video goes and the page mode with it", async () => {
+    const put = await opened("b1", 18, "19", "20");
+    split(true);
+    await see("19");
+    press("v");
+    await see("19", "20");
+    press("ArrowLeft");
+    await see("21", "22");
+    turn(true); // the divider was moved: still beside the video
+    await wait(50);
+    press("v");
+    await see("21");
+    press("ArrowLeft");
+    await see("22");
+    press("ArrowLeft");
+    await see("23");
+    await wait(400);
+    expect(put.mock.calls.at(-1)?.[1]).toEqual({ page: 22, completed: false });
+    const saves = put.mock.calls.length;
+    dock.classList.remove("split");
+    resized();
+    await see("23", "24");
+    expect(notice()).toBe("");
+    await wait(400);
+    expect(put.mock.calls.length).toBe(saves);
+  });
 });
 
 it("switches with the button in the menu, which names the current mode", async () => {

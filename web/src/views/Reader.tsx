@@ -30,9 +30,18 @@ const AHEAD = 3;
 
 type Direction = "next" | "prev";
 
-/** Undefined until the reader has been measured. */
-function useLandscape(): boolean | undefined {
-  const [match, setMatch] = useState<boolean>();
+interface Shape {
+  /** Undefined until the reader has been measured. */
+  landscape?: boolean;
+  /** A video takes part of the window, which can make the reader upright on any screen. */
+  beside: boolean;
+}
+
+function useShape(onChange: (next: Shape, before: Shape) => void): Shape {
+  const [shape, setShape] = useState<Shape>({ beside: false });
+  const known = useRef(shape);
+  const changed = useRef(onChange);
+  changed.current = onChange;
   useEffect(() => {
     const reader = document.querySelector(".reader");
     if (!reader) return;
@@ -40,14 +49,23 @@ function useLandscape(): boolean | undefined {
       // Hidden under settings the reader measures 0 × 0. Keep the layout, so the spread
       // and the "finished" state of the last page do not change while nobody sees it.
       if (!reader.clientWidth || !reader.clientHeight) return;
-      setMatch(reader.clientWidth > reader.clientHeight);
+      const before = known.current;
+      const next = {
+        landscape: reader.clientWidth > reader.clientHeight,
+        // Showing or closing the video beside the pages always resizes the reader.
+        beside: !!document.querySelector(".dock.split"),
+      };
+      if (next.landscape === before.landscape && next.beside === before.beside) return;
+      known.current = next;
+      changed.current(next, before);
+      setShape(next);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(reader);
     return () => observer.disconnect();
   }, []);
-  return match;
+  return shape;
 }
 
 function PageImage(props: { client: ApiClient; serverId: string; bookId: string; index: number }) {
@@ -193,10 +211,19 @@ function ReaderBody(props: {
 }) {
   const { server, client, book, list } = props;
   const serverId = server.id;
-  const landscape = useLandscape();
   const [modes, setModes] = useState<PageModes>(book.settings);
+  // Beside a video the switch lasts as long as the video is there: the shape of what is
+  // left of the window says nothing about how the book should look on an upright phone.
+  const [passing, setPassing] = useState<"double" | "single">();
+  const { landscape, beside } = useShape((next, before) => {
+    if (next.beside || !before.beside || !passing) return;
+    setHeld(latest.current);
+    setPassing(undefined);
+    setNotice(null);
+  });
   const mode = modeIn(modes, landscape ?? false);
-  const double = landscape !== undefined && isDouble(mode, landscape);
+  const own = landscape !== undefined && isDouble(mode, landscape);
+  const double = passing ? passing === "double" : own;
   const chosen = modeIn(modes, true) !== "auto" || modeIn(modes, false) !== "auto";
   const [shift, setShift] = useState(book.settings.shift);
   // What the last press of the shift control did; closed by the next page turn.
@@ -404,6 +431,8 @@ function ReaderBody(props: {
   useShortcut("back", () => setEdge(null), { enabled: !!edge, priority: 5 });
   const volume = (d: Direction) => (e: KeyboardEvent) => {
     if (inDock(e)) return false;
+    // Leaving the last spread for the next volume is reading on, as in act().
+    if (d === "next" && last) setHeld(null);
     void open(d);
   };
   useShortcut("up", () => {
@@ -463,28 +492,38 @@ function ReaderBody(props: {
     toggleShift();
   });
 
-  const changeMode = (change: PageModes, say: (view: string, pages: string) => string) => {
-    if (landscape === undefined) return;
-    const next = { ...modes, ...change };
-    const two = isDouble(modeIn(next, landscape), landscape);
+  // Shows the current page in one or two, without moving the saved position.
+  const regroup = (two: boolean, say: (view: string) => string) => {
     const after = layout(shift, two);
     const pages = (after[spreadIndexOf(after, page)] ?? []).map((i) => i + 1).join("から");
     setHeld(position);
-    setModes(next);
     setEdge(null);
     setNotice({
-      text: say(`${two ? "見開き" : "1ページ"}表示`, pages && `${pages}ページ`),
+      text: `${say(two ? "見開き表示" : "1ページ表示")}${pages && `。${pages}ページ`}`,
       brief: true,
     });
+  };
+  const toggleMode = () => {
+    if (landscape === undefined) return;
+    const two = !double;
+    if (beside) {
+      setPassing(two === own ? undefined : two ? "double" : "single");
+      regroup(two, (view) =>
+        two === own ? `${view}に戻しました` : `動画を並べている間だけ、${view}にしました`,
+      );
+      return;
+    }
+    const change = { [landscape ? "landscapeMode" : "portraitMode"]: two ? "double" : "single" };
+    setModes({ ...modes, ...change });
+    regroup(two, (view) => `${view}にしました`);
     saveSettings(change, "表示の選び方");
   };
-  const toggleMode = () =>
-    changeMode(
-      { [landscape ? "landscapeMode" : "portraitMode"]: double ? "single" : "double" },
-      (view, pages) => `${view}にしました${pages && `。${pages}`}`,
-    );
-  const resetMode = () =>
-    changeMode(AUTO, (view, pages) => `自動に戻しました。${view}${pages && `、${pages}`}`);
+  const resetMode = () => {
+    if (landscape === undefined) return;
+    setModes(AUTO);
+    regroup(landscape, (view) => `自動に戻し、${view}にしました`);
+    saveSettings(AUTO, "表示の選び方");
+  };
   useShortcut("pageMode", (e) => {
     if (inDock(e)) return false;
     toggleMode();
@@ -613,10 +652,11 @@ function ReaderBody(props: {
             ？
           </button>
           <button type="button" class="page-mode" onClick={toggleMode}>
-            表示：{double ? "見開き" : "1ページ"}・{mode === "auto" ? "自動" : "選択中"}
+            表示：{double ? "見開き" : "1ページ"}・
+            {passing ? "並べている間だけ" : mode === "auto" ? "自動" : "選択中"}
             {characterKeys() && "（V）"}
           </button>
-          {chosen && (
+          {chosen && !beside && (
             <button
               type="button"
               class="page-mode-auto"
