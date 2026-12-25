@@ -1,9 +1,11 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { WorkMeta } from "../api/types";
-import { selectRange, toggleSelection, useSelection } from "../selection";
+import { extending, extendTo, useRangeMark } from "../range";
+import { toggleSelection, useSelection } from "../selection";
 import { useShortcut } from "../shortcuts";
 import { filterFromParams, homeHref } from "./Search";
+import "./range.css";
 
 export function PageProgress({ at, total }: { at: number; total: number }) {
   return (
@@ -54,21 +56,6 @@ function Metadata({ meta, series, copy }: { copy?: boolean; meta?: CoverMeta; se
   );
 }
 
-/** Shift alone chooses a range. With Ctrl or Cmd the browser keeps its own meaning. */
-const extending = (e: MouseEvent | KeyboardEvent) =>
-  e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
-
-/** Chooses up to this cover in the list it is shown in, copies of a looping shelf included. */
-function extendTo(cover: Element) {
-  const tile = cover.closest("[data-select]");
-  const tiles = tile?.closest("ul")?.querySelectorAll<HTMLElement>("[data-select]");
-  if (!tile || !tiles) return;
-  selectRange(
-    Array.from(tiles, (place) => ({ key: place.dataset.select ?? "", place })),
-    tile,
-  );
-}
-
 function BookIcon() {
   return (
     <svg
@@ -97,6 +84,8 @@ export function CoverCard(props: {
   meta?: CoverMeta;
   series?: string;
   progress?: { at: number; total: number; volume?: string };
+  /** Where the work is, for a list of several servers. */
+  serverName?: string;
   children: ComponentChildren;
 }) {
   const [open, setOpen] = useState(false);
@@ -104,6 +93,8 @@ export function CoverCard(props: {
   const preview = useRef(false);
   const tapped = useRef(false);
   const selected = useSelection().has(props.selectKey);
+  const tile = useRef<HTMLDivElement>(null);
+  const mark = useRangeMark(props.selectKey, tile);
   const detail = useRef<HTMLAnchorElement>(null);
   const text = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -138,8 +129,10 @@ export function CoverCard(props: {
   const tabIndex = props.copy ? -1 : undefined;
   return (
     <div
+      ref={tile}
       class="cover-tile card"
       data-select={props.selectKey}
+      data-range={mark.range}
       onPointerEnter={(event) => {
         const el = text.current;
         if (event.pointerType !== "mouse" || !el) return;
@@ -214,8 +207,10 @@ export function CoverCard(props: {
           checked={selected}
           onClick={(event) => {
             const box = event.currentTarget;
-            if (extending(event)) extendTo(box);
-            else toggleSelection(props.selectKey, box.closest("[data-select]"));
+            if (extending(event)) {
+              // Only shown: the box goes back to what it was.
+              if (!extendTo(box)) event.preventDefault();
+            } else toggleSelection(props.selectKey, box.closest("[data-select]"));
             if (tapped.current) {
               // Safari does not focus a tapped checkbox, which would close the details.
               box.focus({ preventScroll: true });
@@ -254,6 +249,7 @@ export function CoverCard(props: {
                 {props.progress.at}/{props.progress.total} ページ
               </span>
             )}
+            {props.serverName && <span class="card-sub">{props.serverName}</span>}
           </a>
           <Metadata copy={props.copy} meta={props.meta} series={props.series} />
         </div>
@@ -272,6 +268,17 @@ export function CoverCard(props: {
         )}
       </section>
       {props.progress && <PageProgress {...props.progress} />}
+      {/* Only to look at: the bar tells what a range did. */}
+      {mark.start && (
+        <span class="range-start" aria-hidden="true">
+          起点
+        </span>
+      )}
+      {mark.label && (
+        <span class="range-say" aria-hidden="true">
+          {mark.label}
+        </span>
+      )}
       <button
         ref={info}
         type="button"
@@ -280,6 +287,9 @@ export function CoverCard(props: {
         aria-label={`${props.title} の詳細`}
         aria-expanded={open}
         aria-controls={id}
+        // Safari does not focus a pressed button but takes the focus from the details. That
+        // would close them, and the click would open them again.
+        onMouseDown={(event) => event.preventDefault()}
         onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
           if (!open) toTop();

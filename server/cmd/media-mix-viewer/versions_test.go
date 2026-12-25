@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -92,20 +93,38 @@ var decisions = []struct{ name, tables, query string }{
 	{"取り込みで外した名前", "import_exclusions", `SELECT source,role,name,added FROM import_exclusions`},
 }
 
-// notCompared are the tables that hold nothing of the above. A table that is
-// in neither list fails the test, so that a new one is not forgotten.
-var notCompared = strings.Fields(`
- series tag_kinds playback playback_probe media_kinds unavailable_roots mount_identity
- work_tag_moves superseded_tag_fields publisher_review book_publishers metadata_review_versions meta_state
- page_empty page_discard page_swap pending_publications
- bulk_watch`) // read from the files or computed; work in progress; one server's undo
+// notCompared are the tables that hold nothing of the above, with their
+// columns: read from the files or computed, work in progress, one server's
+// undo. A table that is in neither list fails the test, and so does a column
+// that is not listed, so that a new one is not forgotten.
+var notCompared = map[string]string{
+	"series":                   "id root rel_path title",
+	"tag_kinds":                "id label weight position",
+	"playback":                 "id root folder title tracks",
+	"playback_probe":           "root rel_path size mtime_ns",
+	"media_kinds":              "root kind",
+	"unavailable_roots":        "root",
+	"mount_identity":           "id identity",
+	"work_tag_moves":           "work_id role name source added",
+	"superseded_tag_fields":    "work_id role name",
+	"publisher_review":         "work_id name",
+	"book_publishers":          "name work_id",
+	"metadata_review_versions": "work_id revision",
+	"meta_state":               "key value",
+	"page_empty":               "book version done",
+	"page_discard":             "token book digest directory_id",
+	"page_swap":                "book witness old_id new_id committed",
+	"pending_publications":     "root directory_id file_id part target",
+	"bulk_watch":               "token group_id book_id changed by_edit",
+}
 
 // notAgain are the kinds that decideAgain has no example of: those that only
 // recomputing, earlier versions, an import, a command or the setup make.
 var notAgain = strings.Fields("保留 公開をやめた階層の保留 以前の形で外したタグ 移した本 置き場 取り込んだ値 取り込みで外した名前")
 
 // added are the compared columns that an earlier version may not have, with
-// what stands for them there: what this version shows then.
+// what stands for them there: what this version shows then. An example of
+// another value must be decided, or losing it would not show.
 var added = map[string]string{"landscape_mode": "'auto'", "portrait_mode": "'auto'"}
 
 // columns sorts those of the compared tables: compared, and not. One that is
@@ -224,7 +243,7 @@ func readDecisions(t *testing.T, path string) decided {
 	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_foreign_key_check").Scan(&broken); err != nil || broken != 0 {
 		t.Fatal("foreign_key_check:", broken, err)
 	}
-	known, read := slices.Clone(notCompared), map[string]string{}
+	known, read := slices.Collect(maps.Keys(notCompared)), map[string]string{}
 	for _, d := range decisions {
 		for _, table := range strings.Fields(d.tables) {
 			known = append(known, table)
@@ -243,12 +262,17 @@ func readDecisions(t *testing.T, path string) decided {
 	}
 	has := map[string]bool{}
 	for _, table := range present {
-		if slices.Contains(notCompared, table) {
-			continue
-		}
 		var names string
 		if err := db.QueryRow("SELECT group_concat(name,' ') FROM pragma_table_xinfo(?)", table).Scan(&names); err != nil {
 			t.Fatal(err)
+		}
+		if listed, ok := notCompared[table]; ok {
+			for _, name := range strings.Fields(names) {
+				if !slices.Contains(strings.Fields(listed), name) {
+					t.Errorf("the column %s.%s is new: if people decide it, move the table to decisions and columns; if not, add it to notCompared", table, name)
+				}
+			}
+			continue
 		}
 		for _, name := range strings.Fields(names) {
 			has[name] = true
@@ -259,6 +283,9 @@ func readDecisions(t *testing.T, path string) decided {
 		for _, name := range strings.Fields(columns[table].compared) {
 			if !regexp.MustCompile(`\b` + name + `\b`).MatchString(read[table]) {
 				t.Errorf("no query in decisions reads %s.%s", table, name)
+			}
+			if added[name] == "" && !slices.Contains(strings.Fields(names), name) {
+				t.Fatalf("this version does not have the column %s.%s: say in added what stands for it there, and decide another value in decideAgain", table, name)
 			}
 		}
 	}
@@ -672,6 +699,21 @@ func decideAgain(s *running, label string) {
 	}
 }
 
+// replaced are the rows that decideAgain changes, by where they start: one
+// that starts the same must come instead. The rows of gone need no other.
+func replaced(label string) (changed, gone []string) {
+	one, two, edited := library.ID("book", "library", "本/1.cbz"), library.ID("book", "library", "本/2.cbz"), library.ID("book", "page-edit", "編集/1.cbz")
+	changed = []string{"進捗: book_id=" + one + " ", "本の設定: book_id=" + two + " ", "読書の記録: .* book=" + one + " ", "参照頻度: .* opens="}
+	if label == onCurrent {
+		changed = append(changed, "再生の位置: work=.* track=", "本: id="+edited+" ", "ページの版: book="+edited+" ")
+		gone = []string{"保留: reason=alias kind=character ", "ページ: book_id=" + edited + " "}
+	} else {
+		changed = append(changed, "手直しした題名: work_id="+two+" ")
+		gone = []string{"保留: reason=alias kind=content "}
+	}
+	return changed, gone
+}
+
 // The labels for decideAgain.
 const (
 	onCurrent = "今の版で"
@@ -751,6 +793,31 @@ func (p place) twice(program string) decided {
 func (p place) decisions() decided {
 	p.t.Helper()
 	return readDecisions(p.t, p.path())
+}
+
+// decideAgain has people decide on a version, which may take nothing else.
+func (p place) decideAgain(program, label string) (before, after decided) {
+	p.t.Helper()
+	before = p.decisions()
+	s := p.start(program)
+	decideAgain(s, label)
+	s.stop()
+	after = p.decisions()
+	diff := changes(before, after)
+	changed, gone := replaced(label)
+	for _, row := range diff {
+		row, lost := strings.CutPrefix(row, "- ")
+		if !lost || slices.ContainsFunc(gone, func(start string) bool { return regexp.MustCompile("^" + start).MatchString(row) }) {
+			continue
+		}
+		if !slices.ContainsFunc(changed, func(start string) bool {
+			key := regexp.MustCompile("^" + start).FindString(row)
+			return key != "" && slices.ContainsFunc(diff, func(other string) bool { return strings.HasPrefix(other, "+ "+key) })
+		}) {
+			p.t.Errorf("%s: deciding something else took this away (or say in replaced that it should): %s", label, row)
+		}
+	}
+	return before, after
 }
 
 func (p place) edit(query string, args ...any) {
@@ -900,11 +967,7 @@ func TestVersionsKeepDecisions(t *testing.T) {
 	compare(t, "上げる", restored, saved.twice(current))
 
 	// People go on to decide there, which going back may not take from them.
-	before := updated
-	s = work.start(current)
-	decideAgain(s, onCurrent)
-	s.stop()
-	updated = work.decisions()
+	before, updated := work.decideAgain(current, onCurrent)
 	for _, d := range decisions {
 		if !slices.Contains(notAgain, d.name) && !slices.ContainsFunc(changes(before, updated), func(row string) bool { return strings.HasPrefix(row, "+ "+d.name+": ") }) {
 			t.Errorf("nothing decided on the current version for %s", d.name)
@@ -922,12 +985,21 @@ func TestVersionsKeepDecisions(t *testing.T) {
 		}
 	}
 
+	for name, value := range added { // or going back could reset it unnoticed
+		usual := " " + name + "=" + strings.Trim(value, "'") + " "
+		if !slices.ContainsFunc(decisions, func(d struct{ name, tables, query string }) bool {
+			return slices.ContainsFunc(updated[d.name], func(row string) bool {
+				return strings.Contains(" "+row+" ", " "+name+"=") && !strings.Contains(" "+row+" ", usual)
+			})
+		}) {
+			t.Errorf("no example of %s other than %s: decide one in decideAgain", name, value)
+		}
+	}
+
 	// Go back, decide something there, and update again.
 	back := func(t *testing.T, at place, name string, before decided) {
 		compare(t, name+"に戻す", before, at.twice(earlier))
-		s := at.start(earlier)
-		decideAgain(s, onEarlier)
-		s.stop()
+		at.decideAgain(earlier, onEarlier)
 		for book, modes := range map[string]string{"2": " landscape_mode=single portrait_mode=double", "3": " landscape_mode=double portrait_mode=single"} {
 			if id := library.ID("book", "library", "本/"+book+".cbz"); !slices.ContainsFunc(at.decisions()["本の設定"], func(row string) bool {
 				return strings.HasPrefix(row, "book_id="+id+" ") && strings.HasSuffix(row, modes)

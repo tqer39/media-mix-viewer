@@ -31,6 +31,7 @@ export type ShortcutId =
   | "menu"
   | "next"
   | "prev"
+  | "wheel"
   | "nextVolume"
   | "prevVolume"
   | "pageMode"
@@ -152,10 +153,20 @@ export const SHORTCUTS: readonly Shortcut[] = [
     match: (e) => plain(e) && !e.shiftKey && (e.key === "ArrowRight" || e.key === "PageUp"),
   },
   {
+    id: "wheel",
+    group: "リーダー",
+    keys: ["ホイールを下", "ホイールを上"],
+    label:
+      "ページの上で、下に回すと次のページ、上に回すと前のページ。1目盛り、またはトラックパッドの1回の払いで1回進む。動画やメニューの上、拡大中は働かない",
+    via: "focus",
+    match: () => false,
+  },
+  {
     id: "nextVolume",
     group: "リーダー",
     keys: ["Shift + ←"],
-    label: "次の巻（コレクションから開いたときは次の作品）を1ページ目から開く",
+    label:
+      "巻のどのページからでも、次の巻（コレクションから開いたときは次の作品）を1ページ目から開く",
     via: "window",
     match: (e) => plain(e) && e.shiftKey && e.key === "ArrowLeft",
   },
@@ -163,7 +174,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "prevVolume",
     group: "リーダー",
     keys: ["Shift + →"],
-    label: "前の巻を最後のページから開く",
+    label: "巻のどのページからでも、前の巻を最後のページから開く",
     via: "window",
     match: (e) => plain(e) && e.shiftKey && e.key === "ArrowRight",
   },
@@ -214,7 +225,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: "作品の選択",
     keys: ["Shift + クリック", "Shift + Space"],
     label:
-      "直前にチェックした作品からここまでを、並んでいる順にまとめて選ぶ（チェックを外した直後ならまとめて外す）。クリックは表紙のどこでもよく、Space はチェックにフォーカスがあるとき。同じ列に表示中の作品だけが対象",
+      "直前にチェックした作品からここまでを、並んでいる順にまとめて選ぶ。全部選択済みのときと、チェックを外した直後は、まとめて外す。Shift を押している間、起点と、選ぶか外すかと、件数を表紙に出す。クリックは表紙のどこでもよく、Space はチェックにフォーカスがあるとき。別の表紙に出ていたときは、1回目の Space で表示だけを移す。同じ列に表示中の作品だけが対象",
     via: "focus",
     match: (e) => plain(e) && e.shiftKey && e.key === " ",
   },
