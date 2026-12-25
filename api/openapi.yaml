@@ -1360,7 +1360,7 @@ paths:
   /api/v1/books/{bookId}/settings:
     put:
       operationId: putBookSettings
-      summary: Save per-book reader settings; omitted singlePages keep their saved value
+      summary: Save per-book reader settings; omitted ones keep their saved value
       parameters:
         - $ref: "#/components/parameters/PageRevision"
         - $ref: "#/components/parameters/BookId"
@@ -3000,11 +3000,26 @@ components:
           items:
             type: integer
             minimum: 0
+        landscapeMode:
+          $ref: "#/components/schemas/PageMode"
+        portraitMode:
+          $ref: "#/components/schemas/PageMode"
+    PageMode:
+      type: string
+      enum: [auto, double, single]
+      description: |
+        Pages shown side by side in the reader, kept per book and separately for landscape
+        and portrait windows. "auto" shows two in landscape and one in portrait. Servers
+        older than this setting leave it out, which means "auto".
     BookSettingsInput:
       type: object
       additionalProperties: false
-      required: [shift]
+      minProperties: 1
       properties:
+        landscapeMode:
+          $ref: "#/components/schemas/PageMode"
+        portraitMode:
+          $ref: "#/components/schemas/PageMode"
         shift:
           type: boolean
           description: See BookSettings

@@ -21,7 +21,7 @@ func TestAddRootAndDisconnect(t *testing.T) {
 	if err := s.SaveProgress(ctx, id, 0, true, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveSettings(ctx, id, BookSettings{Shift: true, SinglePages: []int{0}}); err != nil {
+	if err := s.SaveSettings(ctx, id, SettingsChange{Shift: new(true), SinglePages: &[]int{0}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CreateSegment(ctx, id, SegmentInput{Title: "Chapter"}, time.Now()); err != nil {

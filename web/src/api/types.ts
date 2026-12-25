@@ -12,6 +12,7 @@ export type BookDetail = S["BookDetail"];
 export type Page = S["Page"];
 export type BookSettings = S["BookSettings"];
 export type BookSettingsInput = S["BookSettingsInput"];
+export type PageMode = S["PageMode"];
 export type Progress = S["Progress"];
 export type ProgressInput = S["ProgressInput"];
 export type ContinueItem = S["ContinueItem"];
