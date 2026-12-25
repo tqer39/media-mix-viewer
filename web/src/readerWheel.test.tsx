@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
+import { pageCache } from "./images";
 import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 import { Reader } from "./views/Reader";
 import { flick, type Sample, seeded } from "./wheelInputs";
@@ -68,6 +69,12 @@ function send(time: number, init: WheelEventInit, target?: Element | null) {
   Object.defineProperty(e, "timeStamp", { value: time });
   (target ?? root.querySelector(".page-img, .volume-guide") ?? document.body).dispatchEvent(e);
 }
+/** Watches for the end of the look-up: the first pages of the volume are fetched then. */
+function lookedUp(bookId: string) {
+  const prefetch = vi.spyOn(pageCache, "prefetch");
+  return () =>
+    vi.waitFor(() => expect(prefetch.mock.calls.some((c) => c[2] === bookId)).toBe(true));
+}
 /** One notch, 100 ms after the last. */
 function notch(deltaY = 100, init: WheelEventInit = {}, target?: Element | null) {
   now += 100;
@@ -102,6 +109,8 @@ it("turns to the next page downwards and to the previous one upwards", async () 
 it("leaves zooming and sideways movement to the browser", async () => {
   await open("b2", 9);
   notch(100, { ctrlKey: true });
+  notch(100, { metaKey: true });
+  notch(100, { altKey: true });
   notch(60, { deltaX: 100 });
   vi.stubGlobal("visualViewport", { scale: 1.5 });
   notch();
@@ -166,10 +175,11 @@ it("stops at the guide, and opens the next volume only with a later movement", a
 
 it("waits on the last page as well when the guide is turned off", async () => {
   localStorage.setItem("mmv.nextVolumeDirect", "true");
+  const found = lookedUp("b6");
   await open("b2", 19);
   notch();
   await see("21");
-  await wait(100); // the next volume is looked up
+  await found();
   notch();
   notch();
   await wait(50);
@@ -216,8 +226,10 @@ it("finishes the volume as well when the wheel opens the next one without the gu
   localStorage.setItem("mmv.nextVolumeDirect", "true");
   await mock.putProgress("b2", { page: 20, completed: false });
   const put = vi.spyOn(mock, "putProgress");
+  const found = lookedUp("b6");
   await open("b2", 20); // opened where it was left: not finished by that
-  await wait(400); // the next volume is looked up
+  await found();
+  await vi.waitFor(() => expect(put.mock.calls.some(([id]) => id === "b2")).toBe(true));
   expect(put.mock.calls.every(([, p]) => !p.completed)).toBe(true);
   now += 700;
   notch();
@@ -227,6 +239,23 @@ it("finishes the volume as well when the wheel opens the next one without the gu
       true,
     ),
   );
+});
+
+it("says so when the look-up fails, and asks again with the next movement", async () => {
+  const list = vi.spyOn(mock, "getSeries").mockRejectedValue(new Error("offline"));
+  await open("b2", 20);
+  now += 700;
+  notch();
+  await vi.waitFor(() => expect(guide()).toContain("次の巻を確認できませんでした"));
+  expect(guide()).not.toContain("最後の巻です");
+  list.mockRestore();
+  now += 700;
+  notch();
+  await vi.waitFor(() => expect(guide()).toContain("Volume 3"));
+  expect(location.hash).toBe("#/s/self/read/b2");
+  now += 700;
+  notch();
+  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
 });
 
 // Mock book b2 ends with the spread 20-21.

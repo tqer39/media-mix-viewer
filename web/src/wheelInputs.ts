@@ -49,6 +49,34 @@ export function flicks(random: Random, totals: number[], apart: number, rest: nu
   return out;
 }
 
+/** Handed over only every so often, all that came in between as one event. */
+export function batched(random: Random, input: Sample[], every: number): Sample[] {
+  const phase = random() * every;
+  const out: Sample[] = [];
+  for (const s of input) {
+    const time = phase + Math.ceil((s.time - phase) / every) * every;
+    const last = out[out.length - 1];
+    if (last?.time === time) last.delta += s.delta;
+    else out.push({ time, delta: s.delta });
+  }
+  return out;
+}
+
+/** Fingers put on the pad again and again without meaning to turn: a few pixels each time. */
+export function touches(random: Random, count: number): Sample[] {
+  const out: Sample[] = [];
+  let time = 0;
+  for (let i = 0; i < count; i++) {
+    time += 150 + random() * 300;
+    const events = 1 + Math.floor(random() * 5);
+    for (let k = 0; k < events; k++) {
+      out.push({ time, delta: 1 + Math.floor(random() * 5) });
+      time += random() < 0.5 ? 8 : 16;
+    }
+  }
+  return out;
+}
+
 /**
  * Input held back while the page or the system is busy. "merged": handed over as one large
  * event. "bunched": handed over one after the other, all at the end.

@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
+import { ApiError } from "./api/types";
 import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 import { Reader } from "./views/Reader";
 
@@ -92,6 +93,32 @@ it("says so when the volumes cannot be looked up, and tries again on the next pr
   await vi.waitFor(() => expect(notice()).toBe("次の巻を確認できませんでした"));
   press("ArrowLeft");
   await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
+});
+
+it("does not keep a failure from the last page as the end of the series", async () => {
+  const list = vi.spyOn(mock, "getSeries").mockRejectedValue(new Error("offline"));
+  await open("b2", 20);
+  await vi.waitFor(() => expect(list).toHaveBeenCalled());
+  press("ArrowLeft");
+  await vi.waitFor(() => expect(notice()).toBe("次の巻を確認できませんでした"));
+  list.mockRestore();
+  press("ArrowLeft");
+  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
+});
+
+it("tells a volume that could not be asked for from one that is gone", async () => {
+  await open("b2", 9);
+  const real = mock.getBook.bind(mock);
+  let error: Error | undefined = new ApiError(503, "busy");
+  vi.spyOn(mock, "getBook").mockImplementation((id) =>
+    id === "b6" && error ? Promise.reject(error) : real(id),
+  );
+  press("ArrowLeft");
+  await vi.waitFor(() => expect(notice()).toBe("次の巻を確認できませんでした"));
+  expect(location.hash).toBe("#/s/self/read/b2");
+  error = new ApiError(404, "not found");
+  press("ArrowLeft");
+  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b5"));
 });
 
 it("does not pull the reader back when it was left during the look-up", async () => {
