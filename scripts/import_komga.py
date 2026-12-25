@@ -29,7 +29,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 SOURCE = "komga"
 READ_FORMAT = "mmv-komga-read-1"
-CHOICE_FORMAT = "mmv-komga-names-1"
+CHOICE_FORMAT = "mmv-komga-names-2"
 IMPORTED = "imported"  # a list of names made from the database, not from a read
 MAX_NAME = 200  # the server's limit for one name
 
@@ -144,27 +144,43 @@ def load_read(path):
     return value["id"], value["body"]
 
 
-def load_choice(path, origin):
-    """The names to keep and to leave out, in folded form.
+class Choice:
+    """What somebody chose on a page of names.
 
-    The page copies the digest of its names, so a changed, cut or mixed file
-    is refused; moving a name between the two lists is what the page is for.
+    An entry is [section, name, stamp]. The sections are the shown roles, and
+    "title" for genres that wait because a book or its series has that name.
+    stamp says since when the name was left out when the page was made, or "".
+    "in" holds what to import and "out" what not to; both together are what
+    the page showed, whose digest it copies. So a changed, cut or mixed file is
+    refused, while moving a name between the two is what the page is for.
     """
-    broken = "The file with the chosen names is damaged. Nothing written. Save it from the page again."
-    value = load_json(path, broken)
-    lists = [value.get("keep"), value.get("out")]
-    if value.get("format") != CHOICE_FORMAT or not all(
-            isinstance(names, list) and all(isinstance(n, str) for n in names) for names in lists):
-        raise Stop(broken)
-    if value.get("origin") != origin:
-        raise Stop("The chosen names belong to another read of Komga or another list. Nothing written.")
-    if value.get("list") != list_id(origin, lists[0] + lists[1]):
-        raise Stop(broken)
-    return {fold(n) for n in lists[0]}, {fold(n) for n in lists[1]}
+
+    def __init__(self, path, origin):
+        broken = "The file with the chosen names is damaged. Nothing written. Save it from the page again."
+        value = load_json(path, broken)
+        if value.get("format") == "mmv-komga-names-1":
+            raise Stop("The chosen names were saved by an earlier version. Nothing written. Make a new list.")
+        lists = [value.get("in"), value.get("out")]
+        if value.get("format") != CHOICE_FORMAT or not all(isinstance(entries, list) and all(
+                isinstance(e, list) and len(e) == 3 and all(isinstance(text, str) for text in e) and e[0] in SECTIONS
+                for e in entries) for entries in lists):
+            raise Stop(broken)
+        if value.get("origin") != origin:
+            raise Stop("The chosen names belong to another read of Komga or another list. Nothing written.")
+        if value.get("list") != list_id(origin, lists[0] + lists[1]):
+            raise Stop(broken)
+        taken = [{(section, fold(name)) for section, name, _ in entries} for entries in lists]
+        self.listed = taken[0] | taken[1]
+        self.admitted = {key for section, key in taken[0] if section == "title"}
+        self.out = {(section, key) for section, key in taken[1] if section != "title"}
+        # Names to import as [role, name], with the stamp the page knew.
+        self.wanted = {("genre" if section == "title" else section, fold(name)): stamp for section, name, stamp in lists[0]}
+        if taken[0] & taken[1] or self.out & self.wanted.keys():
+            raise Stop("A name is both left out and imported in the chosen names. Nothing written. Save them from the page again.")
 
 
-def list_id(origin, names):
-    return digest([origin, sorted(names)])
+def list_id(origin, entries):
+    return digest([origin, sorted(entries)])
 
 
 # --- names ---
@@ -201,6 +217,7 @@ ROLE_PREFIXES = {
 }
 PREFIX_ROLE = {fold(word): role for role, words in ROLE_PREFIXES.items() for word in words}
 SHOWN_ROLES = ("genre", "character", "original")
+SECTIONS = (*SHOWN_ROLES, "title")
 
 
 def split_role(name):
@@ -356,20 +373,45 @@ class Plan:
             self.filled.add((work, role))
         self.spelling = {k: min((known.get(k) or found).items(), key=lambda item: (-item[1], item[0]))[0]
                          for k, found in spellings.items()}
-        self.taken_out = {name for name, in db.execute(
-            "SELECT name FROM import_exclusions WHERE source=? AND role='genre'", (SOURCE,))}
+        # What earlier imports settled: names left out, and since when, and genres let in despite a title.
+        self.left_out = {(role, name): added for role, name, added in db.execute(
+            "SELECT role,name,added FROM import_exclusions WHERE source=?", (SOURCE,))}
+        self.admitted = {key for work, key in ((work, fold(name)) for work, name in db.execute(
+            "SELECT work_id,name FROM imported_fields WHERE source=? AND role='genre' AND held=''", (SOURCE,)))
+            if self.rows.get((work, "genre", key), ("", ""))[1] == "title_or_series"}
 
-    def genres(self):
-        """Folded genre names somebody has to look at, with the books they are on."""
+    def sections(self):
+        """Books by (section, folded name) of everything a person can choose."""
         out = defaultdict(set)
         for (work, role, key), (_, held, _) in self.rows.items():
-            if role == "genre" and not held:
-                out[key].add(work)
+            if role in SHOWN_ROLES and not held:
+                out[role, key].add(work)
+            elif role == "genre" and held == "title_or_series":
+                out["title", key].add(work)
         return out
 
-    def choose(self, out, limit=None):
+    def settle(self, choice):
+        """Names left out, names coming back and admitted titles, by the choice or as they were."""
+        if not choice:
+            return set(self.left_out), set(), self.admitted
+        # A new name that only waits is not imported, so it can wait for the next list.
+        if fresh := len({k for k in self.sections() if k[0] != "title"} - choice.listed):
+            raise Stop(f"{fresh} names are not in the list that was looked at. Nothing written. Make a new list.")
+        back = self.left_out.keys() & choice.wanted.keys()
+        if unseen := sum(self.left_out[k] != choice.wanted[k] for k in back):
+            # Only somebody who saw the mark on the page can have taken it away.
+            raise Stop(f"{unseen} names were left out after the list was made. Nothing written. Make a new list.")
+        return self.left_out.keys() - back | choice.out, back, choice.admitted
+
+    def choose(self, out, admitted, limit=None):
         """The rows without the names left out, for at most limit books."""
-        rows = {k: v for k, v in self.rows.items() if not (k[1] == "genre" and k[2] in out)}
+        rows = {}
+        for (work, role, key), (field, held, position) in self.rows.items():
+            if (role, key) in out:
+                continue
+            if role == "genre" and held == "title_or_series" and key in admitted:
+                held = ""
+            rows[work, role, key] = (field, held, position)
         if limit is not None:
             # The first books on which something becomes visible, the same ones every time.
             books = sorted({work for (work, role, _), (_, held, _) in rows.items()
@@ -393,7 +435,7 @@ def grouped(items):
     return {label: tally(keys) for label, keys in sorted(groups.items())}
 
 
-def report(db, plan, rows, out, changes):
+def report(db, plan, rows, out, back, admitted, changes):
     shown = [k for k, (_, held, _) in rows.items() if not held]
     held_tags = {(book, fold(name)) for book, name in db.execute(
         "SELECT r.book_id,g.name FROM tag_field_review r JOIN library_groups g ON g.id=r.group_id")}
@@ -402,7 +444,13 @@ def report(db, plan, rows, out, changes):
         "visible": grouped((k[1], k) for k in shown if k[:2] not in plan.filled),
         "behind_comicinfo": grouped((k[1], k) for k in shown if k[:2] in plan.filled),
         "held": grouped((f"{held}/{k[1]}", k) for k, (_, held, _) in rows.items() if held),
-        "genres_left_out": tally(k for k in plan.rows if k[1] == "genre" and k[2] in out),
+        # Of all books, with or without a limit, and always there: these need a look before writing.
+        "waiting_same_as_title": tally(k for k, (_, held, _) in plan.rows.items() if k[1] == "genre" and held == "title_or_series"
+                                       and k[1:] not in out and k[2] not in admitted),
+        "admitted_same_as_title": tally(k for k, (_, held, _) in plan.rows.items() if k[1] == "genre" and held == "title_or_series"
+                                        and k[1:] not in out and k[2] in admitted),
+        "left_out": tally(k for k in plan.rows if k[1:] in out),
+        "coming_back": tally(k for k in plan.rows if k[1:] in back),
         "same_as_held_tag": sum((k[0], k[2]) in held_tags for k in shown),
         "language_like_kinds": len({k[2] for k in shown if looks_like_language(k[2])}),
         "number_like_kinds": len({k[2] for k in shown if looks_like_number(k[2])}),
@@ -418,10 +466,9 @@ HELD_LABELS = {"prefix": "接頭辞が別の役割を示す", "title_or_series":
                "multiple_roles": "同じ本の別の欄にもある", "tag_only": "タグの側だけにある"}
 
 
-def suspicions(key, name, library, taken_out):
-    out = ["前に外した名前"] if key in taken_out else []
+def suspicions(role, key, name, library):
     roles = library.roles.get(key, ())
-    out += [f"{label}と同じ名前" for role, label in ROLE_LABELS.items() if role in roles]
+    out = [f"{label}と同じ名前" for other, label in ROLE_LABELS.items() if other in roles and other != role]
     if looks_like_language(key) and "language" not in roles:
         out.append("言語のよう")
     if looks_like_number(key):
@@ -436,7 +483,7 @@ def suspicions(key, name, library, taken_out):
 
 
 STYLE = """
-:root{color-scheme:light dark;--line:#8886;--out:#c62828;--bg:Canvas}
+:root{color-scheme:light dark;--line:#8886;--out:#c62828;--in:#1b7f3b;--bg:Canvas}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:60rem;padding:0 1rem 4rem;font:1rem/1.5 system-ui,sans-serif;background:var(--bg);color:CanvasText}
 header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:.6rem 0;z-index:1}
@@ -454,20 +501,33 @@ li label:hover{background:#8882}
 .books{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:.9rem}
 .state{color:var(--out);font-size:.85rem;font-weight:700;visibility:hidden}
 li:has(:checked) .state{visibility:visible}li:has(:checked) bdi{text-decoration:line-through;color:var(--out)}
+.title li:has(:checked) bdi{text-decoration:none;color:inherit}.title .state{color:var(--in)}
+.title input[type=checkbox]{accent-color:var(--in)}li:has(:disabled){opacity:.5}
+section{scroll-margin-top:9rem}
 input[type=checkbox]{width:1.1rem;height:1.1rem;accent-color:var(--out);align-self:center;flex:none}
 [hidden]{display:none!important}
-@media(prefers-color-scheme:dark){:root{--out:#ff8a80}}
+@media(prefers-color-scheme:dark){:root{--out:#ff8a80;--in:#7ddc9a}}
 """
 
 SCRIPT = """
 "use strict";
 const $ = (id) => document.getElementById(id);
 const boxes = [...document.querySelectorAll("input[data-name]")];
-const page = document.body.dataset;
+const page = { ...document.body.dataset };
+const isTitle = (b) => b.dataset.section === "title";
+// A genre that is left out cannot also be let in from the waiting ones.
+const twins = new Map(boxes.filter(isTitle).map((b) => [b.dataset.name, b]));
 let saved = true;
+let url;
 const fold = (s) => s.normalize("NFKC").toLowerCase();
 const texts = boxes.map((b) => fold(b.dataset.name));
 function show() {
+  for (const b of boxes) {
+    const twin = b.dataset.section === "genre" && twins.get(b.dataset.name);
+    if (!twin) continue;
+    twin.disabled = b.checked;
+    if (b.checked) twin.checked = false;
+  }
   const words = fold($("find").value).split(/\\s+/).filter(Boolean);
   const only = $("only").checked;
   boxes.forEach((b, i) => {
@@ -480,7 +540,13 @@ function show() {
     left += n;
   }
   $("none").hidden = left > 0;
-  $("count").textContent = `外す ${boxes.filter((b) => b.checked).length} / ${boxes.length} 種類`;
+  const plain = boxes.filter((b) => !isTitle(b));
+  const admitted = boxes.filter((b) => isTitle(b) && b.checked).length;
+  const back = new Set(boxes.filter((b) => b.dataset.stamp && b.checked === isTitle(b))
+    .map((b) => `${isTitle(b) ? "genre" : b.dataset.section}/${b.dataset.name}`)).size;
+  $("count").textContent = `外す ${plain.filter((b) => b.checked).length} / ${plain.length} 種類`
+    + (admitted ? `・保留から入れる ${admitted}` : "") + (back ? `・入れ直す ${back}` : "");
+  $("erase").hidden = !saved || !url;
 }
 document.addEventListener("change", (e) => {
   if (e.target.dataset.name !== undefined) {
@@ -491,16 +557,19 @@ document.addEventListener("change", (e) => {
 });
 $("find").addEventListener("input", show);
 $("save").addEventListener("click", () => {
-  const pick = (on) => boxes.filter((b) => b.checked === on).map((b) => b.dataset.name);
-  const out = pick(true);
-  const text = JSON.stringify({ format: page.format, origin: page.origin, list: page.list, keep: pick(false), out });
+  // A mark takes a name out, but lets a waiting one in.
+  const pick = (into) => boxes.filter((b) => (b.checked === isTitle(b)) === into)
+    .map((b) => [b.dataset.section, b.dataset.name, b.dataset.stamp]);
+  const text = JSON.stringify({ format: page.format, origin: page.origin, list: page.list, in: pick(true), out: pick(false) });
+  if (url) URL.revokeObjectURL(url);
+  url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  link.href = url;
   link.download = "komga-names.json";
   link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   saved = true;
-  $("message").textContent = `外す ${out.length} 種類で komga-names.json を書き出しました。`;
+  show();
+  $("message").textContent = `${$("count").textContent}。komga-names.json を書き出しました。道具に渡したら「画面の名前を消す」を押してください。`;
 });
 $("load").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -508,15 +577,24 @@ $("load").addEventListener("change", async (e) => {
   if (!file) return;
   try {
     const value = JSON.parse(await file.text());
-    if (value.list !== page.list) throw new Error();
-    const out = new Set(value.out);
-    for (const b of boxes) b.checked = out.has(b.dataset.name);
+    if (value.format !== page.format || value.list !== page.list) throw new Error();
+    const into = new Set(value.in.map((entry) => JSON.stringify(entry.slice(0, 2))));
+    for (const b of boxes) b.checked = into.has(JSON.stringify([b.dataset.section, b.dataset.name])) === isTitle(b);
     saved = true;
     $("message").textContent = "前の選択を読み込みました。";
   } catch {
     $("message").textContent = "この一覧から保存したファイルではありません。";
   }
   show();
+});
+$("erase").addEventListener("click", () => {
+  if (!saved) return;
+  URL.revokeObjectURL(url);
+  const rest = $("rest").content.cloneNode(true);
+  boxes.length = texts.length = 0;
+  twins.clear();
+  document.body.replaceChildren(rest);
+  scrollTo(0, 0);
 });
 addEventListener("beforeunload", (e) => {
   if (!saved) e.preventDefault();
@@ -529,65 +607,112 @@ def inline_hash(text):
     return "'sha256-" + b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
 
 
-def names_page(origin, names, held=()):
-    """One self-contained page. names: (name, books, visible books, reasons, taken out before)."""
-    def item(row):
-        name, books, visible, reasons, out = row
-        why = f'<span class="why">{escape("、".join(reasons))}</span>' if reasons else ""
-        count = f"{books}冊" + (f"（表示 {visible}）" if visible != books else "")
-        return (f'<li><label><input type="checkbox" autocomplete="off" data-name="{escape(name)}"{" checked" if out else ""}>'
-                f'<span class="name"><bdi>{escape(name)}</bdi>{why}</span>'
-                f'<span class="state">外す</span><span class="books">{count}</span></label></li>')
+class Row:
+    """One line of the page: a name in a section, with the books it is on."""
 
-    ordered = sorted(names, key=lambda row: (-row[1], row[0]))
-    parts = []
-    for title, grid, rows in (("確かめたい名前", "", [r for r in ordered if r[3]]),
-                              ("そのほかの名前", ' class="grid"', [r for r in ordered if not r[3]])):
-        parts.append(f"<section><h2>{title}（{len(rows)}種類）</h2><ul{grid}>{''.join(map(item, rows))}</ul></section>")
+    def __init__(self, section, name, books, visible, reasons=(), stamp="", marked=False):
+        self.section, self.name, self.books, self.visible = section, name, books, visible
+        self.reasons, self.stamp, self.marked = list(reasons), stamp, marked
+
+    def html(self):
+        why = f'<span class="why">{escape("、".join(self.reasons))}</span>' if self.reasons else ""
+        count = f"{self.books}冊" + (f"（表示 {self.visible}）" if self.visible != self.books else "")
+        state = "入れる" if self.section == "title" else "外す"
+        return (f'<li><label><input type="checkbox" autocomplete="off" data-section="{self.section}" data-name="{escape(self.name)}"'
+                f' data-stamp="{escape(self.stamp)}"{" checked" if self.marked else ""}>'
+                f'<span class="name"><bdi>{escape(self.name)}</bdi>{why}</span>'
+                f'<span class="state">{state}</span><span class="books">{count}</span></label></li>')
+
+
+def names_page(origin, names, held=()):
+    """One self-contained page with a Row for each name, and the ones nobody can choose here."""
+    ordered = sorted(names, key=lambda row: (-row.books, row.name))
+    genres = [r for r in ordered if r.section == "genre"]
+    parts, links = [], []
+    for key, title, note, css, rows in (
+            ("check", "確かめたい名前", "", "", [r for r in genres if r.reasons]),
+            ("others", "そのほかの名前", "", "grid", [r for r in genres if not r.reasons]),
+            ("character", "キャラクターとして入る名前", "Komga で「キャラ:」などの印が付いていた名前です。", "grid",
+             [r for r in ordered if r.section == "character"]),
+            ("original", "原作として入る名前", "Komga で「原作:」などの印が付いていた名前です。", "grid",
+             [r for r in ordered if r.section == "original"]),
+            ("title", "保留のジャンル: 題名やシリーズ名と同じ名前",
+             "このままなら入りません。ジャンルとして正しい名前だけ、印を付けると入ります。冊数は保留の本の数です。", "title",
+             [r for r in ordered if r.section == "title"])):
+        if not rows:
+            continue
+        if key not in ("check", "others"):
+            links.append(f'<a href="#{key}">{title}（{len(rows)}種類）</a>')
+        parts.append(f'<section id="{key}" class="{key}"><h2>{title}（{len(rows)}種類）</h2>' + (f'<p class="note">{note}</p>' if note else "")
+                     + f'<ul class="{css}">{"".join(r.html() for r in rows)}</ul></section>')
     if held:
         lines = "".join(f'<li><bdi>{escape(name)}</bdi> <span class="note">{escape(why)}・{books}冊</span></li>'
                         for name, why, books in held)
-        parts.append(f"<details><summary>保留（{len(held)}件）。ここでは選べず、画面にも出ません</summary><ul>{lines}</ul></details>")
+        parts.append(f"<details><summary>そのほかの保留（{len(held)}件）。ここでは選べず、画面にも出ません</summary><ul>{lines}</ul></details>")
+    jump = f'<p class="note">下の別の欄: {" / ".join(links)}</p>' if links else ""
     policy = (f"default-src 'none'; script-src {inline_hash(SCRIPT)}; style-src {inline_hash(STYLE)}; "
               "base-uri 'none'; form-action 'none'")
     return f"""<!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{policy}">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
-<title>Komga のジャンルを確かめる</title><style>{STYLE}</style></head>
-<body data-format="{CHOICE_FORMAT}" data-origin="{escape(origin)}" data-list="{list_id(origin, [r[0] for r in names])}">
-<h1>Komga のジャンルを確かめる</h1>
-<p>ジャンルとして入れたくない名前にだけ印を付けて、最後に「選択を保存」を押してください。印のない名前は入れます。</p>
-<p class="note">冊数は、その名前が付く本の数です。「表示」は、書庫の作品情報にジャンルがなく、画面に出る本の数です。</p>
-<header><div class="bar"><input type="search" id="find" placeholder="名前で探す" aria-label="名前で探す" autocomplete="off">
-<label><input type="checkbox" id="only" autocomplete="off"> 外す名前だけ</label>
+<title>Komga から入れる名前を確かめる</title><style>{STYLE}</style></head>
+<body data-format="{CHOICE_FORMAT}" data-origin="{escape(origin)}" data-list="{list_id(origin, [[r.section, r.name, r.stamp] for r in names])}">
+<h1>Komga から入れる名前を確かめる</h1>
+<p>入れたくない名前にだけ「外す」印を付けて、最後に「選択を保存」を押してください。印のない名前は入れます。</p>
+<p class="note">冊数は、その名前が付く本の数です。「表示」は、書庫の作品情報に値がなく、画面に出る本の数です。</p>
+{jump}<header><div class="bar"><input type="search" id="find" placeholder="名前で探す" aria-label="名前で探す" autocomplete="off">
+<label><input type="checkbox" id="only" autocomplete="off"> 印を付けた名前だけ</label>
 <span id="count" role="status"></span><button type="button" id="save">選択を保存</button></div>
-<p class="note" id="message" role="status"></p></header>
+<div class="bar"><p class="note" id="message" role="status"></p>
+<button type="button" id="erase" hidden>画面の名前を消す</button></div></header>
 {"".join(parts)}
 <p id="none" hidden>当てはまる名前はありません。</p>
 <p class="note"><label>前に保存した選択を読み込む <input type="file" id="load" accept=".json,application/json"></label></p>
+<template id="rest"><h1>画面の名前を消しました</h1>
+<p>この画面からは、ファイルを消せません。取り込みが終わったら、次も消してください。</p>
+<ol><li>ダウンロードのフォルダーの komga-names.json（「komga-names (1).json」のような写しも）</li>
+<li>この一覧の HTML ファイル（ほかの機械から写したなら、両方）</li>
+<li>ブラウザーのダウンロードの履歴と、この一覧の閲覧の履歴</li><li>ごみ箱に入れたなら、ごみ箱の中</li></ol>
+<p>このタブを閉じてください。一覧のファイルを消すまでは、開き直すと名前がまた出ます。</p></template>
 <script>{SCRIPT}</script></body></html>
 """
 
 
 def list_plan(plan, origin):
-    names = [(plan.spelling["genre", key], len(works), sum((w, "genre") not in plan.filled for w in works),
-              suspicions(key, plan.spelling["genre", key], plan.library, plan.taken_out), key in plan.taken_out)
-             for key, works in plan.genres().items()]
-    held = Counter((plan.spelling[role, key], reason) for (_, role, key), (_, reason, _) in plan.rows.items() if reason)
-    return names_page(origin, names, [(name, HELD_LABELS[reason], n) for (name, reason), n in
-                                      sorted(held.items(), key=lambda item: (item[0][1], -item[1], item[0][0]))])
+    rows, sections = [], plan.sections()
+    for (section, key), works in sections.items():
+        role = "genre" if section == "title" else section
+        name, stamp = plan.spelling[role, key], plan.left_out.get((role, key), "")
+        reasons = ["前に外した名前"] if stamp else []
+        if section == "title":
+            marked = key in plan.admitted and not stamp
+            reasons += ["前に入れた名前"] if marked else []
+            reasons += ["ほかの本ではジャンルとして入る名前"] if ("genre", key) in sections else []
+        else:
+            marked = bool(stamp)
+            reasons += suspicions(role, key, name, plan.library)
+        rows.append(Row(section, name, len(works), sum((w, role) not in plan.filled for w in works), reasons, stamp, marked))
+    held = Counter((plan.spelling[role, key], reason) for (_, role, key), (_, reason, _) in plan.rows.items()
+                   if reason and (role, reason) != ("genre", "title_or_series"))
+    return names_page(origin, rows, [(name, HELD_LABELS[reason], n) for (name, reason), n in
+                                     sorted(held.items(), key=lambda item: (item[0][1], -item[1], item[0][0]))])
 
 
 def list_imported(db):
+    """The page of the names now imported, and how many there are."""
     library, works = Library(db), defaultdict(list)
-    filled = {work for work, in db.execute("SELECT work_id FROM work_facets WHERE role='genre'")}
-    for name, work in db.execute(
-            "SELECT name,work_id FROM imported_fields WHERE source=? AND role='genre' AND held='' ORDER BY rowid", (SOURCE,)):
-        works[fold(name)].append((name, work))
+    filled = set(db.execute("SELECT work_id,role FROM work_facets"))
+    for role, name, work in imported_names(db):
+        works[role, fold(name)].append((name, work))
     return names_page(IMPORTED, [
-        (rows[0][0], len(rows), sum(work not in filled for _, work in rows),
-         suspicions(key, rows[0][0], library, ()), False) for key, rows in works.items()])
+        Row(role, rows[0][0], len(rows), sum((work, role) not in filled for _, work in rows),
+            suspicions(role, key, rows[0][0], library)) for (role, key), rows in works.items()]), len(works)
+
+
+def imported_names(db):
+    return db.execute("""SELECT role,name,work_id FROM imported_fields
+        WHERE source=? AND held='' AND role IN ('genre','character','original') ORDER BY rowid""", (SOURCE,)).fetchall()
 
 
 # --- writing ---
@@ -602,20 +727,21 @@ def new_run(db):
 
 
 def take_out(db, names):
-    """Remember names left out and delete what was imported under them."""
-    db.executemany("INSERT OR IGNORE INTO import_exclusions(source,role,name) VALUES(?,'genre',?)",
-                   [(SOURCE, name) for name in sorted(names)])
-    gone = [(rowid,) for rowid, name in db.execute(
-        "SELECT rowid,name FROM imported_fields WHERE source=? AND role='genre'", (SOURCE,)).fetchall() if fold(name) in names]
+    """Remember (role, folded name) pairs as left out and delete what was imported under them."""
+    now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    db.executemany("INSERT OR IGNORE INTO import_exclusions(source,role,name,added) VALUES(?,?,?,?)",
+                   [(SOURCE, role, name, now) for role, name in sorted(names)])
+    gone = [(rowid,) for rowid, role, name in db.execute(
+        "SELECT rowid,role,name FROM imported_fields WHERE source=?", (SOURCE,)).fetchall() if (role, fold(name)) in names]
     db.executemany("DELETE FROM imported_fields WHERE rowid=?", gone)
     return len(gone)
 
 
-def save_fields(db, plan, rows, out, whole, apply):
+def save_fields(db, plan, rows, out, back, whole, apply):
     """Bring imported_fields to the planned rows. Values gone from Komga stay and are counted."""
     current = {(work, role, fold(name)): (rowid, name, field, held) for rowid, work, role, name, field, held in db.execute(
         "SELECT rowid,work_id,role,name,field,held FROM imported_fields WHERE source=?", (SOURCE,))}
-    removed = {k for k in current if k[1] == "genre" and k[2] in out}
+    removed = {k for k in current if k[1:] in out}
     add, change = [], []
     for key, (field, held, position) in rows.items():
         work, role, folded = key
@@ -629,6 +755,7 @@ def save_fields(db, plan, rows, out, whole, apply):
     if whole:
         result["no_longer_in_komga"] = len(current.keys() - rows.keys() - removed)
     if apply:
+        db.executemany("DELETE FROM import_exclusions WHERE source=? AND role=? AND name=?", [(SOURCE, *k) for k in back])
         take_out(db, out)
         run = new_run(db)
         db.executemany("UPDATE imported_fields SET name=?,field=?,held=? WHERE rowid=?", change)
@@ -710,7 +837,7 @@ def in_database(path, apply, work, timeout=5):
         return work(db)
 
 
-def transfer(path, maps, read, names_to=None, choice=None, limit=None, apply=False, reading=False, readmit=False, timeout=5):
+def transfer(path, maps, read, names_to=None, choice=None, limit=None, apply=False, reading=False, timeout=5):
     """Count, list the names or import. read is what load_read returns."""
     origin, body = read
     maps = [(root, prefix.replace("\\", "/")) for root, prefix in maps]
@@ -721,19 +848,11 @@ def transfer(path, maps, read, names_to=None, choice=None, limit=None, apply=Fal
         plan = Plan(db, maps, body)
         if not plan.matched and (apply or names_to):
             raise Stop("No book matches. Check --map. Nothing written.")
-        out = set(plan.taken_out)
-        if choice:
-            keep, chosen = load_choice(choice, origin)
-            if fresh := len(plan.genres().keys() - keep - chosen):
-                raise Stop(f"{fresh} names are not in the list that was looked at. Nothing written. Make a new list.")
-            if readmit:
-                out -= keep
-                if apply:
-                    db.executemany("DELETE FROM import_exclusions WHERE source=? AND role='genre' AND name=?",
-                                   [(SOURCE, name) for name in keep])
-            out |= chosen
-        rows = plan.choose(out, limit)
-        result = report(db, plan, rows, out, save_fields(db, plan, rows, out, limit is None, apply))
+        out, back, admitted = plan.settle(Choice(choice, origin) if choice else None)
+        rows = plan.choose(out, admitted, limit)
+        if apply and back:
+            print(f"names coming back that were left out before: {len(back)}", file=sys.stderr, flush=True)
+        result = report(db, plan, rows, out, back, admitted, save_fields(db, plan, rows, out, back, limit is None, apply))
         if reading:
             totals, progress, groups = plan_reading(db, maps[0][0], plan.matched, body)
             result["reading"] = totals
@@ -752,12 +871,10 @@ def undo(path, what, choice=None, timeout=5):
     def work(db):
         rows = "SELECT count(*) FROM imported_fields WHERE source=?"
         if what == "names":
-            keep, out = load_choice(choice, IMPORTED)
-            imported = {fold(name) for name, in db.execute(
-                "SELECT DISTINCT name FROM imported_fields WHERE source=? AND role='genre' AND held=''", (SOURCE,))}
-            if fresh := len(imported - keep - out):
+            chosen = Choice(choice, IMPORTED)
+            if fresh := len({(role, fold(name)) for role, name, _ in imported_names(db)} - chosen.listed):
                 raise Stop(f"{fresh} imported names are not in the list that was looked at. Nothing written. Make a new list.")
-            removed = take_out(db, out)
+            removed = take_out(db, chosen.out)
         elif what == "all":
             removed = db.execute("DELETE FROM imported_fields WHERE source=?", (SOURCE,)).rowcount
         else:
@@ -810,12 +927,11 @@ def arguments():
     parser.add_argument("--choice", type=Path, metavar="FILE", help="file saved from that page")
     parser.add_argument("--apply", action="store_true", help="write to the database")
     parser.add_argument("--limit", type=positive, metavar="N", help="only N books")
-    parser.add_argument("--readmit", action="store_true", help="import names again that were left out before and are kept now")
     parser.add_argument("--with-reading", action="store_true", help="also progress, collections and reading lists")
     parser.add_argument("--undo", metavar="RUN|all|names", help="take back an import, or the names marked in --choice")
     parser.add_argument("--runs", action="store_true", help="list the imports that can be taken back")
     args = parser.parse_args()
-    imports = args.read or args.map or args.apply or args.limit or args.readmit
+    imports = args.read or args.map or args.apply or args.limit
     if args.read_to:
         valid = not (args.db or imports or args.names_to or args.choice or args.undo or args.runs)
     elif args.undo or args.runs:
@@ -823,7 +939,6 @@ def arguments():
         valid = valid and (args.undo == "names") == bool(args.choice)
     elif args.read:
         valid = args.db and args.map and not (args.apply and (args.names_to or not args.choice))
-        valid = valid and not (args.readmit and not args.choice)
     else:
         valid = args.db and args.names_to and not (imports or args.choice or args.with_reading)
     if not valid:
@@ -844,11 +959,11 @@ def run(args):
     if args.runs:
         return "runs", in_database(args.db, False, runs)
     if not args.read:
-        page = in_database(args.db, False, list_imported)
+        page, count = in_database(args.db, False, list_imported)
         write_private(args.names_to, page)
-        return "names", {"names": page.count("data-name=")}
+        return "names", {"names": count}
     return "apply" if args.apply else "dry-run", transfer(
-        args.db, args.map, load_read(args.read), args.names_to, args.choice, args.limit, args.apply, args.with_reading, args.readmit)
+        args.db, args.map, load_read(args.read), args.names_to, args.choice, args.limit, args.apply, args.with_reading)
 
 
 def main():

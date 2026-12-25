@@ -230,23 +230,26 @@ func TestImportKomgaScript(t *testing.T) {
 	}
 	read := write("read.json", "dict(format=k.READ_FORMAT,id=k.digest(v),body=v)", body)
 	choice := func(name string, keep, out []string) string {
-		return write(name, "dict(format=k.CHOICE_FORMAT,origin=k.digest(v['body']),list=k.list_id(k.digest(v['body']),v['keep']+v['out']),keep=v['keep'],out=v['out'])",
+		return write(name, "dict(format=k.CHOICE_FORMAT,origin=k.digest(v['body']),list=k.list_id(k.digest(v['body']),[['genre',n,''] for n in v['keep']+v['out']]),out=[['genre',n,''] for n in v['out']],**{'in':[['genre',n,''] for n in v['keep']]})",
 			map[string]any{"body": body, "keep": keep, "out": out})
+	}
+	try := func(args ...string) (string, error) {
+		out, err := osexec.CommandContext(ctx, python, append([]string{"-I", script, "--db", file}, args...)...).CombinedOutput() //nolint:gosec // G204: the script under test
+		return string(out), err
 	}
 	run := func(args ...string) map[string]any {
 		t.Helper()
-		out, err := osexec.CommandContext(ctx, python, append([]string{"-I", script, "--db", file}, args...)...).CombinedOutput() //nolint:gosec // G204: the script under test
+		out, err := try(args...)
 		if err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
 		for _, name := range []string{"demo", "mystery", "quiet", "writer", "loose"} {
-			if strings.Contains(strings.ToLower(string(out)), name) {
+			if strings.Contains(strings.ToLower(out), name) {
 				t.Errorf("output names a genre: %s", out)
 			}
 		}
-		_, object, _ := strings.Cut(string(out), " ")
 		var v map[string]any
-		if err := json.Unmarshal([]byte(object), &v); err != nil {
+		if err := json.Unmarshal([]byte(out[strings.Index(out, "{"):]), &v); err != nil {
 			t.Fatal(err)
 		}
 		return v
@@ -291,9 +294,10 @@ func TestImportKomgaScript(t *testing.T) {
 	same()
 	genres(three, "quiet", "writer")
 	genres(bookByPath(t, s, "Series/2.cbz").ID, "Mystery")
-	if v := run(all...); v["added"] != 0.0 {
-		t.Errorf("a name left out came back: %v", v)
+	if out, err := try(all...); err == nil || !strings.Contains(out, "2 names were left out after the list was made") {
+		t.Errorf("an older file must not bring names back: %s", out)
 	}
+	genres(three, "quiet", "writer")
 	run("--undo", "all")
 	same()
 	genres(three)

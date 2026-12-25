@@ -47,7 +47,7 @@ class Page(HTMLParser):
 
     def __init__(self, text):
         super().__init__()
-        self.names, self.marked, self.tags, self.text = [], [], [], ""
+        self.names, self.marked, self.entries, self.tags, self.text = [], [], [], [], ""
         self.feed(text)
 
     def handle_starttag(self, tag, attrs):
@@ -57,8 +57,15 @@ class Page(HTMLParser):
             self.body = attrs
         if "data-name" in attrs:
             self.names.append(attrs["data-name"])
+            self.entries.append([attrs["data-section"], attrs["data-name"], attrs["data-stamp"]])
             if "checked" in attrs:
                 self.marked.append(attrs["data-name"])
+
+    def saved(self, *marked):
+        """The file the page saves once exactly these [section, name] are marked."""
+        out = [e for e in self.entries if (e[:2] in list(marked)) == (e[0] != "title")]
+        return dict(format=self.body["data-format"], origin=self.body["data-origin"], list=self.body["data-list"],
+                    out=out, **{"in": [e for e in self.entries if e not in out]})
 
     def handle_data(self, data):
         self.text += data
@@ -104,9 +111,20 @@ class DatabaseTest(unittest.TestCase):
         return path
 
     def choice(self, body, keep, out=(), origin=None):
+        """A file that keeps and leaves out these names; plain ones are genres never left out before."""
         origin = origin or importer.digest(body)
-        return self.file(dict(format=importer.CHOICE_FORMAT, origin=origin, keep=list(keep), out=list(out),
-                              list=importer.list_id(origin, [*keep, *out])))
+        keep, out = ([["genre", e, ""] if isinstance(e, str) else e for e in names] for names in (keep, out))
+        return self.file(dict(format=importer.CHOICE_FORMAT, origin=origin, out=out, list=importer.list_id(origin, keep + out),
+                              **{"in": keep}))
+
+    def page(self, body=None):
+        """The page of a read, or of the imported names."""
+        if not body:
+            return Page(importer.in_database(self.path, False, importer.list_imported)[0])
+        self.count += 1
+        path = self.folder / f"names{self.count}.html"
+        self.run_import(body, names_to=path)
+        return Page(path.read_text(encoding="utf8"))
 
     def fields(self):
         return self.db.execute("SELECT work_id,role,name FROM imported_fields WHERE held='' ORDER BY 1,2,3").fetchall()
@@ -218,17 +236,100 @@ class ImportTest(DatabaseTest):
         body = self.two_books()
         keep_all, no_beta = self.choice(body, ["alpha", "beta"]), self.choice(body, ["alpha"], ["beta"])
         alpha = [("a", "genre", "alpha"), ("b", "genre", "alpha")]
-        self.assertEqual(self.run_import(body, no_beta)["genres_left_out"], dict(kinds=1, books=2, links=2))
+        self.assertEqual(self.run_import(body, no_beta)["left_out"], dict(kinds=1, books=2, links=2))
+        self.run_import(body, no_beta, apply=True)
         self.run_import(body, no_beta, apply=True)
         self.assertEqual(self.fields(), alpha)
-        # An older file, a new read and taking everything back do not bring it in again.
+        # Neither an older file nor taking everything back brings it in, and neither is silent about it.
         importer.undo(self.path, "all")
-        self.run_import(body, keep_all, apply=True)
+        before = list(self.db.iterdump())
+        for apply in (False, True):
+            with self.assertRaisesRegex(importer.Stop, "^1 names were left out after the list was made"):
+                self.run_import(body, keep_all, apply=apply)
+        self.assertEqual(list(self.db.iterdump()), before)
+        self.assertEqual(self.run_import(body)["left_out"]["kinds"], 1)
+
+        # The next list shows it marked. Leaving the mark keeps it out, taking it away brings it back.
+        page = self.page(body)
+        self.assertEqual(page.marked, ["beta"])
+        self.assertIn("前に外した名前", page.text)
+        still, again = self.file(page.saved(["genre", "beta"])), self.file(page.saved())
+        self.assertEqual(self.run_import(body, still)["coming_back"]["kinds"], 0)
+        self.run_import(body, still, apply=True)
         self.assertEqual(self.fields(), alpha)
-        self.run_import(body, keep_all, apply=True, readmit=True)
+        self.assertEqual(self.run_import(body, again)["coming_back"], dict(kinds=1, books=2, links=2))
+        self.assertEqual(self.fields(), alpha)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.run_import(body, again, apply=True)
+        self.assertEqual(said.getvalue(), "names coming back that were left out before: 1\n")
         self.assertEqual(len(self.fields()), 4)
+        self.assertEqual(self.run_import(body, again, apply=True)["added"], 0)
+        # Left out once more, the file that brought it back before is an older one.
         self.run_import(body, no_beta, apply=True)
-        self.assertEqual(self.fields(), alpha)
+        with self.assertRaisesRegex(importer.Stop, "^1 names were left out after"):
+            self.run_import(body, again, apply=True)
+
+    def test_names_with_a_prefix(self):
+        body = self.two_books(genres=["alpha", "iris"])
+        body["series"]["s"]["tags"] = ["character:iris", "キャラ:leo", "原作:source", "作者:someone"]
+        page = self.page(body)
+        self.assertEqual(sorted(page.entries), [["character", "iris", ""], ["character", "leo", ""], ["genre", "alpha", ""], ["original", "source", ""]])
+        for heading in ("キャラクターとして入る名前（2種類）", "原作として入る名前（1種類）"):
+            self.assertIn(heading, page.text)
+        self.run_import(body, self.file(page.saved(["character", "iris"])), apply=True)
+        rest = [("genre", "alpha"), ("character", "leo"), ("original", "source")]
+        self.assertEqual({f[1:] for f in self.fields()}, set(rest))
+        imported = self.page()
+        self.assertEqual({tuple(e[:2]) for e in imported.entries}, set(rest))
+        importer.undo(self.path, "names", self.file(imported.saved(["original", "source"])))
+        self.assertEqual({f[1:] for f in self.fields()}, set(rest[:2]))
+        self.assertEqual(self.page(body).marked, ["iris", "source"])
+        # The same name in another field is another choice.
+        self.run_import(body, self.file(self.page(body).saved(["genre", "alpha"], ["character", "iris"])), apply=True)
+        self.assertEqual({f[1:] for f in self.fields()}, set(rest[1:]))
+        body["series"]["s"]["tags"].append("character:new")
+        page.body["data-origin"] = importer.digest(body)
+        with self.assertRaisesRegex(importer.Stop, "^1 names are not in the list"):
+            self.run_import(body, self.choice(body, [["genre", "alpha", ""], ["character", "iris", ""], ["character", "leo", ""],
+                                                     ["original", "source", ""]]))
+
+    def test_genres_named_like_the_title(self):
+        # The series of a and b has this name; c is elsewhere.
+        self.maps = [("library", "/demo"), ("extra", "/more")]
+        body = self.two_books(genres=["架空シリーズ", "alpha"])
+        body["books"][2]["url"] = "/more/B.cbz"
+        page = self.page(body)
+        self.assertEqual((sorted(page.entries), page.marked),
+                         ([["genre", "alpha", ""], ["genre", "架空シリーズ", ""], ["title", "架空シリーズ", ""]], []))
+        for text in ("保留のジャンル: 題名やシリーズ名と同じ名前（1種類）", "ほかの本ではジャンルとして入る名前", "2冊"):
+            self.assertIn(text, page.text)
+        wait = self.file(page.saved())
+        for result in (self.run_import(body), self.run_import(body, wait), self.run_import(body, wait, apply=True, limit=1)):
+            self.assertEqual((result["waiting_same_as_title"], result["admitted_same_as_title"]["kinds"]), (dict(kinds=1, books=2, links=2), 0))
+        self.run_import(body, wait, apply=True)
+        named = lambda: [f[0] for f in self.fields() if f[2] == "架空シリーズ"]
+        self.assertEqual(named(), ["c"])
+        let_in = self.file(page.saved(["title", "架空シリーズ"]))
+        result = self.run_import(body, let_in)
+        self.assertEqual((result["waiting_same_as_title"]["kinds"], result["admitted_same_as_title"]["books"], result["changed"]), (0, 2, 2))
+        self.run_import(body, let_in, apply=True)
+        self.assertEqual(named(), ["a", "b", "c"])
+        # The next list remembers it, and a count without a file does not undo it.
+        self.assertEqual(self.page(body).marked, ["架空シリーズ"])
+        self.assertEqual(self.run_import(body)["changed"], 0)
+        # Left out by name, it is out everywhere, until its waiting line is marked again.
+        importer.undo(self.path, "names", self.file(self.page().saved(["genre", "架空シリーズ"])))
+        self.assertEqual(named(), [])
+        with self.assertRaisesRegex(importer.Stop, "^1 names were left out after"):
+            self.run_import(body, let_in, apply=True)
+        page = self.page(body)
+        self.assertEqual([e[0] for e in page.entries if e[2]], ["genre", "title"])
+        with self.assertRaisesRegex(importer.Stop, "both left out and imported"):
+            self.run_import(body, self.file(page.saved(["genre", "架空シリーズ"], ["title", "架空シリーズ"])))
+        self.run_import(body, self.file(page.saved(["title", "架空シリーズ"])), apply=True)
+        self.assertEqual(named(), ["a", "b", "c"])
+        self.assertEqual(self.run_import(self.two_books(genres=["x"]))["waiting_same_as_title"], dict(kinds=0, books=0, links=0))
 
     def test_take_out_one_imported_name(self):
         self.db.executescript('''
@@ -238,13 +339,12 @@ class ImportTest(DatabaseTest):
         ''')
         body = self.two_books()
         self.run_import(body, self.choice(body, ["alpha", "beta"]), apply=True)
-        page = Page(importer.in_database(self.path, False, importer.list_imported))
+        page = self.page()
         self.assertEqual((sorted(page.names), page.marked), (["Beta", "alpha"], []))
-        choice = self.choice(body, ["alpha"], ["Beta"], importer.IMPORTED)
+        choice = self.file(page.saved(["genre", "Beta"]))
         self.assertEqual(importer.undo(self.path, "names", choice), dict(removed=2, left=2, names_left_out=1))
         self.assertEqual(self.db.execute("SELECT name FROM work_facets").fetchall(), [("Beta",)])
         self.assertEqual(self.db.execute("SELECT count(*) FROM group_members").fetchone(), (1,))
-        self.assertEqual(self.run_import(body, self.choice(body, ["alpha", "beta"]), apply=True)["added"], 0)
         with self.assertRaisesRegex(importer.Stop, "^1 imported names"):
             importer.undo(self.path, "names", self.choice(body, ["Beta"], [], importer.IMPORTED))
         with self.assertRaisesRegex(importer.Stop, "another"):
@@ -253,12 +353,24 @@ class ImportTest(DatabaseTest):
     def test_refused_choices(self):
         body = self.two_books()
         good = json.loads(self.choice(body, ["alpha"], ["beta"]).read_text())
-        bad = ["", "[]", "{}", "\x00", json.dumps(good)[:-9], good | {"keep": []}, good | {"keep": ["alphb"]}, good | {"keep": "alpha"},
-               good | {"out": [1]}, good | {"format": "x"}, good | {"list": None}, good | {"origin": "0"}]
+        entry = good["in"][0]
+        bad = ["", "[]", "{}", "\x00", json.dumps(good)[:-9], good | {"in": []}, good | {"in": [["genre", "alphb", ""]]}, good | {"in": "alpha"},
+               good | {"in": ["alpha"]}, good | {"in": [entry[:2]]}, good | {"in": [["genre", "alpha", "2026"]]}, good | {"in": [["title", "alpha", ""]]},
+               good | {"in": [["author", "alpha", ""]]}, good | {"in": [["genre", "alpha", None]]}, good | {"in": [entry, entry]},
+               good | {"out": good["out"] + [entry]}, good | {"out": [1]}, good | {"format": "x"}, good | {"list": None}, good | {"origin": "0"}]
         before = list(self.db.iterdump())
         for value in bad:
             with self.subTest(value=value), self.assertRaises(importer.Stop):
                 self.run_import(body, self.file(value), apply=True)
+        # A consistent file of the earlier format, and one that wants a name both ways.
+        old = dict(format="mmv-komga-names-1", origin=good["origin"], keep=["alpha"], out=["beta"],
+                   list=importer.digest([good["origin"], ["alpha", "beta"]]))
+        with self.assertRaisesRegex(importer.Stop, "earlier version"):
+            self.run_import(body, self.file(old), apply=True)
+        with self.assertRaisesRegex(importer.Stop, "earlier version"):
+            importer.undo(self.path, "names", self.file(old | {"origin": importer.IMPORTED}))
+        with self.assertRaisesRegex(importer.Stop, "both left out and imported"):
+            self.run_import(body, self.choice(body, ["alpha", "beta"], ["alpha"]), apply=True)
         other = self.two_books()
         other["readAt"] = "2026-01-02T00:00:00+00:00"
         with self.assertRaisesRegex(importer.Stop, "another read"):
@@ -314,9 +426,9 @@ class NamesPageTest(DatabaseTest):
         self.db.executescript('''
             INSERT INTO effective_people VALUES ('c','author','Beta','comicinfo');
             INSERT INTO work_facets VALUES ('b','genre','Other',0);
-            INSERT INTO import_exclusions VALUES ('komga','genre','gone');
+            INSERT INTO import_exclusions VALUES ('komga','genre','gone','2026-01-01');
         ''')
-        body = self.two_books(genres=["beta", "gone", "plain", "12345-6", "日本語", "x:y", "本A", *self.nasty])
+        body = self.two_books(genres=["beta", "gone", "plain", "12345-6", "日本語", "x:y", "本A", *self.nasty, "series:z", "キャラ:" + self.nasty[1]])
         path = self.folder / "names.html"
         self.run_import(body, names_to=path)
         text = path.read_text(encoding="utf8")
@@ -324,7 +436,7 @@ class NamesPageTest(DatabaseTest):
         self.assertEqual(page.marked, ["gone"])
         self.assertEqual(set(page.names), {"beta", "gone", "plain", "12345-6", "日本語", "x:y", "本A", "abc", *self.nasty[:4]})
         self.assertEqual((page.tags.count("script"), page.tags.count("style"), page.tags.count("img")), (1, 1, 0))
-        for reason in ("作者と同じ名前", "前に外した名前", "番号のよう", "言語のよう", "「:」がある", "題名と同じ名前", "保留（1件）"):
+        for reason in ("作者と同じ名前", "前に外した名前", "番号のよう", "言語のよう", "「:」がある", "題名やシリーズ名と同じ名前（1種類）", "そのほかの保留（2件）"):
             self.assertIn(reason, page.text)
         self.assertLess(page.text.index("beta"), page.text.index("そのほかの名前"))
         self.assertGreater(page.text.index("plain"), page.text.index("そのほかの名前"))
@@ -333,16 +445,18 @@ class NamesPageTest(DatabaseTest):
         self.assertIn("default-src 'none'", text)
         self.assertNotRegex(text, r"https?://|url\(|@import|fetch\(|XMLHttpRequest")
         # What the page copies into its file is accepted.
-        choice = dict(format=page.body["data-format"], origin=page.body["data-origin"], list=page.body["data-list"], keep=page.names, out=[])
-        self.run_import(body, self.file(choice), apply=True)
+        self.run_import(body, self.file(page.saved(["genre", "gone"])), apply=True)
         if os.name == "posix":
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         with self.assertRaisesRegex(importer.Stop, "already exists"):
             self.run_import(body, names_to=path)
 
     def test_order(self):
-        text = importer.names_page("o", [("few", 1, 1, [], False), ("many", 9, 9, [], False), ("odd", 2, 2, ["長い"], False)])
-        self.assertEqual(Page(text).names, ["odd", "many", "few"])
+        rows = [importer.Row("genre", "few", 1, 1), importer.Row("genre", "many", 9, 9), importer.Row("genre", "odd", 2, 2, ["長い"]),
+                importer.Row("title", "held", 99, 99), importer.Row("original", "o", 5, 5), importer.Row("character", "c", 5, 5)]
+        page = Page(importer.names_page("o", rows))
+        self.assertEqual(page.names, ["odd", "many", "few", "c", "o", "held"])
+        self.assertNotIn("別の欄", Page(importer.names_page("o", rows[:3])).text)
 
 
 class Komga(BaseHTTPRequestHandler):

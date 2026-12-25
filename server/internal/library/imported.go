@@ -9,7 +9,8 @@ package library
 // genre, tag or both. run identifies the import that added the row.
 //
 // import_exclusions keeps the names a person took out (compared in the
-// script's folded form), so that a later import does not bring them back.
+// script's folded form), so that a later import does not bring them back. added
+// tells a list of names made before that from one that showed the name as out.
 const importedSchema = `
 CREATE TABLE IF NOT EXISTS imported_fields (
  source TEXT NOT NULL, work_id TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL,
@@ -19,7 +20,8 @@ CREATE TABLE IF NOT EXISTS imported_fields (
 CREATE UNIQUE INDEX IF NOT EXISTS imported_fields_once ON imported_fields(work_id,role,source,name COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS imported_fields_by_name ON imported_fields(role,name,work_id) WHERE held='';
 CREATE TABLE IF NOT EXISTS import_exclusions (
- source TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(source,role,name)
+ source TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL, added TEXT NOT NULL,
+ PRIMARY KEY(source,role,name)
 );
 `
 
