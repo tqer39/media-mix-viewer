@@ -7,9 +7,9 @@ import (
 	"syscall"
 )
 
-// Identify must not open the file: closing any handle of it would drop the locks
+// fileID must not open the file: closing any handle of it would drop the locks
 // that SQLite holds in this process. The time of creation is not known here.
-func Identify(path string) (ID, error) {
+func fileID(path string) (ID, error) {
 	st, err := os.Stat(path)
 	if err != nil {
 		return ID{}, err

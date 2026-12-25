@@ -20,7 +20,9 @@ const Name = ".mmv-owner"
 
 const (
 	version = 1
-	limit   = 4 << 10 // far more than any tag
+	// No version may write a longer tag: a cut one would pass for broken, and could
+	// be replaced.
+	limit = 4 << 10
 )
 
 var (
@@ -82,8 +84,14 @@ func decode(raw []byte) (Tag, error) {
 
 // Read returns the tag of a folder. The second value stands for exactly what is
 // there, whole or not, and is what Replace asks for. The error is os.ErrNotExist
-// if there is no tag, ErrBroken or ErrNewer, or a failure to read.
+// if there is no tag, ErrBroken or ErrNewer, or a failure to read. No error of this
+// package names a path.
 func Read(dir *os.Root) (Tag, string, error) {
+	t, seen, err := read(dir)
+	return t, seen, pathless(err)
+}
+
+func read(dir *os.Root) (Tag, string, error) {
 	st, err := dir.Lstat(Name)
 	if err != nil {
 		return Tag{}, "", err
@@ -109,15 +117,18 @@ func Read(dir *os.Root) (Tag, string, error) {
 }
 
 // Create writes the first tag of a folder. The error is os.ErrExist if another
-// one is there, also if it came at the same moment.
+// one is there, also if it came at the same moment. After any error the tag may be
+// there all the same, if only the clearing up failed: read it again to know.
 func Create(dir *os.Root, t Tag) error {
-	return put(dir, t, func(temp string) error { return dir.Link(temp, Name) })
+	return pathless(put(dir, t, func(temp string) error { return dir.Link(temp, Name) }))
 }
 
 // Replace changes the owner. It refuses if the tag is no longer the one that Read
-// returned seen for.
+// returned seen for. Of two at the same moment both may pass that test; the one that
+// lost then nearly always gets ErrChanged too, and certainly finds out by the next
+// comparison. After an error read the tag again, as for Create.
 func Replace(dir *os.Root, t Tag, seen string) error {
-	return put(dir, t, func(temp string) error {
+	err := put(dir, t, func(temp string) error {
 		_, now, err := Read(dir)
 		if err != nil && !errors.Is(err, ErrBroken) && !errors.Is(err, ErrNewer) {
 			return err
@@ -130,6 +141,19 @@ func Replace(dir *os.Root, t Tag, seen string) error {
 		}
 		return dir.Rename(temp, Name)
 	})
+	if err == nil {
+		err = holds(dir, t)
+	}
+	return pathless(err)
+}
+
+// holds tells whether the tag is still the one just written.
+func holds(dir *os.Root, t Tag) error {
+	_, now, err := read(dir)
+	if sum := sha256.Sum256(encode(t)); err == nil && now != hex.EncodeToString(sum[:]) {
+		return ErrChanged
+	}
+	return err
 }
 
 // put has the whole tag on the disk before it gets its name, so that an

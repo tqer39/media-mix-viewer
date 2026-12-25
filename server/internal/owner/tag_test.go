@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -183,8 +184,112 @@ func replaceForever(path string) error {
 	}
 }
 
-// Killed at any moment, a change leaves the earlier tag or the new one, and the
-// next change goes through.
+// The name goes to a whole file only, and never to one that had it before: then no
+// interruption can leave a part of a tag.
+func TestOnlyWholeTagsGetTheName(t *testing.T) {
+	path, dir := folder(t)
+	must(t, Create(dir, tagA))
+	file := filepath.Join(path, Name)
+	called := false
+	stop := errors.New("stop")
+	if err := put(dir, tagB, func(temp string) error {
+		called = true
+		raw, err := dir.ReadFile(temp)
+		must(t, err)
+		if got, err := decode(raw); err != nil || got != tagB {
+			t.Error("named before it is whole:", got, err)
+		}
+		if got, _, err := Read(dir); err != nil || got != tagA {
+			t.Error("the earlier tag changed first:", got, err)
+		}
+		return stop
+	}); !called || !errors.Is(err, stop) {
+		t.Fatal(called, err)
+	}
+	if got := files(t, path); got != Name {
+		t.Fatal("left behind:", got)
+	}
+	before := opened(t, file)
+	_, seen, err := Read(dir)
+	must(t, err)
+	must(t, Replace(dir, tagB, seen))
+	if os.SameFile(before, opened(t, file)) {
+		t.Fatal("written over the earlier tag")
+	}
+}
+
+// opened does not wait with asking which file it is, as os.Stat does on Windows.
+func opened(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	f, err := os.Open(path)
+	must(t, err)
+	defer f.Close()
+	st, err := f.Stat()
+	must(t, err)
+	return st
+}
+
+// Whoever looks while the tag changes finds one of the two, never none.
+func TestReadWhileReplacing(t *testing.T) {
+	path, dir := folder(t)
+	must(t, Create(dir, tagA))
+	other, err := os.OpenRoot(path)
+	must(t, err)
+	defer func() { _ = other.Close() }()
+	done := make(chan struct{})
+	var reader sync.WaitGroup
+	reader.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			if got, _, err := Read(other); err != nil || (got != tagA && got != tagB) {
+				t.Error(got, err)
+				return
+			}
+		}
+	})
+	for i := range 300 {
+		_, seen, err := Read(dir)
+		must(t, err)
+		must(t, Replace(dir, []Tag{tagB, tagA}[i%2], seen))
+	}
+	close(done)
+	reader.Wait()
+}
+
+func TestReplacedMeanwhile(t *testing.T) {
+	_, dir := folder(t)
+	must(t, Create(dir, tagA))
+	must(t, holds(dir, tagA))
+	if err := holds(dir, tagB); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+}
+
+// Errors reach logs and screens. Where the library is stays out of them.
+func TestErrorsNameNoPath(t *testing.T) {
+	path, dir := folder(t)
+	must(t, os.Mkdir(filepath.Join(path, Name), 0o700))
+	broken := &os.PathError{Op: "write", Path: path, Err: os.ErrPermission}
+	for name, err := range map[string]error{
+		"create":  Create(dir, tagA),
+		"replace": Replace(dir, tagA, ""),
+		"joined":  pathless(errors.Join(broken, &os.LinkError{Op: "link", Old: path, New: path, Err: os.ErrExist})),
+	} {
+		if err == nil || strings.Contains(err.Error(), filepath.Base(filepath.Dir(path))) || strings.Contains(err.Error(), Name) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := pathless(broken); !errors.Is(err, os.ErrPermission) || err.Error() != "write: "+os.ErrPermission.Error() {
+		t.Error(err)
+	}
+}
+
+// Killed while a new tag is on its way, a change leaves the earlier tag or the new
+// one, and the next change goes through.
 func TestKilledWhileReplacing(t *testing.T) {
 	path, dir := folder(t)
 	must(t, Create(dir, tagA))
@@ -197,7 +302,11 @@ func TestKilledWhileReplacing(t *testing.T) {
 		if _, err := out.Read(make([]byte, 16)); err != nil {
 			t.Fatal("did not start:", err)
 		}
-		time.Sleep(time.Duration(i) * 700 * time.Microsecond)
+		// Aim at the moment between the temporary file and its new name.
+		for limit := time.Now().Add(5 * time.Second); !strings.Contains(files(t, path), ".tmp") && time.Now().Before(limit); {
+			runtime.Gosched()
+		}
+		time.Sleep(time.Duration(i) * 20 * time.Microsecond)
 		_ = c.Process.Kill()
 		_ = c.Wait()
 		got, seen, err := Read(dir)

@@ -4,6 +4,9 @@
 package owner
 
 import (
+	"errors"
+	"fmt"
+	"os"
 	"runtime"
 	"strconv"
 )
@@ -13,6 +16,32 @@ import (
 type ID struct {
 	File string // its number within the file system
 	Born string // when it was created, or empty if the place does not say
+}
+
+// Identify looks a file up by its name, following links. Its errors name no path.
+func Identify(path string) (ID, error) {
+	id, err := fileID(path)
+	return id, pathless(err)
+}
+
+// pathless keeps the operation and the cause of a failed file operation. Where the
+// library is must not reach a screen, and callers pass errors on.
+func pathless(err error) error {
+	var path *os.PathError
+	var link *os.LinkError
+	switch joined, ok := err.(interface{ Unwrap() []error }); {
+	case ok:
+		var all []error
+		for _, e := range joined.Unwrap() {
+			all = append(all, pathless(e))
+		}
+		return errors.Join(all...)
+	case errors.As(err, &path):
+		return fmt.Errorf("%s: %w", path.Op, path.Err)
+	case errors.As(err, &link):
+		return fmt.Errorf("%s: %w", link.Op, link.Err)
+	}
+	return err
 }
 
 func newID(file uint64, sec, nsec int64) ID {

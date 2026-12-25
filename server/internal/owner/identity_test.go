@@ -2,8 +2,11 @@ package owner
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -65,6 +68,10 @@ func TestIdentityOfRealFiles(t *testing.T) {
 	first := identify(t, path)
 	same := Own
 	if first.Born == "" {
+		// Without it no copy that got the number of a deleted file is noticed.
+		if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
+			t.Fatal("no time of creation: a fault, or a disk not fit for this test")
+		}
 		t.Log("no time of creation here")
 		same = Unsure
 	}
@@ -93,7 +100,7 @@ func TestIdentityOfRealFiles(t *testing.T) {
 	moved := filepath.Join(dir, "moved.db")
 	must(t, os.Rename(path, moved))
 	check("moved", identify(t, moved), same)
-	if _, err := Identify(path); !os.IsNotExist(err) {
+	if _, err := Identify(path); !errors.Is(err, os.ErrNotExist) || strings.Contains(err.Error(), "library.db") {
 		t.Errorf("a missing file: %v", err)
 	}
 	// A backup put back in its place may get the number of the deleted file.

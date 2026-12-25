@@ -8,8 +8,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Identify may open the file here: locks belong to each handle, not the process.
-func Identify(path string) (ID, error) {
+// fileID may open the file here: locks belong to each handle, not the process.
+func fileID(path string) (ID, error) {
 	f, err := os.Open(path) //nolint:gosec // the configured database
 	if err != nil {
 		return ID{}, err

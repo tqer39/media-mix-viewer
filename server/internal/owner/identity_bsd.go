@@ -8,9 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Identify must not open the file: closing any handle of it would drop the locks
+// fileID must not open the file: closing any handle of it would drop the locks
 // that SQLite holds in this process.
-func Identify(path string) (ID, error) {
+func fileID(path string) (ID, error) {
 	var st unix.Stat_t
 	if err := unix.Stat(path, &st); err != nil {
 		return ID{}, &os.PathError{Op: "stat", Path: path, Err: err}
