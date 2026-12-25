@@ -23,8 +23,8 @@ import (
 
 // public_name(title) is the last component of a series folder, the only part
 // of a path that viewers may see (like linked works). The root stays "/".
-// NATSORT orders text like the series and volume lists: runs of digits by
-// value ("2" before "10"), letters without case, matching archive.NaturalLess.
+// NATSORT is archive.NaturalCompare, the order of every list: digits by value
+// ("2" before "10"), letters without case, and only identical names are equal.
 func init() {
 	sqlite.MustRegisterDeterministicScalarFunction("public_name", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		s, _ := args[0].(string)

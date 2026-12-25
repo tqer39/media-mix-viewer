@@ -223,7 +223,7 @@ const ADDRESS_MS = 1000;
 /** After the browser refused one. */
 const REFUSED_MS = 10_000;
 
-/** The page on screen, kept while the reader is rebuilt for a changed connection. */
+/** The page on screen, kept while the reader is built again (a retry, a new token). */
 export interface CurrentPage {
   current: number | undefined;
   /**

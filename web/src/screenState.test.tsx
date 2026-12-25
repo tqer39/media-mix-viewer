@@ -825,7 +825,7 @@ it.each(SCREENS)("every address the screens write is known: %s", async (screen) 
     }
     if (ACTIONS[screen]) {
       await open(screen);
-      await vi.waitFor(() => expect(root.querySelector("main, .page-img")).toBeTruthy());
+      await vi.waitFor(() => expect(root.querySelector("main, .reader-over")).toBeTruthy());
       await new Promise((resolve) => setTimeout(resolve, 60));
       await ACTIONS[screen]();
       await tick();
