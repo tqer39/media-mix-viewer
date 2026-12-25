@@ -376,9 +376,18 @@ class Plan:
         # What earlier imports settled: names left out, and since when, and genres let in despite a title.
         self.left_out = {(role, name): added for role, name, added in db.execute(
             "SELECT role,name,added FROM import_exclusions WHERE source=?", (SOURCE,))}
-        self.admitted = {key for work, key in ((work, fold(name)) for work, name in db.execute(
-            "SELECT work_id,name FROM imported_fields WHERE source=? AND role='genre' AND held=''", (SOURCE,)))
-            if self.rows.get((work, "genre", key), ("", ""))[1] == "title_or_series"}
+        # A genre that came in before its book got that title was not let in by anybody.
+        self.shown, self.admitted = set(), set()
+        for work, role, name, admitted in db.execute(
+                "SELECT work_id,role,name,admitted FROM imported_fields WHERE source=? AND held=''", (SOURCE,)):
+            key = (work, role, fold(name))
+            self.shown.add(key)
+            if admitted and self.same_as_title(key):
+                self.admitted.add(key[2])
+
+    def same_as_title(self, key):
+        """Whether this is a genre that waits because the book or its series has that name."""
+        return key[1] == "genre" and key in self.rows and self.rows[key][1] == "title_or_series"
 
     def sections(self):
         """Books by (section, folded name) of everything a person can choose."""
@@ -435,6 +444,11 @@ def grouped(items):
     return {label: tally(keys) for label, keys in sorted(groups.items())}
 
 
+def going_away(plan, rows, out):
+    """Values imported before that this import takes out or makes wait."""
+    return {k for k in plan.shown if k[1:] in out or k in rows and rows[k][1]}
+
+
 def report(db, plan, rows, out, back, admitted, changes):
     shown = [k for k, (_, held, _) in rows.items() if not held]
     held_tags = {(book, fold(name)) for book, name in db.execute(
@@ -451,6 +465,7 @@ def report(db, plan, rows, out, back, admitted, changes):
                                         and k[1:] not in out and k[2] in admitted),
         "left_out": tally(k for k in plan.rows if k[1:] in out),
         "coming_back": tally(k for k in plan.rows if k[1:] in back),
+        "going_away": tally(going_away(plan, rows, out)),
         "same_as_held_tag": sum((k[0], k[2]) in held_tags for k in shown),
         "language_like_kinds": len({k[2] for k in shown if looks_like_language(k[2])}),
         "number_like_kinds": len({k[2] for k in shown if looks_like_number(k[2])}),
@@ -517,7 +532,9 @@ const page = { ...document.body.dataset };
 const isTitle = (b) => b.dataset.section === "title";
 // A genre that is left out cannot also be let in from the waiting ones.
 const twins = new Map(boxes.filter(isTitle).map((b) => [b.dataset.name, b]));
-let saved = true;
+// The page cannot see whether a download worked, so only the person can say so.
+let kept = true;
+let exported = false;
 let url;
 const fold = (s) => s.normalize("NFKC").toLowerCase();
 const texts = boxes.map((b) => fold(b.dataset.name));
@@ -546,13 +563,20 @@ function show() {
     .map((b) => `${isTitle(b) ? "genre" : b.dataset.section}/${b.dataset.name}`)).size;
   $("count").textContent = `外す ${plain.filter((b) => b.checked).length} / ${plain.length} 種類`
     + (admitted ? `・保留から入れる ${admitted}` : "") + (back ? `・入れ直す ${back}` : "");
-  $("erase").hidden = !saved || !url;
+  $("after").hidden = !exported;
+  $("erase").disabled = !$("sure").checked;
+}
+function changed(isKept, isExported, message) {
+  kept = isKept;
+  exported = isExported;
+  $("sure").checked = false;
+  $("message").textContent = message;
 }
 document.addEventListener("change", (e) => {
   if (e.target.dataset.name !== undefined) {
-    saved = false;
-    $("message").textContent = "まだ保存していません。";
+    changed(false, false, "まだ保存していません。");
   }
+  if (e.target.id === "sure") kept = e.target.checked;
   if (e.target.type === "checkbox") show();
 });
 $("find").addEventListener("input", show);
@@ -567,9 +591,8 @@ $("save").addEventListener("click", () => {
   link.href = url;
   link.download = "komga-names.json";
   link.click();
-  saved = true;
+  changed(false, true, `${$("count").textContent}。komga-names.json を書き出しています。保存できたかは、この画面からは分かりません。ダウンロードのフォルダーで確かめてください。`);
   show();
-  $("message").textContent = `${$("count").textContent}。komga-names.json を書き出しました。道具に渡したら「画面の名前を消す」を押してください。`;
 });
 $("load").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -580,15 +603,14 @@ $("load").addEventListener("change", async (e) => {
     if (value.format !== page.format || value.list !== page.list) throw new Error();
     const into = new Set(value.in.map((entry) => JSON.stringify(entry.slice(0, 2))));
     for (const b of boxes) b.checked = into.has(JSON.stringify([b.dataset.section, b.dataset.name])) === isTitle(b);
-    saved = true;
-    $("message").textContent = "前の選択を読み込みました。";
+    changed(true, false, "前の選択を読み込みました。");
   } catch {
     $("message").textContent = "この一覧から保存したファイルではありません。";
   }
   show();
 });
 $("erase").addEventListener("click", () => {
-  if (!saved) return;
+  if (!exported || !$("sure").checked) return;
   URL.revokeObjectURL(url);
   const rest = $("rest").content.cloneNode(true);
   boxes.length = texts.length = 0;
@@ -597,7 +619,7 @@ $("erase").addEventListener("click", () => {
   scrollTo(0, 0);
 });
 addEventListener("beforeunload", (e) => {
-  if (!saved) e.preventDefault();
+  if (!kept) e.preventDefault();
 });
 show();
 """
@@ -664,8 +686,9 @@ def names_page(origin, names, held=()):
 {jump}<header><div class="bar"><input type="search" id="find" placeholder="名前で探す" aria-label="名前で探す" autocomplete="off">
 <label><input type="checkbox" id="only" autocomplete="off"> 印を付けた名前だけ</label>
 <span id="count" role="status"></span><button type="button" id="save">選択を保存</button></div>
-<div class="bar"><p class="note" id="message" role="status"></p>
-<button type="button" id="erase" hidden>画面の名前を消す</button></div></header>
+<p class="note" id="message" role="status"></p>
+<div class="bar" id="after" hidden><label><input type="checkbox" id="sure" autocomplete="off"> ファイルが保存されたのを確かめた</label>
+<button type="button" id="erase" disabled>画面の名前を消す</button></div></header>
 {"".join(parts)}
 <p id="none" hidden>当てはまる名前はありません。</p>
 <p class="note"><label>前に保存した選択を読み込む <input type="file" id="load" accept=".json,application/json"></label></p>
@@ -687,7 +710,9 @@ def list_plan(plan, origin):
         reasons = ["前に外した名前"] if stamp else []
         if section == "title":
             marked = key in plan.admitted and not stamp
-            reasons += ["前に入れた名前"] if marked else []
+            reasons += ["前に保留から入れた名前"] if marked else []
+            if not marked and (now := sum((w, role, key) in plan.shown for w in works)):
+                reasons.append(f"いま{now}冊に入っていて、印を付けないと外れる")
             reasons += ["ほかの本ではジャンルとして入る名前"] if ("genre", key) in sections else []
         else:
             marked = bool(stamp)
@@ -739,17 +764,18 @@ def take_out(db, names):
 
 def save_fields(db, plan, rows, out, back, whole, apply):
     """Bring imported_fields to the planned rows. Values gone from Komga stay and are counted."""
-    current = {(work, role, fold(name)): (rowid, name, field, held) for rowid, work, role, name, field, held in db.execute(
-        "SELECT rowid,work_id,role,name,field,held FROM imported_fields WHERE source=?", (SOURCE,))}
+    current = {(work, role, fold(name)): (rowid, name, field, held, admitted) for rowid, work, role, name, field, held, admitted in db.execute(
+        "SELECT rowid,work_id,role,name,field,held,admitted FROM imported_fields WHERE source=?", (SOURCE,))}
     removed = {k for k in current if k[1:] in out}
     add, change = [], []
     for key, (field, held, position) in rows.items():
         work, role, folded = key
         name = plan.spelling[role, folded]
+        admitted = int(not held and plan.same_as_title(key))
         if key not in current:
-            add.append((SOURCE, work, role, name, field, held, position))
-        elif current[key][1:] != (name, field, held):
-            change.append((name, field, held, current[key][0]))
+            add.append((SOURCE, work, role, name, field, held, admitted, position))
+        elif current[key][1:] != (name, field, held, admitted):
+            change.append((name, field, held, admitted, current[key][0]))
     result = {"added": len(add), "changed": len(change), "unchanged": len(rows) - len(add) - len(change),
               "taken_out": len(removed)}
     if whole:
@@ -758,8 +784,8 @@ def save_fields(db, plan, rows, out, back, whole, apply):
         db.executemany("DELETE FROM import_exclusions WHERE source=? AND role=? AND name=?", [(SOURCE, *k) for k in back])
         take_out(db, out)
         run = new_run(db)
-        db.executemany("UPDATE imported_fields SET name=?,field=?,held=? WHERE rowid=?", change)
-        db.executemany("INSERT INTO imported_fields(source,work_id,role,name,field,held,position,run) VALUES(?,?,?,?,?,?,?,?)",
+        db.executemany("UPDATE imported_fields SET name=?,field=?,held=?,admitted=? WHERE rowid=?", change)
+        db.executemany("INSERT INTO imported_fields(source,work_id,role,name,field,held,admitted,position,run) VALUES(?,?,?,?,?,?,?,?,?)",
                        [(*row, run) for row in add])
         result["run"] = run if add else None
     return result
@@ -852,6 +878,8 @@ def transfer(path, maps, read, names_to=None, choice=None, limit=None, apply=Fal
         rows = plan.choose(out, admitted, limit)
         if apply and back:
             print(f"names coming back that were left out before: {len(back)}", file=sys.stderr, flush=True)
+        if apply and (away := going_away(plan, rows, out)):
+            print(f"values imported before that go away: {len(away)}", file=sys.stderr, flush=True)
         result = report(db, plan, rows, out, back, admitted, save_fields(db, plan, rows, out, back, limit is None, apply))
         if reading:
             totals, progress, groups = plan_reading(db, maps[0][0], plan.matched, body)

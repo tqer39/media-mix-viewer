@@ -6,7 +6,8 @@ package library
 //
 // role is the viewer's field, or unknown. held names the reason a value waits
 // for a person; held rows are never shown. field is where the value came from:
-// genre, tag or both. run identifies the import that added the row.
+// genre, tag or both. run identifies the import that added the row. admitted
+// marks a genre a person let in although the book or its series has that name.
 //
 // import_exclusions keeps the names a person took out (compared in the
 // script's folded form), so that a later import does not bring them back. added
@@ -15,7 +16,7 @@ const importedSchema = `
 CREATE TABLE IF NOT EXISTS imported_fields (
  source TEXT NOT NULL, work_id TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL,
  field TEXT NOT NULL CHECK(field IN ('genre','tag','both')), held TEXT NOT NULL DEFAULT '',
- run TEXT NOT NULL, position INTEGER NOT NULL
+ run TEXT NOT NULL, position INTEGER NOT NULL, admitted INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS imported_fields_once ON imported_fields(work_id,role,source,name COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS imported_fields_by_name ON imported_fields(role,name,work_id) WHERE held='';

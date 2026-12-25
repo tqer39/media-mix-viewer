@@ -104,6 +104,13 @@ class DatabaseTest(unittest.TestCase):
         read = (importer.digest(body), body)
         return importer.transfer(self.path, self.maps, read, choice=choice, timeout=0.02, **options)
 
+    def apply_saying(self, body, choice):
+        """Import and return what was said before writing."""
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.run_import(body, choice, apply=True)
+        return said.getvalue()
+
     def file(self, value):
         self.count += 1
         path = self.folder / f"file{self.count}.json"
@@ -259,10 +266,7 @@ class ImportTest(DatabaseTest):
         self.assertEqual(self.fields(), alpha)
         self.assertEqual(self.run_import(body, again)["coming_back"], dict(kinds=1, books=2, links=2))
         self.assertEqual(self.fields(), alpha)
-        said = io.StringIO()
-        with contextlib.redirect_stderr(said):
-            self.run_import(body, again, apply=True)
-        self.assertEqual(said.getvalue(), "names coming back that were left out before: 1\n")
+        self.assertEqual(self.apply_saying(body, again), "names coming back that were left out before: 1\n")
         self.assertEqual(len(self.fields()), 4)
         self.assertEqual(self.run_import(body, again, apply=True)["added"], 0)
         # Left out once more, the file that brought it back before is an older one.
@@ -318,6 +322,11 @@ class ImportTest(DatabaseTest):
         # The next list remembers it, and a count without a file does not undo it.
         self.assertEqual(self.page(body).marked, ["架空シリーズ"])
         self.assertEqual(self.run_import(body)["changed"], 0)
+        # Taking the mark away is said before it is written, and is remembered too.
+        self.assertEqual(self.run_import(body, wait)["going_away"], dict(kinds=1, books=2, links=2))
+        self.assertEqual(self.apply_saying(body, wait), "values imported before that go away: 2\n")
+        self.assertEqual((named(), self.page(body).marked), (["c"], []))
+        self.run_import(body, let_in, apply=True)
         # Left out by name, it is out everywhere, until its waiting line is marked again.
         importer.undo(self.path, "names", self.file(self.page().saved(["genre", "架空シリーズ"])))
         self.assertEqual(named(), [])
@@ -330,6 +339,35 @@ class ImportTest(DatabaseTest):
         self.run_import(body, self.file(page.saved(["title", "架空シリーズ"])), apply=True)
         self.assertEqual(named(), ["a", "b", "c"])
         self.assertEqual(self.run_import(self.two_books(genres=["x"]))["waiting_same_as_title"], dict(kinds=0, books=0, links=0))
+
+    def test_title_changed_after_the_import(self):
+        # b waits from the start; a got the genre as an ordinary one.
+        self.db.executescript("INSERT INTO visible_series VALUES ('U','beta'); UPDATE visible_books SET series_id='U' WHERE id='b'")
+        body = self.two_books()
+        first = self.file(self.page(body).saved())
+        self.assertEqual(self.apply_saying(body, first), "")
+        shown = [("a", "genre", "alpha"), ("a", "genre", "beta"), ("b", "genre", "alpha")]
+        self.assertEqual(self.fields(), shown)
+        self.db.executescript("UPDATE visible_books SET title='Beta' WHERE id='a'")
+        page = self.page(body)
+        self.assertEqual(page.marked, [])
+        self.assertIn("いま1冊に入っていて、印を付けないと外れる", page.text)
+        self.assertNotIn("前に保留から入れた名前", page.text)
+        untouched, let_in = self.file(page.saved()), self.file(page.saved(["title", "beta"]))
+        one = dict(kinds=1, books=1, links=1)
+        for choice in (None, untouched):
+            self.assertEqual(self.run_import(body, choice)["going_away"], one)
+        self.assertEqual(self.run_import(body, let_in)["going_away"]["links"], 0)
+        self.assertEqual(self.fields(), shown)
+        self.assertEqual(self.apply_saying(body, untouched), "values imported before that go away: 1\n")
+        self.assertEqual(self.fields(), [("a", "genre", "alpha"), ("b", "genre", "alpha")])
+        self.assertEqual(self.apply_saying(body, let_in), "")
+        self.assertEqual(len(self.fields()), 4)
+        page = self.page(body)
+        self.assertEqual(page.marked, ["beta"])
+        self.assertIn("前に保留から入れた名前", page.text)
+        # Names left out count as well, and are said before writing.
+        self.assertEqual(self.run_import(body, self.file(page.saved(["genre", "alpha"], ["title", "beta"])))["going_away"]["links"], 2)
 
     def test_take_out_one_imported_name(self):
         self.db.executescript('''
@@ -441,6 +479,8 @@ class NamesPageTest(DatabaseTest):
         self.assertLess(page.text.index("beta"), page.text.index("そのほかの名前"))
         self.assertGreater(page.text.index("plain"), page.text.index("そのほかの名前"))
         self.assertIn("2冊（表示 1）", page.text)
+        # The names can only be erased once somebody has seen the file.
+        self.assertRegex(text, r'id="after" hidden>.*id="sure" autocomplete="off">(.|\n)*id="erase" disabled>')
         # Nothing on the page can reach the network.
         self.assertIn("default-src 'none'", text)
         self.assertNotRegex(text, r"https?://|url\(|@import|fetch\(|XMLHttpRequest")
