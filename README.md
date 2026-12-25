@@ -227,6 +227,22 @@ CI は生成物が古いと失敗し、サーバー側はテスト（`server/int
 
 画面を足すときや、画面の状態を変えるときは、[画面の状態と URL](docs/url-state.md) の決まりに従う。
 
+### 版を上げ下げする試験
+
+前の版と今の版のサーバーを交互に起動し、人の決定（手で付けたタグ、保留、棚、進捗など）が残るかを CI の `versions` ジョブで確かめる。
+
+```sh
+cd server && MMV_TEST_VERSIONS=1 go test -run TestVersionsKeepDecisions -v ./cmd/media-mix-viewer
+```
+
+- 上げる、今の版で決める、ComicInfo.xml を読み直す、前の版へ戻す、戻して決めてからまた上げる、の各場面を比べる。退避した DB で戻す道は、差が1つもないことを確かめる。
+- 使う版を更新したら、`server/cmd/media-mix-viewer/testdata/previous-version.json` の `commit` をその版に書き換える。
+  公開イメージのコミットは `docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' <イメージ>` で分かる。
+- 決定が変わると失敗する。避けられない差だけを、`differences` に場面ごとに1行ずつ、理由（`why`）と一緒に書く。書いた差が出なくなっても失敗する。失敗したときのログに、書く形で全部の差が出る。
+- 前の版へ戻すと決定が変わる組は、`backupRequired` にも理由を書く。その組で戻すときは、更新前に退避した DB を使う。
+- 人が決めるものを増やしたら、`versions_test.go` の `decisions` と、決定を作る `decide` と `decideAgain` に足す。
+- 表を増やしたら `decisions` か `notCompared` に、比べる表の列を増やしたら `columns` の「比べる」か「比べない」に足す。どちらにもない表や列があると失敗する。
+
 ### WebP と AVIF の比較
 
 実際の CBZ で縮小版の大きさと生成時間を比べるコマンドがある。出力は集計値だけで、ファイル名は出さない。

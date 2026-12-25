@@ -51,7 +51,14 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
     case "series":
       return <Series serverId={route.serverId} seriesId={route.seriesId} />;
     case "book":
-      return <Book editPages={route.editPages} serverId={route.serverId} bookId={route.bookId} />;
+      return (
+        <Book
+          editPages={route.editPages}
+          serverId={route.serverId}
+          bookId={route.bookId}
+          atPage={route.atPage}
+        />
+      );
     case "spreads":
       return <SpreadCheck serverId={route.serverId} bookId={route.bookId} page={route.page} />;
     case "reader":
@@ -104,7 +111,18 @@ export function RoutedViews() {
   useShortcut("settings", () => {
     if (route.name !== "settings") openSettings();
   });
-  useShortcut("back", leaveSettings, { enabled: route.name === "settings" });
+  // Set once the reader under settings is gone: Esc then no longer leads back to it, also
+  // from an entry of settings below the list of audio and video.
+  const dropped = useRef(false);
+  if (!settings) dropped.current = false;
+  useShortcut(
+    "back",
+    () => {
+      if (dropped.current) location.hash = href({ name: "home" });
+      else leaveSettings();
+    },
+    { enabled: settings },
+  );
   // Mark only entries reached inside this app. Volume switches replace the
   // current entry, while Back from settings restores its original state.
   const previous = useRef<Route | undefined>(undefined);
@@ -148,6 +166,7 @@ export function RoutedViews() {
       const drop = () => {
         if (JSON.stringify(loadServers()) === before) return;
         content.current = undefined;
+        dropped.current = true;
         history.replaceState(null, "");
         setRevision((n) => n + 1);
       };
@@ -184,7 +203,7 @@ export function RoutedViews() {
           </ActiveScreen.Provider>
         </div>
       )}
-      {settings && <Settings />}
+      {route.name === "settings" && <Settings section={route.section} />}
       {/* The choice outlives its list, so its count is on every screen but the reader. */}
       <BulkGroups hidden={route.name === "reader"} />
     </>

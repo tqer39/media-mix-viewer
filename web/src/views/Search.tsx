@@ -3,6 +3,7 @@ import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ListFilter, WorkMeta } from "../api/types";
 import { withList } from "../listing";
+import { replaceHere } from "../media";
 import { href, navigate, parseRoute, type Route } from "../router";
 import type { ServerConfig } from "../servers";
 import { clientFor } from "../servers";
@@ -524,7 +525,7 @@ function FacetList({
         aria-label={`${label}名で検索`}
         placeholder={`${label}名で検索`}
         value={term}
-        onInput={(e) => location.replace(browseHref(params, field, e.currentTarget.value))}
+        onInput={(e) => replaceHere(browseHref(params, field, e.currentTarget.value))}
       />
       {frequency.controls}
       <p>選んだ条件をすべて満たす作品を表示します（各項目30件まで）。</p>

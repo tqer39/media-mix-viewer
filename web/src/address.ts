@@ -2,15 +2,22 @@
 // knows are dropped, so a bookmark or a reload shows what is on screen. See
 // docs/url-state.md for the rules.
 import { withKnownParams } from "./listing";
+import { mediaOf, withMedia } from "./media";
 import { capturePairing, dropPairing } from "./pairing";
 import { href, parseRoute, type Route } from "./router";
 import { knownListParams } from "./views/Search";
 
-const TAGS = ["server", "kind", "group", "page"];
+const TAGS = ["server", "kind", "group", "page", "find", "category"];
 
 function known(route: Route): Route {
   if (route.name === "tags") {
-    const params = Object.entries(route.params ?? {}).filter(([key]) => TAGS.includes(key));
+    const params = Object.entries(route.params ?? {}).filter(
+      ([key, value]) =>
+        TAGS.includes(key) &&
+        (key !== "find" || value) &&
+        // Only tags have a category.
+        (key !== "category" || (value && route.params?.kind !== "collection")),
+    );
     return { name: "tags", ...(params.length > 0 ? { params: Object.fromEntries(params) } : {}) };
   }
   if (route.name !== "home" && route.name !== "manga") return route;
@@ -25,7 +32,7 @@ function known(route: Route): Route {
  * could be listed, and its code must not stay in the address or the history.
  */
 export function settled(hash: string): string {
-  return hash === "" ? hash : href(known(parseRoute(hash)));
+  return hash === "" ? hash : withMedia(href(known(parseRoute(hash))), mediaOf(hash));
 }
 
 /**

@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ApiClient, BookDetail, Segment } from "../api/types";
-import { href } from "../router";
+import { pushHere, replaceHere } from "../media";
+import { href, parseRoute, type Route } from "../router";
 import { endpointTagOf } from "../servers";
 import { Thumb } from "./common";
 import { PageActions, type Selection } from "./PageActions";
@@ -29,7 +30,10 @@ export function PageList({
   segments,
   edit,
   editRequest,
+  atPage,
 }: {
+  /** The page the address names, counted from 1. Past the last page, the last one is used. */
+  atPage?: number;
   editRequest?: number;
   edit?: BookDetail["pageEdit"];
   client: ApiClient;
@@ -43,13 +47,26 @@ export function PageList({
   const key = JSON.stringify([serverId, at, bookId]);
   const [position, setPosition] = useState<{ page: number; top?: number; focus?: boolean }>(() => {
     const saved = history.state?.mmvPages;
+    // Without a page in the address, the entry may be from before the address had one.
     return saved?.key === key &&
       Number.isInteger(saved.page) &&
       saved.page >= 0 &&
-      saved.page < count
+      saved.page < count &&
+      (atPage === undefined || saved.page === Math.min(atPage, count) - 1)
       ? saved
-      : { page: 0 };
+      : { page: Math.min(atPage ?? 1, count) - 1 };
   });
+  // Back and forward change the address only.
+  const addressed = useRef(atPage);
+  useLayoutEffect(() => {
+    if (addressed.current === atPage) return;
+    addressed.current = atPage;
+    const page = Math.min(atPage ?? 1, count) - 1;
+    if (page !== position.page) setPosition({ page });
+  }, [atPage]);
+  useLayoutEffect(() => {
+    if (atPage !== undefined && atPage > count) replaceHere(address(count - 1));
+  }, [atPage, count]);
   const selected = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const link = selected.current;
@@ -70,16 +87,25 @@ export function PageList({
     heading.current?.scrollIntoView?.({ block: "start" });
   }, [editRequest, edit, client]);
   if (count < 1) return null;
-  const list = Math.floor(position.page / size);
+  const current = Math.min(position.page, count - 1);
+  const list = Math.floor(current / size);
   const start = list * size;
   const end = Math.min(start + size, count);
   const total = Math.ceil(count / size);
-  function remember(page: number, top?: number) {
-    history.replaceState({ ...history.state, mmvPages: { key, page, top } }, "");
+  function address(page: number): Route {
+    const here = parseRoute(location.hash);
+    const editPages = here.name === "book" && here.editPages;
+    return {
+      name: "book",
+      serverId,
+      bookId,
+      atPage: page + 1,
+      ...(editPages ? { editPages } : {}),
+    };
   }
   function go(page: number, focus = false) {
     if (!Number.isInteger(page) || page < 0 || page >= count) return;
-    remember(page);
+    pushHere(address(page), { mmvPages: { key, page } });
     setPosition({ page, focus });
   }
   let chapter = firstChapter(segments, start);
@@ -98,7 +124,7 @@ export function PageList({
     } else if (page > start && segments[chapter - 1]?.endPage === page - 1) {
       cells.push(<hr key={`gap-${page}`} />);
     }
-    const active = page === position.page;
+    const active = page === current;
     const preview = (
       <>
         <Thumb
@@ -179,7 +205,10 @@ export function PageList({
         aria-current={active ? "page" : undefined}
         aria-label={`${page + 1} ページから読む`}
         href={href({ name: "reader", serverId, bookId, page, at })}
-        onClick={(e) => remember(page, e.currentTarget.getBoundingClientRect().top)}
+        onClick={(e) => {
+          const { top } = e.currentTarget.getBoundingClientRect();
+          replaceHere(address(page), { mmvPages: { key, page, top } });
+        }}
       >
         {preview}
       </a>,
