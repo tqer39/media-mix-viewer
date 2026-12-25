@@ -119,7 +119,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: "全体",
     keys: ["K", "Space"],
     label:
-      "再生／一時停止。Space はリーダーの外か、再生ドックにフォーカスがあるとき（リーダーではメニュー）",
+      "再生／一時停止。Space はリーダーの外か、再生ドックにフォーカスがあるとき（リーダーでは情報とメニュー）",
     via: "window",
     match: (e) =>
       plain(e) &&
@@ -130,7 +130,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "menu",
     group: "リーダー",
     keys: ["Space"],
-    label: "リーダーメニュー（ページ位置・見開きの設定など）を表示する・閉じる。中央タップと同じ",
+    label:
+      "作品の情報（題名・作者・タグなど）を上に、メニュー（ページ位置・見開きの設定など）を下に、一緒に出す・閉じる。中央タップと同じ",
     via: "window",
     match: (e) => plain(e) && !e.shiftKey && e.key === " ",
   },
