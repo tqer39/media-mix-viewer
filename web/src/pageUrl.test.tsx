@@ -82,7 +82,15 @@ it("applies a page from the URL only on the endpoint it was chosen on", async ()
         .map(([, progress]) => progress.page);
     location.hash = link;
     await vi.waitFor(() => expect(img()).toBe("ページ 2"));
-    expect(location.hash).toBe(link);
+    // The address then names the page on screen, on this endpoint.
+    const here = href({
+      name: "reader",
+      serverId: "self",
+      bookId: "b1",
+      page: 1,
+      at: endpointTagOf("self"),
+    });
+    await vi.waitFor(() => expect(location.hash).toBe(here), { timeout: 3000 });
     await vi.waitFor(() => expect(savedPages()).toContain(1));
     expect(savedPages()).not.toContain(5);
     // A link made on the new endpoint, or one without a tag (typed by hand), still opens
