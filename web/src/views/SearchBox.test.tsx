@@ -281,6 +281,70 @@ it("joins the same names of two servers and keeps each server's tag", async () =
   });
 });
 
+it("puts series and titles first and keeps kinds together with several servers", () => {
+  const items = (server: string, kind: SearchSuggestion["kind"], n: number) =>
+    Array.from({ length: n }, (_, i): SearchSuggestion => {
+      const page = kind === "series" || kind === "title" ? { seriesId: `${i}` } : {};
+      return {
+        kind,
+        name: `${server}${i}`,
+        books: 1,
+        ...page,
+        ...(kind === "title" && { bookId: `${i}` }),
+      };
+    });
+  const names = (list: ReturnType<typeof mergeSuggestions>) =>
+    list.map((s) => `${s.kind}:${s.name}`);
+  // The names of the first server alone would fill the list.
+  const many = (["author", "circle", "tag", "genre"] as const).flatMap((k) => items("A", k, 3));
+  const pages = [...items("B", "series", 2), ...items("B", "title", 1), ...items("B", "author", 1)];
+  expect(
+    names(
+      mergeSuggestions([
+        { server: one, items: many },
+        { server: two, items: pages },
+      ]),
+    ),
+  ).toEqual([
+    "series:B0",
+    "series:B1",
+    "title:B0",
+    "author:A0",
+    "author:B0",
+    "author:A1",
+    "circle:A0",
+    "circle:A1",
+    "tag:A0",
+    "tag:A1",
+    "genre:A0",
+    "genre:A1",
+  ]);
+  // Every server shows its best series, and other kinds keep some room.
+  const both = names(
+    mergeSuggestions([
+      { server: one, items: [...items("A", "series", 3), ...items("A", "title", 3), ...many] },
+      { server: two, items: [...items("B", "series", 3), ...items("B", "title", 3)] },
+    ]),
+  );
+  expect(both.slice(0, 7)).toEqual([
+    "series:A0",
+    "series:B0",
+    "series:A1",
+    "title:A0",
+    "title:B0",
+    "title:A1",
+    "author:A0",
+  ]);
+  expect(both).toHaveLength(12);
+  // Without other kinds the pages take all the room.
+  expect(
+    mergeSuggestions([
+      { server: one, items: items("A", "series", 3) },
+      { server: two, items: items("B", "series", 3) },
+    ]),
+  ).toHaveLength(6);
+});
+
 it("ignores kinds it does not know and stops at twelve", () => {
   const items = Array.from({ length: 20 }, (_, i) => ({
     kind: "genre" as const,

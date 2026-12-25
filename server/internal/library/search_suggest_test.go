@@ -78,10 +78,9 @@ func searchSuggestSetup(t *testing.T) (*Store, string) {
 func TestSearchSuggestionKinds(t *testing.T) {
 	s, _ := searchSuggestSetup(t)
 	want := []string{
-		"series:ゴブリン食堂:2", "author:ゴトウ:2", "circle:ゴマ工房:2", "tag:ゴハン:2",
-		"character:ゴンタ:2", "original:ゴング物語:2", "genre:ゴシック:2", "label:ゴシック文庫:2", "publisher:ゴム出版:2",
 		// The volumes of the series are left out; this title only contains it.
-		"title:五月のゴーグル:1",
+		"series:ゴブリン食堂:2", "title:五月のゴーグル:1", "author:ゴトウ:2", "circle:ゴマ工房:2", "tag:ゴハン:2",
+		"character:ゴンタ:2", "original:ゴング物語:2", "genre:ゴシック:2", "label:ゴシック文庫:2", "publisher:ゴム出版:2",
 	}
 	for _, q := range []string{"ゴ", "ご", "ｺﾞ", "コ゛", " ゴ ", "ごb", "ごｂｒ"} {
 		if got := labelsOf(suggested(t, s, q, "", suggestNow)); !slices.Equal(got, want) {
@@ -232,6 +231,45 @@ func TestSearchSuggestionLimits(t *testing.T) {
 	}
 	if _, err := s.SearchSuggestions(ctx, strings.Repeat("ゴ", 200), "", 0, suggestNow); err != nil {
 		t.Error(err)
+	}
+}
+
+// Series and titles come first and are never crowded out by kinds with more
+// books; the names of a kind stay together.
+func TestSearchSuggestionOrder(t *testing.T) {
+	entry := func(kind, name string, books int) suggestEntry {
+		return suggestEntry{SearchSuggestion: SearchSuggestion{Kind: kind, Name: name, Books: books}, order: slices.Index(suggestKinds, kind), keys: []string{foldName(name)}}
+	}
+	var entries []suggestEntry
+	for _, kind := range suggestKinds[2:] {
+		for i := range 5 {
+			entries = append(entries, entry(kind, fmt.Sprintf("ゴ%d", i), 900-i))
+		}
+	}
+	// These only contain the text, and have few books.
+	entries = append(entries, entry("series", "朝のゴブリン", 3), entry("series", "夜のゴブリン", 2), entry("title", "昼のゴブリン", 1))
+	pick := func(entries []suggestEntry, limit int) []string {
+		return labelsOf(pickSuggestions(entries, "ご", "", "", limit))
+	}
+	// Each other kind gets one place before any gets a second.
+	want := []string{"series:朝のゴブリン:3", "series:夜のゴブリン:2", "title:昼のゴブリン:1"}
+	for _, kind := range suggestKinds[2:] {
+		want = append(want, kind+":ゴ0:900")
+	}
+	if got := pick(entries, 12); !slices.Equal(got, want) {
+		t.Errorf("\n got %v\nwant %v", got, want)
+	}
+	if got := pick(entries, 2); !slices.Equal(got, want[:2]) {
+		t.Error(got)
+	}
+	// With room left the kinds are still together, a better match first.
+	few := []suggestEntry{entry("author", "マゴ", 9), entry("tag", "ゴマ", 8), entry("author", "ゴトウ", 7), entry("tag", "ゴム", 6)}
+	if got := pick(few, 12); !slices.Equal(got, []string{"author:ゴトウ:7", "author:マゴ:9", "tag:ゴマ:8", "tag:ゴム:6"}) {
+		t.Error(got)
+	}
+	// The last place goes to a name that begins with the text.
+	if got := pick([]suggestEntry{entry("author", "マゴ", 9), entry("tag", "ゴマ", 1)}, 1); !slices.Equal(got, []string{"tag:ゴマ:1"}) {
+		t.Error(got)
 	}
 }
 

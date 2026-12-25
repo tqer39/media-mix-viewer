@@ -47,8 +47,8 @@ type SearchSuggestion struct {
 	TagID    string `json:"tagId,omitempty"`
 }
 
-// suggestKinds in the order of equally good suggestions. Tag kinds without an
-// entry of their own, such as content, are offered as "tag".
+// suggestKinds in the order they are offered. Tag kinds without an entry of
+// their own, such as content, are offered as "tag".
 var suggestKinds = []string{"series", "title", "author", "circle", "tag", "character", "original", "genre", "label", "publisher", "language"}
 
 type suggestEntry struct {
@@ -145,8 +145,8 @@ func withoutRomaji(folded string) string {
 	return base
 }
 
-// SearchSuggestions returns the names that begin with q, then those that
-// contain it, each with the most books first. A limit of 0 is the maximum.
+// SearchSuggestions returns series, titles and then the other kinds of names,
+// each kind together. A limit of 0 is the maximum.
 func (s *Store) SearchSuggestions(ctx context.Context, q, target string, limit int, now time.Time) ([]SearchSuggestion, error) {
 	q = strings.TrimSpace(q)
 	if q == "" || len([]rune(q)) > 200 || limit < 0 || limit > MaxSearchSuggestions || !targetPattern.MatchString(target) {
@@ -163,16 +163,19 @@ func (s *Store) SearchSuggestions(ctx context.Context, q, target string, limit i
 	return pickSuggestions(entries, folded, withoutRomaji(folded), target, limit), nil
 }
 
-// pickSuggestions prefers what was typed over the text without its romaji
-// ending, and a beginning over a match further in.
+// pickSuggestions chooses at most three names of a kind. Within a kind it
+// prefers what was typed over the text without its romaji ending, then a
+// beginning over a match further in, then more books. Series and titles have
+// their places first; the other kinds share the rest by turns.
 func pickSuggestions(entries []suggestEntry, q, kana, target string, limit int) []SearchSuggestion {
-	ranked := make([][]*suggestEntry, 4)
+	const ranks = 4
+	found := make([][ranks][]*suggestEntry, len(suggestKinds))
 	for i := range entries {
 		e := &entries[i]
 		if !e.wanted(target) {
 			continue
 		}
-		rank := len(ranked)
+		rank := ranks
 		for _, key := range e.keys {
 			if at := strings.Index(key, q); at >= 0 {
 				rank = min(rank, min(at, 1))
@@ -182,38 +185,60 @@ func pickSuggestions(entries []suggestEntry, q, kana, target string, limit int) 
 				}
 			}
 		}
-		if rank < len(ranked) {
-			ranked[rank] = append(ranked[rank], e)
+		if rank < ranks {
+			found[e.order][rank] = append(found[e.order][rank], e)
+		}
+	}
+	type match struct {
+		*suggestEntry
+		rank int
+	}
+	best := make([][]match, len(suggestKinds))
+	series := map[string]string{}
+	for kind := range found {
+		for rank, matches := range found[kind] {
+			for _, e := range matches {
+				if len(best[kind]) == maxSuggestionsPerKind {
+					break
+				}
+				// "Name 1", "Name 2" say nothing beside the series "Name".
+				if name := series[e.SeriesID]; e.Kind == "title" && name != "" && strings.HasPrefix(e.keys[0], name) {
+					continue
+				}
+				if e.Kind == "series" {
+					series[e.SeriesID] = e.keys[0]
+				}
+				best[kind] = append(best[kind], match{e, rank})
+			}
+		}
+	}
+	places := make([]int, len(suggestKinds))
+	const pages = 2 // series and title
+	for kind := range pages {
+		places[kind] = min(limit, len(best[kind]))
+		limit -= places[kind]
+	}
+	for n := range maxSuggestionsPerKind {
+		for rank := range ranks {
+			for kind := pages; kind < len(best); kind++ {
+				if limit > 0 && n < len(best[kind]) && best[kind][n].rank == rank {
+					places[kind]++
+					limit--
+				}
+			}
 		}
 	}
 	out := []SearchSuggestion{}
-	kinds := map[string]int{}
-	series := map[string]string{}
-	for _, matches := range ranked {
-		for _, e := range matches {
-			if len(out) == limit {
-				return out
-			}
-			if kinds[e.Kind] == maxSuggestionsPerKind {
-				continue
-			}
-			// "Name 1", "Name 2" say nothing beside the series "Name", which
-			// comes first: it matches at least as well and has as many books.
-			if name := series[e.SeriesID]; e.Kind == "title" && name != "" && strings.HasPrefix(e.keys[0], name) {
-				continue
-			}
-			if e.Kind == "series" {
-				series[e.SeriesID] = e.keys[0]
-			}
-			kinds[e.Kind]++
+	for kind, n := range places {
+		for _, e := range best[kind][:n] {
 			out = append(out, e.SearchSuggestion)
 		}
 	}
 	return out
 }
 
-// suggestEntries returns the current list, building it again if a mount or a
-// book went away, or if anything was written since and the list is old.
+// suggestEntries returns the current list. If anything was written since, it is
+// built again once it is old, or at once if a mount or a book went away.
 func (s *Store) suggestEntries(ctx context.Context, now time.Time) ([]suggestEntry, error) {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {

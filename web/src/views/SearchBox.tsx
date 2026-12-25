@@ -18,6 +18,7 @@ const kinds: Record<SearchSuggestion["kind"], string> = {
   publisher: "出版社",
   language: "言語",
 };
+const kindOrder = Object.keys(kinds) as SearchSuggestion["kind"][];
 const MAX = 12;
 const MAX_QUERY = 200;
 const DELAY = 80;
@@ -34,26 +35,49 @@ export interface Suggestion {
 
 type Answer = { server: ServerConfig; items: SearchSuggestion[] };
 
-/** Takes turns between the servers, so that each keeps its order of best matches. */
+/** Up to this many series and titles have a place before any other kind. */
+const PAGES = 3;
+
+/**
+ * Series, titles and then the other names, each kind together. Within a kind the
+ * servers take turns, so that each keeps its order of best matches.
+ */
 export function mergeSuggestions(answers: Answer[]): Suggestion[] {
-  const merged = new Map<string, Suggestion>();
-  const longest = Math.max(0, ...answers.map((a) => a.items.length));
-  for (let i = 0; i < longest; i++)
-    for (const { server, items } of answers) {
-      const item = items[i];
-      if (!item || !Object.hasOwn(kinds, item.kind)) continue; // a newer server may know more
-      const { kind, name } = item;
-      const page = kind === "series" ? item.seriesId : kind === "title" ? item.bookId : undefined;
-      // A tag and a plain name are different conditions, also when spelled the same.
-      const key = JSON.stringify(page ? [kind, server.id, page] : [kind, name, !!item.tagId]);
-      const known = merged.get(key);
-      if (known?.at.some((x) => x.server.id === server.id)) continue;
-      if (known) {
-        known.books += item.books;
-        known.at.push({ server, item });
-      } else merged.set(key, { key, kind, name, books: item.books, at: [{ server, item }] });
-    }
-  return [...merged.values()].slice(0, MAX);
+  const groups = kindOrder.map((kind) => {
+    const merged = new Map<string, Suggestion>();
+    const lists = answers.map((a) => a.items.filter((item) => item.kind === kind));
+    const longest = Math.max(0, ...lists.map((l) => l.length));
+    for (let i = 0; i < longest; i++)
+      answers.forEach(({ server }, n) => {
+        const item = lists[n]?.[i];
+        if (!item) return;
+        const { name } = item;
+        const page = kind === "series" ? item.seriesId : kind === "title" ? item.bookId : undefined;
+        // A tag and a plain name are different conditions, also when spelled the same.
+        const key = JSON.stringify(page ? [kind, server.id, page] : [kind, name, !!item.tagId]);
+        const known = merged.get(key);
+        if (known?.at.some((x) => x.server.id === server.id)) return;
+        if (known) {
+          known.books += item.books;
+          known.at.push({ server, item });
+        } else merged.set(key, { key, kind, name, books: item.books, at: [{ server, item }] });
+      });
+    return { page: kind === "series" || kind === "title", list: [...merged.values()], places: 0 };
+  });
+  let left = MAX;
+  const fill = (pages: boolean, most: number) => {
+    // One more for each kind in turn, until nothing is left to give.
+    for (let n = 0; n < most; n++)
+      for (const g of groups)
+        if (g.page === pages && left > 0 && g.places === n && n < g.list.length) {
+          g.places++;
+          left--;
+        }
+  };
+  fill(true, Math.max(PAGES, answers.length)); // the best one of every server
+  fill(false, MAX);
+  fill(true, MAX);
+  return groups.flatMap((g) => g.list.slice(0, g.places));
 }
 
 // Servers from before the suggestions answer 404: ask each only once.
