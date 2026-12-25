@@ -31,6 +31,7 @@ export type ShortcutId =
   | "menu"
   | "next"
   | "prev"
+  | "wheel"
   | "nextVolume"
   | "prevVolume"
   | "pageMode"
@@ -38,6 +39,9 @@ export type ShortcutId =
   | "splitResize"
   | "splitReset"
   | "floatMove"
+  | "suggestMove"
+  | "suggestPick"
+  | "suggestClose"
   | "selectRange"
   | "dialogClose";
 
@@ -152,10 +156,20 @@ export const SHORTCUTS: readonly Shortcut[] = [
     match: (e) => plain(e) && !e.shiftKey && (e.key === "ArrowRight" || e.key === "PageUp"),
   },
   {
+    id: "wheel",
+    group: "リーダー",
+    keys: ["ホイールを下", "ホイールを上"],
+    label:
+      "ページの上で、下に回すと次のページ、上に回すと前のページ。1目盛り、またはトラックパッドの1回の払いで1回進む。動画やメニューの上、拡大中は働かない",
+    via: "focus",
+    match: () => false,
+  },
+  {
     id: "nextVolume",
     group: "リーダー",
     keys: ["Shift + ←"],
-    label: "次の巻（コレクションから開いたときは次の作品）を1ページ目から開く",
+    label:
+      "巻のどのページからでも、次の巻（コレクションから開いたときは次の作品）を1ページ目から開く",
     via: "window",
     match: (e) => plain(e) && e.shiftKey && e.key === "ArrowLeft",
   },
@@ -163,7 +177,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "prevVolume",
     group: "リーダー",
     keys: ["Shift + →"],
-    label: "前の巻を最後のページから開く",
+    label: "巻のどのページからでも、前の巻を最後のページから開く",
     via: "window",
     match: (e) => plain(e) && e.shiftKey && e.key === "ArrowRight",
   },
@@ -208,6 +222,30 @@ export const SHORTCUTS: readonly Shortcut[] = [
     label: "小窓の動画で、小窓を画面の隅へ動かす",
     via: "focus",
     match: arrow,
+  },
+  {
+    id: "suggestMove",
+    group: "検索の候補（検索欄にフォーカスがあるとき）",
+    keys: ["↓", "↑"],
+    label: "候補を選ぶ。候補を閉じているときは、もう一度出す。端まで行くと、入力した文字に戻る",
+    via: "focus",
+    match: (e) => plain(e) && !e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp"),
+  },
+  {
+    id: "suggestPick",
+    group: "検索の候補（検索欄にフォーカスがあるとき）",
+    keys: ["Enter"],
+    label: "選んだ候補に決める。候補を選んでいなければ、入力した文字で検索する",
+    via: "focus",
+    match: (e) => plain(e) && !e.shiftKey && e.key === "Enter",
+  },
+  {
+    id: "suggestClose",
+    group: "検索の候補（検索欄にフォーカスがあるとき）",
+    keys: ["Esc"],
+    label: "候補が出ているとき、候補だけを閉じる。入力した文字は残る",
+    via: "focus",
+    match: (e) => plain(e) && !e.shiftKey && e.key === "Escape",
   },
   {
     id: "selectRange",
