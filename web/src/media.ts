@@ -75,11 +75,15 @@ function replace(to: string, extra: State = {}): boolean {
 const mediaChanged = "mmv:media-changed";
 // The list on a screen whose address takes nothing. It lasts until the next move.
 let unaddressed: Media | undefined;
-// Set while history.go is on its way, so that a second Esc does not go back twice.
-let closing = false;
+// The address history.go is leaving, so that a second Esc does not go back twice.
+let closing: string | undefined;
 addEventListener("hashchange", () => {
   unaddressed = undefined;
-  closing = false;
+  // Late news of the move that opened what is being closed.
+  if (closing === undefined || closing === location.hash) return;
+  closing = undefined;
+  // The list was open already in the address this began with.
+  if (mediaOf(location.hash)) replace(screenHash(location.hash));
 });
 export const currentMedia = () => mediaOf(location.hash) ?? unaddressed;
 
@@ -97,10 +101,10 @@ export function closeMedia() {
     dispatchEvent(new Event(mediaChanged));
     return;
   }
-  if (closing || !mediaOf(location.hash)) return;
+  if (closing === location.hash || !mediaOf(location.hash)) return;
   const added = Number(currentState().mmvMedia) || 0;
   if (added > 0) {
-    closing = true;
+    closing = location.hash;
     history.go(-added);
   } else replace(screenHash(location.hash));
 }

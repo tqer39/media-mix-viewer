@@ -74,5 +74,6 @@ URL を扱う新しい処理は、必ず 1 の後で動かす。
 - タグ・コレクションのクエリーに足すときは、`address.ts` の `TAGS` にも足す。
 - 同じ画面の中で URL を変えるときは、`media.ts` の `pushHere`（履歴に積む）か `replaceHere`（置き換える）を使う。`pushHere` は設定から元の画面に戻る道を保ち、`replaceHere` は `history.state` と、開いている音声・動画の一覧を保つ。
 - `location.hash` を画面の URL と比べるときは、先に `media.ts` の `screenHash` で `media` を外す。
+- 画面が URL に書くキーを、知っている URL の一覧に足し忘れると、`screenState.test.tsx` の「every address the screens write is known」が落ちる。新しい画面や、押して初めて URL に出る状態は、その試験の `SCREENS` か `ACTIONS` に足す。
 - 画面の中の状態を足すときは、`screenState.test.tsx` に、再読み込み、戻る/進む、未保存の入力の試験を足す。
 - 1つの作品の画面で読み込みに失敗したら、`WorkFailure` を出す。リーダーの中の部品では `ErrorNote` と `LoadFailure` を使わない（画面全体の案内に変わるため）。

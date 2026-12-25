@@ -2,7 +2,7 @@
 // forward, opening one starts nothing, and what is unsaved stays as it was.
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { settleAddress } from "./address";
+import { settleAddress, settled } from "./address";
 import { RoutedViews } from "./main";
 import { closeMedia, openMedia } from "./media";
 import { guardLeaving } from "./router";
@@ -71,6 +71,16 @@ beforeEach(() => {
     if (token && new Headers(init.headers).get("Authorization") !== `Bearer ${token}`)
       return new Response(null, { status: 401 });
     if (missing.some((part) => url.endsWith(part))) return new Response(null, { status: 404 });
+    if (url.includes("/series?"))
+      return Response.json([{ id: "s1", title: "Series", bookCount: 1, books: [BOOK] }], {
+        headers: { "X-Total-Count": "200" },
+      });
+    if (url.endsWith("/series/s1"))
+      return Response.json({ id: "s1", title: "Series", bookCount: 1, books: [BOOK] });
+    if (url.includes("/facets?"))
+      return Response.json(
+        Array.from({ length: 200 }, (_, i) => ({ name: `Name ${i}`, books: 1, frequency: 0 })),
+      );
     const work = WORKS.find((w) => url.endsWith(`/playback/${w.id}`));
     if (work) return Response.json(work);
     if (url.endsWith("/playback")) return Response.json(WORKS);
@@ -348,6 +358,25 @@ it("goes through list and work with back and forward, over the same screen", asy
   expect(find("main")).toBe(now);
 });
 
+it("closes the whole list also when the address began with it", async () => {
+  await open("#/more?media=list");
+  await says("Clip w1");
+  button("動画 · Clip w1 · 1 件", ".catalog").click();
+  await at("#/more?media=self~w1");
+  button("閉じる", ".catalog").click();
+  await at("#/more");
+  await vi.waitFor(() => expect(listed()).toBeNull());
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(location.hash).toBe("#/more");
+});
+
+it("follows a move made before the screens listen", async () => {
+  history.replaceState(null, "", "#/more");
+  render(<RoutedViews />, root);
+  history.replaceState(null, "", "#/admin");
+  await says("ライブラリ管理");
+});
+
 it("closes the list when playing starts", async () => {
   await open("#/more");
   openMedia("list");
@@ -404,4 +433,98 @@ it("asks about unfinished work when leaving, not when the screen stays", async (
   openSettings();
   expect(ask).toHaveBeenCalledOnce();
   expect(location.hash).toBe("#/admin");
+});
+
+// A key that a screen writes and the lists of known keys lack vanishes from the address
+// without a word (address.ts), and tests of the screen alone do not notice. A new screen
+// belongs in SCREENS, and a state that takes more than a select or a search in ACTIONS.
+const SCREENS = [
+  "#/",
+  "#/manga?size=48&q=a&page.self=2",
+  "#/?group.self=g1&size=24",
+  "#/?browse=author",
+  "#/tags?server=self&kind=tag",
+  "#/tags?server=self&kind=tag&group=g1",
+  "#/tags?server=self&kind=collection",
+  "#/admin",
+  "#/admin?server=self&focus=scan",
+  "#/more",
+  "#/settings",
+  "#/s/self/book/b1",
+  "#/s/self/series/s1",
+  "#/s/self/spreads/b1",
+  "#/s/self/read/b1",
+];
+const ACTIONS: Record<string, () => void | Promise<void>> = {
+  "#/s/self/book/b1": async () => {
+    button("次へ", ".page-list").click();
+    await listsPages("25〜48");
+    find('a[aria-label="30 ページから読む"]').click();
+  },
+  "#/?browse=author": async () => {
+    await vi.waitFor(() => find(".facet-list li button").click());
+  },
+  "#/settings": () => find('.section-links a[href="#/settings/keys"]').click(),
+  "#/more": async () => {
+    button("音声・動画", ".app-nav").click();
+    await says("Clip w1");
+    button("動画 · Clip w1 · 1 件", ".catalog").click();
+  },
+};
+it.each(SCREENS)("every address the screens write is known: %s", async (screen) => {
+  admin = true;
+  const written = new Set<string>();
+  const note = (url: unknown) => {
+    const hash = String(url ?? "").match(/#.*/s)?.[0];
+    if (hash) written.add(hash);
+  };
+  // newURL is what was written, also when address.ts has corrected it by now.
+  const moved = (e: HashChangeEvent) => note(e.newURL);
+  const links = () => {
+    for (const a of root.querySelectorAll('a[href^="#"]')) note(a.getAttribute("href"));
+  };
+  const real = history.replaceState.bind(history);
+  vi.spyOn(history, "replaceState").mockImplementation((state, title, url) => {
+    note(url);
+    real(state, title, url);
+  });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+  await open(screen);
+  addEventListener("hashchange", moved);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    links();
+    const selects = () => root.querySelectorAll<HTMLSelectElement>("main select");
+    for (let i = 0; i < selects().length; i++)
+      for (let j = 0; j < Math.min(selects()[i]?.options.length ?? 0, 8); j++) {
+        const select = selects()[i];
+        if (!select?.options[j] || select.disabled) continue;
+        select.selectedIndex = j;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        await tick();
+        links();
+      }
+    for (const input of root.querySelectorAll<HTMLInputElement>("main input[type=search]")) {
+      input.value = "a";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await tick();
+      input.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await tick();
+      links();
+    }
+    if (ACTIONS[screen]) {
+      await open(screen);
+      await vi.waitFor(() => expect(root.querySelector("main")).toBeTruthy());
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      await ACTIONS[screen]();
+      await tick();
+      links();
+    }
+  } finally {
+    removeEventListener("hashchange", moved);
+  }
+  expect(written.size).toBeGreaterThan(0);
+  // An empty value says the same as none.
+  const full = [...written].map((hash) => hash.replace(/[?&][^=&]+=(?=&|$)/g, ""));
+  expect(full.filter((hash) => settled(hash) !== hash)).toEqual([]);
 });

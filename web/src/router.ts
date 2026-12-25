@@ -209,6 +209,8 @@ export function useRoute(): Route {
   useEffect(() => {
     const on = () => setRoute(parseRoute(location.hash));
     addEventListener("hashchange", on);
+    // A move between the first drawing and now went unheard.
+    if (href(parseRoute(location.hash)) !== href(route)) on();
     return () => removeEventListener("hashchange", on);
   }, []);
   return route;
