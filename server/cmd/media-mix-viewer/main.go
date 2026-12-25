@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/dblock"
 	"github.com/tqer39/media-mix-viewer/server/internal/httpapi"
 	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
@@ -24,13 +25,29 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
+const (
+	// How long requests and uploads may take to finish after a stop signal.
+	stopLimit = 10 * time.Second
+	// exitBusy is the exit code when another server has the database, so that a
+	// supervisor can tell it from a fault. EX_TEMPFAIL of sysexits.h.
+	exitBusy = 75
+)
+
+// lockWait lets a start that overlaps with an ordinary stop go through instead
+// of failing. A server that is not stopping still has the lock after it.
+var lockWait = stopLimit + 5*time.Second
+
+// inUse keeps the lock of a server that has started. Scans and edits may outlast
+// run, so only the end of the process releases it.
+var inUse *dblock.Lock
+
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "adopt-book":
 			if err := adopt(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
+				os.Exit(exitCode(err))
 			}
 			return
 		case "version":
@@ -43,8 +60,28 @@ func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if err := run(log); err != nil {
 		log.Error("fatal", "err", err)
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
+}
+
+func exitCode(err error) int {
+	if errors.Is(err, dblock.ErrBusy) {
+		return exitBusy
+	}
+	return 1
+}
+
+// lockDatabase comes before anything that reads or changes the database or the
+// books. A place without locks is no reason to refuse a server that ran before.
+func lockDatabase(path string, log *slog.Logger) (*dblock.Lock, error) {
+	lock, err := dblock.Acquire(path, lockWait, func() {
+		log.Warn("another server is using this database, waiting for it to stop", "limit", lockWait)
+	})
+	if errors.Is(err, dblock.ErrUnsupported) {
+		log.Warn("cannot lock the database: make sure that only one server uses it", "err", err)
+		return nil, nil
+	}
+	return lock, err
 }
 
 // healthcheck probes /healthz on the local listener; used by the container
@@ -84,6 +121,11 @@ func adopt(args []string) error {
 	if _, err = os.Stat(settings.DBPath); err != nil {
 		return err
 	}
+	lock, err := lockDatabase(settings.DBPath, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
 	db, err := library.Open(settings.DBPath)
 	if err != nil {
 		return err
@@ -108,6 +150,15 @@ func run(log *slog.Logger) error {
 		log.Warn("MMV_API_TOKEN is not set: the API is open to anyone who can reach this port")
 	}
 
+	lock, err := lockDatabase(settings.DBPath, log)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if inUse == nil { // nothing was started
+			lock.Release()
+		}
+	}()
 	db, err := library.Open(settings.DBPath)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
@@ -141,8 +192,8 @@ func run(log *slog.Logger) error {
 	if err := srv.Store.PrepareMetadata(context.Background()); err != nil {
 		return fmt.Errorf("prepare metadata: %w", err)
 	}
-	// A second start fails here, before it takes from a running server what that
-	// one needs to undo. Requests wait until Serve.
+	// A start without the port fails here, before it takes what a running server
+	// needs to undo: earlier versions do not lock. Requests wait until Serve.
 	ln, err := net.Listen("tcp", settings.Listen)
 	if err != nil {
 		return err
@@ -153,6 +204,7 @@ func run(log *slog.Logger) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	inUse = lock
 	if settings.ScanOnStartup {
 		go srv.Scan(ctx) // refreshes metadata when it finishes
 	} else {
@@ -176,7 +228,7 @@ func run(log *slog.Logger) error {
 		}
 	case <-ctx.Done():
 	}
-	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdown, cancel := context.WithTimeout(context.Background(), stopLimit)
 	defer cancel()
 	httpErr := hs.Shutdown(shutdown)
 	return errors.Join(httpErr, srv.CloseUploads(shutdown))

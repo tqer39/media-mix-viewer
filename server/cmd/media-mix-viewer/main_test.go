@@ -28,7 +28,9 @@ import (
 // The test binary stands in for the real program, so startup is tested as is.
 func TestMain(m *testing.M) {
 	if os.Getenv("MMV_TEST_SERVE") != "" {
-		os.Args = os.Args[:1]
+		if d, err := time.ParseDuration(os.Getenv("MMV_TEST_LOCK_WAIT")); err == nil {
+			lockWait = d
+		}
 		main()
 		return
 	}

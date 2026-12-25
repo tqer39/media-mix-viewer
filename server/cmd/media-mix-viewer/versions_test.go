@@ -414,6 +414,16 @@ type running struct {
 
 func startServer(t *testing.T, program string, env ...string) *running {
 	t.Helper()
+	s := launch(t, program, env...)
+	s.wait("msg=listening")
+	// Logged after the metadata refresh that follows the scan.
+	s.wait(`msg="scan finished"`)
+	return s
+}
+
+// launch does not wait until the server is ready.
+func launch(t *testing.T, program string, env ...string) *running {
+	t.Helper()
 	s := &running{t: t, addr: freeAddr(t), token: bootAdmin, lines: make(chan string, 1000)}
 	s.c = exec.CommandContext(t.Context(), program) //nolint:gosec // built above, or the test binary itself
 	s.c.Env = append(append(os.Environ(), "MMV_TEST_SERVE=1", "MMV_LISTEN="+s.addr), env...)
@@ -431,9 +441,6 @@ func startServer(t *testing.T, program string, env ...string) *running {
 			s.lines <- in.Text()
 		}
 	}()
-	s.wait("msg=listening")
-	// Logged after the metadata refresh that follows the scan.
-	s.wait(`msg="scan finished"`)
 	return s
 }
 
