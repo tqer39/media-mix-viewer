@@ -7,6 +7,9 @@ import {
   type ComicInfoJob,
   type ContinueItem,
   filterQuery,
+  type GroupSelection,
+  type GroupSelectionEdit,
+  type GroupSelectionResult,
   type ListFilter,
   type ListWindow,
   type Mount,
@@ -20,6 +23,7 @@ import {
   type Segment,
   type SegmentInput,
   type SegmentSplit,
+  type SelectedWork,
   type SeriesDetail,
   type SeriesSummary,
   type Shelf,
@@ -641,6 +645,33 @@ export class HttpClient implements ApiClient {
         body: JSON.stringify(input),
       },
     );
+  }
+  private async selectionRequest<T>(
+    path:
+      | "/api/v1/group-selection"
+      | "/api/v1/group-selection/edit"
+      | "/api/v1/group-selection/undo",
+    body: unknown,
+  ): Promise<T> {
+    const res = await this.request(
+      path,
+      {},
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    return res.json();
+  }
+  groupSelection(items: SelectedWork[]) {
+    return this.selectionRequest<GroupSelection>("/api/v1/group-selection", { items });
+  }
+  editGroupSelection(edit: GroupSelectionEdit) {
+    return this.selectionRequest<GroupSelectionResult>("/api/v1/group-selection/edit", edit);
+  }
+  undoGroupSelection(undo: string) {
+    return this.selectionRequest<GroupSelectionResult>("/api/v1/group-selection/undo", { undo });
   }
   getScanStatus() {
     return this.json<ScanStatus>("/api/v1/scan");

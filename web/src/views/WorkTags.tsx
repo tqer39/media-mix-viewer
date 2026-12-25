@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { Group, Segment } from "../api/types";
+import { useGroupChanges } from "../groupChanges";
 import { href } from "../router";
 import { clientFor, type ServerConfig } from "../servers";
 import { ErrorNote, useAsync } from "./common";
@@ -29,7 +30,8 @@ export function WorkTags(props: {
   onChange?: () => void;
 }) {
   const { client, workId, segments = [] } = props;
-  const [version, refresh] = useState(0);
+  const [edits, refresh] = useState(0);
+  const version = edits + useGroupChanges();
   const [editing, setEditing] = useState(false);
   const [selected, setTarget] = useState("");
   const target = segments.some((s) => s.id === selected) ? selected : "";
