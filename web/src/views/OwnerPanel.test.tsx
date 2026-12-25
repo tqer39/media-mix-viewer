@@ -29,6 +29,21 @@ const stopped: LibraryOwner = {
   unfinished: 1,
 };
 
+const idle: ScanStatus = {
+  admin: true,
+  running: false,
+  startedAt: null,
+  finishedAt: null,
+  durationMs: null,
+  seen: 0,
+  added: 0,
+  updated: 0,
+  unchanged: 0,
+  removed: 0,
+  failed: 0,
+  error: null,
+};
+
 let root: HTMLElement;
 let report: LibraryOwner;
 let answer: () => Response;
@@ -126,7 +141,9 @@ it.each([
   [0, 0, "この起動では見つかりませんでした。安全とは限りません", undefined],
   [null, 0, "数えられませんでした", "確かめられませんでした"],
   [0, null, "数えられませんでした", "確かめられませんでした"],
-  [0, 1, "この起動では見つかりませんでした", "編集した跡があります"],
+  [0, 1, "この起動では見つかりませんでした", "前の版の残りです"],
+  [null, 1, "1 個（前の版の残りのこともあります）", "前の版の残りです"],
+  [1, 1, "1 冊", "別の DB で編集した跡があります"],
 ])("does not take %s and %s for safe", async (mismatched, unknownTrash, shown, warning) => {
   await show({ ...stopped, mismatched, unknownTrash, unfinished: 0 });
   expect(root.querySelector("dl")?.textContent).toContain(shown);
@@ -142,7 +159,7 @@ it.each([
   ["newer", ".mmv-owner を手で消してください"],
   ["unreachable", "つながっているか"],
   ["changed", "違うフォルダー"],
-  ["unwritable", "書き込めるか"],
+  ["unwritable", "一番上にも書き込めるようにしてください"],
   ["later", "確かめられません"],
 ])("offers no button that cannot help when a tag is %s", async (state, text) => {
   await show({ ...ok, places: [{ id: "a", name: "編集用", state, placed: false }] }, false);
@@ -151,6 +168,33 @@ it.each([
   expect(root.querySelector("[role=alert]")?.textContent).toContain("一部の置き場で");
   expect(button("この DB を本番で使う")).toBeUndefined();
   expect(button("もう一度確かめる")).toBeTruthy();
+});
+
+// The state of the whole is "ok" then: only the places tell.
+it.each(
+  ["broken", "newer", "unreadable", "unwritable"].flatMap((state) =>
+    (["mounts", "scan", "upload"] as const).map((focus) => [state, focus] as const),
+  ),
+)("tells of a stopped place (%s) in the part %s though the state is ok", async (state, focus) => {
+  const places = [ok.places[0], { id: "b", name: "止まった置き場", state, placed: false }];
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(
+      String(url).endsWith("/library-owner")
+        ? { ...ok, places }
+        : String(url).endsWith("/admin/mounts")
+          ? []
+          : idle,
+    ),
+  );
+  const client = new HttpClient("https://server.test", "token");
+  render(<ScanPanel serverId="self" client={client} focus={focus} />, root);
+  await vi.waitFor(() => expect(root.querySelector(".owner-notice")).toBeTruthy());
+  const notice = root.querySelector(".owner-notice");
+  expect(notice?.getAttribute("role")).toBe("alert");
+  expect(notice?.closest("[hidden]")).toBeNull();
+  expect(notice?.textContent).toContain("一部の置き場で、ページの編集と取り込みを止めています");
+  expect(notice?.textContent).toContain("止まった置き場: ");
+  expect(notice?.textContent).not.toContain("編集用: ");
 });
 
 it("offers to rewrite a broken tag", async () => {
@@ -181,7 +225,7 @@ it("asks for a restart when the database file was replaced", async () => {
 });
 
 it.each([
-  [409, { error: "library tags changed" }, "表示を見直してください"],
+  [409, { error: "library tags changed" }, "もう一度確かめてください"],
   [409, { error: "scan running" }, "走査中です"],
   [409, { error: "手で消してください" }, "手で消してください"],
   [500, {}, "HTTP 500"],
@@ -213,18 +257,7 @@ it.each([
   ["upload", undefined],
 ] as const)("is seen once in the part %s, below its heading", async (focus, heading) => {
   const status: ScanStatus = {
-    admin: true,
-    running: false,
-    startedAt: null,
-    finishedAt: null,
-    durationMs: null,
-    seen: 0,
-    added: 0,
-    updated: 0,
-    unchanged: 0,
-    removed: 0,
-    failed: 0,
-    error: null,
+    ...idle,
     pageEditIssues: [
       { bookId: "a", title: "見本", mount: "編集用", kind: "owner", reason: "別の DB" },
     ],

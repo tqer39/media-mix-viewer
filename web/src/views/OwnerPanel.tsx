@@ -38,7 +38,7 @@ function describe(p: Place, all: Place[]): string {
     case "changed":
       return "登録したときと違うフォルダーです。外付けのディスクなどがつながっているか確かめてください。";
     case "unwritable":
-      return "印を書けません。サーバーが置き場に書き込めるか確かめてください。";
+      return "置き場の一番上のフォルダーに、サーバーが書き込めません。下のフォルダーだけでなく、一番上にも書き込めるようにしてください（権限と空き容量を確かめてください）。";
     default:
       return "印を確かめられません。";
   }
@@ -121,6 +121,7 @@ export function OwnerPanel(props: {
               <dt>この DB が知らない、ゴミ箱のファイル</dt>
               <dd>
                 {data.unknownTrash === null ? "数えられませんでした" : `${data.unknownTrash} 個`}
+                {!!data.unknownTrash && "（前の版の残りのこともあります）"}
               </dd>
             </dl>
           )}
@@ -170,7 +171,8 @@ function Confirm(props: {
     dialog.current?.showModal();
     stop.current?.focus(); // Enter must not decide this
   }, []);
-  const traces = (report.mismatched ?? 0) > 0 || (report.unknownTrash ?? 0) > 0;
+  const edited = (report.mismatched ?? 0) > 0;
+  const trash = (report.unknownTrash ?? 0) > 0;
   const uncounted = report.mismatched === null || report.unknownTrash === null;
   const submit = async () => {
     setBusy(true);
@@ -193,12 +195,14 @@ function Confirm(props: {
         if (!busy) props.onClose(false);
       }}
     >
-      {(traces || uncounted) && (
+      {(edited || trash || uncounted) && (
         <p class="notice">
           ⚠{" "}
-          {traces
+          {edited
             ? "別の DB で編集した跡があります。"
-            : "別の DB で編集した跡がないか、確かめられませんでした。"}
+            : trash
+              ? "ゴミ箱に、この DB が知らないファイルがあります。別の DB で編集した跡か、前の版の残りです。"
+              : "別の DB で編集した跡がないか、確かめられませんでした。"}
           控えから戻したのでなければ、やめてください。
         </p>
       )}
@@ -230,7 +234,7 @@ function takeOverProblem(e: unknown): string {
     case "scan running":
       return "走査中です。終わってから、もう一度押してください。";
     case "library tags changed":
-      return "確かめた後に、置き場の状態が変わりました。やめて、表示を見直してください。";
+      return "確かめている間に、置き場の状態が変わりました。「やめる」を押して、もう一度確かめてください。";
     default:
       return e.message; // the server says what to do
   }
