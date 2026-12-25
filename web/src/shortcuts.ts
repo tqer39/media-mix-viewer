@@ -404,6 +404,7 @@ export function openSettings(): void {
 
 export function leaveSettings(): void {
   const state: unknown = history.state;
-  if (state && typeof state === "object" && RETURN in state) history.back();
+  // More than one entry when the list of audio and video was opened over it (pushHere in media.ts).
+  if (state && typeof state === "object" && RETURN in state) history.go(-Number(state[RETURN]));
   else location.hash = "#/";
 }

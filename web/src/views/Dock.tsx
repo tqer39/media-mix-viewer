@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { ApiError } from "../api/types";
 import { enterVideoFullscreen, fullscreenElement } from "../fullscreen";
+import { closeMedia, currentMedia, openMedia, screenHash, useMedia } from "../media";
 import { href, navigate, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { focusKey, useShortcut } from "../shortcuts";
@@ -55,7 +57,12 @@ export function Dock() {
   const [size, setSize] = usePreference("size", 1);
   const [volume, setVolume] = usePreference("volume", 0.8);
   const [visible, show] = useState(false);
-  const [panel, open] = useState<"library" | "tracks" | null>(null);
+  // What the address says is open. Opening an address shows it and plays nothing.
+  const media = useMedia();
+  const wanted = typeof media === "object" && "work" in media ? media : undefined;
+  const panel = !media ? null : wanted ? "tracks" : "library";
+  // The connection the address names. Another one never takes its place.
+  const named = typeof media === "object" ? ("list" in media ? media.list : media.server) : null;
   const [linkRevision, refreshLinks] = useState(0);
   useLayoutEffect(() => {
     const changed = (event: Event) => {
@@ -68,16 +75,16 @@ export function Dock() {
   useLayoutEffect(() => {
     const show = () => {
       focusList.current = true;
-      open("library");
+      openList();
     };
-    const hide = () => open(null);
+    const hide = closeMedia;
     dockRequests.addEventListener("openCatalog", show);
     dockRequests.addEventListener("closeCatalog", hide);
     return () => {
       dockRequests.removeEventListener("openCatalog", show);
       dockRequests.removeEventListener("closeCatalog", hide);
     };
-  }, []);
+  });
   // Opening the list from the menu moves focus into it.
   const focusList = useRef(false);
   useLayoutEffect(() => {
@@ -86,11 +93,22 @@ export function Dock() {
     reportMediaList(panel !== null);
   }, [panel]);
   const catalog = useRef<HTMLElement>(null);
+  // Coming back from a work, the list is where it was left.
+  const listTop = useRef(0);
+  useLayoutEffect(() => {
+    if (catalog.current) catalog.current.scrollTop = panel === "library" ? listTop.current : 0;
+  }, [panel, wanted?.server, wanted?.work]);
   // undefined while the list has not loaded for this connection yet.
   const [catalogError, setCatalogError] = useState<boolean>();
   const [works, list] = useState<Work[]>([]);
   const names = useMemo(() => workLabels(works), [works]);
-  const [selected, select] = useState<{ server: ServerConfig; work: Work }>();
+  const [loaded, select] = useState<{ server: ServerConfig; work: Work }>();
+  const selected =
+    loaded && wanted && loaded.server.id === wanted.server && loaded.work.id === wanted.work
+      ? loaded
+      : undefined;
+  const [workError, setWorkError] = useState<{ of: unknown; status?: number }>();
+  const [attempt, retry] = useState(0);
   const [item, current] = useState<Item>();
   const [playing, playState] = useState(false);
   const [seconds, time] = useState(0);
@@ -126,11 +144,21 @@ export function Dock() {
   const lastTap = useRef(0);
   const [servers, setServers] = useState(loadServers);
   const readerServer = reading ? servers.find((s) => s.id === route.serverId) : undefined;
+  // The connection last chosen in the list, for opening it again.
   const [serverId, choose] = useState("");
+  const chosen = servers.find((s) => s.id === serverId);
+  const usual = "serverId" in route ? servers.find((s) => s.id === route.serverId) : servers[0];
   const server =
-    servers.find((s) => s.id === serverId) ??
-    servers.find((s) => "serverId" in route && s.id === route.serverId) ??
-    servers[0];
+    named !== null
+      ? servers.find((s) => s.id === named)
+      : panel === "library"
+        ? usual
+        : (chosen ?? usual);
+  // With several connections the address always says which one: "the usual one" would
+  // quietly become another once a connection is removed.
+  function openList(of = chosen ?? usual) {
+    openMedia(of && (servers.length > 1 || of !== usual) ? { list: of.id } : "list");
+  }
   const connections = useRef(
     new Map<
       string,
@@ -172,11 +200,12 @@ export function Dock() {
         length(0);
         fail("");
       }
-      if (selected && removed(selected.server)) {
+      if (loaded && removed(loaded.server)) {
         select(undefined);
-        open(null);
+        if (selected) closeMedia();
       }
-      if (readerServer && removed(readerServer)) open(null);
+      // A first token only connects: what the address names can be shown now.
+      if (readerServer?.token && removed(readerServer)) closeMedia();
       setServers(next);
     };
     addEventListener(serversChanged, refresh);
@@ -184,7 +213,7 @@ export function Dock() {
     return () => {
       removeEventListener(serversChanged, refresh);
     };
-  }, [item, selected, server, readerServer]);
+  }, [item, loaded, selected, server, readerServer]);
   useEffect(
     () => () => {
       for (const c of connections.current.values()) c.controller.abort();
@@ -207,6 +236,7 @@ export function Dock() {
     list([]);
     fail("");
     setCatalogError(undefined);
+    listTop.current = 0;
     if (catalog.current) catalog.current.scrollTop = 0;
   }, [server?.id, server?.baseUrl, server?.token]);
   useEffect(() => {
@@ -231,6 +261,34 @@ export function Dock() {
       live = false;
     };
   }, [panel, server?.id, server?.baseUrl, server?.token, linkRevision]);
+  // A work the address names that was not chosen here: after a reload, or from a bookmark.
+  const wantedServer = wanted && servers.find((s) => s.id === wanted.server);
+  useEffect(() => {
+    setWorkError(undefined);
+    if (!wanted || !wantedServer || selected) return;
+    const signal = connection(wantedServer)?.controller.signal;
+    if (!signal) return;
+    let live = true;
+    clientFor(wantedServer)
+      .getPlayback(wanted.work, signal)
+      .then((work) => {
+        if (live && !signal.aborted) select({ server: wantedServer, work });
+      })
+      .catch((e) => {
+        if (live && !signal.aborted)
+          setWorkError({ of: media, status: e instanceof ApiError ? e.status : undefined });
+      });
+    return () => {
+      live = false;
+    };
+  }, [
+    wanted?.server,
+    wanted?.work,
+    wantedServer?.baseUrl,
+    wantedServer?.token,
+    selected === undefined,
+    attempt,
+  ]);
   function save() {
     const el = player.current;
     if (!item || !el?.readyState || !el.hasAttribute("src") || el.error) return;
@@ -279,7 +337,7 @@ export function Dock() {
       current(next);
       time(at);
       length(0);
-      open(null);
+      closeMedia();
       show(false);
       el.src = url;
       el.load();
@@ -302,7 +360,7 @@ export function Dock() {
       if (!entry.writer.hasConflict(w.id)) {
         if (selectedTrack) return start({ server: s, work: w, track: selectedTrack });
         sequence.current++;
-        open(null);
+        closeMedia();
         const el = player.current;
         if (el.paused) toggle(book);
         else if (book && el.readyState >= 3 && !el.ended && !el.error) remember(s, book, w.id);
@@ -336,16 +394,16 @@ export function Dock() {
   useLayoutEffect(() => {
     async function handle(event: Event) {
       if (!(event instanceof OpenPair)) return;
-      const { server: s, book, media } = event;
+      const { server: s, book, media: id } = event;
       fail("");
-      const origin = location.hash;
+      const origin = screenHash(location.hash);
       const signal = connection(s)?.controller.signal;
       if (!signal) return;
       const request = ++sequence.current;
       try {
-        const w = await clientFor(s).getPlayback(media, signal);
+        const w = await clientFor(s).getPlayback(id, signal);
         if (signal.aborted || request !== sequence.current) return;
-        if (origin !== location.hash) return;
+        if (origin !== screenHash(location.hash)) return;
         if (!w.tracks.some((t) => t.mime)) {
           fail("再生できるファイルがありません");
           return;
@@ -398,7 +456,7 @@ export function Dock() {
     if (e.key === " " && reading && !fromDock) return false;
     toggle();
   });
-  useShortcut("back", () => open(null), { enabled: !!panel, priority: 20 });
+  useShortcut("back", closeMedia, { enabled: !!panel, priority: 20 });
   async function fullscreenVideo() {
     const el = player.current;
     if (!el) return;
@@ -425,10 +483,12 @@ export function Dock() {
     { priority: 10 },
   );
   function tracks() {
-    if (item) {
-      select(item);
-      open("tracks");
-    } else open("library");
+    if (item) showWork(item);
+    else openList();
+  }
+  function showWork(chosen: { server: ServerConfig; work: Work }) {
+    select(chosen);
+    openMedia({ server: chosen.server.id, work: chosen.work.id });
   }
   return (
     <aside
@@ -587,7 +647,7 @@ export function Dock() {
         <button
           type="button"
           class="pick"
-          onClick={() => open(panel ? null : "library")}
+          onClick={() => (panel ? closeMedia() : openList())}
           aria-label="音声・動画を選ぶ"
           title="音声・動画を選ぶ"
         >
@@ -683,7 +743,7 @@ export function Dock() {
             )}
             <button
               type="button"
-              onClick={() => (panel ? open(null) : tracks())}
+              onClick={() => (panel ? closeMedia() : tracks())}
               aria-label="再生リスト"
             >
               <span aria-hidden="true">☷</span> 再生リスト
@@ -703,21 +763,41 @@ export function Dock() {
           id={MEDIA_LIST_ID}
           aria-label="音声・動画の一覧"
           tabIndex={-1}
+          onScroll={(e) => {
+            const now = currentMedia();
+            if (now && !(typeof now === "object" && "work" in now))
+              listTop.current = e.currentTarget.scrollTop;
+          }}
         >
           <header>
-            <button type="button" onClick={() => open(null)}>
+            <button type="button" onClick={closeMedia}>
               閉じる
             </button>
             {panel === "tracks" ? (
-              <button type="button" onClick={() => open("library")}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (wantedServer) choose(wantedServer.id);
+                  openList(wantedServer);
+                }}
+              >
                 ← 音声・動画の一覧
               </button>
             ) : (
               <select
                 aria-label="接続先"
-                value={server?.id}
-                onChange={(e) => choose(e.currentTarget.value)}
+                value={server?.id ?? ""}
+                onChange={(e) => {
+                  const { value } = e.currentTarget;
+                  choose(value);
+                  openList(servers.find((s) => s.id === value));
+                }}
               >
+                {!server && (
+                  <option value="" disabled>
+                    接続先を選ぶ
+                  </option>
+                )}
                 {servers.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -745,20 +825,12 @@ export function Dock() {
               {catalogError === false && !works.length && (
                 <p>
                   音声・動画がありません。音声か動画の置き場を登録して走査すると、ここに並びます（管理者の操作）。{" "}
-                  <a href={href({ name: "admin" })} onClick={() => open(null)}>
-                    管理を開く
-                  </a>
+                  <a href={href({ name: "admin" })}>管理を開く</a>
                 </p>
               )}
               {works.map((w) => (
                 <div class="entry" key={w.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      select({ server, work: w });
-                      open("tracks");
-                    }}
-                  >
+                  <button type="button" onClick={() => showWork({ server, work: w })}>
                     {names.get(w.id)}
                     {w.linked && <LinkMark />} · {w.tracks.length} 件
                   </button>
@@ -772,43 +844,64 @@ export function Dock() {
                 </div>
               ))}
             </>
-          ) : (
-            selected && (
-              <>
-                <h2>
-                  {server && same(server, selected.server)
-                    ? (names.get(selected.work.id) ?? selected.work.title)
-                    : selected.work.title}
-                </h2>
-                <PublicationDetails meta={selected.work.meta} />
-                <Links
-                  key={selected.work.id}
-                  media
-                  server={selected.server}
-                  id={selected.work.id}
-                />
-                <DockTags server={selected.server} workId={selected.work.id} />
-                <button
-                  type="button"
-                  disabled={!selected.work.tracks.some((t) => t.mime)}
-                  onClick={() => continueWork(selected.server, selected.work)}
-                >
-                  続きから再生
+          ) : !selected ? (
+            !server ? (
+              <p class="notice" role="alert">
+                接続先が見つかりません。
+                <a href={href({ name: "settings", section: "servers" })}>設定を開く</a>
+              </p>
+            ) : !wantedServer ? null : !workError || workError.of !== media ? (
+              <p class="muted">読み込み中…</p>
+            ) : workError.status === 401 ? (
+              <p class="notice" role="alert">
+                {wantedServer.name}
+                のトークンがないか、違います。画面の接続の欄か
+                <a href={href({ name: "settings", section: "servers" })}>設定</a>
+                で入力すると、ここに表示します。
+              </p>
+            ) : workError.status === 404 ? (
+              // The same words as for a book: never says which.
+              <p class="notice" role="alert">
+                見つかりません。隠されたか、削除された可能性があります。
+              </p>
+            ) : (
+              <div class="notice" role="alert">
+                <p>作品を取得できません。接続先を確認してください。</p>
+                <button type="button" onClick={() => retry((n) => n + 1)}>
+                  再試行
                 </button>
-                <h3>トラック一覧（{selected.work.tracks.length} 件）</h3>
-                {selected.work.tracks.map((t) => (
-                  <button
-                    class="entry"
-                    type="button"
-                    key={t.id}
-                    disabled={!t.mime}
-                    onClick={() => continueWork(selected.server, selected.work, t)}
-                  >
-                    {t.name} · {!t.mime ? "未対応" : t.mime.startsWith("video/") ? "動画" : "音声"}
-                  </button>
-                ))}
-              </>
+              </div>
             )
+          ) : (
+            <>
+              <h2>
+                {server && same(server, selected.server)
+                  ? (names.get(selected.work.id) ?? selected.work.title)
+                  : selected.work.title}
+              </h2>
+              <PublicationDetails meta={selected.work.meta} />
+              <Links key={selected.work.id} media server={selected.server} id={selected.work.id} />
+              <DockTags server={selected.server} workId={selected.work.id} />
+              <button
+                type="button"
+                disabled={!selected.work.tracks.some((t) => t.mime)}
+                onClick={() => continueWork(selected.server, selected.work)}
+              >
+                続きから再生
+              </button>
+              <h3>トラック一覧（{selected.work.tracks.length} 件）</h3>
+              {selected.work.tracks.map((t) => (
+                <button
+                  class="entry"
+                  type="button"
+                  key={t.id}
+                  disabled={!t.mime}
+                  onClick={() => continueWork(selected.server, selected.work, t)}
+                >
+                  {t.name} · {!t.mime ? "未対応" : t.mime.startsWith("video/") ? "動画" : "音声"}
+                </button>
+              ))}
+            </>
           )}
         </section>
       )}

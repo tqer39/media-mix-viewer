@@ -44,11 +44,6 @@ describe("Nav", () => {
     reportMediaList(false);
     await vi.waitFor(() => expect(current()).toEqual(["ホーム"]));
     dockRequests.removeEventListener("openCatalog", opened);
-    const closed = vi.fn();
-    dockRequests.addEventListener("closeCatalog", closed);
-    root.querySelector<HTMLAnchorElement>('a[href="#/tags"]')?.click();
-    expect(closed).toHaveBeenCalledOnce();
-    dockRequests.removeEventListener("closeCatalog", closed);
   });
 });
 
@@ -70,7 +65,7 @@ it("points at the list it opens and takes focus back when it closes", async () =
   }
 });
 
-it("closes the list when pressed again or when a link is followed", () => {
+it("closes the list when pressed again; a link leads to an address without it", () => {
   const closed = vi.fn();
   dockRequests.addEventListener("closeCatalog", closed);
   try {
@@ -84,7 +79,7 @@ it("closes the list when pressed again or when a link is followed", () => {
         root.querySelector("button")?.click();
         expect(closed).toHaveBeenCalledTimes(1);
         root.querySelector<HTMLAnchorElement>('a[href="#/manga"]')?.click();
-        expect(closed).toHaveBeenCalledTimes(2);
+        expect(closed).toHaveBeenCalledTimes(1);
       })
       .finally(() => dockRequests.removeEventListener("closeCatalog", closed));
   } catch (e) {
