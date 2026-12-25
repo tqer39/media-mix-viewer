@@ -283,6 +283,9 @@ export function CoverCard(props: {
         aria-label={`${props.title} の詳細`}
         aria-expanded={open}
         aria-controls={id}
+        // Safari does not focus a pressed button but takes the focus from the details. That
+        // would close them, and the click would open them again.
+        onMouseDown={(event) => event.preventDefault()}
         onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
           if (!open) toTop();
