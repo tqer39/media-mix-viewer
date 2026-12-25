@@ -56,22 +56,20 @@ it("toggles with Ctrl + Shift + / and closes with Esc, restoring focus", async (
   const outside = root.querySelector("button") as HTMLButtonElement;
   outside.focus();
   press({ key: "?", ctrlKey: true, shiftKey: true }, outside);
-  await tick();
-  expect(list()).not.toBeNull();
   await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("閉じる"));
   // Modal: the reader menu behind it does not react.
   press({ key: " " });
   expect(menus).toBe(0);
   expect(press({ key: "Escape" }, document.activeElement as Element).defaultPrevented).toBe(true);
   await vi.waitFor(() => expect(list()).toBeNull());
-  expect(document.activeElement).toBe(outside);
+  // The focus goes back after the closed guide is drawn.
+  await vi.waitFor(() => expect(document.activeElement).toBe(outside));
   press({ key: " " });
   expect(menus).toBe(1);
   press({ key: "/", metaKey: true });
-  await tick();
+  await vi.waitFor(() => expect(list()).not.toBeNull());
   press({ key: "/", metaKey: true });
-  await tick();
-  expect(list()).toBeNull();
+  await vi.waitFor(() => expect(list()).toBeNull());
 });
 
 it("opens from a menu or settings entry", async () => {
@@ -126,7 +124,8 @@ it("keeps the control it returns focus to displayed while open", async () => {
   outside.focus();
   press({ key: "/", ctrlKey: true }, outside);
   await vi.waitFor(() => expect(outside.hasAttribute(RETURN_FOCUS)).toBe(true));
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("閉じる"));
   press({ key: "Escape" });
-  await vi.waitFor(() => expect(document.activeElement).toBe(outside));
-  expect(outside.hasAttribute(RETURN_FOCUS)).toBe(false);
+  await vi.waitFor(() => expect(outside.hasAttribute(RETURN_FOCUS)).toBe(false));
+  expect(document.activeElement).toBe(outside);
 });
