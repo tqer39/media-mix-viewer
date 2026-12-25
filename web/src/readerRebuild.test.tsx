@@ -48,7 +48,13 @@ beforeEach(async () => {
     return mock.getBook(String(id));
   });
   vi.spyOn(proto, "listGroups").mockResolvedValue([]);
-  vi.stubGlobal("fetch", async () => Response.json([]));
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+    Response.json(
+      /\/links\b/.test(input instanceof Request ? input.url : String(input))
+        ? { works: [], admin: false }
+        : [],
+    ),
+  );
   root = document.createElement("div");
   document.body.append(root);
   // Left at page 6 by a link; read to page 17 somewhere else since.

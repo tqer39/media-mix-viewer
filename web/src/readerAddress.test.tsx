@@ -59,7 +59,13 @@ beforeEach(() => {
   });
   vi.spyOn(proto, "listGroups").mockResolvedValue([]);
   vi.spyOn(proto, "workMemberships").mockResolvedValue([]);
-  vi.stubGlobal("fetch", async () => Response.json([]));
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+    Response.json(
+      /\/links\b/.test(input instanceof Request ? input.url : String(input))
+        ? { works: [], admin: false }
+        : [],
+    ),
+  );
   root = document.createElement("div");
   document.body.append(root);
 });
