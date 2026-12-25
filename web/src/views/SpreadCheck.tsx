@@ -176,6 +176,9 @@ export function SpreadCheck(props: { serverId: string; bookId: string; page?: nu
   if (state.error !== undefined)
     return (
       <main class="page">
+        <a href={href({ name: "book", serverId: props.serverId, bookId: props.bookId })}>
+          ← 作品詳細
+        </a>
         <WorkFailure serverId={props.serverId} error={state.error} />
       </main>
     );

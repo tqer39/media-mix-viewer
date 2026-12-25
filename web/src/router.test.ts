@@ -71,11 +71,14 @@ describe("routes", () => {
     "#/s/self/nope/b1",
     "#/s/self/book/b1/extra",
     "#/pairing",
+    "#/Pair/X",
+    "#/pair%2FX",
+    "##/pair/X",
     "#/unknown",
   ])("knows no screen for %s and keeps nothing of it", (hash) => {
     expect(parseRoute(hash)).toEqual({ name: "unknown" });
   });
-  it.each(["#/pair", "#/pair/X", "#/pair/%zz", "#/pair/X/Y?z=1", "#pair/X", "#//Pair%2FX"])(
+  it.each(["#/pair", "#/pair/X", "#/pair/%zz", "#/pair/X/Y?z=1", "#pair/X", "#//pair/X"])(
     "keeps %s for connecting, without what follows",
     (hash) => {
       expect(parseRoute(hash)).toEqual({ name: "pair" });

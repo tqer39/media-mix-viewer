@@ -37,16 +37,17 @@ export type Route =
       at?: string;
     };
 
-// Everything under #/pair belongs to connecting a device, also when the link was
-// damaged on the way: whatever follows may be a code, so it is never looked at.
-const PAIR = /^#?\/*pair(?![\w-])/i;
-
+/**
+ * Lists what the screens answer to. Anything else is "unknown" and may be a damaged
+ * link with a pairing code in it, so address.ts drops it as a whole.
+ */
 export function parseRoute(hash: string): Route {
-  if (PAIR.test(hash)) return { name: "pair" };
   const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
-  let parts: string[];
+  let parts = path.split("/").filter(Boolean);
+  // Before decoding: what follows is a code, and a broken one must not matter.
+  if (parts[0] === "pair") return { name: "pair" };
   try {
-    parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+    parts = parts.map(decodeURIComponent);
   } catch {
     return { name: "unknown" }; // a broken % sequence
   }

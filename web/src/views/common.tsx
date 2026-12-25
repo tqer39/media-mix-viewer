@@ -1,9 +1,9 @@
 import { createContext } from "preact";
-import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ApiClient, ApiError } from "../api/types";
 import { thumbCache } from "../images";
 import { href } from "../router";
-import { findServer, loadServers } from "../servers";
+import { findServer, loadServers, serversChanged } from "../servers";
 import { Connect } from "./Connect";
 
 /** True once `el` is within `margin` of the viewport; false again when it leaves. */
@@ -103,7 +103,11 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], keepPrevious 
 /** Asks for the screen to be built again: a connection works now, or a retry was asked for. */
 export const screenRetry = "mmv:screen-retry";
 
-/** The connection of a screen that is about one work, for a failure that leaves it empty. */
+/**
+ * The connection of the reader, whose only ErrorNote is the one shown when its book
+ * cannot be opened. Inside it every ErrorNote (also by way of LoadFailure on a 401)
+ * is a WorkFailure for the whole screen: do not use them for a part of the reader.
+ */
 export const WorkServer = createContext<string | undefined>(undefined);
 
 /**
@@ -111,6 +115,14 @@ export const WorkServer = createContext<string | undefined>(undefined);
  * connecting here opens that same work, and another connection is never tried instead.
  */
 export function WorkFailure({ serverId, error }: { serverId: string; error: unknown }) {
+  // Connect saves the whole list and compares it with the one it was given. Another tab
+  // may change other connections meanwhile, which does not rebuild this screen.
+  const [, redraw] = useState(0);
+  useLayoutEffect(() => {
+    const changed = () => redraw((n) => n + 1);
+    addEventListener(serversChanged, changed);
+    return () => removeEventListener(serversChanged, changed);
+  }, []);
   const server = findServer(serverId);
   const retry = () => dispatchEvent(new Event(screenRetry));
   const status = error instanceof ApiError ? error.status : undefined;
