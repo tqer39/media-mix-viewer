@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -415,12 +414,7 @@ type running struct {
 
 func startServer(t *testing.T, program string, env ...string) *running {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &running{t: t, addr: l.Addr().String(), token: bootAdmin, lines: make(chan string, 1000)}
-	_ = l.Close()
+	s := &running{t: t, addr: freeAddr(t), token: bootAdmin, lines: make(chan string, 1000)}
 	s.c = exec.CommandContext(t.Context(), program) //nolint:gosec // built above, or the test binary itself
 	s.c.Env = append(append(os.Environ(), "MMV_TEST_SERVE=1", "MMV_LISTEN="+s.addr), env...)
 	out, err := s.c.StderrPipe()
