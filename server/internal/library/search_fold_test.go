@@ -42,6 +42,10 @@ func TestSearchIgnoresSpelling(t *testing.T) {
 		{"label", []string{"ゴシック文庫", "ごしっく文庫"}, 2, 1},
 		{"character", []string{"ゴンタ", "ごんた"}, 2, 1},
 		{"original", []string{"ゴング", "ごんぐ"}, 2, 1},
+		{"publisher", []string{"ゴム出版", "ごむ"}, 2, 1},
+		{"", []string{"ゴム出版", "ごむ出"}, 2, 1},
+		{"title", []string{"ゴム出版"}, 0, 0},
+		{"tag", []string{"ゴム出版"}, 0, 0},
 		{"tag", []string{"ゴハン", "ごはん", "ショクジ", "しょくじ"}, 2, 1},
 		{"", []string{"コブリン", "%", "_", "コ_リン"}, 0, 0},
 	} {
@@ -74,9 +78,6 @@ func TestSearchIgnoresSpelling(t *testing.T) {
 func TestSuggestionsAreFoundBySearch(t *testing.T) {
 	s, _ := searchSuggestSetup(t)
 	for _, v := range suggested(t, s, "ご", "", suggestNow) {
-		if v.Kind == "publisher" {
-			continue // only a condition, never part of the text search
-		}
 		books, err := s.searchBooksAll(context.Background(), Filter{Q: foldName(v.Name)})
 		if err != nil || len(books) < v.Books {
 			t.Error(v, len(books), err)

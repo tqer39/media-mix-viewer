@@ -216,8 +216,10 @@ function ReaderBody(props: {
   // left of the window says nothing about how the book should look on an upright phone.
   const [passing, setPassing] = useState<"double" | "single">();
   const { landscape, beside } = useShape((next, before) => {
-    if (next.beside || !before.beside || !passing) return;
+    if (before.landscape === undefined) return; // measured for the first time
+    // Another shape can group the pages differently, which is not reading on or back.
     setHeld(latest.current);
+    if (next.beside || !before.beside || !passing) return;
     setPassing(undefined);
     setNotice(null);
   });
@@ -243,10 +245,10 @@ function ReaderBody(props: {
       ? Math.min(props.startAt, Math.max(0, book.pageCount - 1))
       : startPage(saved, book.pageCount),
   );
-  // Shifting, or switching between two pages and one, regroups the pages without reading
-  // on, so the saved position stays as it was before until the reader moves. The same goes
-  // for opening the book where it was left, possibly in the other mode. (The first page
-  // always starts a spread, so there is nothing to keep.)
+  // Shifting, switching between two pages and one, or another shape of the window regroups
+  // the pages without reading on, so the saved position stays as it was before until the
+  // reader moves. The same goes for opening the book where it was left, possibly in the
+  // other mode. (The first page always starts a spread, so there is nothing to keep.)
   const [held, setHeld] = useState<{ page: number; last: boolean } | null>(() =>
     saved && !saved.completed && page > 0 && page === saved.page ? { page, last: false } : null,
   );
@@ -404,8 +406,9 @@ function ReaderBody(props: {
     (a: Action) => {
       if (a === "menu") setMenu((m) => !m);
       if (!a || a === "menu") return;
-      // Reading on: the position counts again, also on the last spread.
-      setHeld(null);
+      // Reading on: the position counts again, also on the last spread. Not from the guide:
+      // it covers the pages, so what was read before it opened stays as it is.
+      if (!edge) setHeld(null);
       setNotice(null);
       if (edge === a) void open(a);
       else if (edge) setEdge(null);
