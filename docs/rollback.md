@@ -17,7 +17,11 @@ DB が壊れるわけではないので、整合性の検査では見つかり�
 
 1. 走査と取り込みが終わったのを確かめ、サーバーを止めます。
 2. DB(`MMV_DB_PATH`)を、同じ場所にある `-wal` と `-shm` ごと、別の場所に写します。状態ディレクトリ全体を写しても構いません。
-3. 写しを読み出せることを確かめ、今の版の番号と一緒に控えます。それから更新します。
+3. 写しが壊れていないことを確かめます。退避した DB は直接開かず、それをもう一度写した方で `PRAGMA integrity_check` を実行し、`ok` と出れば読み出せています。
+4. 今動いているイメージの digest(`sha256:…`)か、`sha-<コミット>` のタグを控えます。それから更新します。
+
+`:edge` は更新すると新しい版を指します。公開しているイメージの版の番号はどれも `edge` と出るので、番号を控えても前の版は選べません。
+退避した DB は、新しい版で開かないでください。開くと、退避の役に立たなくなります。
 
 ## 前の版に戻す
 
@@ -28,6 +32,36 @@ DB が壊れるわけではないので、整合性の検査では見つかり�
 1. サーバーを止めます。
 2. 今の DB を、`-wal` と `-shm` ごと別の場所に移します。消さずに残すと、上げ直すときに使えます。
 3. 更新の前に退避した DB を、付随するファイルごと元の場所に置きます。退避した方に `-wal` や `-shm` がなければ、置かないままにします。違う時点のファイルを混ぜないでください。
-4. 前の版で起動します。
+4. 控えた digest か `sha-<コミット>` のタグでイメージを指定して起動します。`:edge` は使いません。
 
 もう一度新しい版に上げるときは、戻した DB をそのまま使うか、手順2で残した DB を使うかを選びます。2つを合わせることはできません。
+
+## Docker の名前付きボリュームを使う場合
+
+README の起動例のように `media-mix-viewer-state` を `/state` に付けているときの例です。イメージにはシェルがないので、写すときは `docker cp` か別のイメージを使います。
+
+更新の前に、止めて写し、digest を控えます。`state-backup` は、まだない名前にします。
+
+```sh
+docker stop media-mix-viewer
+docker cp media-mix-viewer:/state ./state-backup
+docker image inspect --format '{{json .RepoDigests}}' \
+  "$(docker inspect --format '{{.Image}}' media-mix-viewer)"
+```
+
+前の版に戻すときは、退避した DB を新しいボリュームに入れます。今のボリュームは触らずに残るので、手順2の代わりになります。
+サーバーは UID 65532 で動くので、入れたファイルの持ち主も合わせます。
+
+```sh
+docker stop media-mix-viewer
+docker rm media-mix-viewer
+docker run --rm \
+  -v "$PWD/state-backup:/from:ro" \
+  -v media-mix-viewer-state-before:/to \
+  busybox sh -c 'cp -R /from/. /to/ && chown -R 65532:65532 /to'
+```
+
+その後、いつもの `docker run` のうち次の2か所を変えて起動します。
+
+- `-v media-mix-viewer-state:/state` を `-v media-mix-viewer-state-before:/state` にする
+- イメージを、控えた `ghcr.io/tqer39/media-mix-viewer@sha256:…` にする
