@@ -369,6 +369,96 @@ it("does not move the position when Shift + ← is pressed before the last sprea
   expect(put.mock.calls.every(([, p]) => p.page === 6 && !p.completed)).toBe(true);
 });
 
+it("does not finish the book when Shift + → leaves its last spread for the previous volume", async () => {
+  await mock.putProgress("b2", { page: 19, completed: false });
+  const put = vi.spyOn(mock, "putProgress");
+  history.replaceState(null, "", "#/s/self/read/b2");
+  open("b2");
+  await see("20", "21");
+  press("ArrowRight", true);
+  // The volumes are looked up at the end of this one, so the first press may come too early.
+  await vi.waitFor(() => {
+    if (location.hash === "#/s/self/read/b2") press("ArrowRight", true);
+    expect(location.hash).toBe("#/s/self/read/b1");
+  });
+  const before = put.mock.calls.length;
+  render(null, root);
+  await vi.waitFor(() => expect(put.mock.calls.length).toBeGreaterThan(before));
+  expect(put.mock.calls.every(([, p]) => p.page === 19 && !p.completed)).toBe(true);
+});
+
+// The window turned, or a video shown or closed beside the pages: neither is reading.
+describe.each(["the window", "a video"])("when %s changes the layout after a page turn", (what) => {
+  const dock = document.createElement("aside");
+  const upright = (on: boolean) => {
+    if (what === "a video") dock.className = on ? "dock split" : "dock";
+    turn(!on);
+  };
+  beforeEach(() => document.body.append(dock));
+  afterEach(() => {
+    dock.className = "";
+    dock.remove();
+  });
+  /** What is saved from now on, also when the reader is left. */
+  const leave = async (put: Awaited<ReturnType<typeof opened>>, before: number) => {
+    await wait(400);
+    const calls = put.mock.calls.length;
+    render(null, root);
+    await vi.waitFor(() => expect(put.mock.calls.length).toBeGreaterThan(calls));
+    return put.mock.calls.slice(before).map(([, p]) => [p.page, p.completed]);
+  };
+
+  it("keeps a finished book finished", async () => {
+    const put = await opened("b1", 20, "21", "22");
+    press("ArrowLeft");
+    await see("23", "24");
+    await vi.waitFor(() =>
+      expect(put.mock.calls.at(-1)?.[1]).toEqual({ page: 22, completed: true }),
+    );
+    const before = put.mock.calls.length;
+    upright(true);
+    await see("23");
+    upright(false);
+    await see("23", "24");
+    upright(true);
+    await see("23");
+    expect(await leave(put, before)).toEqual([[22, true]]);
+  });
+
+  it("does not go back to the first page of the spread", async () => {
+    const put = await opened("b1", 4, "4", "5");
+    upright(true);
+    await see("5");
+    press("ArrowLeft");
+    await see("6");
+    press("ArrowLeft");
+    await see("7");
+    await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1].page).toBe(6));
+    const before = put.mock.calls.length;
+    upright(false);
+    await see("6", "7");
+    expect(await leave(put, before)).toEqual([[6, false]]);
+  });
+
+  it("does not finish the book by showing its last page, but reading on does", async () => {
+    const put = await opened("b1", 21, "21", "22");
+    upright(true);
+    await see("22");
+    press("ArrowLeft");
+    await see("23");
+    await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1].page).toBe(22));
+    const before = put.mock.calls.length;
+    upright(false);
+    await see("23", "24");
+    await wait(400);
+    expect(put.mock.calls.length).toBe(before);
+    press("ArrowLeft");
+    await vi.waitFor(() =>
+      expect(put.mock.calls.at(-1)?.[1]).toEqual({ page: 22, completed: true }),
+    );
+  });
+});
+
 // Mock book b5 is the last volume. Shifted: 1 | 2 | 3-4 | 5-6.
 it("finishes the last volume by reading on, but not by opening and closing it", async () => {
   await mock.putSettings("b5", { shift: true });
