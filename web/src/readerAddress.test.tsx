@@ -210,6 +210,26 @@ it("sends a position the server did not get, also when the address has the page"
   await recorded("b1", 6);
 });
 
+it("does not send a position again that the server has with a time in whole seconds", async () => {
+  await load("#/s/self/read/b1");
+  await see("1");
+  press("ArrowLeft");
+  await see("2");
+  await recorded("b1", 1);
+  await address(`#/s/self/read/b1?p=2&${AT}`);
+  const get = mock.getBook.bind(mock);
+  vi.spyOn(mock, "getBook").mockImplementation(async (id) => {
+    const book = await get(id);
+    const updatedAt = "2020-01-01T00:00:00Z"; // older than the copy on this device
+    return { ...book, progress: book.progress && { ...book.progress, updatedAt } };
+  });
+  put.mockClear();
+  await reload();
+  await see("2");
+  await wait(400);
+  expect(put).not.toHaveBeenCalled();
+});
+
 it("a tab left open does not take back what another one read", async () => {
   await load("#/s/self/read/b1");
   await see("1");
@@ -375,8 +395,14 @@ it("goes on reading when the browser refuses to change the address, and tries ag
   await vi.waitFor(() => expect(replace).toHaveBeenCalled(), { timeout: 2000 });
   await wait(50);
   expect(shown()).toEqual(["6"]);
-  replace.mockImplementation(real);
   press("ArrowLeft");
   await see("7");
+  replace.mockClear();
+  // It is tried again by itself, after 10 seconds: here at once.
+  const later = globalThis.setTimeout;
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) =>
+    later(run, ms === 10_000 ? 50 : ms)) as typeof setTimeout);
+  await vi.waitFor(() => expect(replace).toHaveBeenCalled(), { timeout: 2000 });
+  replace.mockImplementation(real);
   await address(`#/s/self/read/b1?p=7&${AT}`);
 });

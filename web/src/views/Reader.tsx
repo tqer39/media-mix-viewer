@@ -286,8 +286,13 @@ function ReaderBody(props: {
   // reader moves. The same goes for opening the book where it was left, possibly in the
   // other mode. (The first page always starts a spread, so there is nothing to keep.)
   const [held, setHeld] = useState<Held | null>(() => {
-    // Unless it is where this device left off and the server does not know that yet.
-    const unsent = saved !== book.progress && page === saved?.page;
+    // Unless it is where this device left off and the server does not know that yet. (The
+    // server keeps whole seconds, so its own copy of a position can look older.)
+    const known = book.progress;
+    const unsent =
+      saved !== known &&
+      page === saved?.page &&
+      (known?.page !== saved.page || known.completed !== saved.completed);
     if (props.currentPage.revisit && !unsent) return "nothing";
     return saved && page > 0 && page === saved.page ? { page, last: saved.completed } : null;
   });
