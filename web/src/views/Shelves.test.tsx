@@ -607,11 +607,16 @@ it("compares and stores conditions by meaning", () => {
   expect(sameFilter({ genre: "A" }, { genre: "A", order: "desc" })).toBe(false);
 });
 
-it("loads the list and the tags again after a bulk change", async () => {
-  await open("#/manga?size=24&shelf.self=t");
-  await vi.waitFor(() => expect(calls.some((c) => c.url.includes("/groups/g/books?"))).toBe(true));
+it.each([
+  ["#/manga?size=24", "/series?"],
+  ["#/manga?size=24&shelf.self=t", "/groups/g/books?"],
+])("loads the list and the tags at %s again after a bulk change", async (hash, list) => {
+  const loaded = (part: string) => calls.some((c) => c.url.includes(part));
+  await open(hash);
+  await vi.waitFor(() => expect(loaded(list)).toBe(true));
+  await new Promise((r) => setTimeout(r, 50));
   calls = [];
   groupsChanged();
-  await vi.waitFor(() => expect(calls.some((c) => c.url.includes("/groups/g/books?"))).toBe(true));
+  await vi.waitFor(() => expect(loaded(list)).toBe(true));
   expect(calls.some((c) => c.url.endsWith("/groups"))).toBe(true);
 });
