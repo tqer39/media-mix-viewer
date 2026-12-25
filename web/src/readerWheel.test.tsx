@@ -203,3 +203,20 @@ it("finishes a volume opened on its last page when the wheel reads on", async ()
   await vi.waitFor(() => expect(guide()).toContain("最後の巻です"));
   await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1]).toEqual({ page: 5, completed: true }));
 });
+
+it("finishes the volume as well when the wheel opens the next one without the guide", async () => {
+  localStorage.setItem("mmv.nextVolumeDirect", "true");
+  await mock.putProgress("b2", { page: 20, completed: false });
+  const put = vi.spyOn(mock, "putProgress");
+  await open("b2", 20); // opened where it was left: not finished by that
+  await wait(400); // the next volume is looked up
+  expect(put.mock.calls.every(([, p]) => !p.completed)).toBe(true);
+  now += 700;
+  notch();
+  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b6"));
+  await vi.waitFor(() =>
+    expect(put.mock.calls.some(([id, p]) => id === "b2" && p.page === 20 && p.completed)).toBe(
+      true,
+    ),
+  );
+});
