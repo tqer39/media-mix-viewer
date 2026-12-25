@@ -119,7 +119,10 @@ func TestShiftSurvivesPageEdits(t *testing.T) {
 			t.Fatalf("shift is %v", b.Settings.Shift)
 		}
 	}
-	set := func(shift bool) { t.Helper(); check(s.SaveSettings(ctx, id, BookSettings{Shift: shift})) }
+	set := func(shift bool) {
+		t.Helper()
+		check(s.SaveSettings(ctx, id, SettingsChange{Shift: &shift, SinglePages: &[]int{}}))
+	}
 
 	set(true)
 	run("delete", 1)

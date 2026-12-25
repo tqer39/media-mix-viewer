@@ -262,6 +262,9 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 	if book.Settings.Shift || len(book.Settings.SinglePages) != 2 {
 		t.Fatalf("after switching only the shift: %+v", book.Settings)
 	}
+	if rec := h.do("PUT", "/api/v1/books/"+bookID+"/settings", map[string]any{"portraitMode": "double"}); rec.Code != http.StatusNoContent {
+		t.Fatalf("page mode only: %d %s", rec.Code, rec.Body)
+	}
 
 	parts := decodeJSON[[]library.Segment](t, h.do("POST", "/api/v1/books/"+bookID+"/segments/"+book.Segments[0].ID+"/split",
 		map[string]any{"title": "Last", "splitPage": 4, "expected": map[string]any{"title": "Kept", "startPage": 3, "endPage": 4}}))
