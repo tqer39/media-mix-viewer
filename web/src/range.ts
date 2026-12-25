@@ -48,6 +48,7 @@ export function extendTo(inside: Element): boolean {
   if (plan && view.end === cover && same(plan, view.plan)) {
     held = undefined;
     selectRange(row, cover);
+    if (picking) stopPicking();
     return true;
   }
   leaveText();
@@ -92,7 +93,7 @@ let end: Element | undefined;
 let held: Element | undefined;
 
 function update() {
-  if (!shift) held = undefined;
+  if (!shift || held !== end) held = undefined;
   const from = startCover();
   const ready = !!from && lastChoice()?.some === true;
   if (!ready) picking = false;
@@ -128,7 +129,7 @@ export function stopPicking() {
 }
 /** Does what is shown. */
 export function applyRange() {
-  if (view.end && extendTo(view.end)) stopPicking();
+  if (view.end) extendTo(view.end);
 }
 
 /** Follows the keys, the mouse and the lists while there is a selection bar. */
@@ -173,7 +174,9 @@ export function trackRange(): () => void {
     if (e.pointerType !== "mouse" || picking || rests(e)) return;
     // Shift may have been pressed or released in another window, but one without the focus
     // may also report keys that are no longer down.
-    point(clickable(e.target), document.hasFocus() ? extending(e) : shift);
+    const keys = document.hasFocus() ? extending(e) : shift;
+    // What a press has shown waits for the next one, however the mouse moves meanwhile.
+    point(view.held ? end : clickable(e.target), keys);
   });
   // The keyboard may have shown another cover than the one the mouse rests on, or that a
   // finger or pen comes down on: show what the click will do before it does it.
@@ -186,7 +189,7 @@ export function trackRange(): () => void {
   document.documentElement.addEventListener(
     "pointerleave",
     (e) => {
-      if (e.pointerType === "mouse" && !picking && !rests(e)) point(undefined);
+      if (e.pointerType === "mouse" && !picking && !rests(e) && !view.held) point(undefined);
     },
     { signal },
   );

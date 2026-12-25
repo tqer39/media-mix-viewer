@@ -382,6 +382,72 @@ it("only shows the range at first when the key is for another cover than the one
   expect(chosen()).toEqual([0, 1]);
 });
 
+it("does the range the key has shown although the mouse keeps moving", async () => {
+  show("abcdefgh");
+  press(0);
+  box(2).focus();
+  over(7);
+  shift(true);
+  await marked("s+ + + + + + + +(7件を選ぶ)");
+  space(2);
+  const shown = "s+ + +(2件を選ぶ) . . . . .";
+  await marked(shown);
+  over(6);
+  over();
+  document.documentElement.dispatchEvent(
+    new PointerEvent("pointerleave", { pointerType: "mouse", clientX: ++moved, screenX: moved }),
+  );
+  over(5);
+  await settle();
+  expect(marks()).toBe(shown);
+  space(2);
+  await vi.waitFor(() => expect(chosen()).toEqual([0, 1, 2]));
+  // Done: the mouse is followed again.
+  over(4);
+  await marked(". . s+ + +(2件を選ぶ) . . .");
+});
+
+it.each<[string, () => void, string]>([
+  ["pressing another cover", () => down(box(5), "mouse", true), "s+ + + + + +(5件を選ぶ) . ."],
+  [
+    "going to another cover with the keyboard",
+    () => {
+      box(1).focus();
+      over(4);
+    },
+    "s+ + + + +(4件を選ぶ) . . .",
+  ],
+  [
+    "a mouse that says Shift is no longer down",
+    () => {
+      held = false;
+      over(4);
+      held = true;
+      over(4);
+    },
+    "s+ + + + +(4件を選ぶ) . . .",
+  ],
+])("follows the mouse again after %s", async (_, act, after) => {
+  show("abcdefgh");
+  press(0);
+  box(2).focus();
+  over(7);
+  shift(true);
+  space(2);
+  await vi.waitFor(() => expect(status()).toContain("もう一度押すと"));
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  act();
+  await marked(after);
+  expect(status()).toBe("1 件を選択中");
+  expect(chosen()).toEqual([0]);
+  // Coming back is not a second press.
+  box(1).focus();
+  box(2).focus();
+  await marked("s+ + +(2件を選ぶ) . . . . .");
+  expect(status()).toBe("1 件を選択中");
+  vi.restoreAllMocks();
+});
+
 it.each(["touch", "pen"])("does by %s with Shift only what was shown", async (kind) => {
   touch(true);
   show("abcdefg");
@@ -546,6 +612,46 @@ it("takes a range by touch: button, cover, confirm", async () => {
   expect(buttons()).toEqual(["選択を解除", "範囲", "タグ"]);
   press(4);
   await vi.waitFor(() => expect(chosen()).toEqual([0, 1, 2, 4]));
+});
+
+it("ends the range by touch also when the keyboard does it", async () => {
+  touch(true);
+  show("abcd");
+  press(0);
+  await vi.waitFor(() => expect(button("範囲")).toBeTruthy());
+  button("範囲")?.click();
+  await vi.waitFor(() => expect(button("やめる")).toBeTruthy());
+  press(2);
+  await marked("s+ + +(2件を選ぶ) .");
+  box(2).focus();
+  shift(true);
+  space(2);
+  await vi.waitFor(() => expect(chosen()).toEqual([0, 1, 2]));
+  await vi.waitFor(() => expect(status()).toBe("2 件を選びました。3 件を選択中"));
+  expect(buttons()).toEqual(["選択を解除", "範囲", "タグ"]);
+});
+
+it("goes on with the range by touch when its button only showed another one", async () => {
+  touch(true);
+  show("abcd");
+  press(0);
+  await vi.waitFor(() => expect(button("範囲")).toBeTruthy());
+  button("範囲")?.click();
+  await vi.waitFor(() => expect(button("やめる")).toBeTruthy());
+  press(3);
+  await marked("s+ + + +(3件を選ぶ)");
+  // The list changed without adding or removing a cover: c is now another copy of b.
+  tile(2).dataset.select = key("b");
+  button("3件を選ぶ")?.click();
+  await vi.waitFor(() => expect(buttons()).toEqual(["2件を選ぶ", "やめる"]));
+  expect(chosen()).toEqual([0]);
+  expect(status()).toBe("終わりの表紙をタップ");
+  tile(2).dataset.select = key("c");
+  button("2件を選ぶ")?.click();
+  await vi.waitFor(() => expect(buttons()).toEqual(["3件を選ぶ", "やめる"]));
+  button("3件を選ぶ")?.click();
+  await vi.waitFor(() => expect(chosen()).toEqual([0, 1, 2, 3]));
+  await vi.waitFor(() => expect(buttons()).toEqual(["選択を解除", "範囲", "タグ"]));
 });
 
 it("leaves the range with Esc before the choice, and when the start goes away", async () => {
