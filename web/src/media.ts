@@ -3,15 +3,22 @@
 import { useEffect, useState } from "preact/hooks";
 import { href, parseRoute, type Route } from "./router";
 
-/** The list, or one work of it. Naming a work only shows it; nothing plays. */
-export type Media = "list" | { server: string; work: string };
+/**
+ * The list (of the connection the screen is about, or of the chosen one), or one work of
+ * it. Naming a work only shows it; nothing plays.
+ */
+export type Media = "list" | { list: string } | { server: string; work: string };
 
 export function mediaOf(hash: string): Media | undefined {
   // These two keep nothing of an address: it may hold a pairing code.
   const { name } = parseRoute(hash);
   if (name === "pair" || name === "unknown") return undefined;
-  const value = new URLSearchParams(hash.split("?", 2)[1] ?? "").get("media") ?? "";
-  if (value === "list") return value;
+  const query = new URLSearchParams(hash.split("?", 2)[1] ?? "");
+  const value = query.get("media") ?? "";
+  if (value === "list") {
+    const list = query.get("media-server");
+    return list ? { list } : value;
+  }
   const [, server, work] = /^(.+)~([^~]+)$/s.exec(value) ?? [];
   return server && work ? { server, work } : undefined;
 }
@@ -20,7 +27,11 @@ export function mediaOf(hash: string): Media | undefined {
 export function withMedia(to: string, media: Media | undefined): string {
   if (!media) return to;
   const value =
-    media === "list" ? media : [media.server, media.work].map(encodeURIComponent).join("~");
+    media === "list"
+      ? media
+      : "list" in media
+        ? `list&media-server=${encodeURIComponent(media.list)}`
+        : [media.server, media.work].map(encodeURIComponent).join("~");
   return `${to}${to.includes("?") ? "&" : "?"}media=${value}`;
 }
 

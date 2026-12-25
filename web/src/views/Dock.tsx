@@ -59,8 +59,10 @@ export function Dock() {
   const [visible, show] = useState(false);
   // What the address says is open. Opening an address shows it and plays nothing.
   const media = useMedia();
-  const panel = !media ? null : media === "list" ? "library" : "tracks";
-  const wanted = typeof media === "object" ? media : undefined;
+  const wanted = typeof media === "object" && "work" in media ? media : undefined;
+  const panel = !media ? null : wanted ? "tracks" : "library";
+  // The connection the address names. Another one never takes its place.
+  const named = typeof media === "object" ? ("list" in media ? media.list : media.server) : null;
   const [linkRevision, refreshLinks] = useState(0);
   useLayoutEffect(() => {
     const changed = (event: Event) => {
@@ -73,7 +75,7 @@ export function Dock() {
   useLayoutEffect(() => {
     const show = () => {
       focusList.current = true;
-      openMedia("list");
+      openList();
     };
     const hide = closeMedia;
     dockRequests.addEventListener("openCatalog", show);
@@ -82,7 +84,7 @@ export function Dock() {
       dockRequests.removeEventListener("openCatalog", show);
       dockRequests.removeEventListener("closeCatalog", hide);
     };
-  }, []);
+  });
   // Opening the list from the menu moves focus into it.
   const focusList = useRef(false);
   useLayoutEffect(() => {
@@ -142,11 +144,19 @@ export function Dock() {
   const lastTap = useRef(0);
   const [servers, setServers] = useState(loadServers);
   const readerServer = reading ? servers.find((s) => s.id === route.serverId) : undefined;
+  // The connection last chosen in the list, for opening it again.
   const [serverId, choose] = useState("");
+  const chosen = servers.find((s) => s.id === serverId);
+  const usual = "serverId" in route ? servers.find((s) => s.id === route.serverId) : servers[0];
   const server =
-    servers.find((s) => s.id === serverId) ??
-    servers.find((s) => "serverId" in route && s.id === route.serverId) ??
-    servers[0];
+    named !== null
+      ? servers.find((s) => s.id === named)
+      : panel === "library"
+        ? usual
+        : (chosen ?? usual);
+  function openList(of = chosen) {
+    openMedia(of && of !== usual ? { list: of.id } : "list");
+  }
   const connections = useRef(
     new Map<
       string,
@@ -472,7 +482,7 @@ export function Dock() {
   );
   function tracks() {
     if (item) showWork(item);
-    else openMedia("list");
+    else openList();
   }
   function showWork(chosen: { server: ServerConfig; work: Work }) {
     select(chosen);
@@ -635,7 +645,7 @@ export function Dock() {
         <button
           type="button"
           class="pick"
-          onClick={() => (panel ? closeMedia() : openMedia("list"))}
+          onClick={() => (panel ? closeMedia() : openList())}
           aria-label="音声・動画を選ぶ"
           title="音声・動画を選ぶ"
         >
@@ -752,7 +762,9 @@ export function Dock() {
           aria-label="音声・動画の一覧"
           tabIndex={-1}
           onScroll={(e) => {
-            if (currentMedia() === "list") listTop.current = e.currentTarget.scrollTop;
+            const now = currentMedia();
+            if (now && !(typeof now === "object" && "work" in now))
+              listTop.current = e.currentTarget.scrollTop;
           }}
         >
           <header>
@@ -764,7 +776,7 @@ export function Dock() {
                 type="button"
                 onClick={() => {
                   if (wantedServer) choose(wantedServer.id);
-                  openMedia("list");
+                  openList(wantedServer);
                 }}
               >
                 ← 音声・動画の一覧
@@ -772,9 +784,18 @@ export function Dock() {
             ) : (
               <select
                 aria-label="接続先"
-                value={server?.id}
-                onChange={(e) => choose(e.currentTarget.value)}
+                value={server?.id ?? ""}
+                onChange={(e) => {
+                  const { value } = e.currentTarget;
+                  choose(value);
+                  openList(servers.find((s) => s.id === value));
+                }}
               >
+                {!server && (
+                  <option value="" disabled>
+                    接続先を選ぶ
+                  </option>
+                )}
                 {servers.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -821,13 +842,13 @@ export function Dock() {
                 </div>
               ))}
             </>
-          ) : panel === "library" ? null : !selected ? (
-            !wantedServer ? (
+          ) : !selected ? (
+            !server ? (
               <p class="notice" role="alert">
                 接続先が見つかりません。
                 <a href={href({ name: "settings", section: "servers" })}>設定を開く</a>
               </p>
-            ) : !workError || workError.of !== media ? (
+            ) : !wantedServer ? null : !workError || workError.of !== media ? (
               <p class="muted">読み込み中…</p>
             ) : workError.status === 401 ? (
               <p class="notice" role="alert">

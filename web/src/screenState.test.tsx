@@ -377,6 +377,88 @@ it("follows a move made before the screens listen", async () => {
   await says("ライブラリ管理");
 });
 
+const OTHER = { ...DEFAULT_SERVER, id: "srv-1", name: "Second", baseUrl: "https://b.example.test" };
+const listOf = () => find<HTMLSelectElement>(".catalog select").value;
+const asked = (base: string) => calls.filter((c) => c.url === `${base}/api/v1/playback`).length;
+
+it("keeps the connection chosen in the list in the URL", async () => {
+  saveServers([DEFAULT_SERVER, OTHER]);
+  await open("#/more");
+  button("音声・動画", ".app-nav").click();
+  await at("#/more?media=list");
+  await says("Clip w1");
+  expect(asked(OTHER.baseUrl)).toBe(0);
+  const select = find<HTMLSelectElement>(".catalog select");
+  select.value = OTHER.id;
+  select.dispatchEvent(new Event("change"));
+  await at("#/more?media=list&media-server=srv-1");
+  await vi.waitFor(() => expect(asked(OTHER.baseUrl)).toBe(1));
+  expect(location.hash).not.toMatch(/example|Second/);
+  history.back();
+  await vi.waitFor(() => expect(listOf()).toBe("self"));
+  history.forward();
+  await vi.waitFor(() => expect(listOf()).toBe("srv-1"));
+  await says("Clip w1");
+  button("動画 · Clip w1 · 1 件", ".catalog").click();
+  await at("#/more?media=srv-1~w1");
+  await says("← 音声・動画の一覧");
+  button("← 音声・動画の一覧", ".catalog").click();
+  await at("#/more?media=list&media-server=srv-1");
+  calls = [];
+  await reload();
+  await says("Clip w1");
+  expect(listOf()).toBe("srv-1");
+  expect(asked("")).toBe(0);
+  expect(writes()).toEqual([]);
+  // Closing passes over all of it, and opening again starts where the list was.
+  button("閉じる", ".catalog").click();
+  await at("#/more");
+  await vi.waitFor(() => expect(listed()).toBeNull());
+});
+
+it("opens the list again for the connection chosen last", async () => {
+  saveServers([DEFAULT_SERVER, OTHER]);
+  await open("#/more?media=list");
+  await says("Clip w1");
+  const select = find<HTMLSelectElement>(".catalog select");
+  select.value = OTHER.id;
+  select.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(listOf()).toBe("srv-1"));
+  pressEscape();
+  await vi.waitFor(() => expect(listed()).toBeNull());
+  await at("#/more");
+  button("音声・動画", ".app-nav").click();
+  await at("#/more?media=list&media-server=srv-1");
+});
+
+it("never lists another connection in place of a missing one", async () => {
+  saveServers([DEFAULT_SERVER, OTHER]);
+  await open("#/more?media=list&media-server=srv-gone");
+  await says("接続先が見つかりません");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(calls.filter((c) => c.url.includes("/playback"))).toEqual([]);
+  expect(listed()?.textContent).not.toMatch(/Clip|srv-gone/);
+  expect(location.hash).toBe("#/more?media=list&media-server=srv-gone");
+  const select = find<HTMLSelectElement>(".catalog select");
+  expect(select.value).toBe("");
+  // Any other can be chosen, the first included.
+  select.value = "self";
+  select.dispatchEvent(new Event("change"));
+  await says("Clip w1");
+  expect(location.hash).toBe("#/more?media=list"); // the usual one needs no name
+  // The same goes for the connection of the screen below.
+  calls = [];
+  await open("#/s/srv-gone/book/b1?media=list");
+  await vi.waitFor(() => expect(listed()?.textContent).toContain("接続先が見つかりません"));
+  expect(calls.filter((c) => c.url.includes("/playback"))).toEqual([]);
+  // Removing the connection on screen does not switch to another either.
+  await open("#/more?media=list&media-server=srv-1");
+  await says("Clip w1");
+  saveServers([DEFAULT_SERVER]);
+  await says("接続先が見つかりません");
+  expect(listed()?.textContent).not.toContain("Clip");
+});
+
 it("closes the list when playing starts", async () => {
   await open("#/more");
   openMedia("list");
@@ -468,11 +550,17 @@ const ACTIONS: Record<string, () => void | Promise<void>> = {
   "#/more": async () => {
     button("音声・動画", ".app-nav").click();
     await says("Clip w1");
+    const select = find<HTMLSelectElement>(".catalog select");
+    select.value = OTHER.id;
+    select.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(location.hash).toContain("media=list&"));
+    await says("Clip w1");
     button("動画 · Clip w1 · 1 件", ".catalog").click();
   },
 };
 it.each(SCREENS)("every address the screens write is known: %s", async (screen) => {
   admin = true;
+  if (screen === "#/more") saveServers([DEFAULT_SERVER, OTHER]);
   const written = new Set<string>();
   const note = (url: unknown) => {
     const hash = String(url ?? "").match(/#.*/s)?.[0];

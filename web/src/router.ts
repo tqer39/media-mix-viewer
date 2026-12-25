@@ -56,7 +56,9 @@ export function parseRoute(hash: string): Route {
     return { name: "unknown" }; // a broken % sequence
   }
   const params = Object.fromEntries(new URLSearchParams(query));
-  delete params.media; // belongs to no screen (media.ts)
+  // These belong to no screen (media.ts).
+  delete params.media;
+  delete params["media-server"];
   const listed = Object.keys(params).length > 0 ? { params } : {};
   if (parts.length === 0) return { name: "home", ...listed };
   if (parts.length === 1) {
