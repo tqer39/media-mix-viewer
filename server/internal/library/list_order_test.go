@@ -3,8 +3,10 @@ package library
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math/rand"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -158,7 +160,8 @@ func TestCoverHasPages(t *testing.T) {
 
 func TestPlaybackAndLinkOrder(t *testing.T) {
 	s := orderStore(t, 1)
-	s.Extra = []config.Mount{{ID: "mix", Name: "Mix", Path: t.TempDir(), Kind: "audio"}}
+	root := t.TempDir()
+	s.Extra = []config.Mount{{ID: "mix", Name: "Mix", Path: root, Kind: "audio"}}
 	if err := s.ConfigureMounts(); err != nil {
 		t.Fatal(err)
 	}
@@ -166,12 +169,16 @@ func TestPlaybackAndLinkOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"声1", "声１", "声2", "声９", "声１０"}
-	for i, k := range []int{4, 1, 3, 0, 2} {
-		id := fmt.Sprint("v", i)
-		if _, err := s.DB.Exec(`INSERT INTO playback(id,root,folder,title,tracks) VALUES(?1,'mix',?2,?2,'[]')`, id, want[k]); err != nil {
+	for _, name := range want {
+		if err := errors.Join(os.Mkdir(filepath.Join(root, name), 0o700), os.WriteFile(filepath.Join(root, name, "1.wav"), nil, 0o600)); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.EditLink(t.Context(), "y00", id, true); err != nil {
+	}
+	if _, err := s.ScanRoots(t.Context(), "mix", quiet, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range want {
+		if err := s.EditLink(t.Context(), "y00", playbackID("mix", name), true); err != nil {
 			t.Fatal(err)
 		}
 	}
