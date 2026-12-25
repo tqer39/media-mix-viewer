@@ -9,7 +9,7 @@ import { selectionKey } from "../selection";
 import { clientFor, endpointTagOf, findServer } from "../servers";
 import { useShortcut } from "../shortcuts";
 import { CoverCard } from "./CoverCard";
-import { ErrorNote, LinkMark, Thumb } from "./common";
+import { ErrorNote, LinkMark, Thumb, WorkFailure } from "./common";
 import { MetaEditor } from "./MetaPanel";
 import { useLinkData, useLinkRevision } from "./pairs";
 import { Byline, homeHref } from "./Search";
@@ -43,6 +43,16 @@ export function Series(props: { serverId: string; seriesId: string }) {
   useShortcut("up", () => {
     location.hash = listHref();
   });
+  // A failed refresh keeps the list on screen and says so there.
+  if (state.error !== undefined && !state.data)
+    return (
+      <main class="page list-page">
+        <nav class="crumbs" aria-label="現在地">
+          <a href={listHref()}>漫画</a>
+        </nav>
+        <WorkFailure serverId={props.serverId} error={state.error} />
+      </main>
+    );
   return (
     <main class="page list-page">
       <nav class="crumbs" aria-label="現在地">

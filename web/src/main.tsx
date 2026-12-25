@@ -19,9 +19,11 @@ import { applyLayout } from "./layout";
 import { Admin } from "./views/Admin";
 import { Book } from "./views/Book";
 import { BulkGroups } from "./views/BulkGroups";
+import { screenRetry, WorkServer } from "./views/common";
 import { Home } from "./views/Home";
 import { More } from "./views/More";
 import { Nav } from "./views/Nav";
+import { NotFound } from "./views/NotFound";
 import { PairClaim } from "./views/PairClaim";
 import { Reader } from "./views/Reader";
 import { Series } from "./views/Series";
@@ -30,6 +32,7 @@ import { ShortcutHelp } from "./views/ShortcutHelp";
 import { SpreadCheck } from "./views/SpreadCheck";
 import { StorageNotice } from "./views/StorageNotice";
 import { Tags } from "./views/Tags";
+import "./address"; // after ./pairing: corrects the address before anything is drawn
 
 function App({ route, page }: { route: Route; page: { current: number | undefined } }) {
   switch (route.name) {
@@ -53,15 +56,19 @@ function App({ route, page }: { route: Route; page: { current: number | undefine
       return <SpreadCheck serverId={route.serverId} bookId={route.bookId} page={route.page} />;
     case "reader":
       return (
-        <Reader
-          key={JSON.stringify([route.serverId, route.bookId, route.page ?? null])}
-          serverId={route.serverId}
-          bookId={route.bookId}
-          startAt={page.current}
-          list={route.list}
-          currentPage={page}
-        />
+        <WorkServer.Provider value={route.serverId}>
+          <Reader
+            key={JSON.stringify([route.serverId, route.bookId, route.page ?? null])}
+            serverId={route.serverId}
+            bookId={route.bookId}
+            startAt={page.current}
+            list={route.list}
+            currentPage={page}
+          />
+        </WorkServer.Provider>
       );
+    case "unknown":
+      return <NotFound />;
     default:
       return <Home params={route.params} />;
   }
@@ -89,6 +96,11 @@ export function RoutedViews() {
     return { current: start ?? (foreign ? undefined : shown.page) };
   }, [shown]);
   const [revision, setRevision] = useState(0);
+  useLayoutEffect(() => {
+    const rebuild = () => setRevision((n) => n + 1);
+    addEventListener(screenRetry, rebuild);
+    return () => removeEventListener(screenRetry, rebuild);
+  }, []);
   useShortcut("settings", () => {
     if (route.name !== "settings") openSettings();
   });
