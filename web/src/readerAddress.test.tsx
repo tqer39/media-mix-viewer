@@ -329,6 +329,27 @@ it("a reload right after one turn opens the page turned to", async () => {
   expect(location.hash).toBe(`#/s/self/read/b1?p=4&${AT}`); // without pagehide
 });
 
+it("closing right after quick turns saves the last page and leaves the history alone", async () => {
+  await load("#/s/self/read/b1?p=3");
+  await see("3");
+  for (const page of ["4", "5", "6"]) {
+    press("ArrowLeft");
+    await see(page);
+  }
+  const replace = vi.spyOn(history, "replaceState");
+  const push = vi.spyOn(history, "pushState");
+  try {
+    dispatchEvent(new Event("pagehide"));
+    await recorded("b1", 5);
+    // WebKit: changing the address here broke Back and Forward after a reload.
+    expect(replace).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  } finally {
+    replace.mockRestore();
+    push.mockRestore();
+  }
+});
+
 it("sends a position that was not taken once more when the tab closes", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   await load("#/s/self/read/b1?p=3");

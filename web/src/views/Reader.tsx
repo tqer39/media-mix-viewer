@@ -516,12 +516,8 @@ function ReaderBody(props: {
     const rest = addressAt + ADDRESS_MS - performance.now();
     if (rest > 0) timer = setTimeout(write, rest);
     else write();
-    const close = () => void address.current();
-    addEventListener("pagehide", close);
-    return () => {
-      clearTimeout(timer);
-      removeEventListener("pagehide", close);
-    };
+    // Not on pagehide: WebKit then loses its place in the history, and Back and Forward stop.
+    return () => clearTimeout(timer);
   }, [active, addressPage]);
 
   const act = useCallback(
