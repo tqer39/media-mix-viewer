@@ -6,6 +6,7 @@ import { type AdminFocus, href } from "../router";
 import { ComicInfoPanel } from "./ComicInfoPanel";
 import { ErrorNote, useAsync } from "./common";
 import { ViewerNote } from "./Empty";
+import { OwnerPanel } from "./OwnerPanel";
 import { Upload } from "./Upload";
 
 export function formatDuration(ms: number | null): string {
@@ -82,6 +83,10 @@ export function ScanPanel(props: {
     );
   if (error !== undefined) return <ErrorNote error={error} />;
   if (!status) return <p class="muted">走査の状態を読み込み中…</p>;
+  // OwnerPanel explains the books of places that are stopped as a whole.
+  const unfinished = (status.pageEditIssues ?? []).filter(
+    (issue) => !["owner", "replaced", "tag"].includes(issue.kind),
+  );
   const section = status.admin ? (props.focus ?? "mounts") : "scan";
   return (
     <div class="scan">
@@ -110,17 +115,24 @@ export function ScanPanel(props: {
           task={`${status.canScan === false ? "走査・" : ""}置き場の登録・漫画の取り込み`}
         />
       )}
-      {!!status.pageEditIssues?.length && (
+      {status.admin && client instanceof HttpClient && (
+        <OwnerPanel
+          client={client}
+          detail={section === "mounts"}
+          onChange={() => setTick((n) => n + 1)}
+        />
+      )}
+      {unfinished.length > 0 && (
         <div class="notice" role="alert">
           <p>
-            ページ編集の片付けが終わっていない本があります（{status.pageEditIssues.length}
+            ページ編集の片付けが終わっていない本があります（{unfinished.length}
             冊）。その本のページ編集だけを止めています。残っているファイル（*.old
             など）は、消したり、上書きしたり、名前を変えたりしないでください。原因を直して viewer
             を再起動すると、自動でやり直します。それでも直らないときは、手順書（docs/page-edit.md
             の「片付けが終わらない本を直す」）に従ってください。
           </p>
           <ul>
-            {status.pageEditIssues.map((issue) => (
+            {unfinished.map((issue) => (
               <li key={issue.bookId}>
                 {issue.title || "一覧にない本"}
                 {issue.mount && `（${issue.mount}）`}: {issue.reason}

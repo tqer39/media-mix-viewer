@@ -89,6 +89,7 @@ beforeEach(() => {
     if (url.endsWith("/books/b1")) return Response.json(BOOK);
     if (url.endsWith("/links")) return Response.json({ works: [], admin: false });
     if (url.endsWith("/scan")) return Response.json({ running: false, admin });
+    if (url.endsWith("/library-owner")) return Response.json({ state: "ok", places: [] });
     if (url.endsWith("/groups")) return Response.json(GROUPS);
     if (url.includes("kinds")) return Response.json(KINDS);
     if (url.includes("/metadata"))

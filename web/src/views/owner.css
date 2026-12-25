@@ -1,0 +1,38 @@
+.owner-notice dl {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 0.3rem 1rem;
+  margin: 0.6rem 0;
+}
+.owner-notice dd {
+  margin: 0;
+}
+.owner-places {
+  padding-left: 1.2rem;
+  overflow-wrap: anywhere;
+}
+.owner-confirm {
+  width: min(92vw, 32rem);
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+}
+.owner-confirm::backdrop {
+  background: #0009;
+}
+.owner-confirm .actions {
+  justify-content: flex-end;
+}
+@media (max-width: 480px) {
+  .owner-notice dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .owner-notice dd {
+    margin-bottom: 0.5rem;
+  }
+}
