@@ -898,20 +898,21 @@ func TestVersionsKeepDecisions(t *testing.T) {
 	}
 	compare(t, "上げる", restored, saved.twice(current))
 
-	// What the importer keeps came after some earlier versions.
-	work.edit(`INSERT INTO imported_fields(source,work_id,role,name,field,held,run,position,admitted) VALUES ('komga',?1,'genre','取り込んだ名前','genre','','1',0,0);
- INSERT INTO import_exclusions(source,role,name,added) VALUES ('komga','genre','外した名前','1')`, library.ID("book", "library", "本/3.cbz"))
 	// People go on to decide there, which going back may not take from them.
-	imported := work.decisions()
+	before := updated
 	s = work.start(current)
 	decideAgain(s, onCurrent)
 	s.stop()
 	updated = work.decisions()
 	for _, d := range decisions {
-		if !slices.Contains(notAgain, d.name) && !slices.ContainsFunc(changes(imported, updated), func(row string) bool { return strings.HasPrefix(row, "+ "+d.name+": ") }) {
+		if !slices.Contains(notAgain, d.name) && !slices.ContainsFunc(changes(before, updated), func(row string) bool { return strings.HasPrefix(row, "+ "+d.name+": ") }) {
 			t.Errorf("nothing decided on the current version for %s", d.name)
 		}
 	}
+	// What the importer keeps came after some earlier versions.
+	work.edit(`INSERT INTO imported_fields(source,work_id,role,name,field,held,run,position,admitted) VALUES ('komga',?1,'genre','取り込んだ名前','genre','','1',0,0);
+ INSERT INTO import_exclusions(source,role,name,added) VALUES ('komga','genre','外した名前','1')`, library.ID("book", "library", "本/3.cbz"))
+	updated = work.decisions()
 	compare(t, "上げて決め、起動し直す", updated, work.twice(current))
 	updated = work.decisions()
 	for _, d := range decisions { // or the comparisons prove nothing
