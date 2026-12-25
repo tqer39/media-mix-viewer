@@ -151,7 +151,7 @@ function before(copy: LocalProgress | null, known?: Known): Before {
   return { base: copy.base, by: copy.by, other: copy.other, earlier };
 }
 
-/** Saves of this tab without an answer yet, or with the time of their record unknown. */
+/** Saves of this tab without an answer yet, or with the time of their record asked for. */
 const onTheWay = new Set<string>();
 
 /** Notes that a save arrived. Later saves of this book may have been made meanwhile. */
@@ -222,11 +222,14 @@ async function put(
   let asked: Promise<unknown> | undefined;
   try {
     const { signal } = late;
-    await inTime(client.putProgress(bookId, position(copy), { ...opts, signal }), () =>
-      late.abort(),
+    const record = await inTime(
+      client.putProgress(bookId, position(copy), { ...opts, signal }),
+      () => late.abort(),
     );
     if (!key) return;
     arrived(key, id, copy);
+    if (record) return recorded(key, id, copy, record);
+    // An older server does not tell the time of its record.
     const { server } = serverOf(key);
     const after = read(key);
     if (server && (after?.id === id || after?.by === id))

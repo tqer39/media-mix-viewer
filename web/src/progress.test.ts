@@ -148,6 +148,8 @@ describe("the copy on this device and the server's record", () => {
 describe("two devices and a bad connection", () => {
   type How = "ok" | "away" | "lost" | "refused" | "none" | "none, arrived";
   let how: How = "ok";
+  /** A server that does not answer a save with its record. */
+  let older = false;
   // Two server entries for the same server: each has its own copies, like a device.
   const A = { ...DEFAULT_SERVER, id: "a", baseUrl: "https://a.example.test" };
   const B = { ...DEFAULT_SERVER, id: "b", baseUrl: "https://b.example.test" };
@@ -159,7 +161,8 @@ describe("two devices and a bad connection", () => {
     server = at(page, `write ${++clock}`, completed);
   };
   const onPut = vi.fn<(from: string, page: number, completed: boolean) => void>();
-  const onGet = vi.fn<(from: Client) => Promise<void> | undefined>();
+  /** May delay the answer, fail, or answer with another record. */
+  const onGet = vi.fn<(from: Client) => Promise<Progress | undefined> | undefined>();
   const settle = () => vi.advanceTimersByTimeAsync(0);
   beforeEach(async () => {
     localStorage.clear();
@@ -168,6 +171,7 @@ describe("two devices and a bad connection", () => {
     server = null;
     clock = 0;
     how = "ok";
+    older = false;
     onPut.mockReset();
     onGet.mockReset();
     vi.useFakeTimers();
@@ -175,8 +179,8 @@ describe("two devices and a bad connection", () => {
     const proto = Object.getPrototypeOf(clientFor(A));
     vi.spyOn(proto, "getBook").mockImplementation(async function (this: unknown) {
       const answer = { ...book, progress: server };
-      await onGet(this as Client);
-      return answer;
+      const other = await onGet(this as Client);
+      return other ? { ...answer, progress: other } : answer;
     });
     vi.spyOn(proto, "putProgress").mockImplementation(async function (this: unknown, _, p) {
       const way = how;
@@ -187,8 +191,10 @@ describe("two devices and a bad connection", () => {
         onPut((this as Client).baseUrl, page, completed);
         write(page, completed);
       }
+      const record = older ? undefined : (server ?? undefined);
       if (way === "lost") throw new TypeError("Failed to fetch");
       if (way !== "ok") await new Promise(() => {});
+      return record;
     });
   });
   afterEach(async () => {
@@ -235,9 +241,10 @@ describe("two devices and a bad connection", () => {
     await a.turn(7, "away");
     await resendProgress();
     expect(server?.page).toBe(7);
-    // The time of the record is asked for: read on while that answer is on its way.
+    // An older server is asked for the time: read on while that answer is on its way.
+    older = true;
     let answer = () => {};
-    onGet.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    onGet.mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(undefined))));
     await a.turn(8);
     await a.turn(9, "away");
     await resendProgress(); // not yet
@@ -247,6 +254,60 @@ describe("two devices and a bad connection", () => {
     await settle();
     await resendProgress();
     expect(server?.page).toBe(9);
+  });
+  it("asks nothing after a save, unless the server is an older one", async () => {
+    const a = await open(A);
+    for (const page of [1, 2, 3]) await a.turn(page);
+    expect(onPut).toHaveBeenCalledTimes(3);
+    expect(onGet).not.toHaveBeenCalled();
+    expect(localProgress(A, "b1")?.record).toEqual(server);
+    older = true;
+    await a.turn(4);
+    expect(onGet).toHaveBeenCalledTimes(1);
+    expect(localProgress(A, "b1")?.record).toEqual(server);
+  });
+  it("does not take the record of another device for its own when an answer is late", async () => {
+    older = true;
+    const a = await open(A);
+    onGet.mockImplementationOnce(async () => {
+      write(20);
+      return server ?? undefined;
+    });
+    await a.turn(11);
+    await a.turn(12, "away");
+    await resendProgress();
+    expect(server?.page).toBe(20);
+  });
+  it("nor one at the page it read to itself", async () => {
+    const a = await open(A);
+    await a.turn(7, "away");
+    write(7);
+    await resendProgress();
+    await a.turn(8, "away");
+    await resendProgress();
+    expect(server?.page).toBe(7);
+    expect(choose({ server, copy: localProgress(A, "b1") }).pages).toContain(8);
+  });
+  it("keeps to the later save when answers come in another order", async () => {
+    const a = await open(A);
+    const answers: ((p: Progress) => void)[] = [];
+    const proto = Object.getPrototypeOf(clientFor(A));
+    for (let i = 0; i < 2; i++)
+      vi.mocked(proto.putProgress).mockImplementationOnce(
+        () => new Promise((resolve) => answers.push(resolve)),
+      );
+    await a.turn(5);
+    await a.turn(6);
+    await a.turn(7, "away");
+    write(5);
+    const five = server as Progress;
+    write(6);
+    answers[1]?.(server as Progress);
+    await settle();
+    answers[0]?.(five);
+    await settle();
+    await resendProgress();
+    expect(server?.page).toBe(7);
   });
   it("does not take back what another device read since", async () => {
     const a = await open(A);
@@ -378,7 +439,7 @@ describe("two devices and a bad connection", () => {
     const a = await open(A);
     await a.turn(5, "away");
     let answer = () => {};
-    onGet.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    onGet.mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(undefined))));
     const sending = resendProgress();
     await settle();
     expect(onGet.mock.calls[0]?.[0]).not.toBe(clientFor(A));
@@ -413,6 +474,7 @@ describe("two devices and a bad connection", () => {
       }
     onGet.mockImplementation(async (c) => {
       if (c.baseUrl === A.baseUrl) throw error;
+      return undefined;
     });
     await resendProgress();
     const asked = onGet.mock.calls.map(([c]) => c.baseUrl);
@@ -420,18 +482,65 @@ describe("two devices and a bad connection", () => {
     expect(onPut.mock.calls.filter(([url]) => url === B.baseUrl).length).toBeGreaterThan(0);
   });
 
+  const randomly = (seed: number) => {
+    let state = seed * 7919 + 1;
+    const random = (n: number) => {
+      state = (state * 48271) % 2147483647;
+      return state % n;
+    };
+    return { random, pick: <T>(list: readonly T[]) => list[random(list.length)] as T };
+  };
+  const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+
+  // One device only: whatever fails in between, its last page gets there by itself. Not so
+  // where a save arrived without its answer: that could be the one of another device.
+  it.each(Array.from({ length: 200 }, (_, seed) => seed))(
+    "one device and a bad connection, series %i",
+    async (seed) => {
+      const { random, pick } = randomly(seed);
+      let reader = await open(A);
+      let last: { page: number; completed: boolean } | undefined;
+      const story: string[] = [];
+      let cut = false;
+      onGet.mockImplementation(async () => (cut || random(3) === 0 ? offline() : undefined));
+      for (let i = 0; i < 20; i++) {
+        const event = pick(["turn", "turn", "turn", "finish", "open", "check", "wait"]);
+        if (event === "turn" || event === "finish") {
+          const way = pick(["ok", "ok", "away", "away", "refused", "none"] as const);
+          const completed = event === "finish";
+          last = { page: completed ? 23 : random(6), completed };
+          story.push(`${last.page}${completed ? " end" : ""} ${way}`);
+          await reader.turn(last.page, way, completed);
+        } else if (event === "open") {
+          story.push("opens");
+          reader = await open(A);
+        } else {
+          how = pick(["ok", "away"] as const);
+          cut = how === "away";
+          story.push(`${event} ${how}`);
+          if (event === "wait") await vi.advanceTimersByTimeAsync(20_000);
+          else await resendProgress();
+          await settle();
+          how = "ok";
+          cut = false;
+        }
+      }
+      onGet.mockReset(); // connected, for good
+      await vi.advanceTimersByTimeAsync(20_000);
+      await resendProgress();
+      await settle();
+      if (last) expect(server, story.join(", ")).toMatchObject(last);
+    },
+  );
+
   // Every order of events, on pages read once, again and to the end:
   // 1. a record another device made is replaced only by the hand of someone who could see it;
   // 2. what was read last on a device is on the server, or offered there.
   it.each(Array.from({ length: 300 }, (_, seed) => seed))(
     "random events, series %i",
     async (seed) => {
-      let state = seed * 7919 + 1;
-      const random = (n: number) => {
-        state = (state * 48271) % 2147483647;
-        return state % n;
-      };
-      const pick = <T>(list: readonly T[]) => list[random(list.length)] as T;
+      const { random, pick } = randomly(seed);
+      older = seed % 3 === 0;
       const devices = { a: A, b: B };
       type Name = keyof typeof devices;
       const readers = { a: await open(A), b: await open(B) };
@@ -467,9 +576,12 @@ describe("two devices and a bad connection", () => {
         }
       };
       // The server was seen to have it, whoever sent it.
+      let connected = false;
       onGet.mockImplementation(async ({ baseUrl }) => {
+        if (!connected && random(4) === 0) return offline();
         const l = last[baseUrl === A.baseUrl ? "a" : "b"];
         if (l && server?.page === l.page && server.completed === l.completed) l.arrived = true;
+        return undefined;
       });
       const rule = onPut.getMockImplementation();
       onPut.mockImplementation((from, page, completed) => {
@@ -515,6 +627,7 @@ describe("two devices and a bad connection", () => {
           await settle();
         }
       }
+      connected = true;
       await vi.advanceTimersByTimeAsync(20_000);
       for (let i = 0; i < 3; i++) await resendProgress();
       await settle();

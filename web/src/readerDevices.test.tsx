@@ -45,9 +45,7 @@ beforeEach(() => {
     vi.spyOn(proto, name).mockImplementation((...args: unknown[]) =>
       (mock[name] as (...a: unknown[]) => unknown)(...args),
     );
-  vi.spyOn(proto, "putProgress").mockImplementation(async (id, p) => {
-    await put(id, p);
-  });
+  vi.spyOn(proto, "putProgress").mockImplementation((id, p) => put(id, p));
   vi.spyOn(proto, "listGroups").mockResolvedValue([]);
   vi.spyOn(proto, "workMemberships").mockResolvedValue([]);
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
@@ -291,6 +289,39 @@ it("read on elsewhere while this reader was cut off: the open reader offers it",
   await see("20");
   await recorded("b1", 19);
 });
+
+it.each(["a turn", "the button"])(
+  "what is not sent by itself is told in the open reader, until %s saves it",
+  async (by) => {
+    await elsewhere(3);
+    await load("#/s/self/read/b1");
+    await see("4");
+    await wait(400);
+    put.mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    press("ArrowLeft");
+    await see("5");
+    await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1].page).toBe(4));
+    await wait(20);
+    await elsewhere(1); // behind this one
+    dispatchEvent(new Event("online"));
+    const text = "この位置はこの端末だけにあります。保存する";
+    await vi.waitFor(() => expect(further()?.textContent).toBe(text));
+    expect(root.querySelector(".menu")).toBeNull();
+    further()?.click(); // still cut off: it stays
+    await wait(50);
+    expect(further()?.textContent).toBe(text);
+    expect(await record("b1")).toEqual([1, false]);
+    put.mockImplementation((id, p) => mock.putProgress(id, p));
+    if (by === "a turn") press("ArrowLeft");
+    else further()?.click();
+    await recorded("b1", by === "a turn" ? 5 : 4);
+    await vi.waitFor(() => expect(further()).toBeNull());
+    press(" ");
+    await vi.waitFor(() => expect(root.querySelector(".menu")).toBeTruthy());
+    expect(further()).toBeNull();
+  },
+);
 
 const guide = () => vi.waitFor(() => expect(root.querySelector(".volume-guide")).toBeTruthy());
 it("a look at the end of the volume before does not finish it, reading there does", async () => {

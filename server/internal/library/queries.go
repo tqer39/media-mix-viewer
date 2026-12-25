@@ -297,54 +297,66 @@ func (s *Store) bookExists(ctx context.Context, id string) error {
 var ErrPageOutOfRange = errors.New("page out of range")
 
 func (s *Store) SaveProgress(ctx context.Context, id string, page int, completed bool, now time.Time) error {
-	return s.SaveReading(ctx, id, page, completed, now, "")
+	_, err := s.SaveReading(ctx, id, page, completed, now, "")
+	return err
 }
 
-func (s *Store) SaveReading(ctx context.Context, id string, page int, completed bool, now time.Time, owner string) error {
+// SaveReading returns the record it made, as every later read shows it until the next save.
+func (s *Store) SaveReading(ctx context.Context, id string, page int, completed bool, now time.Time, owner string) (Progress, error) {
 	return s.savePosition(ctx, id, page, completed, now, owner, false)
 }
 
 // QueueGuide may race a real read on another device. Let SQLite resolve
-// the conflict in the insert itself so the real position always wins.
-func (s *Store) QueueGuide(ctx context.Context, id string, now time.Time) error {
+// the conflict in the insert itself so the real position always wins. It returns the
+// record that is there afterwards.
+func (s *Store) QueueGuide(ctx context.Context, id string, now time.Time) (Progress, error) {
 	return s.savePosition(ctx, id, 0, false, now, "", true)
 }
 
-func (s *Store) savePosition(ctx context.Context, id string, page int, completed bool, now time.Time, owner string, guide bool) error {
+func (s *Store) savePosition(ctx context.Context, id string, page int, completed bool, now time.Time, owner string, guide bool) (Progress, error) {
 	var count int
+	var saved Progress
 	err := s.DB.QueryRowContext(ctx, `SELECT page_count FROM visible_books WHERE id = ?`, id).Scan(&count)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
+		return saved, ErrNotFound
 	} else if err != nil {
-		return err
+		return saved, err
 	}
 	if page < 0 || (count > 0 && page >= count) {
-		return ErrPageOutOfRange
-	}
-	if guide {
-		_, err = s.DB.ExecContext(ctx, `INSERT INTO progress(book_id,page,completed,updated_at)
- VALUES (?,0,0,?) ON CONFLICT(book_id) DO NOTHING`, id, now.UTC().Format(time.RFC3339))
-		return err
+		return saved, ErrPageOutOfRange
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return saved, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx, `
+	at := now.UTC().Format(time.RFC3339)
+	if guide {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO progress(book_id,page,completed,updated_at)
+ VALUES (?,0,0,?) ON CONFLICT(book_id) DO NOTHING`, id, at); err != nil {
+			return saved, err
+		}
+		if err = tx.QueryRowContext(ctx, `SELECT page, completed, updated_at FROM progress WHERE book_id = ?`, id).
+			Scan(&saved.Page, &saved.Completed, &saved.UpdatedAt); err != nil {
+			return saved, err
+		}
+		return saved, tx.Commit()
+	}
+	err = tx.QueryRowContext(ctx, `
   INSERT INTO progress (book_id, page, completed, updated_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(book_id) DO UPDATE SET page = excluded.page, completed = excluded.completed,
-		  updated_at = excluded.updated_at`,
-		id, page, completed, now.UTC().Format(time.RFC3339))
+		  updated_at = excluded.updated_at
+		RETURNING page, completed, updated_at`,
+		id, page, completed, at).Scan(&saved.Page, &saved.Completed, &saved.UpdatedAt)
 	if err != nil {
-		return err
+		return saved, err
 	}
 	if owner != "" && count > 0 {
 		if err = recordReading(ctx, tx, owner, id, page, now.Unix()); err != nil {
-			return err
+			return saved, err
 		}
 	}
-	return tx.Commit()
+	return saved, tx.Commit()
 }
 
 func (s *Store) settings(ctx context.Context, id string) (BookSettings, error) {

@@ -25,7 +25,7 @@ func TestFrequency(t *testing.T) {
 	now := time.Unix(100, 0)
 	save := func(page int) {
 		t.Helper()
-		if err := s.SaveReading(ctx, "a", page, false, now, "reader"); err != nil {
+		if _, err := s.SaveReading(ctx, "a", page, false, now, "reader"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -80,8 +80,8 @@ func TestGuideRacingWithReading(t *testing.T) {
 	now := time.Unix(100, 0)
 	start := make(chan struct{})
 	results := make(chan error, 2)
-	go func() { <-start; results <- s.QueueGuide(ctx, "a", now.Add(time.Hour)) }()
-	go func() { <-start; results <- s.SaveReading(ctx, "a", 2, true, now, "reader") }()
+	go func() { <-start; _, err := s.QueueGuide(ctx, "a", now.Add(time.Hour)); results <- err }()
+	go func() { <-start; _, err := s.SaveReading(ctx, "a", 2, true, now, "reader"); results <- err }()
 	close(start)
 	for range 2 {
 		if e := <-results; e != nil {

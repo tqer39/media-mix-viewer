@@ -296,13 +296,15 @@ function ReaderBody(props: {
   }));
   const [{ saved, unsent, both, pages: read, finished }] = useState(() => choose(known));
   // Found while the reader is open: read on elsewhere, after what was read here.
-  const [found, setFound] = useState<{ page: number; seen?: boolean }>();
+  // `kept` until what was read here is on the server: it is not sent by itself any more.
+  const [found, setFound] = useState<{ page?: number; kept: boolean; seen?: boolean }>();
   useEffect(() => {
     const key = contentKey(server, book.id);
     const look = (e: Event) => {
       const { detail } = e as ReadElsewhere;
-      if (detail.key === key && detail.record && !detail.record.completed)
-        setFound({ page: detail.record.page });
+      if (detail.key !== key) return;
+      const page = detail.record?.completed ? undefined : detail.record?.page;
+      setFound({ page, kept: true });
     };
     addEventListener(readElsewhere, look);
     return () => removeEventListener(readElsewhere, look);
@@ -498,8 +500,9 @@ function ReaderBody(props: {
   const send = (p: Exclude<Held, "nothing">, opts?: { keepalive: boolean }) => {
     const mine = { position: `${p.page} ${p.last}`, at: performance.now(), answered: false };
     sent.current = mine;
-    void saveProgress(client, server, book.id, p.page, p.last, { ...opts, known }).then(() => {
+    void saveProgress(client, server, book.id, p.page, p.last, { ...opts, known }).then((ok) => {
       mine.answered = true;
+      if (ok) setFound((f) => f && { ...f, kept: false });
     });
   };
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -752,9 +755,15 @@ function ReaderBody(props: {
   const pages = `${current.map((i) => i + 1).join("-")} / ${book.pageCount}`;
   // Opened from an address at a page before the one the book was read to, or read elsewhere
   // as well: what is not on screen is offered.
-  const further = [...(opened.current ? read : []), ...(found ? [found.page] : [])]
+  const further = [
+    ...(opened.current ? read : []),
+    ...(found?.page === undefined ? [] : [found.page]),
+  ]
     .filter((p) => p > (current[current.length - 1] ?? 0) && p < book.pageCount)
     .sort((a, b) => b - a)[0];
+  // Read here and not sent, with nothing further to go on to: only the reader can tell.
+  const stays =
+    save ?? (saved && page === saved.page ? { page, last: saved.completed } : undefined);
   const jump = (to: number, last: boolean, ...text: string[]) => (
     <button
       type="button"
@@ -784,6 +793,12 @@ function ReaderBody(props: {
           "この端末では最後まで読んでいます。",
           "読了にする",
         )}
+      {further === undefined && finished === undefined && stays && found?.kept && (
+        <button type="button" class="reader-further" onClick={() => send(stays)}>
+          <span>この位置はこの端末だけにあります。</span>
+          <span>保存する</span>
+        </button>
+      )}
     </>
   );
 

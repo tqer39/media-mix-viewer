@@ -130,7 +130,7 @@ func TestImportedValuesFillEmptyFields(t *testing.T) {
 	if m := missing(one); slices.Contains(m, "genre") || slices.Contains(m, "character") || !slices.Contains(m, "author") {
 		t.Errorf("missing: %v", m)
 	}
-	if err := s.SaveReading(ctx, one, 0, false, time.Unix(100, 0), "reader"); err != nil {
+	if _, err := s.SaveReading(ctx, one, 0, false, time.Unix(100, 0), "reader"); err != nil {
 		t.Fatal(err)
 	}
 	if f, err := s.Frequencies(ctx, "reader", "genre", time.Unix(100, 0)); err != nil || len(f) != 1 || f["Demo"].Opens != 1 {
