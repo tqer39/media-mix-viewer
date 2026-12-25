@@ -297,6 +297,54 @@ func TestDatabaseFailureStillStopsStartup(t *testing.T) {
 	}
 }
 
+// Records of bulk edits end with the server that made them, but a command run
+// beside a live server must leave them: that server can still undo.
+func TestStartForgetsBulkEdits(t *testing.T) {
+	base := t.TempDir()
+	lib, path := filepath.Join(base, "lib"), filepath.Join(base, "s.db")
+	if err := os.Mkdir(lib, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MMV_LIBRARY_DIR", lib)
+	t.Setenv("MMV_CACHE_DIR", filepath.Join(base, "cache"))
+	t.Setenv("MMV_DB_PATH", path)
+	rows := func(change string) (n int) {
+		t.Helper()
+		db, err := library.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(change); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow("SELECT COUNT(*) FROM bulk_watch").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := rows("INSERT INTO bulk_watch(token,group_id,book_id) VALUES ('old','tag','v1'),('old','tag','v2')"); n != 2 {
+		t.Fatal(n)
+	}
+	if err := adopt([]string{"no-such-book", "library", filepath.Join(base, "backup.db")}); err == nil {
+		t.Fatal("adopted a book that does not exist")
+	}
+	if n := rows(""); n != 2 {
+		t.Fatal("a command took the records of a live server", n)
+	}
+	if _, out := boot(t, base, []config.Mount{}); strings.Contains(out, "not cleared") {
+		t.Fatal(out)
+	}
+	if n := rows(""); n != 0 {
+		t.Fatal("records of an earlier run are still there", n)
+	}
+	// Failing to clear them is no reason not to start.
+	rows("INSERT INTO bulk_watch(token,group_id,book_id) VALUES ('old','tag','v1'); CREATE TRIGGER stop BEFORE DELETE ON bulk_watch BEGIN SELECT RAISE(ABORT,'dummy fault'); END")
+	if _, out := boot(t, base, []config.Mount{}); !strings.Contains(out, "not cleared") {
+		t.Fatal(out)
+	}
+}
+
 func names(m map[string]string) []string {
 	return slices.Sorted(maps.Keys(m))
 }
