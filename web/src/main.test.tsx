@@ -17,6 +17,28 @@ vi.mock("./images", () => ({
     prefetch: () => {},
   },
 }));
+
+// The app's clock is virtual and moves only here, so a busy machine cannot change what
+// happens before what. Real turns in between let jsdom and modules do their own work.
+const turn = setImmediate;
+async function wait(ms: number) {
+  for (let at = 0; at < ms; at += 10) {
+    await vi.advanceTimersByTimeAsync(10);
+    await new Promise((resolve) => turn(resolve));
+  }
+}
+/** Lets the app go on until `check` passes: at most a number of steps, never of seconds. */
+async function until(check: () => void) {
+  for (let step = 0; step < 200; step++) {
+    try {
+      return check();
+    } catch {
+      await wait(10);
+    }
+  }
+  check();
+}
+
 it("preserves the current reader page across unrelated and necessary updates", async () => {
   const root = document.createElement("div");
   root.id = "app";
@@ -31,6 +53,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
       disconnect() {}
     },
   );
+  vi.useFakeTimers();
   const mock = new MockClient();
   const get = vi.spyOn(mock, "getBook");
   const put = vi.spyOn(mock, "putProgress");
@@ -57,24 +80,24 @@ it("preserves the current reader page across unrelated and necessary updates", a
   };
   try {
     await import("./main");
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 2"));
+    await until(() => expect(root.querySelector("img")?.alt).toBe("ページ 2"));
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 3"));
+    await until(() => expect(root.querySelector("img")?.alt).toBe("ページ 3"));
     update("");
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await wait(80);
     expect(clientFor(DEFAULT_SERVER)).toBe(client);
     expect(get).toHaveBeenCalledTimes(1);
     expect(root.querySelector("img")?.alt).toBe("ページ 3");
     update(crypto.randomUUID());
-    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 3"));
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await until(() => expect(get).toHaveBeenCalledTimes(2));
+    await until(() => expect(root.querySelector("img")?.alt).toBe("ページ 3"));
+    await wait(400);
     expect(put.mock.calls.at(-1)?.[1].page).toBe(2);
     await mock.putProgress("b2", { page: 6, completed: false });
     const acquired = vi.spyOn(pageCache, "acquire");
     location.hash = "#/s/self/read/b2";
-    await vi.waitFor(() => expect(get).toHaveBeenCalledWith("b2"));
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 7"));
+    await until(() => expect(get).toHaveBeenCalledWith("b2"));
+    await until(() => expect(root.querySelector("img")?.alt).toBe("ページ 7"));
     expect(acquired.mock.calls.map((args) => args[2])).not.toContain("b1");
     const press = (init: KeyboardEventInit) => {
       const e = new KeyboardEvent("keydown", { cancelable: true, ...init });
@@ -83,27 +106,29 @@ it("preserves the current reader page across unrelated and necessary updates", a
     };
     // Space shows the menu instead of turning the page, and Esc returns to the page.
     expect(press({ key: " " }).defaultPrevented).toBe(true);
-    await vi.waitFor(() => expect(root.querySelector(".menu")).not.toBeNull());
+    await until(() => expect(root.querySelector(".menu")).not.toBeNull());
     expect(root.querySelector("img")?.alt).toBe("ページ 7");
     press({ key: " " });
-    await vi.waitFor(() => expect(root.querySelector(".menu")).toBeNull());
+    await until(() => expect(root.querySelector(".menu")).toBeNull());
     press({ key: " " });
-    await vi.waitFor(() => expect(root.querySelector(".menu")).not.toBeNull());
+    await until(() => expect(root.querySelector(".menu")).not.toBeNull());
     expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
-    await vi.waitFor(() => expect(root.querySelector(".menu")).toBeNull());
+    await until(() => expect(root.querySelector(".menu")).toBeNull());
     expect(press({ key: "Escape", repeat: true }).defaultPrevented).toBe(false);
     press({ key: "ArrowLeft" });
-    await vi.waitFor(() => expect(root.querySelector("img")?.alt).toBe("ページ 8"));
+    await until(() => expect(root.querySelector("img")?.alt).toBe("ページ 8"));
     // Settings is shown over the reader, which stays mounted but hidden. Opening settings
     // counts as leaving the reader (one save, as on main); coming back shows the same
     // reader: no reload of the book, no restored page, no save.
     const title = () => root.querySelector("h1")?.textContent;
     // Only the reader on screen counts, not the one hidden under settings.
     const img = () => (title() ? undefined : root.querySelector("img")?.alt);
-    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     const settings = async () => {
+      const saves = put.mock.calls.length;
       press({ key: ",", ctrlKey: true });
-      await vi.waitFor(() => expect(title()).toBe("設定"));
+      await until(() => expect(title()).toBe("設定"));
+      // The one save for leaving the reader comes after settings is drawn.
+      await until(() => expect(put.mock.calls.length).toBeGreaterThan(saves));
       // The hidden reader takes no keys.
       press({ key: "ArrowLeft" });
     };
@@ -113,14 +138,14 @@ it("preserves the current reader page across unrelated and necessary updates", a
     put.mockClear();
     await settings();
     press({ key: "Escape" });
-    await vi.waitFor(() => expect(title()).toBeUndefined());
+    await until(() => expect(title()).toBeUndefined());
     expect(location.hash).toBe("#/s/self/read/b2");
     expect(img()).toBe("ページ 8");
     await wait(400);
     expect(get).not.toHaveBeenCalled();
     expect(pages()).toEqual([[7, false]]);
     press({ key: "ArrowLeft" });
-    await vi.waitFor(() => expect(img()).toBe("ページ 9"));
+    await until(() => expect(img()).toBe("ページ 9"));
     await wait(400);
     expect(pages().at(-1)).toEqual([8, false]);
     // Another tab reads further meanwhile: coming back saves nothing until this tab
@@ -129,52 +154,52 @@ it("preserves the current reader page across unrelated and necessary updates", a
     await mock.putProgress("b2", { page: 12, completed: false });
     put.mockClear();
     history.back();
-    await vi.waitFor(() => expect(img()).toBe("ページ 9"));
+    await until(() => expect(img()).toBe("ページ 9"));
     await wait(400);
     expect(put).not.toHaveBeenCalled();
     // Browser Forward shows settings over the same reader again, and Back returns to it.
     history.forward();
-    await vi.waitFor(() => expect(title()).toBe("設定"));
+    await until(() => expect(title()).toBe("設定"));
     history.back();
-    await vi.waitFor(() => expect(img()).toBe("ページ 9"));
+    await until(() => expect(img()).toBe("ページ 9"));
     expect(get).not.toHaveBeenCalled();
     // A finished book stays finished: last page, settings, back.
     location.hash = "#/s/self/read/b2?page=20";
-    await vi.waitFor(() => expect(img()).toBe("ページ 21"));
+    await until(() => expect(img()).toBe("ページ 21"));
     await wait(400);
     expect(pages().at(-1)).toEqual([20, true]);
     put.mockClear();
     await settings();
     press({ key: "Escape" });
-    await vi.waitFor(() => expect(img()).toBe("ページ 21"));
+    await until(() => expect(img()).toBe("ページ 21"));
     await wait(400);
     // The one save on leaving keeps it finished; coming back adds none.
     expect(pages()).toEqual([[20, true]]);
     // A page given in the URL (a segment link) is kept as it was, with the live page.
     location.hash = "#/s/self/read/b2?page=3";
-    await vi.waitFor(() => expect(img()).toBe("ページ 4"));
+    await until(() => expect(img()).toBe("ページ 4"));
     press({ key: "ArrowLeft" });
-    await vi.waitFor(() => expect(img()).toBe("ページ 5"));
+    await until(() => expect(img()).toBe("ページ 5"));
     await settings();
     press({ key: "Escape" });
-    await vi.waitFor(() => expect(img()).toBe("ページ 5"));
+    await until(() => expect(img()).toBe("ページ 5"));
     expect(location.hash).toBe("#/s/self/read/b2?page=3");
     // From settings to another book through a link: its own URL page is used.
     await settings();
     location.hash = "#/s/self/read/b1?page=7";
-    await vi.waitFor(() => expect(img()).toBe("ページ 8"));
+    await until(() => expect(img()).toBe("ページ 8"));
     await wait(400);
     expect(put.mock.calls.at(-1)?.[0]).toBe("b1");
     expect(put.mock.calls.at(-1)?.[1].page).toBe(7);
     // A page turned right before settings opens is saved once, then nothing more.
     put.mockClear();
     press({ key: "ArrowLeft" });
-    await vi.waitFor(() => expect(img()).toBe("ページ 9"));
+    await until(() => expect(img()).toBe("ページ 9"));
     await settings();
     await wait(400);
     expect(pages()).toEqual([[8, false]]);
     press({ key: "Escape" });
-    await vi.waitFor(() => expect(img()).toBe("ページ 9"));
+    await until(() => expect(img()).toBe("ページ 9"));
     await wait(400);
     expect(pages()).toEqual([[8, false]]);
     // A save the server did not take is sent again at the next chance (here: settings
@@ -182,11 +207,11 @@ it("preserves the current reader page across unrelated and necessary updates", a
     put.mockClear();
     put.mockRejectedValueOnce(new Error("offline"));
     press({ key: "ArrowLeft" });
-    await vi.waitFor(() => expect(img()).toBe("ページ 10"));
+    await until(() => expect(img()).toBe("ページ 10"));
     await wait(400);
     expect(pages()).toEqual([[9, false]]);
     await settings();
-    await vi.waitFor(() =>
+    await until(() =>
       expect(pages()).toEqual([
         [9, false],
         [9, false],
@@ -194,7 +219,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     );
     dispatchEvent(new Event("pagehide"));
     press({ key: "Escape" });
-    await vi.waitFor(() => expect(img()).toBe("ページ 10"));
+    await until(() => expect(img()).toBe("ページ 10"));
     await wait(400);
     expect(pages()).toEqual([
       [9, false],
@@ -220,13 +245,13 @@ it("preserves the current reader page across unrelated and necessary updates", a
     expect(protoPut).not.toHaveBeenCalled();
     expect(root.querySelector(".reader")).toBeNull();
     press({ key: "Escape" });
-    await vi.waitFor(() => expect(location.hash.startsWith("#/?")).toBe(true));
+    await until(() => expect(location.hash.startsWith("#/?")).toBe(true));
     expect(get).not.toHaveBeenCalled();
     expect(protoPut).not.toHaveBeenCalled();
     // A list is not kept under settings, so its late answers cannot change the URL.
     location.hash = "#/?page.self=99";
     press({ key: ",", ctrlKey: true });
-    await vi.waitFor(() => expect(title()).toBe("設定"));
+    await until(() => expect(title()).toBe("設定"));
     await wait(500);
     expect(location.hash).toBe("#/settings");
     // A reader hidden under settings before it was ever shown loads no pages and saves
@@ -238,16 +263,16 @@ it("preserves the current reader page across unrelated and necessary updates", a
     });
     acquired.mockClear();
     location.hash = "#/s/self/read/b1?page=23";
-    await vi.waitFor(() => expect(root.querySelector(".reader")).not.toBeNull());
+    await until(() => expect(root.querySelector(".reader")).not.toBeNull());
     put.mockClear();
     press({ key: ",", ctrlKey: true });
-    await vi.waitFor(() => expect(title()).toBe("設定"));
+    await until(() => expect(title()).toBe("設定"));
     await wait(500);
     expect(get).toHaveBeenCalledWith("b1");
     expect(acquired.mock.calls.filter((c) => c[2] === "b1")).toEqual([]);
     expect(put).not.toHaveBeenCalled();
     press({ key: "Escape" });
-    await vi.waitFor(() => expect(img()).toBe("ページ 24"));
+    await until(() => expect(img()).toBe("ページ 24"));
     await wait(400);
     expect(pages()).toEqual([[23, true]]);
     // Reopen the same restart link after switching endpoints without changing IDs.
@@ -261,18 +286,19 @@ it("preserves the current reader page across unrelated and necessary updates", a
     });
     await slow.putProgress("b2", { page: 3, completed: false });
     location.hash = restart;
-    await vi.waitFor(() => expect(img()).toBe("ページ 1"));
+    await until(() => expect(img()).toBe("ページ 1"));
     location.hash = "#/settings";
-    await vi.waitFor(() => expect(title()).toBe("設定"));
+    await until(() => expect(title()).toBe("設定"));
     saveServers([{ ...a, baseUrl: "/second" }, other]);
-    await vi.waitFor(() => expect(root.querySelector(".reader")).toBeNull());
+    await until(() => expect(root.querySelector(".reader")).toBeNull());
     await slow.putProgress("b2", { page: 3, completed: false });
     location.hash = restart;
-    await vi.waitFor(() => expect(img()).toBe("ページ 4"));
+    await until(() => expect(img()).toBe("ページ 4"));
   } finally {
     render(null, root);
-    // Let Preact finish its pending after-paint callback while jsdom still owns rAF.
-    await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    // Let Preact finish its pending after-paint callback.
+    await wait(100);
+    vi.useRealTimers();
     root.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
