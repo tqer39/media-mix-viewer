@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 )
@@ -14,17 +16,42 @@ import (
 // and the page trash count pages, so a book keeps the order it began with.
 // Rows stay when a book disappears, as those records do.
 //
-// left_pages holds the names of the pages of a book that disappeared, for when
-// it comes back: an archive that was edited or packed again does not tell the
+// left_pages holds the names of the pages of a book that disappeared, by their
+// index, for when it comes back: an archive that was edited or packed again does not tell the
 // order, as archive.ComparePages contradicts itself. It is a trigger so that
-// an earlier version that opens this database remembers them too.
+// an earlier version that opens this database remembers them too. Older tools
+// read the triggers as well when they open it, so it has no recent syntax.
 const pageOrderSchema = `
 CREATE TABLE IF NOT EXISTS book_page_order(book_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS left_pages(book_id TEXT PRIMARY KEY, names TEXT NOT NULL);
 CREATE TRIGGER IF NOT EXISTS remember_left_pages BEFORE DELETE ON books
 BEGIN INSERT OR REPLACE INTO left_pages(book_id,names)
- SELECT book_id,json_group_array(name ORDER BY idx) FROM pages WHERE book_id=OLD.id GROUP BY book_id; END;
+ SELECT book_id,json_group_object(idx,name) FROM pages WHERE book_id=OLD.id GROUP BY book_id; END;
 `
+
+// leftPages returns the names in left_pages in the order the book had.
+func leftPages(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
+	return column(ctx, tx, `SELECT value FROM left_pages,json_each(names) WHERE book_id=? ORDER BY CAST(key AS INTEGER)`, id)
+}
+
+// forgetPlainPages drops the row of left_pages if the archive tells the same
+// order by itself, however it is packed. That is so for most books.
+func forgetPlainPages(ctx context.Context, tx *sql.Tx, id string) error {
+	names, err := leftPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	for i, name := range names {
+		// With no digits but 0 to 9 archive.ComparePages does not contradict
+		// itself: if each name follows the one before, no other order does.
+		if strings.ContainsFunc(name, func(r rune) bool { return r > unicode.MaxASCII && unicode.IsDigit(r) }) ||
+			i > 0 && (archive.ComparePages(names[i-1], name) >= 0 || archive.NaturalCompare(names[i-1], name) >= 0) {
+			return nil
+		}
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM left_pages WHERE book_id=?`, id)
+	return err
+}
 
 // orderPages puts the pages of a book that is about to be saved in its order.
 // They come in the order of archive.ComparePages.
@@ -34,7 +61,7 @@ func orderPages(ctx context.Context, tx *sql.Tx, id string, pages []pageRow) err
 		return err
 	}
 	if len(stored) == 0 {
-		if stored, err = column(ctx, tx, `SELECT value FROM left_pages,json_each(names) WHERE book_id=? ORDER BY key`, id); err != nil {
+		if stored, err = leftPages(ctx, tx, id); err != nil {
 			return err
 		}
 	}

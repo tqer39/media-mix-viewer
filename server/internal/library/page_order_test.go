@@ -1,8 +1,10 @@
 package library
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -191,6 +193,90 @@ func TestEarlierBooksKeepTheirPages(t *testing.T) {
 	x.check(os.Rename(filepath.Join(x.lib, "renamed.cbz"), file))
 	x.scan()
 	x.want("named back", id, earlierPages)
+}
+
+// left_pages keeps the order of pages by number, past ten too, and only where
+// the archive may not tell it.
+func TestLeftPages(t *testing.T) {
+	x := newPageLab(t)
+	many := make([]string, 25)
+	for i := range many {
+		many[i] = fmt.Sprintf("%c１%02d.png", 'z'-i, i)
+	}
+	books := map[string][]string{
+		"many":   many, // as they would be after an earlier version, say
+		"plain":  {"1.png", "2.png", "10.png", "第1話/1.png", "第1話/2.png", "第10話/1.png"},
+		"ties":   {"a.png", "A.png"},
+		"huge":   {"20240101000000000002.png", "20240101000000000001.png"},
+		"wide":   {"００９.png", "０１０.png"},
+		"edited": {"2.png", "1.png"},
+		// Each follows the one before, but the last also comes before the first.
+		"circle": {"１1.png", "12.png", "a.png"},
+	}
+	for name, pages := range books {
+		x.write(filepath.Join(x.lib, name+".cbz"), pages...)
+	}
+	x.scan()
+	away := t.TempDir()
+	for name, pages := range books {
+		id := ID("book", RootLibrary, name+".cbz")
+		for i, page := range pages {
+			_, err := x.DB.Exec(`UPDATE pages SET name=? WHERE book_id=? AND idx=?`, page, id, i)
+			x.check(err)
+		}
+		x.check(os.Rename(filepath.Join(x.lib, name+".cbz"), filepath.Join(away, name+".cbz")))
+	}
+	x.scan()
+	for name, pages := range books {
+		tx, err := x.DB.Begin()
+		x.check(err)
+		left, err := leftPages(t.Context(), tx, ID("book", RootLibrary, name+".cbz"))
+		x.check(err)
+		x.check(tx.Rollback())
+		if name == "plain" {
+			pages = nil
+		}
+		if !slices.Equal(left, pages) {
+			t.Errorf("%s left %q, want %q", name, left, pages)
+		}
+		x.check(os.Rename(filepath.Join(away, name+".cbz"), filepath.Join(x.lib, name+".cbz")))
+	}
+	x.scan()
+	for name, pages := range books {
+		x.want(name+" back", ID("book", RootLibrary, name+".cbz"), pages)
+	}
+	var rows int
+	x.check(x.DB.QueryRow(`SELECT count(*) FROM left_pages`).Scan(&rows))
+	if rows != 0 {
+		t.Errorf("%d rows left of books that are back", rows)
+	}
+}
+
+// Tools with an older SQLite, such as the importer on Python 3.11, cannot open
+// the database at all if a trigger, view or index has syntax they do not know.
+func TestSchemaHasNoRecentSyntax(t *testing.T) {
+	s, _ := setup(t)
+	recent := regexp.MustCompile(`(?i)->|\b(?:HAVING|FILTER *\(|STRICT|RETURNING|MATERIALIZED|RIGHT JOIN|FULL JOIN|DISTINCT FROM)|\b(?:json_group_\w+|group_concat|string_agg)\([^()]*ORDER BY`)
+	if !recent.MatchString("json_group_array(name ORDER BY idx)") {
+		t.Fatal("does not find what it is for")
+	}
+	rows, err := s.DB.Query(`SELECT name,sql FROM sqlite_schema WHERE sql IS NOT NULL`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, query string
+		if err := rows.Scan(&name, &query); err != nil {
+			t.Fatal(err)
+		}
+		if found := recent.FindString(query); found != "" {
+			t.Errorf("%s has %q", name, found)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Any record that counts pages keeps the order, even without work_meta.

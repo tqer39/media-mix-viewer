@@ -261,6 +261,9 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		if _, err := tx.ExecContext(ctx, `DELETE FROM books WHERE id = ?`, e.id); err != nil {
 			return res, err
 		}
+		if err := forgetPlainPages(ctx, tx, e.id); err != nil {
+			return res, err
+		}
 		// The series lists its books' people.
 		if err := markStale(ctx, tx, ID("series", id, seriesPath(rel)), "series"); err != nil {
 			return res, err
