@@ -204,10 +204,13 @@ func TestLeftPages(t *testing.T) {
 		many[i] = fmt.Sprintf("%c１%02d.png", 'z'-i, i)
 	}
 	books := map[string][]string{
-		"many":   many, // as they would be after an earlier version, say
-		"plain":  {"1.png", "2.png", "10.png", "第1話/1.png", "第1話/2.png", "第10話/1.png"},
-		"ties":   {"a.png", "A.png"},
-		"huge":   {"20240101000000000002.png", "20240101000000000001.png"},
+		"many":  many, // as they would be after an earlier version, say
+		"plain": {"1.png", "2.png", "10.png", "第1話/1.png", "第1話/2.png", "第10話/1.png"},
+		"ties":  {"a.png", "A.png"},
+		"huge":  {"20240101000000000002.png", "20240101000000000001.png"},
+		// In order for archive.NaturalCompare only, then for archive.ComparePages only.
+		"long":   {"20240101000000000001.png", "20240101000000000002.png"},
+		"zero":   {"20240101000000000002.png", "020240101000000000001.png"},
 		"wide":   {"００９.png", "０１０.png"},
 		"edited": {"2.png", "1.png"},
 		// Each follows the one before, but the last also comes before the first.
