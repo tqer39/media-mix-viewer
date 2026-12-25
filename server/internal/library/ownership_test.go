@@ -564,7 +564,7 @@ func TestTagThatCannotBeRewritten(t *testing.T) {
 		if os.Getuid() == 0 {
 			t.Skip("root may write anywhere")
 		}
-		l.ck(os.Chmod(l.root, 0o500)) //nolint:gosec // a folder
+		l.ck(os.Chmod(l.root, 0o500))                  //nolint:gosec // a folder
 		defer func() { _ = os.Chmod(l.root, 0o700) }() //nolint:gosec // a folder
 	}
 	err := c.s.TakeOver(t.Context(), token)
