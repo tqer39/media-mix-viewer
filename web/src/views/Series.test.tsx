@@ -290,6 +290,19 @@ it.each([0, 1, 10])("opens the available page controls for edit count %i", async
     );
 });
 
+it("says why page edits of a book are off", async () => {
+  serve(() => ({
+    ...book("2", null),
+    pageCount: 10,
+    pages: [],
+    segments: [],
+    pageEditBlocked: "理由A",
+  }));
+  render(<Book serverId="self" bookId="2" />, root);
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("理由A"));
+  expect(root.querySelector(".read-actions button")).toBeNull();
+});
+
 it.each([true, false])(
   "gates the reader edit link on pageEdit=%s and keeps the reading position",
   async (enabled) => {

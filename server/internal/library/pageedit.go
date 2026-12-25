@@ -45,7 +45,7 @@ func (s *Store) PageEditState(ctx context.Context, id string) (EditState, error)
 	err := s.DB.QueryRowContext(ctx, `SELECT root,size,mtime_ns,page_count,
  (SELECT count(*) FROM page_trash WHERE book=?1),
  COALESCE((SELECT token FROM page_trash WHERE book=?1 ORDER BY seq DESC LIMIT 1),'')
- FROM visible_books WHERE id=?1`, id).Scan(&mount, &size, &mtime, &state.Count, &state.Depth, &top)
+ FROM visible_books WHERE id=?1 AND id NOT IN (SELECT book FROM page_swap)`, id).Scan(&mount, &size, &mtime, &state.Count, &state.Depth, &top)
 	if err != nil {
 		return state, err
 	}
@@ -98,10 +98,16 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 			return err
 		}
 		if pending {
-			return s.recoverDiscards(ctx)
+			return s.finishDiscards(ctx, id)
 		}
 	}
-	if err = s.RecoverPageSwaps(ctx); err != nil {
+	// Another book's unfinished edit is no reason to refuse this one.
+	var blocked BlockedEdits
+	if err = s.RecoverPageSwaps(ctx); errors.As(err, &blocked) {
+		if issue, ok := blocked[id]; ok {
+			return issue
+		}
+	} else if err != nil {
 		return err
 	}
 	state, err := s.PageEditState(ctx, id)
@@ -334,7 +340,11 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 		return err
 	}
 	if restore != nil {
-		return s.recoverDiscards(context.Background())
+		// The backup may go only once the restored file is confirmed.
+		if err = s.recoverSwap(id); err != nil {
+			return err
+		}
+		return s.finishDiscards(context.Background(), id)
 	}
 	return nil
 }

@@ -110,6 +110,24 @@ export function ScanPanel(props: {
           task={`${status.canScan === false ? "走査・" : ""}置き場の登録・漫画の取り込み`}
         />
       )}
+      {!!status.pageEditIssues?.length && (
+        <div class="notice" role="alert">
+          <p>
+            ページ編集の片付けが終わっていない本があります（{status.pageEditIssues.length}
+            冊）。その本のページ編集だけを止めています。残っているファイル（*.old
+            など）は、消したり名前を変えたりしないでください。原因を直して viewer
+            を再起動すると、自動でやり直します。
+          </p>
+          <ul>
+            {status.pageEditIssues.map((issue) => (
+              <li key={issue.bookId}>
+                {issue.title || "一覧にない本"}
+                {issue.mount && `（${issue.mount}）`}: {issue.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {scanError !== undefined && <ErrorNote error={scanError} />}
       <section hidden={section !== "scan" || (!status.admin && status.canScan === false)}>
         <h3 ref={scanHeading} tabIndex={-1}>

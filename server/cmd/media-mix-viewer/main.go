@@ -130,7 +130,12 @@ func run(log *slog.Logger) error {
 	if err := srv.Store.ConfigureMounts(); err != nil {
 		return fmt.Errorf("configure mounts: %w", err)
 	}
-	if err := srv.Store.RecoverPageSwaps(context.Background()); err != nil {
+	var blocked library.BlockedEdits
+	if err := srv.Store.RecoverPageSwaps(context.Background()); errors.As(err, &blocked) {
+		for id, reason := range blocked {
+			log.Warn("page edit unfinished", "book", id, "reason", reason)
+		}
+	} else if err != nil {
 		return fmt.Errorf("recover page edit: %w", err)
 	}
 	if err := srv.Store.PrepareMetadata(context.Background()); err != nil {

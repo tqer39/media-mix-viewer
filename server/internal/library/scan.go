@@ -46,6 +46,8 @@ type existing struct {
 	id      string
 	size    int64
 	mtimeNs int64
+	// editing: an unfinished page edit still decides which file is the book.
+	editing bool
 }
 
 // Scan walks root for .cbz files and brings the catalogue in line with it. Archives
@@ -78,14 +80,14 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		return res, ErrReplacement
 	}
 	known := map[string]existing{}
-	rows, err := db.QueryContext(ctx, `SELECT id, rel_path, size, mtime_ns FROM books WHERE root = ?`, id)
+	rows, err := db.QueryContext(ctx, `SELECT id, rel_path, size, mtime_ns, id IN (SELECT book FROM page_swap) FROM books WHERE root = ?`, id)
 	if err != nil {
 		return res, err
 	}
 	for rows.Next() {
 		var e existing
 		var rel string
-		if err := rows.Scan(&e.id, &rel, &e.size, &e.mtimeNs); err != nil {
+		if err := rows.Scan(&e.id, &rel, &e.size, &e.mtimeNs, &e.editing); err != nil {
 			rows.Close()
 			return res, err
 		}
@@ -147,6 +149,10 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		prev, ok := known[rel]
 		if ok {
 			overlap = true
+		}
+		if !changed && prev.editing {
+			res.Unchanged++
+			return nil
 		}
 		if !changed && d.Type()&os.ModeSymlink == 0 && ok && prev.size == info.Size() && prev.mtimeNs == info.ModTime().UnixNano() {
 			file, openErr := dir.Open(filepath.FromSlash(rel))
@@ -249,7 +255,7 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		}
 	}
 	for rel, e := range known {
-		if seen[rel] {
+		if seen[rel] || e.editing {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM books WHERE id = ?`, e.id); err != nil {
