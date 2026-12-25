@@ -17,10 +17,11 @@ import { SegmentEditor } from "./SegmentEditor";
 import { WorkTags } from "./WorkTags";
 
 /** Book detail: cover, how far it has been read, and its segments. */
-export function Book(props: { serverId: string; bookId: string; editPages?: boolean }) {
+type BookProps = { serverId: string; bookId: string; editPages?: boolean; atPage?: number };
+export function Book(props: BookProps) {
   return <BookDetail key={JSON.stringify([props.serverId, props.bookId])} {...props} />;
 }
-function BookDetail(props: { serverId: string; bookId: string; editPages?: boolean }) {
+function BookDetail(props: BookProps) {
   const server = findServer(props.serverId);
   const client = server ? clientFor(server) : null;
   const state = useAsync(
@@ -207,6 +208,7 @@ function BookDetail(props: { serverId: string; bookId: string; editPages?: boole
             bookId={book.id}
             count={book.pageCount}
             segments={segments}
+            atPage={props.atPage}
           />
         </>
       )}

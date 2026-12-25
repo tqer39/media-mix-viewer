@@ -1,0 +1,56 @@
+{
+  "commit": "197ed279016705e60d3dde16a88697df473573a5",
+  "backupRequired": "起動のたびに保留のタグを見直し、新しい版が分けた作者とサークルなどを根拠に、人の操作なしに外す",
+  "differences": {
+    "上げた後に戻す": {
+      "why": "新しい版が作者とサークルを分けたので、前の版は起動のたびの見直しで、同じ名前の保留のタグを外す。採用したタグがファイルにもあると、自動の値として保留に移る（作品には残る）。",
+      "rows": [
+        "- 保留: reason=no_evidence kind=content role=unknown name=保留 content no_evidence origin=auto book_id=f81d6415b4292279 segment_id=",
+        "+ 保留: reason=accepted kind=content role=unknown name=自動のタグ origin=auto book_id=1d4bc82ea2138df0 segment_id="
+      ]
+    },
+    "読み直した後に戻す": {
+      "why": "上に加えて、前の版は読み直した後の値で保留の理由を付け直し、根拠が分かれたタグを外す。採用したタグの動きは同じ。",
+      "rows": [
+        "- 保留: reason=ambiguous_original kind=content role=original name=2020 origin=auto book_id=3a315585cc458377 segment_id=",
+        "- 保留: reason=ambiguous_original kind=original role=original name=2020 origin=auto book_id=3a315585cc458377 segment_id=",
+        "- 保留: reason=ambiguous_original kind=original role=original name=2021 origin=auto book_id=3754dfa130610077 segment_id=",
+        "- 保留: reason=character_homonym kind=content role=unknown name=保留 content character_homonym origin=auto book_id=c1a0b35475a20435 segment_id=",
+        "- 保留: reason=invalid_cache kind=character role=character name=保留 character invalid_cache origin=auto book_id=d6a96393b0f24f96 segment_id=",
+        "- 保留: reason=invalid_cache kind=content role=unknown name=保留 content invalid_cache origin=auto book_id=97d2528b9be841cb segment_id=",
+        "- 保留: reason=invalid_cache kind=original role=original name=保留 original invalid_cache origin=auto book_id=3b9a773b0520e58a segment_id=",
+        "- 保留: reason=legacy_publisher_or_label kind=content role=publisher name=保留 content legacy_publisher_or_label origin=auto book_id=04fa288fa4b55ee3 segment_id=",
+        "- 保留: reason=legacy_team_or_publisher kind=content role=circle name=保留 content legacy_team_or_publisher origin=auto book_id=dcb25f5919e91ea4 segment_id=",
+        "- 保留: reason=manual_override kind=content role=author name=保留 content manual_override origin=auto book_id=7b9fc66af7891622 segment_id=",
+        "- 保留: reason=multiple_roles kind=character role=character name=保留 character multiple_roles origin=auto book_id=592a8633f0665dbe segment_id=",
+        "- 保留: reason=multiple_roles kind=content role=unknown name=保留 content multiple_roles origin=auto book_id=f8411f650f475b73 segment_id=",
+        "- 保留: reason=multiple_roles kind=original role=original name=保留 original multiple_roles origin=auto book_id=53acdd2c5f91e1a4 segment_id=",
+        "- 保留: reason=no_evidence kind=content role=unknown name=保留 content no_evidence origin=auto book_id=f81d6415b4292279 segment_id=",
+        "- 保留: reason=series_conflict kind=content role=series name=保留 content series_conflict origin=auto book_id=005508c57a98f518 segment_id=",
+        "- 保留: reason=tags_or_genre kind=content role=unknown name=保留 content tags_or_genre origin=auto book_id=2e75d6e3a20ef99d segment_id=",
+        "- 保留: reason=title_or_series kind=content role=original name=保留 content title_or_series origin=auto book_id=464758ac8c97e1d9 segment_id=",
+        "- 保留: reason=title_or_series kind=original role=original name=保留 content title_or_series origin=auto book_id=464758ac8c97e1d9 segment_id=",
+        "- 保留: reason=title_or_series kind=original role=original name=保留 original title_or_series origin=auto book_id=8b2e9f2d6d997fcc segment_id=",
+        "+ 保留: reason=accepted kind=content role=unknown name=自動のタグ origin=auto book_id=1d4bc82ea2138df0 segment_id=",
+        "+ 保留: reason=no_evidence kind=character role=character name=保留 character invalid_cache origin=auto book_id=d6a96393b0f24f96 segment_id=",
+        "+ 保留: reason=no_evidence kind=character role=character name=保留 character multiple_roles origin=auto book_id=592a8633f0665dbe segment_id=",
+        "+ 保留: reason=no_evidence kind=content role=unknown name=2020 origin=auto book_id=3a315585cc458377 segment_id=",
+        "+ 保留: reason=no_evidence kind=content role=unknown name=保留 content character_homonym origin=auto book_id=c1a0b35475a20435 segment_id=",
+        "+ 保留: reason=no_evidence kind=content role=unknown name=保留 content invalid_cache origin=auto book_id=97d2528b9be841cb segment_id=",
+        "+ 保留: reason=no_evidence kind=content role=unknown name=保留 content legacy_publisher_or_label origin=auto book_id=04fa288fa4b55ee3 segment_id=",
+        "+ 保留: reason=no_evidence kind=content role=unknown name=保留 content legacy_team_or_publisher origin=auto book_id=dcb25f5919e91ea4 segment_id=",
+        "+ 保留: reason=no_evidence kind=content role=unknown name=保留 content manual_override origin=auto book_id=7b9fc66af7891622 segment_id=",
+        "+ 保留: reason=no_evidence kind=content role=unknown name=保留 content multiple_roles origin=auto book_id=f8411f650f475b73 segment_id=",
+        "+ 保留: reason=no_evidence kind=content role=unknown name=保留 content series_conflict origin=auto book_id=005508c57a98f518 segment_id=",
+        "+ 保留: reason=no_evidence kind=content role=unknown name=保留 content tags_or_genre origin=auto book_id=2e75d6e3a20ef99d segment_id=",
+        "+ 保留: reason=no_evidence kind=content role=unknown name=保留 content title_or_series origin=auto book_id=464758ac8c97e1d9 segment_id=",
+        "+ 保留: reason=no_evidence kind=original role=original name=2020 origin=auto book_id=3a315585cc458377 segment_id=",
+        "+ 保留: reason=no_evidence kind=original role=original name=2021 origin=auto book_id=3754dfa130610077 segment_id=",
+        "+ 保留: reason=no_evidence kind=original role=original name=保留 content title_or_series origin=auto book_id=464758ac8c97e1d9 segment_id=",
+        "+ 保留: reason=no_evidence kind=original role=original name=保留 original invalid_cache origin=auto book_id=3b9a773b0520e58a segment_id=",
+        "+ 保留: reason=no_evidence kind=original role=original name=保留 original multiple_roles origin=auto book_id=53acdd2c5f91e1a4 segment_id=",
+        "+ 保留: reason=no_evidence kind=original role=original name=保留 original title_or_series origin=auto book_id=8b2e9f2d6d997fcc segment_id="
+      ]
+    }
+  }
+}

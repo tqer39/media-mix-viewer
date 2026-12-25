@@ -12,7 +12,7 @@ export function openMediaList() {
 /** The id of the dock's audio and video list, for aria-controls. */
 export const MEDIA_LIST_ID = "media-list";
 
-/** Following a menu link closes the audio and video list. */
+/** The menu links need not do this: the address they lead to has no list. */
 function closeMediaList() {
   dockRequests.dispatchEvent(new Event("closeCatalog"));
 }
@@ -71,7 +71,6 @@ export function Nav({ route }: { route: Route }) {
           ? href({ name: to, params: listParams(route) })
           : href({ name: to })
       }
-      onClick={closeMediaList}
       aria-current={!media && section === to ? "page" : undefined}
     >
       {label}
@@ -80,11 +79,7 @@ export function Nav({ route }: { route: Route }) {
   const more = section === "more" || section === "admin" || section === "settings";
   return (
     <nav class="app-nav" aria-label="メニュー">
-      <a
-        class="nav-brand wide-only"
-        href={href({ name: "home", params: listParams(route) })}
-        onClick={closeMediaList}
-      >
+      <a class="nav-brand wide-only" href={href({ name: "home", params: listParams(route) })}>
         media-mix-viewer
       </a>
       {link("home", "ホーム")}
@@ -93,7 +88,6 @@ export function Nav({ route }: { route: Route }) {
         class="nav-item"
         aria-label="タグ・コレクション"
         href={href({ name: "tags" })}
-        onClick={closeMediaList}
         aria-current={!media && section === "tags" ? "page" : undefined}
       >
         <span class="wide-only">タグ・コレクション</span>
@@ -122,7 +116,6 @@ export function Nav({ route }: { route: Route }) {
       <a
         class="nav-item narrow-only"
         href={href({ name: "more" })}
-        onClick={closeMediaList}
         aria-current={!media && more ? "page" : undefined}
       >
         その他

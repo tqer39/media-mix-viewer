@@ -19,6 +19,7 @@ import {
   withList,
   withPageSize,
 } from "../listing";
+import { replaceHere, screenHash } from "../media";
 import { localProgress, newestProgress, startPage } from "../progress";
 import { href, parseRoute } from "../router";
 import { selectionKey } from "../selection";
@@ -77,7 +78,7 @@ function go(change: (params: ListParams) => ListParams, replace = false) {
     name: route.name,
     params: change(route.params ?? {}),
   });
-  if (replace) location.replace(url);
+  if (replace) replaceHere(url);
   else location.hash = url;
 }
 
@@ -333,7 +334,7 @@ function useListScroll(hash: string, ready: boolean) {
       touched.current = true;
     };
     const save = () => {
-      if (location.hash === hash) saveListPosition(hash, scrollY);
+      if (screenHash(location.hash) === hash) saveListPosition(hash, scrollY);
     };
     const events = ["wheel", "touchstart", "keydown"] as const;
     for (const e of events) addEventListener(e, stop, { passive: true });
