@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pushHere } from "./media";
 import {
   CHARACTER_KEYS,
   characterKeys,
@@ -219,15 +220,20 @@ describe("settings return", () => {
     expect(location.hash).toBe("#/settings");
     // The reader entry is untouched here; main.tsx drops its page on the way back.
     expect(history.length).toBe(before + 1);
-    const back = vi.spyOn(history, "back").mockImplementation(() => {});
+    const go = vi.spyOn(history, "go").mockImplementation(() => {});
     leaveSettings();
-    expect(back).toHaveBeenCalled();
+    expect(go).toHaveBeenCalledWith(-1);
+    // Entries added over settings are passed over together.
+    pushHere("#/settings?media=list");
+    pushHere("#/settings?media=self~w1");
+    leaveSettings();
+    expect(go).toHaveBeenLastCalledWith(-3);
   });
   it("goes home when settings was opened directly", () => {
     history.replaceState(null, "", "#/settings");
-    const back = vi.spyOn(history, "back");
+    const go = vi.spyOn(history, "go");
     leaveSettings();
-    expect(back).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
     expect(location.hash).toBe("#/");
   });
 });
