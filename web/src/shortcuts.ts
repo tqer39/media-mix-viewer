@@ -31,6 +31,7 @@ export type ShortcutId =
   | "menu"
   | "next"
   | "prev"
+  | "wheel"
   | "nextVolume"
   | "prevVolume"
   | "pageMode"
@@ -152,10 +153,20 @@ export const SHORTCUTS: readonly Shortcut[] = [
     match: (e) => plain(e) && !e.shiftKey && (e.key === "ArrowRight" || e.key === "PageUp"),
   },
   {
+    id: "wheel",
+    group: "リーダー",
+    keys: ["ホイールを下", "ホイールを上"],
+    label:
+      "ページの上で、下に回すと次のページ、上に回すと前のページ。1目盛り、またはトラックパッドの1回の払いで1回進む。動画やメニューの上、拡大中は働かない",
+    via: "focus",
+    match: () => false,
+  },
+  {
     id: "nextVolume",
     group: "リーダー",
     keys: ["Shift + ←"],
-    label: "次の巻（コレクションから開いたときは次の作品）を1ページ目から開く",
+    label:
+      "巻のどのページからでも、次の巻（コレクションから開いたときは次の作品）を1ページ目から開く",
     via: "window",
     match: (e) => plain(e) && e.shiftKey && e.key === "ArrowLeft",
   },
@@ -163,7 +174,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "prevVolume",
     group: "リーダー",
     keys: ["Shift + →"],
-    label: "前の巻を最後のページから開く",
+    label: "巻のどのページからでも、前の巻を最後のページから開く",
     via: "window",
     match: (e) => plain(e) && e.shiftKey && e.key === "ArrowRight",
   },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ApiClient, BookDetail, BookSettingsInput } from "../api/types";
 import { pageCache } from "../images";
@@ -20,6 +20,7 @@ import {
   type Neighbour,
   rememberStart,
 } from "../volumes";
+import { EDGE_MS, useWheel } from "../wheel";
 import { ErrorNote, Thumb, useAsync } from "./common";
 import { readPreference, writePreference } from "./playback";
 import { SegmentEditor } from "./SegmentEditor";
@@ -93,13 +94,15 @@ function PageImage(props: { client: ApiClient; serverId: string; bookId: string;
 function VolumeGuide(props: {
   direction: Direction;
   neighbour?: Neighbour;
+  /** The look-up failed; reading on tries again. */
+  unsure?: boolean;
   server: Endpoint;
   client: ApiClient;
   book: BookDetail;
   list?: string;
   open: (direction: Direction, resume?: boolean) => void;
 }) {
-  const { direction, neighbour, server, client, book, list, open } = props;
+  const { direction, neighbour, unsure, server, client, book, list, open } = props;
   const next = direction === "next";
   const [direct, setDirect] = useState(() => readPreference(DIRECT_KEY, false));
   // Taps on the guide's own controls must not also turn the page.
@@ -110,7 +113,18 @@ function VolumeGuide(props: {
   const noun = list ? "作品" : "巻";
   return (
     <div class="volume-guide" role="status">
-      {!neighbour ? (
+      {!neighbour && unsure ? (
+        <>
+          <h2>
+            {next ? "次" : "前"}の{noun}を確認できませんでした
+          </h2>
+          <p class="muted">
+            {next
+              ? "もう一度進むと確認し直します。戻る操作でこの巻に戻ります。"
+              : "もう一度戻ると確認し直します。進む操作でこの巻に戻ります。"}
+          </p>
+        </>
+      ) : !neighbour ? (
         <p>
           {next ? "次" : "前"}の{noun}を確認しています…
         </p>
@@ -157,8 +171,8 @@ function VolumeGuide(props: {
               </p>
               <p class="muted">
                 {next
-                  ? "もう一度進む（← キー・左側のタップ）と開きます。戻る操作でこの巻に戻ります。"
-                  : "もう一度戻る（→ キー・右側のタップ）と開きます。進む操作でこの巻に戻ります。"}
+                  ? "もう一度進む（← キー・左側のタップ・ホイールの下）と開きます。戻る操作でこの巻に戻ります。"
+                  : "もう一度戻る（→ キー・右側のタップ・ホイールの上）と開きます。進む操作でこの巻に戻ります。"}
               </p>
             </>
           ) : (
@@ -284,54 +298,77 @@ function ReaderBody(props: {
   const last = at >= spreads.length - 1;
   const first = at === 0;
 
-  // The neighbouring volumes are looked up once the reader reaches either end.
+  // The neighbouring volumes are looked up once the reader reaches either end, or when
+  // Shift + an arrow asks for one from the middle of the volume.
   const [sequence, setSequence] = useState<Awaited<ReturnType<typeof loadSequence>>>();
   const [neighbours, setNeighbours] = useState<Partial<Record<Direction, Neighbour>>>({});
+  const [unsure, setUnsure] = useState<Partial<Record<Direction, boolean>>>({});
   const [edge, setEdge] = useState<Direction | null>(null);
-  useEffect(() => {
-    if (!active || (!last && !first) || sequence) return;
-    let live = true;
-    loadSequence(client, book, list).then(
-      (books) => live && setSequence(books),
-      () => live && setSequence([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [active, client, book, list, last, first, sequence]);
+  const looking = useRef<ReturnType<typeof loadSequence>>(undefined);
+  const lookUp = useCallback(() => {
+    if (!looking.current) {
+      const job = loadSequence(client, book, list);
+      looking.current = job;
+      job.then(setSequence, () => {
+        looking.current = undefined; // the next one tries again
+      });
+    }
+    return looking.current;
+  }, [client, book, list]);
   const resolving = useRef<Partial<Record<Direction, Promise<Neighbour>>>>({});
+  // Only an answer is kept. After a failure the next action asks again.
   const resolve = useCallback(
     (direction: Direction): Promise<Neighbour> => {
-      if (!sequence) return Promise.resolve({ skipped: [] });
       let job = resolving.current[direction];
       if (!job) {
-        job = firstOpenable(client, candidates(sequence, book.id, direction));
+        job = lookUp().then((books) =>
+          firstOpenable(client, candidates(books, book.id, direction)),
+        );
         resolving.current[direction] = job;
-        job.then((n) => setNeighbours((all) => ({ ...all, [direction]: n })));
+        setUnsure((all) => ({ ...all, [direction]: false }));
+        job.then(
+          (n) => setNeighbours((all) => ({ ...all, [direction]: n })),
+          () => {
+            resolving.current[direction] = undefined;
+            setUnsure((all) => ({ ...all, [direction]: true }));
+          },
+        );
       }
       return job;
     },
-    [client, sequence, book.id],
+    [client, lookUp, book.id],
   );
   useEffect(() => {
-    if (!active || !sequence) return;
+    if (!active) return;
+    const failed = () => {}; // the guide says so
     if (last) {
-      void resolve("next").then((n) => {
+      resolve("next").then((n) => {
         if (!n.target) return;
         for (let i = 0; i < Math.min(AHEAD, n.target.pageCount); i++)
           pageCache.prefetch(client, serverId, n.target.id, "page", i);
-      });
+      }, failed);
     }
-    if (first) void resolve("prev");
-  }, [active, sequence, last, first, resolve, client, serverId]);
+    if (first) resolve("prev").catch(failed);
+  }, [active, last, first, resolve, client, serverId]);
 
   // Opening another volume replaces this history entry, so Back returns to the page the
-  // reader was opened from. The URL always names the volume on screen.
+  // reader was opened from. The URL always names the volume on screen. Answers what was
+  // found when nothing opens, or null when that no longer matters.
+  const live = useRef(true);
+  useEffect(
+    () => () => {
+      live.current = false;
+    },
+    [],
+  );
   const open = useCallback(
-    async (direction: Direction, resume = false) => {
-      const n = await resolve(direction);
+    async (direction: Direction, resume = false): Promise<"none" | "broken" | "failed" | null> => {
+      const n = await resolve(direction).catch(() => null);
+      // The reader may have been left, or covered by settings, while this was looked up.
+      if (!live.current || !shown.current) return null;
+      if (!n) return "failed";
       const target = n.target;
-      if (!target) return;
+      if (!target) return n.skipped.length ? "broken" : "none";
       const page =
         direction === "prev" ? Math.max(0, target.pageCount - 1) : resume ? undefined : 0;
       // The start page is used once and kept out of the URL, so a reload resumes from
@@ -341,6 +378,7 @@ function ReaderBody(props: {
       location.replace(
         href({ name: "reader", serverId, bookId: target.id, ...(list ? { list } : {}) }),
       );
+      return null;
     },
     [resolve, server, serverId, list],
   );
@@ -410,16 +448,48 @@ function ReaderBody(props: {
       // it covers the pages, so what was read before it opened stays as it is.
       if (!edge) setHeld(null);
       setNotice(null);
-      if (edge === a) void open(a);
+      const ask = () => void resolve(a).catch(() => {});
+      if (edge === a && unsure[a]) ask();
+      else if (edge === a) void open(a);
       else if (edge) setEdge(null);
       else if (a === "next" && !last) setPage(spreads[at + 1]?.[0] ?? page);
       else if (a === "prev" && !first) setPage(spreads[at - 1]?.[0] ?? page);
       else if (a === "prev" && sequence && !candidates(sequence, book.id, "prev").length) return;
       else if (readPreference(DIRECT_KEY, false) && neighbours[a]?.target) void open(a);
-      else setEdge(a);
+      else {
+        setEdge(a);
+        ask();
+      }
     },
-    [spreads, at, last, first, page, setPage, edge, open, sequence, book.id, neighbours],
+    [
+      spreads,
+      at,
+      last,
+      first,
+      page,
+      setPage,
+      edge,
+      open,
+      resolve,
+      sequence,
+      book.id,
+      neighbours,
+      unsure,
+    ],
   );
+
+  // The wheel leaves the volume only with a movement made after its end was on screen, so
+  // the rest of a long one cannot skip past the guide or the last page.
+  const arrived = useRef(0);
+  useLayoutEffect(() => {
+    arrived.current = performance.now();
+  }, [edge, at, edge && unsure[edge]]);
+  useWheel((direction, time) => {
+    const end = direction === "next" ? last : first;
+    const leaves = edge ? edge === direction : end && readPreference(DIRECT_KEY, false);
+    if (leaves && time - arrived.current < EDGE_MS) return;
+    act(direction);
+  }, active);
 
   // Keys aimed at the playback dock stay there.
   const inDock = (e: KeyboardEvent) => e.target instanceof Element && !!e.target.closest(".dock");
@@ -434,9 +504,21 @@ function ReaderBody(props: {
   useShortcut("back", () => setEdge(null), { enabled: !!edge, priority: 5 });
   const volume = (d: Direction) => (e: KeyboardEvent) => {
     if (inDock(e)) return false;
-    // Leaving the last spread for the next volume is reading on, as in act().
-    if (d === "next" && last) setHeld(null);
-    void open(d);
+    // Leaving the last spread for the next volume is reading on, as in act(); from
+    // the guide the position is already counted.
+    if (d === "next" && last && !edge) setHeld(null);
+    void open(d).then((missing) => {
+      if (!missing || edge) return; // the guide on screen says so itself
+      const name = `${d === "next" ? "次" : "前"}の${list ? "作品" : "巻"}`;
+      setNotice({
+        text: {
+          none: `${name}はありません`,
+          broken: `開ける${name}がありません`,
+          failed: `${name}を確認できませんでした`,
+        }[missing],
+        brief: true,
+      });
+    });
   };
   useShortcut("up", () => {
     location.hash = href({ name: "book", serverId, bookId: book.id });
@@ -566,6 +648,7 @@ function ReaderBody(props: {
           <VolumeGuide
             direction={edge}
             neighbour={neighbours[edge]}
+            unsure={unsure[edge]}
             server={server}
             client={client}
             book={book}
