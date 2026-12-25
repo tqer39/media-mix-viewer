@@ -155,7 +155,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "nextVolume",
     group: "リーダー",
     keys: ["Shift + ←"],
-    label: "次の巻（コレクションから開いたときは次の作品）を1ページ目から開く",
+    label:
+      "巻のどのページからでも、次の巻（コレクションから開いたときは次の作品）を1ページ目から開く",
     via: "window",
     match: (e) => plain(e) && e.shiftKey && e.key === "ArrowLeft",
   },
@@ -163,7 +164,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "prevVolume",
     group: "リーダー",
     keys: ["Shift + →"],
-    label: "前の巻を最後のページから開く",
+    label: "巻のどのページからでも、前の巻を最後のページから開く",
     via: "window",
     match: (e) => plain(e) && e.shiftKey && e.key === "ArrowRight",
   },

@@ -284,34 +284,43 @@ function ReaderBody(props: {
   const last = at >= spreads.length - 1;
   const first = at === 0;
 
-  // The neighbouring volumes are looked up once the reader reaches either end.
+  // The neighbouring volumes are looked up once the reader reaches either end, or when
+  // Shift + an arrow asks for one from the middle of the volume.
   const [sequence, setSequence] = useState<Awaited<ReturnType<typeof loadSequence>>>();
   const [neighbours, setNeighbours] = useState<Partial<Record<Direction, Neighbour>>>({});
   const [edge, setEdge] = useState<Direction | null>(null);
+  const looking = useRef<ReturnType<typeof loadSequence>>(undefined);
+  const lookUp = useCallback(() => {
+    if (!looking.current) {
+      const job = loadSequence(client, book, list);
+      looking.current = job;
+      job.then(setSequence, () => {
+        looking.current = undefined; // the next press tries again
+      });
+    }
+    return looking.current;
+  }, [client, book, list]);
   useEffect(() => {
     if (!active || (!last && !first) || sequence) return;
     let live = true;
-    loadSequence(client, book, list).then(
-      (books) => live && setSequence(books),
-      () => live && setSequence([]),
-    );
+    lookUp().catch(() => live && setSequence([]));
     return () => {
       live = false;
     };
-  }, [active, client, book, list, last, first, sequence]);
+  }, [active, lookUp, last, first, sequence]);
   const resolving = useRef<Partial<Record<Direction, Promise<Neighbour>>>>({});
   const resolve = useCallback(
-    (direction: Direction): Promise<Neighbour> => {
-      if (!sequence) return Promise.resolve({ skipped: [] });
+    async (direction: Direction): Promise<Neighbour> => {
+      const books = sequence ?? (await lookUp());
       let job = resolving.current[direction];
       if (!job) {
-        job = firstOpenable(client, candidates(sequence, book.id, direction));
+        job = firstOpenable(client, candidates(books, book.id, direction));
         resolving.current[direction] = job;
         job.then((n) => setNeighbours((all) => ({ ...all, [direction]: n })));
       }
       return job;
     },
-    [client, sequence, book.id],
+    [client, sequence, lookUp, book.id],
   );
   useEffect(() => {
     if (!active || !sequence) return;
@@ -326,12 +335,23 @@ function ReaderBody(props: {
   }, [active, sequence, last, first, resolve, client, serverId]);
 
   // Opening another volume replaces this history entry, so Back returns to the page the
-  // reader was opened from. The URL always names the volume on screen.
+  // reader was opened from. The URL always names the volume on screen. Answers what was
+  // found when nothing opens, or null when that no longer matters.
+  const live = useRef(true);
+  useEffect(
+    () => () => {
+      live.current = false;
+    },
+    [],
+  );
   const open = useCallback(
-    async (direction: Direction, resume = false) => {
-      const n = await resolve(direction);
+    async (direction: Direction, resume = false): Promise<"none" | "broken" | "failed" | null> => {
+      const n = await resolve(direction).catch(() => null);
+      // The reader may have been left, or covered by settings, while this was looked up.
+      if (!live.current || !shown.current) return null;
+      if (!n) return "failed";
       const target = n.target;
-      if (!target) return;
+      if (!target) return n.skipped.length ? "broken" : "none";
       const page =
         direction === "prev" ? Math.max(0, target.pageCount - 1) : resume ? undefined : 0;
       // The start page is used once and kept out of the URL, so a reload resumes from
@@ -341,6 +361,7 @@ function ReaderBody(props: {
       location.replace(
         href({ name: "reader", serverId, bookId: target.id, ...(list ? { list } : {}) }),
       );
+      return null;
     },
     [resolve, server, serverId, list],
   );
@@ -435,7 +456,18 @@ function ReaderBody(props: {
     if (inDock(e)) return false;
     // Leaving the last spread for the next volume is reading on, as in act().
     if (d === "next" && last) setHeld(null);
-    void open(d);
+    void open(d).then((missing) => {
+      if (!missing || edge) return; // the guide on screen says so itself
+      const name = `${d === "next" ? "次" : "前"}の${list ? "作品" : "巻"}`;
+      setNotice({
+        text: {
+          none: `${name}はありません`,
+          broken: `開ける${name}がありません`,
+          failed: `${name}を確認できませんでした`,
+        }[missing],
+        brief: true,
+      });
+    });
   };
   useShortcut("up", () => {
     location.hash = href({ name: "book", serverId, bookId: book.id });
