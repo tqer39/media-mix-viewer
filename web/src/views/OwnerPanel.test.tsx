@@ -250,7 +250,7 @@ it("asks for a restart when the database file was replaced", async () => {
 it.each([
   [409, { error: "library tags changed" }, "もう一度確かめてください"],
   [409, { error: "scan running" }, "走査中です"],
-  [409, { error: "手で消してください" }, "手で消してください"],
+  [409, { error: "権限を直してください" }, "権限を直してください"],
   [500, {}, "HTTP 500"],
 ])("stays open and says why it did not work (%s %s)", async (status, body, text) => {
   await show(stopped);
@@ -433,6 +433,9 @@ it("keeps the notice and the button when looking again fails", async () => {
   button("もう一度確かめる")?.click();
   await vi.waitFor(() => expect(root.textContent).toContain("前に確かめたときの表示です"));
   expect(root.textContent).toContain("控えや写しかもしれません");
+  // Right above the button that was pressed, not at the far end of the notice.
+  const line = button("もう一度確かめる")?.closest(".actions")?.previousElementSibling;
+  expect(line?.textContent).toContain("前に確かめたときの表示です");
   vi.stubGlobal("fetch", works);
   button("もう一度確かめる")?.click();
   await vi.waitFor(() => expect(root.textContent).not.toContain("前に確かめたときの表示です"));

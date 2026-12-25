@@ -168,7 +168,6 @@ export function OwnerPanel(props: {
                 : "一部の置き場で、ページの編集と取り込みを止めています"}
             </strong>
           </p>
-          {failed}
           {replaced && <p>DB のファイルが入れ替わりました。サーバーを起動し直してください。</p>}
           {stopped && !replaced && (
             <p>
@@ -198,6 +197,8 @@ export function OwnerPanel(props: {
               </dd>
             </dl>
           )}
+          {/* Next to the button: on a phone the top is out of sight from there. */}
+          {failed}
           <div class="actions">
             {data.token && (
               <button
