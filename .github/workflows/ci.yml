@@ -125,8 +125,9 @@ jobs:
           tags: media-mix-viewer:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      # 読み取り専用のルートファイルシステム（/tmp も書けない）で起動し、走査・描画・保存を試す。
-      - name: Smoke test (read-only root filesystem)
+      # 新しい名前付きボリュームと、読み取り専用のルートファイルシステム（/tmp も書けない）で起動し、
+      # 走査・描画・保存を試す。
+      - name: Smoke test (new volumes, read-only root filesystem)
         run: bash scripts/ci/smoke.sh media-mix-viewer:ci
 
   actions:

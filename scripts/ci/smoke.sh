@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Start the image with a read-only root filesystem and no writable /tmp, then use it:
+# Start the image as the README does, on new named volumes, with a read-only root
+# filesystem and no writable /tmp, then use it:
 # scan a sample library, render a page, save progress. The server may only write to
 # /state and /cache, so this fails if anything tries to write elsewhere.
 # Usage: smoke.sh IMAGE
@@ -10,7 +11,7 @@ token=ci-token-0123456789
 base=http://127.0.0.1:18080
 lib=${RUNNER_TEMP:-$PWD/.smoke}/lib
 
-trap 'docker ps -a; docker logs mmv || true; docker rm -f mmv >/dev/null 2>&1 || true' EXIT
+trap 'docker ps -a; docker logs mmv || true; docker rm -f mmv >/dev/null 2>&1 || true; docker volume rm mmv-state mmv-cache >/dev/null 2>&1 || true' EXIT
 
 mkdir -p "$lib/series"
 python3 "$(dirname "$0")/sample-cbz.py" "$lib/series/book.cbz"
@@ -18,8 +19,8 @@ python3 "$(dirname "$0")/sample-cbz.py" "$lib/series/book.cbz"
 docker run -d --name mmv -p 18080:8080 --read-only \
   -e MMV_API_TOKEN=$token \
   -v "$lib:/data/comics:ro" \
-  --tmpfs /state:uid=65532,gid=65532 \
-  --tmpfs /cache:uid=65532,gid=65532 \
+  -v mmv-state:/state \
+  -v mmv-cache:/cache \
   "$image"
 
 for _ in $(seq 1 30); do
