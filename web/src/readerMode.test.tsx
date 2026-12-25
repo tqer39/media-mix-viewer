@@ -376,11 +376,7 @@ it("does not finish the book when Shift + → leaves its last spread for the pre
   open("b2");
   await see("20", "21");
   press("ArrowRight", true);
-  // The volumes are looked up at the end of this one, so the first press may come too early.
-  await vi.waitFor(() => {
-    if (location.hash === "#/s/self/read/b2") press("ArrowRight", true);
-    expect(location.hash).toBe("#/s/self/read/b1");
-  });
+  await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b1"));
   const before = put.mock.calls.length;
   render(null, root);
   await vi.waitFor(() => expect(put.mock.calls.length).toBeGreaterThan(before));

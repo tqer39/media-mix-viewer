@@ -2,7 +2,7 @@
 // shows (the server sorts it naturally, so "2" precedes "10"), or an ordered collection
 // when the reader was opened from one.
 import { HttpClient } from "./api/http";
-import type { ApiClient, BookDetail, BookSummary } from "./api/types";
+import { type ApiClient, ApiError, type BookDetail, type BookSummary } from "./api/types";
 
 let pendingStart: { key: string; page: number } | undefined;
 
@@ -49,11 +49,14 @@ export function candidates(
 export interface Neighbour {
   /** The first book that opens, or undefined at the end of the sequence. */
   target?: BookDetail;
-  /** Books on the way that could not be opened (unmounted storage, broken archive). */
+  /** Books on the way that cannot be opened: gone, or without pages. */
   skipped: BookSummary[];
 }
 
-/** Looks a few books ahead and skips the ones that cannot be opened. */
+/**
+ * Looks a few books ahead and skips the ones known not to open. Rejects when a book could
+ * not be asked for (offline, server error): it may be fine, so it is not passed over.
+ */
 export async function firstOpenable(
   client: ApiClient,
   books: readonly BookSummary[],
@@ -64,8 +67,8 @@ export async function firstOpenable(
     try {
       const d = await client.getBook(b.id);
       if (d.pageCount > 0) return { target: d, skipped };
-    } catch {
-      // Treated like a book with no pages.
+    } catch (e) {
+      if (!(e instanceof ApiError && (e.status === 404 || e.status === 410))) throw e;
     }
     skipped.push(b);
   }
