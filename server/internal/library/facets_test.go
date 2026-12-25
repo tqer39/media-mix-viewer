@@ -68,10 +68,12 @@ func TestFacetMigrationAndRecollection(t *testing.T) {
 	write(xml, 2*time.Hour)
 	reopenFieldDB(t, s, file)
 	write(xml, 3*time.Hour)
-	count("SELECT detached FROM private_tag_counts WHERE role='genre'", 1)
+	// History was held before Genre was read, so only a person detaches it.
+	count("SELECT detached FROM private_tag_counts WHERE role='genre'", 0)
+	count("SELECT count(*) FROM private_tag_review WHERE name='History' AND reason='tags_or_genre'", 1)
 	count("SELECT detached FROM private_tag_counts WHERE role='character'", 1)
-	count("SELECT count(*) FROM group_members WHERE group_id IN ('f','w','g','c')", 0)
-	count("SELECT count(*) FROM group_members WHERE group_id IN ('manual','other','ambiguous','unknown','same','accepted')", 6)
+	count("SELECT count(*) FROM group_members WHERE group_id IN ('f','w','c')", 0)
+	count("SELECT count(*) FROM group_members WHERE group_id IN ('manual','other','ambiguous','unknown','same','accepted','g')", 7)
 	count("SELECT count(*) FROM group_members WHERE origin='manual'", 1)
 	count("SELECT count(*) FROM private_tag_review WHERE reason='accepted'", 1)
 	count("SELECT count(*) FROM library_groups WHERE name='Mystery'", 0)
@@ -340,7 +342,7 @@ func TestFacetCorrectionProtectsOtherSources(t *testing.T) {
 	write("<Characters>Manual, Accepted, History, Ambiguous</Characters>", 2*time.Hour)
 	for range 2 {
 		var n, manual, held int
-		if err := s.DB.QueryRow(`SELECT count(*),sum(origin='manual'),(SELECT count(*) FROM private_tag_review WHERE name='Ambiguous' AND reason='character_homonym') FROM group_members WHERE group_id IN (SELECT id FROM library_groups WHERE name IN ('Manual','Accepted','Ambiguous'))`).Scan(&n, &manual, &held); err != nil || n != 3 || manual != 1 || held != 1 {
+		if err := s.DB.QueryRow(`SELECT count(*),sum(origin='manual'),(SELECT count(*) FROM private_tag_review WHERE name='Ambiguous' AND reason='no_evidence') FROM group_members WHERE group_id IN (SELECT id FROM library_groups WHERE name IN ('Manual','Accepted','Ambiguous'))`).Scan(&n, &manual, &held); err != nil || n != 3 || manual != 1 || held != 1 {
 			t.Fatal(n, manual, held, err)
 		}
 		reopenFieldDB(t, s, file)

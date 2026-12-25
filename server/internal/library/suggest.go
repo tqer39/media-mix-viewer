@@ -180,7 +180,7 @@ func (s *Store) SuggestTags(ctx context.Context, work, segment string) (Suggesti
 }
 
 func (s *Store) loadTags(ctx context.Context, c *suggestCtx) error {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, tag_kind, name FROM library_groups WHERE kind='tag'`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, tag_kind, name FROM library_groups WHERE kind='tag' AND tag_kind<>'language'`)
 	if err != nil {
 		return err
 	}

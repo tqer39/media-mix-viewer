@@ -137,6 +137,8 @@ const (
 	KindContent   = "content"
 	KindCharacter = "character"
 	KindOriginal  = "original"
+	// KindLanguage tags name the language of a copy, not what it is about.
+	KindLanguage = "language"
 )
 
 // TagValue is an automatic tag with its kind and source.
@@ -178,6 +180,10 @@ func Resolve(candidates ...Candidate) Resolved {
 		}
 		add := func(list *[]TagValue, names []string, kind string) {
 			for _, t := range names {
+				kind := kind
+				if kind == KindContent && IsLanguage(t) {
+					kind = KindLanguage
+				}
 				if code := FanzaNumber(t); code != "" && kind != KindCharacter {
 					r.FanzaNumbers = appendUnique(r.FanzaNumbers, code, MaxTag)
 					continue
@@ -188,6 +194,7 @@ func Resolve(candidates ...Candidate) Resolved {
 				}
 			}
 		}
+		add(&r.Tags, languageTag(e.Raw["LanguageISO"]), KindLanguage)
 		add(&r.Tags, e.Tags, KindContent)
 		add(&r.Tags, e.Originals, KindOriginal)
 		add(&r.Suggested, e.MaybeOriginals, KindOriginal)

@@ -53,6 +53,12 @@ type Extract struct {
 	SeparateGenres bool     `json:"separateGenres,omitempty"`
 	Genres         []string `json:"genres,omitempty"`
 	Characters     []string `json:"characters,omitempty"`
+	// Raw keeps the ComicInfo.xml fields that are split or translated, under
+	// their element names and as written, so that better rules can be applied
+	// later without opening the archives again.
+	Raw map[string]string `json:"raw,omitempty"`
+	// Truncated lists the Raw fields that were too long to keep whole.
+	Truncated []string `json:"truncated,omitempty"`
 }
 
 // Limits keep odd names from producing unusable values.
@@ -154,13 +160,119 @@ func trailingGroup(s string) (open rune, inner, rest string, ok bool) {
 	return 0, "", s, false
 }
 
-// SplitNames splits one bracket of names such as "A、B & C".
+// SplitNames splits one bracket of names such as "A、B & C". Separators
+// inside brackets belong to a name, as in "A (B、C)".
 func SplitNames(s string) []string {
 	var out []string
-	for _, part := range nameSeparators.Split(s, -1) {
+	for _, part := range splitOutside(s, "、,，&＆/／;；", func(s string) []string { return nameSeparators.Split(s, -1) }) {
 		out = appendUnique(out, part, MaxName)
 	}
 	return out
+}
+
+// nested pairs the brackets that keep a separator inside a name.
+var nested = map[rune]rune{'(': ')', '（': '）', '[': ']', '［': '］'}
+
+// splitOutside splits s at the separators that are not inside brackets. When
+// the brackets do not pair up, nothing says what belongs together, so every
+// separator counts, as fallback does.
+func splitOutside(s, separators string, fallback func(string) []string) []string {
+	var parts []string
+	var open []rune
+	start := 0
+	for i, r := range s {
+		switch {
+		case nested[r] != 0:
+			open = append(open, normalBracket(nested[r]))
+		case r == ')' || r == '）' || r == ']' || r == '］':
+			if len(open) == 0 || open[len(open)-1] != normalBracket(r) {
+				return fallback(s)
+			}
+			open = open[:len(open)-1]
+		case len(open) == 0 && strings.ContainsRune(separators, r):
+			parts = append(parts, s[start:i])
+			start = i + utf8.RuneLen(r)
+		}
+	}
+	if len(open) > 0 {
+		return fallback(s)
+	}
+	return append(parts, s[start:])
+}
+
+// normalBracket lets a full-width bracket close a half-width one.
+func normalBracket(r rune) rune {
+	switch r {
+	case '）':
+		return ')'
+	case '］':
+		return ']'
+	}
+	return r
+}
+
+// Brackets after a name that hold something other than a circle: the
+// person's part in the work, another name of the same person, or no circle.
+// Kana alone is usually how the name is read. A circle written in kana looks
+// the same; leaving it unsplit loses nothing, a reading shown as a circle does.
+var (
+	partWord  = regexp.MustCompile(`(?i)^(原作|原案|作画|漫画|まんが|マンガ|作|画|絵|文|著|著者|作者|訳|翻訳|監修|編|編集|脚本|構成|シナリオ|ネーム|イラスト|挿絵|彩色|着色|仕上げ|表紙|装丁|デザイン|協力|企画|制作|撮影|写真|解説|キャラクター(原案|デザイン)|(story|art|script|text|cover|colou?rs?|letters?|inks?|pencils?)|(writer|author|artist|illustrator|translator|editor|colou?rist|letterer|inker|penciller|cover ?artist))(担当)?$`)
+	aliasWord = regexp.MustCompile(`(?i)^(旧|別名|本名|改名|改め|[現元][:\s・])|名義|ペンネーム|^(aka|a\.k\.a\.?|formerly|ex|pen ?name)([\s:.\-]|$)`)
+	noCircle  = regexp.MustCompile(`(?i)^(個人|無所属|フリー|不明|なし|無し|他|ほか|n/?a|none|unknown|et al\.?|故人|ゲスト|.代目|[js]r\.?)$`)
+	kanaOnly  = regexp.MustCompile(`^[\p{Hiragana}\p{Katakana}ー・゛゜\s]+$`)
+	partSplit = regexp.MustCompile(`[\s、,，&＆/／;；・+＋]+`)
+)
+
+// splitCircle reads "Author (Circle A、Circle B)", the form some tools write
+// into the author fields when there is no field for the circle. It refuses
+// every value it cannot be sure about.
+func splitCircle(name string) (author string, circles []string, ok bool) {
+	s := Clean(name)
+	if strings.Count(s, "(") != 1 || !strings.HasSuffix(s, ")") || strings.ContainsAny(s, "[]{}【】") {
+		return "", nil, false
+	}
+	author, inner, _ := strings.Cut(strings.TrimSuffix(s, ")"), "(")
+	author, inner = Clean(author), Clean(inner)
+	if author == "" || strings.Contains(inner, ")") || volumeLike.MatchString(inner) || numberLike.MatchString(inner) ||
+		notOriginal(inner) || aliasWord.MatchString(inner) || strings.Contains(inner, ":") || strings.IndexFunc(inner, unicode.IsLetter) < 0 {
+		return "", nil, false
+	}
+	for _, part := range partSplit.Split(inner, -1) {
+		if kanaOnly.MatchString(part) || partWord.MatchString(part) || noCircle.MatchString(part) {
+			return "", nil, false
+		}
+	}
+	circles = SplitNames(inner)
+	return author, circles, len(circles) > 0
+}
+
+// WithCircles returns e with the circles that its author fields name in
+// brackets moved to Circles. A ComicInfo.xml that names its circles itself is
+// left alone, and so is a value whose bracket is an author of the same book:
+// that reads as "Circle (Author)".
+func (e Extract) WithCircles() Extract {
+	if len(e.Circles) > 0 {
+		return e
+	}
+	var authors, circles []string
+	for _, name := range e.Authors {
+		author, found, ok := splitCircle(name)
+		for _, other := range e.Authors {
+			for _, c := range found {
+				ok = ok && !strings.EqualFold(c, other)
+			}
+		}
+		if !ok {
+			authors = appendUnique(authors, name, MaxName)
+			continue
+		}
+		authors = appendUnique(authors, author, MaxName)
+		for _, c := range found {
+			circles = appendUnique(circles, c, MaxName)
+		}
+	}
+	e.Authors, e.Circles = authors, circles
+	return e
 }
 
 // People reads "Circle (Author A, Author B)" or "Author A, Author B".

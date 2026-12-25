@@ -80,13 +80,44 @@ func digest(parts ...any) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
+const workFingerprint = `json_array(b.id,b.size,b.mtime_ns,b.page_count,b.series_id,w.manual_title,w.auto_title,w.comic_stamp)`
+
+// keepProposals runs a change of a book's automatic values without making its
+// undecided proposals look as if the book had been replaced: they stay for a
+// person to decide. A replaced file changes the books row outside of change,
+// so its proposals no longer match before either and stay withdrawn.
+func keepProposals(ctx context.Context, tx *sql.Tx, book string, change func() error) error {
+	fingerprint := func() (string, error) {
+		var stamp string
+		err := tx.QueryRowContext(ctx, `SELECT `+workFingerprint+` FROM books b JOIN work_meta w ON w.work_id=b.id AND w.kind='book'
+ WHERE b.id=? AND EXISTS(SELECT 1 FROM metadata_proposals WHERE work_id=b.id AND status='pending')`, book).Scan(&stamp)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		}
+		return stamp, err
+	}
+	before, err := fingerprint()
+	if err != nil {
+		return err
+	}
+	if err := change(); err != nil || before == "" {
+		return err
+	}
+	after, err := fingerprint()
+	if err != nil || after == before {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE metadata_proposals SET identity=? WHERE work_id=? AND status='pending' AND identity=?`, digest(after), book, digest(before))
+	return err
+}
+
 // One visible book only. Never use a path, a filename or an inferred title as
 // an outbound search term. The work fingerprint detects replacement in place.
 func proposalState(ctx context.Context, tx *sql.Tx, id string) (ProposalReview, error) {
 	r := ProposalReview{Missing: []string{}, Held: []HeldLink{}, Items: []Proposal{}}
 	var stamp string
 	var revision int64
-	err := tx.QueryRowContext(ctx, `SELECT json_array(b.id,b.size,b.mtime_ns,b.page_count,b.series_id,w.manual_title,w.auto_title,w.comic_stamp),
+	err := tx.QueryRowContext(ctx, `SELECT `+workFingerprint+`,
  COALESCE((SELECT revision FROM metadata_review_versions WHERE work_id=b.id),0)
  FROM visible_books b JOIN work_meta w ON w.work_id=b.id AND w.kind='book'
  WHERE b.id=? AND b.root NOT IN (SELECT root FROM unavailable_roots)`, id).Scan(&stamp, &revision)

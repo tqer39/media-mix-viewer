@@ -20,6 +20,7 @@ const targets = [
   ["content", "内容"],
   ["character", "キャラクター"],
   ["original", "原作"],
+  ["language", "言語"],
 ] as const;
 
 const sortLabels = { title: "タイトル", author: "作者", circle: "サークル", path: "フォルダー" };
