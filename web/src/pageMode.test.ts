@@ -1,32 +1,18 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { isDouble, readPageModes, writePageMode } from "./pageMode";
+import { expect, it } from "vitest";
+import { isDouble, modeIn } from "./pageMode";
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  localStorage.clear();
+it.each([
+  ["auto", true, true],
+  ["auto", false, false],
+  ["single", true, false],
+  ["double", false, true],
+] as const)("%s in a window that is landscape: %s", (mode, landscape, double) => {
+  expect(isDouble(mode, landscape)).toBe(double);
 });
 
-it("follows the shape of the window until a mode is chosen", () => {
-  expect(isDouble(readPageModes(), true)).toBe(true);
-  expect(isDouble(readPageModes(), false)).toBe(false);
+it("reads the mode for the shape of the window, and auto from a server that has none", () => {
+  const settings = { landscapeMode: "single", portraitMode: "double" } as const;
+  expect(modeIn(settings, true)).toBe("single");
+  expect(modeIn(settings, false)).toBe("double");
+  expect(modeIn({}, true)).toBe("auto");
 });
-
-it("remembers landscape and portrait windows separately on the device", () => {
-  writePageMode(true, "single");
-  expect(isDouble(readPageModes(), true)).toBe(false);
-  expect(isDouble(readPageModes(), false)).toBe(false);
-  writePageMode(false, "double");
-  expect(isDouble(readPageModes(), true)).toBe(false);
-  expect(isDouble(readPageModes(), false)).toBe(true);
-});
-
-it.each(["not json", "null", "3", '"single"', '{"landscape":"triple","portrait":1}'])(
-  "ignores an unusable stored value: %s",
-  (value) => {
-    localStorage.setItem("mmv.pageMode", value);
-    expect(isDouble(readPageModes(), true)).toBe(true);
-    expect(isDouble(readPageModes(), false)).toBe(false);
-    writePageMode(true, "single");
-    expect(isDouble(readPageModes(), true)).toBe(false);
-  },
-);

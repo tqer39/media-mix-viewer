@@ -172,7 +172,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: "リーダー",
     keys: ["V"],
     label:
-      "見開きと1ページの表示を切り替える（横長の窓と縦長の窓で別に、この端末に記憶）。選ぶまでは、横長なら見開き、縦長なら1ページ",
+      "見開きと1ページの表示を切り替える（巻ごとに、横長の窓と縦長の窓で別に記憶）。選ぶまでは自動で、横長なら見開き、縦長なら1ページ",
     via: "window",
     match: (e) => plain(e) && !e.shiftKey && (e.key === "v" || e.key === "V") && characterKeys(),
   },

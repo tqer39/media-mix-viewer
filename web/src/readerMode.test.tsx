@@ -1,7 +1,6 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
-import { writePageMode } from "./pageMode";
 import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 import { Reader } from "./views/Reader";
 
@@ -69,6 +68,7 @@ const turn = (landscape: boolean) => {
 };
 
 function open(bookId: string, startAt?: number) {
+  render(null, root); // leaves the book on screen first, which saves its position
   render(
     <Reader
       key={`${bookId}-${Math.random()}`}
@@ -108,7 +108,7 @@ it("goes from 6-7 to 6 and back without saving anything", async () => {
 });
 
 it("goes from 7 to 6-7 and back to 7, and leaving writes the page read before", async () => {
-  writePageMode(true, "single");
+  await mock.putSettings("b1", { landscapeMode: "single" });
   const put = await opened("b1", 6, "7");
   const saves = put.mock.calls.length;
   press("v");
@@ -127,7 +127,7 @@ it("goes from 7 to 6-7 and back to 7, and leaving writes the page read before", 
 });
 
 it("does not finish a book by showing the last page beside the one being read", async () => {
-  writePageMode(true, "single");
+  await mock.putSettings("b1", { landscapeMode: "single" });
   const put = await opened("b1", 22, "23");
   const saves = put.mock.calls.length;
   press("v");
@@ -177,29 +177,177 @@ it("closes the guide to the next volume, so that the switch is seen", async () =
   expect(root.querySelector(".volume-guide")).toBeNull();
 });
 
-it("remembers the choice for the next book, separately for each shape of window", async () => {
+it("remembers the choice for the book, separately for each shape of window", async () => {
+  const sent = vi.spyOn(mock, "putSettings");
   await opened("b1", 5, "6", "7");
   press("v");
   await see("6");
   turn(false);
-  await see("6");
+  await wait(50); // looks the same: one page, now for the other shape
   press("v");
   await see("6", "7");
   turn(true);
   await see("6");
-  open("b5", 3);
-  await see("4");
   turn(false);
+  await see("6", "7");
+  // Only the shape on screen is sent, so the other one is never overwritten.
+  await vi.waitFor(() =>
+    expect(sent.mock.calls).toEqual([
+      ["b1", { landscapeMode: "single" }],
+      ["b1", { portraitMode: "double" }],
+    ]),
+  );
+  open("b5", 3); // another book follows the window
+  await see("4");
+  turn(true);
   await see("4", "5");
+});
+
+it("shows on a second device what the first one chose, and keeps what both chose", async () => {
+  open("b1", 5); // both devices open the book before either chooses
+  await see("6", "7");
+  await mock.putSettings("b1", { portraitMode: "double" }); // chosen on the other device
+  press("v");
+  await see("6");
+  await vi.waitFor(async () =>
+    expect((await mock.getBook("b1")).settings).toMatchObject({
+      landscapeMode: "single",
+      portraitMode: "double",
+    }),
+  );
+  localStorage.clear(); // the second device has nothing stored
+  open("b1", 5);
+  await see("6");
+  turn(false);
+  await see("6", "7");
+});
+
+it("shows one page on an upright phone where only landscape was set to two", async () => {
+  await mock.putSettings("b1", { landscapeMode: "double" });
+  wide = false;
+  open("b1", 5);
+  await see("6");
+  turn(true);
+  await see("6", "7");
+});
+
+it("does not use a mode left on the device by an earlier trial", async () => {
+  localStorage.setItem("mmv.pageMode", '{"landscape":"single","portrait":"double"}');
+  open("b1", 5);
+  await see("6", "7");
+  turn(false);
+  await see("6");
+});
+
+it("goes back to auto for both shapes, without changing the position", async () => {
+  await mock.putSettings("b1", { landscapeMode: "single", portraitMode: "double", shift: true });
+  const put = await opened("b1", 6, "7");
+  const saves = put.mock.calls.length;
+  press(" ");
+  await vi.waitFor(() => expect(button()?.textContent).toBe("表示：1ページ・選択中（V）"));
+  root.querySelector<HTMLButtonElement>(".page-mode-auto")?.click();
+  await see("7", "8");
+  expect(notice()).toBe("自動に戻しました。見開き表示、7から8ページ");
+  expect(button()?.textContent).toBe("表示：見開き・自動（V）");
+  expect(root.querySelector(".page-mode-auto")).toBeNull();
+  await vi.waitFor(async () =>
+    expect((await mock.getBook("b1")).settings).toMatchObject({
+      landscapeMode: "auto",
+      portraitMode: "auto",
+      shift: true,
+    }),
+  );
+  turn(false);
+  await see("7");
+  turn(true);
+  await see("7", "8");
+  await wait(400);
+  expect(put.mock.calls.length).toBe(saves);
+});
+
+it("offers to go back to auto while only the other shape has a choice", async () => {
+  await mock.putSettings("b1", { portraitMode: "double" });
+  open("b1", 5);
+  await see("6", "7");
+  press(" ");
+  await vi.waitFor(() => expect(button()?.textContent).toBe("表示：見開き・自動（V）"));
+  expect(root.querySelector(".page-mode-auto")).not.toBeNull();
+});
+
+it("says so when the choice could not be saved, and keeps it on screen", async () => {
+  open("b1", 5);
+  await see("6", "7");
+  vi.spyOn(mock, "putSettings").mockRejectedValueOnce(new Error("offline"));
+  press("v");
+  await see("6");
+  await vi.waitFor(() => expect(notice()).toContain("表示の選び方を保存できませんでした"));
+  expect(shown()).toEqual(["6"]);
+  open("b1", 5);
+  await see("6", "7");
+});
+
+it("reports a failure for one shape although the other one was saved after it", async () => {
+  open("b1", 5);
+  await see("6", "7");
+  let fail = () => {};
+  vi.spyOn(mock, "putSettings").mockImplementationOnce(
+    () => new Promise((_, reject) => (fail = () => reject(new Error("offline")))),
+  );
+  press("v");
+  await see("6");
+  turn(false);
+  await wait(50); // looks the same: one page, now for the other shape
+  press("v");
+  await see("6", "7");
+  await wait(20);
+  fail();
+  await vi.waitFor(() => expect(notice()).toContain("表示の選び方を保存できませんでした"));
+});
+
+// Opening is not reading: a book read to 7 on one page opens on 6-7, still at 7.
+it("keeps the position when a book is opened again in the other mode", async () => {
+  await mock.putSettings("b1", { landscapeMode: "single" });
+  const put = await opened("b1", 6, "7");
+  press("v");
+  await see("6", "7");
+  await vi.waitFor(async () =>
+    expect((await mock.getBook("b1")).settings.landscapeMode).toBe("double"),
+  );
+  open("b1");
+  await see("6", "7");
+  await wait(400);
+  render(null, root);
+  expect(put.mock.calls.every(([, p]) => p.page === 6 && !p.completed)).toBe(true);
+  open("b1");
+  await see("6", "7");
+  press("ArrowRight");
+  await see("4", "5");
+  await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1].page).toBe(3));
+});
+
+it("does not finish a book by opening it on the last spread, but reading on does", async () => {
+  await mock.putProgress("b1", { page: 22, completed: false });
+  const put = vi.spyOn(mock, "putProgress");
+  open("b1");
+  await see("23", "24");
+  await wait(400);
+  expect(put.mock.calls.length).toBeGreaterThan(0);
+  expect(put.mock.calls.every(([, p]) => p.page === 22 && !p.completed)).toBe(true);
+  press("ArrowLeft");
+  await vi.waitFor(() =>
+    expect(put.mock.calls.some(([id, p]) => id === "b1" && p.page === 22 && p.completed)).toBe(
+      true,
+    ),
+  );
 });
 
 it("switches with the button in the menu, which names the current mode", async () => {
   await opened("b1", 5, "6", "7");
   press(" ");
-  await vi.waitFor(() => expect(button()?.textContent).toBe("表示：見開き（V）"));
+  await vi.waitFor(() => expect(button()?.textContent).toBe("表示：見開き・自動（V）"));
   button()?.click();
   await see("6");
-  expect(button()?.textContent).toBe("表示：1ページ（V）");
+  expect(button()?.textContent).toBe("表示：1ページ・選択中（V）");
 });
 
 it("ignores V when single-character shortcuts are off, but not the button", async () => {
@@ -209,7 +357,7 @@ it("ignores V when single-character shortcuts are off, but not the button", asyn
   await wait(50);
   expect(shown()).toEqual(["6", "7"]);
   press(" ");
-  await vi.waitFor(() => expect(button()?.textContent).toBe("表示：見開き"));
+  await vi.waitFor(() => expect(button()?.textContent).toBe("表示：見開き・自動"));
   button()?.click();
   await see("6");
 });
@@ -225,5 +373,5 @@ it("turns the shift off in one-page view, also in a landscape window", async () 
   expect(shift()?.textContent).toContain("1ページ表示のため");
   press("s");
   await vi.waitFor(() => expect(notice()).toContain("1ページ表示のため"));
-  expect(put).not.toHaveBeenCalled();
+  expect(put.mock.calls).toEqual([["b1", { landscapeMode: "single" }]]);
 });

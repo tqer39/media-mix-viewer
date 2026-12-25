@@ -1,3 +1,4 @@
-.menu .page-mode {
+.menu .page-mode,
+.menu .page-mode-auto {
   min-height: 44px;
 }

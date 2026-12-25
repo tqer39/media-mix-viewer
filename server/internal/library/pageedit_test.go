@@ -68,7 +68,7 @@ func TestPageEdit(t *testing.T) {
 	var id string
 	check(s.DB.QueryRow("SELECT id FROM books WHERE root='extra'").Scan(&id))
 	check(s.SaveProgress(ctx, id, 3, false, time.Now()))
-	check(s.SaveSettings(ctx, id, BookSettings{SinglePages: []int{1, 4}}))
+	check(s.SaveSettings(ctx, id, SettingsChange{SinglePages: &[]int{1, 4}}))
 	seg, err := s.CreateSegment(ctx, id, SegmentInput{Title: "chapter", StartPage: 1, EndPage: 2}, time.Now())
 	check(err)
 	_, err = s.DB.Exec("INSERT INTO library_groups(id,kind,name) VALUES('g','tag','test');")

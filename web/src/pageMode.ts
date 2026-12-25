@@ -1,34 +1,17 @@
-// Two pages or one in the reader. Without a choice the shape of the window decides. A
-// choice is kept on this device, separately for landscape and portrait windows. Where and
-// how it is remembered is decided in this file only.
+// Two pages or one in the reader. The choice belongs to the book and is kept on the
+// server, separately for landscape and portrait windows, like the other book settings.
 
-import { readDevice, writeDevice } from "./deviceStorage";
+import type { BookSettings, PageMode } from "./api/types";
 
-export type PageMode = "double" | "single";
-export type PageModes = { landscape?: PageMode; portrait?: PageMode };
+export type PageModes = Pick<BookSettings, "landscapeMode" | "portraitMode">;
 
-const KEY = "mmv.pageMode";
+export const AUTO = { landscapeMode: "auto", portraitMode: "auto" } as const;
 
-const valid = (mode: unknown): PageMode | undefined =>
-  mode === "double" || mode === "single" ? mode : undefined;
-
-export function readPageModes(): PageModes {
-  try {
-    const stored = JSON.parse(readDevice(KEY) ?? "null");
-    return { landscape: valid(stored?.landscape), portrait: valid(stored?.portrait) };
-  } catch {
-    return {};
-  }
+/** The mode for one shape of window. A server without page modes sends none: auto. */
+export function modeIn(modes: PageModes, landscape: boolean): PageMode {
+  return (landscape ? modes.landscapeMode : modes.portraitMode) ?? "auto";
 }
 
-/** Remembers the choice for one shape of window and returns all choices. */
-export function writePageMode(landscape: boolean, mode: PageMode): PageModes {
-  const modes = { ...readPageModes(), [landscape ? "landscape" : "portrait"]: mode };
-  writeDevice(KEY, JSON.stringify(modes));
-  return modes;
-}
-
-export function isDouble(modes: PageModes, landscape: boolean): boolean {
-  const mode = landscape ? modes.landscape : modes.portrait;
-  return mode ? mode === "double" : landscape;
+export function isDouble(mode: PageMode, landscape: boolean): boolean {
+  return mode === "auto" ? landscape : mode === "double";
 }
