@@ -249,7 +249,7 @@ it("is off in one-page view, by button and by key, and works again in landscape"
   await see("2");
   press(" ");
   await vi.waitFor(() => expect(button()?.disabled).toBe(true));
-  expect(button()?.textContent).toContain("1ページ表示では効きません");
+  expect(button()?.textContent).toContain("1ページ表示のため");
   press("s");
   await vi.waitFor(() => expect(notice()).toContain("1ページ表示のため"));
   expect(put).not.toHaveBeenCalled();

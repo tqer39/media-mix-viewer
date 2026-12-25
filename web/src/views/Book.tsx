@@ -6,7 +6,7 @@ import { localProgress, newestProgress, startPage } from "../progress";
 import { href } from "../router";
 import { clientFor, endpointTagOf, findServer } from "../servers";
 import { useShortcut } from "../shortcuts";
-import { ErrorNote, Thumb, useAsync } from "./common";
+import { Thumb, useAsync, WorkFailure } from "./common";
 import { Groups } from "./Groups";
 import { Links } from "./Links";
 import { MetadataProposals } from "./MetadataProposals";
@@ -50,6 +50,16 @@ function BookDetail(props: { serverId: string; bookId: string; editPages?: boole
       : null;
   const resume = progress && !progress.completed ? progress : null;
 
+  if (state.error !== undefined)
+    return (
+      <main class="page">
+        <nav class="crumbs" aria-label="現在地">
+          <a href={listHref()}>漫画</a>
+        </nav>
+        <WorkFailure serverId={props.serverId} error={state.error} />
+      </main>
+    );
+
   return (
     <main class="page">
       <nav class="crumbs" aria-label="現在地">
@@ -73,7 +83,6 @@ function BookDetail(props: { serverId: string; bookId: string; editPages?: boole
         </p>
       )}
       {state.loading && <p class="muted">読み込み中…</p>}
-      {state.error !== undefined && <ErrorNote error={state.error} />}
       {book && client && (
         <>
           <section class="book-head">

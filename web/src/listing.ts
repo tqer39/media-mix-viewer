@@ -73,6 +73,27 @@ export function withPageSize(params: ListParams | undefined, size: number): List
   return next;
 }
 
+/**
+ * The list state without what no list uses: unknown names, page sizes that are not
+ * offered, pages that are not numbers. `search` holds the known search and sort. The
+ * order of what stays is kept, so an address written by the app never changes.
+ */
+export function withKnownParams(params: ListParams, search: ListParams): ListParams {
+  const shelf = Object.keys(params).find((key) => key.startsWith("shelf.") && params[key]);
+  const next: ListParams = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (Object.hasOwn(search, key)) next[key] = search[key] ?? "";
+    else if (key === "size") {
+      if (validSize(value)) next.size = String(validSize(value));
+    } else if (key.startsWith("page.")) {
+      const page = Number(value);
+      if (Number.isSafeInteger(page) && page > 1) next[key] = String(page);
+    } else if (key.startsWith("group.") ? value : shelf && (key === shelf || key === "draft"))
+      next[key] = value;
+  }
+  return next;
+}
+
 export function pageCount(total: number, size: number): number {
   return Math.max(1, Math.ceil(total / size));
 }

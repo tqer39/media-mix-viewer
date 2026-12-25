@@ -177,6 +177,31 @@ export function writeFilter(filter: ListFilter) {
   return next;
 }
 
+const FACET_PAGE = 24;
+/** The page of a list of names, or 1 for anything that is not one. */
+function facetPage(value: string | undefined) {
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page > 0 && page <= Math.floor(2147483647 / FACET_PAGE)
+    ? page
+    : 1;
+}
+
+/** The search, sort and list of names in an address, without values nobody offers. */
+export function knownListParams(params: Record<string, string>): Record<string, string> {
+  const filter = filterFromParams(params);
+  if (filter.missing)
+    filter.missing = [filter.missing].flat().filter((v) => Object.hasOwn(missingLabels, v));
+  const next = writeFilter(filter);
+  const { browse, browseQ } = params;
+  if (browse && Object.hasOwn(labels, browse)) {
+    next.browse = browse;
+    if (browseQ) next.browseQ = browseQ;
+    const page = facetPage(params.browsePage);
+    if (page > 1) next.browsePage = String(page);
+  }
+  return next;
+}
+
 /** Params with a new search and sort. Every list starts again at page 1. */
 export function withFilter(params: Record<string, string>, filter: ListFilter) {
   const kept = Object.entries(withoutFilter(params)).filter(
@@ -471,12 +496,8 @@ function FacetList({
     () => refresh((v) => v + 1),
   );
   const term = params.browseQ ?? "";
-  const size = 24;
-  const requested = Number(params.browsePage);
-  const page =
-    Number.isSafeInteger(requested) && requested > 0 && requested <= Math.floor(2147483647 / size)
-      ? requested
-      : 1;
+  const size = FACET_PAGE;
+  const page = facetPage(params.browsePage);
   const state = useAsync(async () => {
     const clients = servers.flatMap((server) => {
       const client = clientFor(server);

@@ -245,7 +245,13 @@ export class MockClient implements ApiClient {
     if (singlePages.some((p) => p < 0 || p >= b.pages.length)) {
       throw new ApiError(400, "invalid single pages");
     }
-    this.settings.set(bookId, { shift: settings.shift, singlePages });
+    // Like a server without page modes until one is chosen.
+    this.settings.set(bookId, {
+      shift: false,
+      ...this.settings.get(bookId),
+      ...settings,
+      singlePages,
+    });
   }
 
   async pageImage(bookId: string, index: number): Promise<Blob> {
