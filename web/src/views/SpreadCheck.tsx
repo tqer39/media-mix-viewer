@@ -4,7 +4,7 @@ import { href } from "../router";
 import { clientFor, endpointTagOf, findServer } from "../servers";
 import { useShortcut } from "../shortcuts";
 import { buildSpreads, isWide } from "../spread";
-import { ErrorNote, Thumb, useAsync } from "./common";
+import { Thumb, useAsync, WorkFailure } from "./common";
 
 /** Why a page is shown alone without the user asking for it, if it is. */
 function inherentReason(book: BookDetail, index: number): string | null {
@@ -173,6 +173,15 @@ export function SpreadCheck(props: { serverId: string; bookId: string; page?: nu
       client ? client.getBook(props.bookId) : Promise.reject(new Error("接続先が見つかりません")),
     [props.serverId, props.bookId],
   );
+  if (state.error !== undefined)
+    return (
+      <main class="page">
+        <a href={href({ name: "book", serverId: props.serverId, bookId: props.bookId })}>
+          ← 作品詳細
+        </a>
+        <WorkFailure serverId={props.serverId} error={state.error} />
+      </main>
+    );
   return (
     <main class="page">
       <header class="bar">
@@ -182,7 +191,6 @@ export function SpreadCheck(props: { serverId: string; bookId: string; page?: nu
         <h1>見開きの確認{state.data ? `: ${state.data.title}` : ""}</h1>
       </header>
       {state.loading && <p class="muted">読み込み中…</p>}
-      {state.error !== undefined && <ErrorNote error={state.error} />}
       {state.data && client && (
         <CheckBody serverId={props.serverId} client={client} book={state.data} page={props.page} />
       )}
