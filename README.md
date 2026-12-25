@@ -46,6 +46,17 @@
 
 ## 起動方法
 
+最初に1回だけ、DB と縮小版を置くボリュームを作り、サーバーが書き込めるようにする。作ったばかりのボリュームは root のもので、そのままでは起動しない。
+
+```sh
+docker run --rm \
+  -v media-mix-viewer-state:/state \
+  -v media-mix-viewer-cache:/cache \
+  busybox chown 65532:65532 /state /cache
+```
+
+それから起動する。
+
 ```sh
 docker run -d --name media-mix-viewer \
   -p 8080:8080 \
@@ -62,7 +73,7 @@ docker run -d --name media-mix-viewer \
 スマホは、つながっている PC の「設定」→「スマホをつなぐ」で QR コードを出し、標準カメラで読み取ると、入力なしで閲覧用につながる。
 証明書の警告、ホーム画面への追加、スマホをなくしたときの手順は [スマホをつなぐ](docs/connect-phone.md) にまとめた。
 
-イメージは非 root ユーザー（UID 65532）で動く。`/state` と `/cache` はこのユーザーが書き込めるようにする。
+イメージは非 root ユーザー（UID 65532）で動く。`/state` と `/cache` にホストのフォルダを使うときも、持ち主を `65532:65532` にして、このユーザーが書き込めるようにする。
 
 ### データの置き場所
 
