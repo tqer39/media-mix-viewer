@@ -249,8 +249,10 @@ it("does not let one server hold up or break the others", async () => {
   await shows(5);
   serve((url) => (url.host === "two.test" ? new Promise(() => {}) : suggesting(url) && found));
   type("ゴブ");
-  await settle(150);
-  expect(options()).toHaveLength(5);
+  await vi.waitFor(() =>
+    expect(asked.filter((u) => u.searchParams.get("q") === "ゴブ")).toHaveLength(2),
+  );
+  await shows(5);
   // A tag or page of one server says whose it is; a plain name counts everywhere.
   expect(options()[0]?.textContent).toBe("シリーズゴブリン食堂5 冊 · 一号");
   expect(options()[2]?.textContent).toBe("作者ゴトウ3 冊");
