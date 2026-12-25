@@ -77,6 +77,12 @@ docker run -d --read-only ... ghcr.io/tqer39/media-mix-viewer:edge
 今は作業用のフォルダを使う処理がない。後で取り込みなどで途中のファイルが要るようになったら、
 `MMV_WORK_DIR` のような設定を足して、その下にだけ置く。
 
+### 更新と、前の版への戻し方
+
+更新の前にサーバーを止めて DB を退避します。前の版に戻すときは、その退避した DB を使います。
+新しい版で開いた DB を前の版で開くと、確認待ちのタグが人の操作なしに外れ、上げ直しても戻らないことがあります。
+手順は [更新前の退避と、前の版への戻し方](docs/rollback.md) にあります。
+
 ### 置き場を追加する
 
 従来の設定だけで使う場合は変更不要。既存の `MMV_LIBRARY_DIR` は ID が `library` のまま残る。
@@ -407,8 +413,7 @@ API は `GET /api/v1/series` と `GET /api/v1/books`（`q` `target` `author` `ci
 
 API は `GET|POST /api/v1/shelves`、`PUT|DELETE /api/v1/shelves/{shelfId}`、`PUT /api/v1/shelf-order` です。
 変更するときは、読み込んだ時点の値（名前は `from`、条件と削除は `revision`、並び順は `from`）を一緒に送ります。今の値と違えば 409 を返し、何も変えません。
-起動時に SQLite へ `shelves` 表を1つ追加します。既存の表は変えないので、前の版に戻しても動き、棚も残ります。
-前の版で動かしている間にまとめたタグは棚に反映されず、その棚には「削除された」と出ます。条件を選び直すと直ります。
+起動時に SQLite へ `shelves` 表を1つ追加します。既存の表は変えません。
 
 ### タグの種類
 
@@ -464,7 +469,7 @@ API: `GET /api/v1/tag-kinds`、`GET /api/v1/groups?tagKind=`、`PUT /api/v1/grou
 取り込む名前は、手元のブラウザーで開く一覧で選びます。取り込んだ分は、後からまとめて取り消せます。
 読書記録、コレクション、読書リストは `--with-reading` を付けたときだけ取り込みます。
 
-手順、数字の読み方、取り消し方、前の版に戻すときの注意は [docs/komga-import.md](docs/komga-import.md) にあります。
+手順、数字の読み方、取り消し方は [docs/komga-import.md](docs/komga-import.md) にあります。
 モックテストは `python -B -m unittest discover -s scripts` で実行できます。
 
 ## 作品の出典 URL
