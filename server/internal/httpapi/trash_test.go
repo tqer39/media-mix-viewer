@@ -119,6 +119,7 @@ func (b *bin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if do := b.before[name]; do != nil {
 		do(rel)
+		answer["marker"] = b.marker
 	}
 	switch name {
 	case "inspect":
@@ -701,6 +702,32 @@ func TestTrashOfACopy(t *testing.T) {
 		l.srv.SettleTrash(t.Context(), true)
 		if asked := l.b.sent(); len(asked) != 0 {
 			t.Fatal(asked)
+		}
+	})
+	t.Run("the place is taken over in the middle", func(t *testing.T) {
+		f := newMoverFixture(t)
+		l := withBin(&hiddenLab{harness: f.harness, admin: ownerAdmin})
+		l.b.root = f.srv.Store.Root
+		var items []library.SelectedWork
+		for range 2 {
+			var id string
+			if err := f.srv.Store.DB.QueryRow("SELECT id FROM books WHERE root=? ORDER BY rel_path LIMIT 1 OFFSET ?", library.RootLibrary, len(items)).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			items = append(items, book(id)...)
+		}
+		var once sync.Once
+		l.b.before["trash"] = func(string) { once.Do(func() { f.takenBy("1") }) }
+		op := l.trash(items...)
+		if op.Total != 2 || op.Done != 1 || !strings.Contains(op.Stopped, "別の DB") || len(l.b.items) != 1 {
+			t.Fatalf("%+v", op)
+		}
+	})
+	t.Run("another trash at the last moment", func(t *testing.T) {
+		l := newTrashLab(t, io.Discard)
+		l.b.before["inspect"] = func(string) { l.b.marker = "another" }
+		if op := l.trash(book(l.books[0])...); op.Done != 0 || op.Stopped == "" || l.count("trash_items") != 0 || slices.Contains(l.b.sent(), "trash") {
+			t.Fatalf("%+v", op)
 		}
 	})
 	t.Run("page edit places have no trash", func(t *testing.T) {
