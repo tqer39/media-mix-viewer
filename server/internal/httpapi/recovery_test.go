@@ -15,6 +15,7 @@ import (
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
+	"github.com/tqer39/media-mix-viewer/server/internal/owner"
 	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 )
 
@@ -126,8 +127,8 @@ func TestExpiredBeforeTimer(t *testing.T) {
 	}
 	expire()
 	f.put(next.ID, data, 404)
-	if parts, err := os.ReadDir(f.root); err != nil || len(parts) != 0 {
-		t.Fatal("expired stage retained", err)
+	if parts, err := os.ReadDir(f.root); err != nil || len(parts) != 1 || parts[0].Name() != owner.Name {
+		t.Fatal("expired stage retained", parts, err)
 	}
 }
 func TestLockedStageRetry(t *testing.T) {

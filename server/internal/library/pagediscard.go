@@ -120,7 +120,8 @@ func (s *Store) finishDiscards(ctx context.Context, id string) error {
 }
 
 // recoverDiscards leaves every backup of a book in place if any of them is in
-// doubt, or while the swap that would replace them is still unfinished.
+// doubt, or while the swap that would replace them is still unfinished. The trash
+// has no tag: the one of the place the book is in stands for its backups too.
 func (s *Store) recoverDiscards(ctx context.Context) (BlockedEdits, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT d.token,d.book,d.digest,d.directory_id,COALESCE(b.file_id,''),COALESCE(b.unlinking,0)
  FROM page_discard d LEFT JOIN page_backup b ON b.token=d.token AND b.directory_id=d.directory_id
@@ -142,7 +143,21 @@ func (s *Store) recoverDiscards(ctx context.Context) (BlockedEdits, error) {
 		return blocked, nil
 	}
 	defer func() { _ = dir.Close() }()
+	claims := map[string]writeClaim{}
 	for _, d := range targets {
+		if _, asked := claims[d.book]; !asked {
+			claim, err := s.allowBook(ctx, d.book)
+			var issue EditIssue
+			if errors.As(err, &issue) {
+				blocked[d.book] = issue
+			} else if err != nil {
+				return nil, err
+			}
+			claims[d.book] = claim
+		}
+		if _, ok := blocked[d.book]; ok {
+			continue
+		}
 		name, err := d.locate(dir, true)
 		if err != nil {
 			blocked[d.book] = issueTrash
@@ -158,11 +173,17 @@ func (s *Store) recoverDiscards(ctx context.Context) (BlockedEdits, error) {
 		if _, ok := blocked[d.book]; ok {
 			continue
 		}
-		if err = s.removeDiscard(ctx, dir, d); err != nil {
+		if err = s.recheck(ctx, claims[d.book]); err == nil {
+			err = s.removeDiscard(ctx, dir, d)
+		}
+		if err != nil {
 			if isDatabaseFault(err) {
 				return nil, err
 			}
 			blocked[d.book] = issueTrash
+			if ownerIssue(err) {
+				blocked[d.book] = issueOf(err)
+			}
 		}
 	}
 	for _, d := range targets {

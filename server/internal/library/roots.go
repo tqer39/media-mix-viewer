@@ -30,6 +30,9 @@ func (s *Store) Mount(id string) (config.Mount, bool) {
 func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, progress func(ScanResult), rebaseline bool) (ScanResult, error) {
 	var total ScanResult
 	var errs []error
+	if err := s.CheckOwner(ctx); err != nil {
+		return total, err
+	}
 	issues := config.ValidateMounts(ctx, s.Mounts())
 	for _, m := range s.Mounts() {
 		if only != "" && only != m.ID {
@@ -54,7 +57,10 @@ func (s *Store) ScanRoots(ctx context.Context, only string, log *slog.Logger, pr
 			if m.Kind == "audio" || m.Kind == "video" {
 				return s.scanPlayback(scanCtx, m, pulse, base, rebaseline && only == m.ID)
 			}
-			if err := s.RecoverPublication(scanCtx, m); err != nil {
+			// Reading goes on where another database has the books.
+			if err := s.RecoverPublication(scanCtx, m); ownerIssue(err) {
+				log.Warn("unfinished import left as it is", "mount", m.ID, "reason", err)
+			} else if err != nil {
 				return base, err
 			}
 			return scanRoot(scanCtx, s.DB, m.ID, m.Path, log.With("mount", m.ID), pulse, base, rebaseline && only == m.ID)

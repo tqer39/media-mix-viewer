@@ -171,7 +171,8 @@ func run(log *slog.Logger) error {
 	}
 	srv := &httpapi.Server{
 		Settings: settings,
-		Store:    &library.Store{DB: db, Root: settings.LibraryDir, Extra: settings.Mounts, Layouts: settings.FolderLayouts, PageTrash: settings.PageTrash},
+		Store: &library.Store{DB: db, Root: settings.LibraryDir, Extra: settings.Mounts, Layouts: settings.FolderLayouts, PageTrash: settings.PageTrash,
+			DBPath: settings.DBPath, OwnerLog: log},
 		Renderer: imaging.NewRenderer(settings.CacheDir, settings.ImageFormat, settings.ImageQuality),
 		UI:       ui,
 		Log:      log,
@@ -180,6 +181,9 @@ func run(log *slog.Logger) error {
 
 	if err := srv.Store.ConfigureMounts(); err != nil {
 		return fmt.Errorf("configure mounts: %w", err)
+	}
+	if err := srv.Store.CheckOwner(context.Background()); err != nil {
+		return fmt.Errorf("check library tags: %w", err)
 	}
 	var blocked library.BlockedEdits
 	if err := srv.Store.RecoverPageSwaps(context.Background()); errors.As(err, &blocked) {

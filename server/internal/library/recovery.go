@@ -59,6 +59,9 @@ func (s *Store) RecoverPublication(ctx context.Context, m config.Mount) error {
 		!filepath.IsLocal(part) || !filepath.IsLocal(target) {
 		return ErrUnavailable
 	}
+	if _, err = s.allowImport(ctx, m.ID); err != nil {
+		return err
+	}
 	dir, err := os.OpenRoot(m.Path)
 	if err != nil {
 		return ErrUnavailable

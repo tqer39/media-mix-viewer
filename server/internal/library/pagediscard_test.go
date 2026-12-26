@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 )
 
@@ -52,7 +53,13 @@ func TestRestartPendingDiscard(t *testing.T) {
 			defer db.Close()
 			wrong, err := os.MkdirTemp(t.TempDir(), "other")
 			check(err)
-			s := &Store{DB: db, PageTrash: wrong}
+			// The book says which place must be ours before its backups go.
+			s := &Store{DB: db, PageTrash: wrong, Extra: []config.Mount{{ID: "page-edit", Name: "Dummy", Path: t.TempDir(), PageEdit: true}}}
+			check(s.ConfigureMounts())
+			check(s.Register(ctx, "page-edit", true))
+			_, err = db.Exec(`INSERT INTO series(id,root,rel_path,title) VALUES('series','page-edit','.','Dummy');
+ INSERT INTO books(id,series_id,title,root,rel_path,size,mtime_ns,page_count) VALUES('book','series','Dummy','page-edit','dummy.cbz',1,1,1)`)
+			check(err)
 			if s.RecoverPageSwaps(ctx) == nil {
 				t.Fatal("wrong mount accepted")
 			}

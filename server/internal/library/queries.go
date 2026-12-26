@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,7 +126,12 @@ type Store struct {
 	Root      string // filesystem path of RootLibrary
 	// Layouts gives folder levels a meaning for automatic metadata.
 	Layouts metadata.Layouts
+	// DBPath is the name the database was opened by. Empty asks SQLite.
+	DBPath string
+	// OwnerLog takes what CheckOwner and later comparisons find. Nil drops it.
+	OwnerLog *slog.Logger
 
+	owner  ownership
 	editMu sync.Mutex
 	// editIssues keeps the last EditIssue of each book in BlockedEdits.
 	editIssues sync.Map

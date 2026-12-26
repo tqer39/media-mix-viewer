@@ -14,6 +14,7 @@ import (
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
+	"github.com/tqer39/media-mix-viewer/server/internal/owner"
 	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
 )
 
@@ -190,7 +191,7 @@ func TestUpload(t *testing.T) {
 		t.Fatal("cancel")
 	}
 	entries, _ := os.ReadDir(root)
-	if len(entries) != 3 || entries[0].Name() != "a.cbz" {
+	if len(entries) != 4 || entries[0].Name() != owner.Name || entries[1].Name() != "a.cbz" {
 		t.Fatal(entries)
 	}
 }

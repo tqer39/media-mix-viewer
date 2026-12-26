@@ -31,6 +31,7 @@ var (
 	issueContent = EditIssue{"content", "ファイルの中身が編集の記録と合いません"}
 	issueIO      = EditIssue{"io", "ファイルを読み書きできません"}
 	issueTrash   = EditIssue{"trash", "ゴミ箱に退避したファイルを片付けられません"}
+	issueLeft    = EditIssue{"left", "置き場の印は直りましたが、途中だった編集の片付けが残っています。サーバーを再起動するか、別の本のページを編集すると、続きを片付けます"}
 )
 
 // EditUnfinished is the BookDetail.PageEditBlocked of a book in BlockedEdits.
@@ -82,6 +83,7 @@ func (s *Store) UnfinishedEdits(ctx context.Context) ([]UnfinishedEdit, error) {
 		if err = rows.Scan(&e.BookID, &e.Title, &e.Mount, &swap); err != nil {
 			return nil, err
 		}
+		root := e.Mount
 		if m, ok := s.Mount(e.Mount); ok {
 			e.Mount = m.Name
 		}
@@ -90,7 +92,10 @@ func (s *Store) UnfinishedEdits(ctx context.Context) ([]UnfinishedEdit, error) {
 			issue = issueFiles
 		}
 		if last, ok := s.editIssues.Load(e.BookID); ok {
-			issue = last.(EditIssue)
+			// The tag may be in order again, and nobody tried since.
+			if issue = last.(EditIssue); ownerIssue(issue) && s.allowedNow(root) {
+				issue = issueLeft
+			}
 		}
 		e.Kind, e.Reason = issue.Kind, issue.Text
 		out = append(out, e)
@@ -113,10 +118,14 @@ func (s *Store) RecoverPageSwaps(ctx context.Context) error {
 	}
 	blocked := BlockedEdits{}
 	for _, id := range ids {
-		err := s.recoverSwap(id)
+		_, err := s.allowBook(ctx, id)
+		if err == nil {
+			err = s.recoverSwap(id)
+		}
 		var issue EditIssue
 		if errors.As(err, &issue) {
 			blocked[id] = issue
+			s.editIssues.Store(id, issue)
 		} else if err != nil {
 			return err
 		}
@@ -180,7 +189,8 @@ func entryID(dir *os.Root, name string) (string, error) {
 	return id, f.Close()
 }
 
-// recoverSwap returns an EditIssue when only this book is affected.
+// recoverSwap returns an EditIssue when only this book is affected. Only the edit
+// that made the record may call it without allowBook, to complete what it began.
 func (s *Store) recoverSwap(id string) error {
 	var witness, oldID, newID string
 	var mount, rel, identity sql.NullString

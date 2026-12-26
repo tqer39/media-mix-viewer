@@ -128,6 +128,8 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/continue", s.listContinue)
 	api.HandleFunc("PUT /api/v1/admin/mounts/{mountId}", s.register)
 	api.HandleFunc("GET /api/v1/admin/mounts", s.mounts)
+	api.HandleFunc("GET /api/v1/admin/library-owner", s.libraryOwner)
+	api.HandleFunc("POST /api/v1/admin/library-owner", s.takeOverLibrary)
 	api.HandleFunc("POST /api/v1/admin/mounts/{mountId}/uploads", s.upload)
 	api.HandleFunc("PUT /api/v1/admin/mounts/{mountId}/uploads/{uploadId}", s.upload)
 	api.HandleFunc("DELETE /api/v1/admin/mounts/{mountId}/uploads/{uploadId}", s.upload)
@@ -290,11 +292,16 @@ func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 		if state, e := s.Store.PageEditState(r.Context(), v.ID); e == nil {
 			v.PageEdit = &state
 		}
-		var issues []library.UnfinishedEdit
-		issues, err = s.Store.UnfinishedEdits(r.Context())
-		for _, issue := range issues {
-			if issue.BookID == v.ID {
-				v.PageEditBlocked, v.PageEditReason = library.EditUnfinished, issue.Reason
+		var stopped string
+		if stopped, err = s.Store.EditStopped(r.Context(), v.ID); stopped != "" {
+			v.PageEdit, v.PageEditBlocked, v.PageEditReason = nil, library.EditOwner, stopped
+		} else if err == nil {
+			var issues []library.UnfinishedEdit
+			issues, err = s.Store.UnfinishedEdits(r.Context())
+			for _, issue := range issues {
+				if issue.BookID == v.ID {
+					v.PageEditBlocked, v.PageEditReason = library.EditUnfinished, issue.Reason
+				}
 			}
 		}
 	}
