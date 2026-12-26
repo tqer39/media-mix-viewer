@@ -68,6 +68,7 @@ jobs:
               - 'server/cmd/media-mix-viewer/mover.go'
               - 'server/internal/library/db.go'
               - 'server/internal/library/scan.go'
+              - 'server/internal/owner/**'
               - 'server/go.mod'
               - 'Dockerfile'
               - 'scripts/ci/mover-*'
@@ -130,7 +131,7 @@ jobs:
         env:
           MMV_TEST_VERSIONS: "1"
 
-  # 移動係を、使い捨ての機械のディスクイメージと、本番に近いコンテナで動かす（docs/mover.md の L1 から L22）。
+  # 移動係を、使い捨ての機械のディスクイメージと、本番に近いコンテナで動かす（docs/mover.md の L1 から L22 と、A1 から A18）。
   # mutants は、わざと壊した移動係で、同じ試験が落ちることを確かめる。
   mover:
     needs: changes
@@ -159,7 +160,7 @@ jobs:
           restore-keys: go-${{ runner.os }}-
       - name: Install file system tools
         run: bash scripts/ci/mover-tools.sh
-      - name: L1 to L22
+      - name: L1 to L22, A1 to A18
         if: matrix.part == 'lab'
         run: |
           mise exec -- bash scripts/ci/mover-build.sh /tmp/mover

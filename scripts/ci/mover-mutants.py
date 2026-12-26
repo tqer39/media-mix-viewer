@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHANGE, LOOK, MOVER, SERVE = "change_linux.go", "look_linux.go", "mover_linux.go", "serve_linux.go"
+OWNER, CLOCK = "owner.go", "clock.go"
 
 # name, test that must fail, (file, text, replacement)...
 MUTANTS = [
@@ -68,6 +69,28 @@ MUTANTS = [
     ("a name of its own is changed later", "TestOnlyOwnFilesAreRemoved", (MOVER, "	m.saveState()\n	for", "	own := ownRecord(m.cfg.Marker)\n	own.name = m.cfg.Marker.book()\n	_ = removeOwn(m.trash, own)\n	for")),
     ("a function that removes is kept in a variable", "TestOnlyOwnFilesAreRemoved", (CHANGE, "	err := first.Sync()\n", "	remove := unix.Unlinkat\n	_ = remove(fd(first), \"x\", 0)\n	err := first.Sync()\n")),
     ("a file is opened for writing by a number", "TestOnlyOwnFilesAreRemoved", (LOOK, "openInside(trash, name.name, unix.O_RDONLY|unix.O_NONBLOCK)", "openInside(trash, name.name, 2)")),
+    ("the owner is not compared", "TestOwnA2EveryRelation/ext4", (MOVER, "relationTo(*q.Owner).refusal(); why != \"\"", "relationTo(*q.Owner).refusal(); why == reasonOwnerActive")),
+    ("the owner is not compared, during a change", "TestOwnA7ChangeWhileTrashing/ext4", (MOVER, "relationTo(*q.Owner).refusal(); why != \"\"", "relationTo(*q.Owner).refusal(); why == reasonOwnerActive")),
+    ("an owner without a number will do", "TestOwnA3Form", (SERVE, 'if q.Number == "" || !q.Owner.valid() {', 'if q.Number == "" || q.Owner == nil {')),
+    ("commands run at the same time", "TestOwnA15AtTheSameTime/ext4", (SERVE, "(int, answer) {\n	m.op.Lock()\n	defer m.op.Unlock()\n", "(int, answer) {\n")),
+    ("only the number is compared", "TestOwnA1Relations", (OWNER, "owner.Compare(owner.ID(h.id), owner.ID(asking))", "owner.Compare(owner.ID(h.id), owner.ID{File: asking.File, Born: h.id.Born})")),
+    ("a missing date is not seen", "TestOwnA1Relations", (OWNER, 'case asking.Born == "":', "case false:")),
+    ("unsure is enough", "TestOwnA2EveryRelation/ext4", (OWNER, "	return reasonOwnerUnsure\n", '	return ""\n')),
+    ("seen is not compared", "TestOwnA4Seen/ext4", (OWNER, "case seen != h.seen:", "case false:")),
+    ("the last contact does not matter", "TestOwnA5OwnerAtWork", (CLOCK, "left, ago = max(left, ownerQuiet-d), &d", "ago = &d")),
+    ("a contact that does not count is none at all", "TestOwnA5OwnerAtWork", (CLOCK, "	c.heardOf = now\n	if !counts {", "	if counts {\n		c.heardOf = now\n	}\n	if !counts {")),
+    ("the time since it became ready does not matter", "TestOwnA6ReadyAgain", (CLOCK, "left = ownerQuiet - now.Sub(c.watched)", "left = 0")),
+    ("not ready looks like no owner", "TestOwnA10NotReady", (MOVER, "		return relUnknown\n	}\n	return m.holder", "		return relUnset\n	}\n	return m.holder")),
+    ("everyone's contact counts", "TestOwnA8OnlyTheOwnerCounts", (MOVER, "if m.relation(asking) == relOwn {\n		m.contact.heard", "if m.relation(asking) != relUnknown {\n		m.contact.heard")),
+    ("status counts", "TestOwnA8OnlyTheOwnerCounts", (SERVE, 'mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, _ *http.Request) { reply', 'mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, _ *http.Request) { m.contact.heard(m.now(), true); reply')),
+    ("the file is not read again", "TestOwnA17FileChanges", (SERVE, "		return\n	}\n	m.readHolder()\n}", "		return\n	}\n}")),
+    ("a refused command does not take over what it read", "TestOwnA17FileChanges", (MOVER, "m.readHolder().relationTo(*q.Owner)", "readOwner(m.trash).relationTo(*q.Owner)")),
+    ("the file is not read again after a failure", "TestOwnA18NotWritten/not confirmed", (MOVER, "	m.readHolder() // also after a failure: the file may have its new name all the same\n	if err != nil {", "	if err == nil {\n		m.readHolder()\n	} else {")),
+    ("a change of owner bridges the gap", "TestOwnA9Time", (CLOCK, "c.last, c.heardOf, c.watched = time.Time{}, now, now", "c.heardOf, c.watched = now, now")),
+    ("the owner is written over in place", "TestOwnA11Kill/ext4", (MOVER, "err := writeOwn(m.trash, ownOwner,", "_ = removeOwn(m.trash, ownOwner)\n	err := writeOwn(m.trash, ownOwner,")),
+    ("return-all needs an owner", "TestOwnA12ReturnAll/ext4", (MOVER, "	if err := m.load(false); err != nil {", "	if err := m.load(false); err != nil || m.readHolder().state != holdSet {")),
+    ("a used number asks for the owner", "TestOwnA14UsedNumbers", (MOVER, "	if e, bad := m.find(q.Number); bad != nil {\n		return *bad\n	} else if e != nil {\n		if e.ID", "	if why := m.readHolder().relationTo(*q.Owner).refusal(); why != \"\" {\n		return refuse(why)\n	}\n	if e, bad := m.find(q.Number); bad != nil {\n		return *bad\n	} else if e != nil {\n		if e.ID")),
+    ("a tag is written", "TestOnlyOwnFilesAreRemoved", (OWNER, "	h.state, h.id, h.since =", "	_ = owner.Create(nil, owner.Tag{})\n	h.state, h.id, h.since =")),
     ("a way to unlink is added", "TestOnlyOwnFilesAreRemoved", (SERVE, "func (m *Mover) tidy() {", "func (m *Mover) tidy() {\n	_ = os.Remove(m.cfg.Library)")),
 ]
 

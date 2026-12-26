@@ -141,6 +141,18 @@ func readMarker(trash *os.File) (number, error) {
 	return m.Marker, nil
 }
 
+// readOwner never fails: whatever is wrong with the file has a state of its own.
+func readOwner(trash *os.File) holder {
+	raw, err := readOwn(trash, ownOwner)
+	switch {
+	case errors.Is(err, unix.ENOENT):
+		return noHolder
+	case err != nil:
+		return unreadableHolder
+	}
+	return decodeOwner(raw)
+}
+
 func identityOf(st *unix.Stat_t) identity {
 	return identity{Size: st.Size, Mtime: st.Mtim.Nano(), Inode: st.Ino}
 }

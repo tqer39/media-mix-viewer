@@ -72,7 +72,7 @@ func moverRole() {
 			}
 		}
 	}
-	for name, d := range map[string]*time.Duration{"MMV_TEST_TICK": &tick, "MMV_TEST_DAILY": &daily, "MMV_TEST_WRITE": &writeLimit} {
+	for name, d := range map[string]*time.Duration{"MMV_TEST_TICK": &tick, "MMV_TEST_DAILY": &daily, "MMV_TEST_WRITE": &writeLimit, "MMV_TEST_QUIET": &ownerQuiet} {
 		if ms, err := strconv.Atoi(os.Getenv(name)); err == nil {
 			*d = time.Duration(ms) * time.Millisecond
 		}
@@ -274,6 +274,7 @@ func (p *place) library() {
 	if code, out := p.command("init"); code != 0 {
 		p.Fatal(code, out)
 	}
+	p.put(ownerFile, ownedBy(theOwner))
 }
 
 type book struct {
@@ -630,7 +631,11 @@ func ask[R any](m *running, path string, body any) (r R, ok bool) {
 	return r, true
 }
 
-func request(n number, b book) trashRequest { return trashRequest{n, b.id, []byte(b.rel), b.identity} }
+func request(n number, b book) trashRequest { return requestOf(theOwner, n, b) }
+
+func requestOf(who ownerID, n number, b book) trashRequest {
+	return trashRequest{n, b.id, []byte(b.rel), b.identity, &who}
+}
 
 func (m *running) trash(n number, b book) result {
 	m.Helper()

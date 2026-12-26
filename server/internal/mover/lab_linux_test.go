@@ -482,7 +482,7 @@ func TestL11Kill(t *testing.T) {
 					t.Fatalf("%s, %s (%d): the book is at %q", move.name, steps[i], i, at)
 				}
 				// The next start is ended at its first step as well, if it has one.
-				again := p.launch(func(string) bool { return false }, limits)
+				again := p.launch(func(s string) bool { return s == "loading" }, limits)
 				select {
 				case <-again.over:
 				case <-time.After(200 * time.Millisecond):
@@ -1075,7 +1075,7 @@ func TestLabCommands(t *testing.T) {
 	before = p.tree()
 	m = p.launch(nil, "MMV_MOVER_MARKER="+strings.Repeat("1", 32))
 	m.wait(false)
-	for _, path := range []string{"trash", "restore", "lookup", "inspect"} {
+	for _, path := range []string{"trash", "restore", "lookup", "inspect", "owner"} {
 		if code, _, err := send(m.viewer(), "POST", "/v1/"+path, []byte("{}")); err != nil || code != http.StatusServiceUnavailable {
 			t.Fatal(path, code, err)
 		}
@@ -1323,6 +1323,7 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	_ = exec.Command("useradd", "--uid", fmt.Sprint(moverUID), "--user-group", "--no-create-home", "mmvmover").Run()
 	sh(t, "usermod", "-a", "-G", fmt.Sprint(groupFor(t, socketGID)), "mmvmover")
 	s := run()
+	s.Env = append(s.Env, "MMV_TEST_QUIET=0")
 	s.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	m := p.follow(s, nil)
 	t.Cleanup(func() { _ = syscall.Kill(-s.Process.Pid, syscall.SIGKILL); <-m.over })
@@ -1348,6 +1349,10 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	})
 	m.is(m.trash(newNumber(), d), stateRestored, reasonChanged)
 	p.onlyAt(stranger, d.rel)
+	// The trash gets its first owner, and another one.
+	ck(t, os.Remove(filepath.Join(p.lib, trashFolder, ownerFile)))
+	m.claimed(theOwner)
+	m.claimed(aCopy)
 	sh(t, "pkill", "-TERM", "-P", fmt.Sprint(s.Process.Pid)) // strace itself would only let go
 	m.dead()
 	if out, err := run("return-all").CombinedOutput(); err != nil {
@@ -1358,13 +1363,14 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	raw, err := os.ReadFile(log)
 	ck(t, err)
 	hex32 := `[0-9a-f]{32}`
-	fine := regexp.MustCompile(`unlinkat\(\d+, "(` + hex32 + `\.json(\.tmp)?|state\.json\.tmp|finished\.jsonl\.tmp|probe|\.mmv-probe)", 0\)` +
+	renamed := func(name string) string { return `|renameat\(\d+, "` + name + `\.tmp", \d+, "` + name + `"\)` }
+	fine := regexp.MustCompile(`unlinkat\(\d+, "(` + hex32 + `\.json(\.tmp)?|(state|owner)\.json\.tmp|finished\.jsonl\.tmp|probe|\.mmv-probe)", 0\)` +
 		`|unlinkat\(\d+, "\.mmv-new-` + hex32 + `", AT_REMOVEDIR\)` +
 		`|unlink(at)?\((AT_FDCWD, )?"[^"]*/mover\.sock"(, 0)?\)` +
-		`|renameat\(\d+, "(` + hex32 + `\.json|state\.json|finished\.jsonl)\.tmp", \d+, "(` + hex32 + `\.json|state\.json|finished\.jsonl)"\)` +
+		renamed(hex32+`\.json`) + renamed(`state\.json`) + renamed(`owner\.json`) + renamed(`finished\.jsonl`) +
 		`|renameat2\(\d+, "[^"]*", \d+, "[^"]*", RENAME_NOREPLACE\)`)
 	opening := regexp.MustCompile(`O_WRONLY|O_RDWR|O_TRUNC|O_CREAT|creat\(`)
-	ownFile := regexp.MustCompile(`openat\(\d+, "(` + hex32 + `\.json\.tmp|state\.json\.tmp|finished\.jsonl\.tmp|probe)"`)
+	ownFile := regexp.MustCompile(`openat\(\d+, "(` + hex32 + `\.json\.tmp|(state|owner)\.json\.tmp|finished\.jsonl\.tmp|probe)"`)
 	seen := map[string]int{}
 	for _, line := range wholeCalls(string(raw)) {
 		if !strings.Contains(line, "(") {
@@ -1440,7 +1446,7 @@ func TestLabPeers(t *testing.T) {
 			t.Fatal(uid, code, string(raw), err)
 		}
 	}
-	for _, path := range []string{"trash", "restore", "lookup", "inspect"} {
+	for _, path := range []string{"trash", "restore", "lookup", "inspect", "hello", "owner"} {
 		if code, raw, err := send(p.as(moverUID, moverUID), "POST", "/v1/"+path, body); err != nil || code != http.StatusForbidden {
 			t.Fatal(path, code, string(raw), err)
 		}

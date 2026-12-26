@@ -28,6 +28,7 @@ var (
 	ownLock     = ownName{lockFile}
 	ownState    = ownName{stateFile}
 	ownFinished = ownName{finishedFile}
+	ownOwner    = ownName{ownerFile}
 )
 
 func ownRecord(n number) ownName { return ownName{string(n) + recordSuffix} }

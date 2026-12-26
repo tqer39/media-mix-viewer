@@ -1,7 +1,6 @@
 package mover
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -99,7 +98,9 @@ func (m *Mover) watch() {
 	defer m.op.Unlock()
 	if err := m.confirm(); err != nil {
 		m.setNotReady(err.Error())
+		return
 	}
+	m.readHolder()
 }
 
 // tidy reads everything again, so that a record that a person has mended counts.
@@ -113,6 +114,7 @@ func (m *Mover) tidy() {
 		m.setNotReady(err.Error())
 		return
 	}
+	m.readHolder()
 	m.reconcileAll()
 	m.pack()
 }
@@ -189,13 +191,29 @@ type status struct {
 	Elapsed    int64  `json:"elapsed"`
 	// Purge is always false: this version cannot.
 	Purge bool `json:"purge"`
+	// Owner is the state of owner.json, and Since is when its database began to use the
+	// trash. Which one it is stays out.
+	Owner holding `json:"owner"`
+	Since *stamp  `json:"since,omitempty"`
 }
 
 func (m *Mover) status() status {
 	s := status{Marker: m.cfg.Marker, Reason: m.ready(), DayLimit: m.cfg.DayLimit, TotalLimit: m.cfg.TotalLimit, Elapsed: m.contact.elapsed()}
 	s.Ready = s.Reason == ""
 	s.InTrash, s.LastDay, s.Check = m.counts()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	s.Owner, s.Since = holdUnknown, m.since()
+	if m.notReady == "" {
+		s.Owner = m.holder.state
+	}
 	return s
+}
+
+// hello is the answer to a greeting. It tells all that status does.
+type hello struct {
+	status
+	standing
 }
 
 type answer struct {
@@ -220,10 +238,34 @@ func (m *Mover) handler() http.Handler {
 		return answer{Items: each(q.Numbers, m.lookup)}, len(q.Numbers) <= maxBatch
 	})
 	command(m, mux, "POST /v1/trash", func(q trashRequest) (answer, bool) {
-		if q.Number == "" {
+		if q.Number == "" || !q.Owner.valid() {
 			return answer{}, false
 		}
 		return answer{Item: m.putInTrash(q)}, true
+	})
+	command(m, mux, "POST /v1/owner", func(q struct {
+		Owner *ownerID `json:"owner"`
+		Seen  string   `json:"seen"`
+	}) (answer, bool) {
+		if !q.Owner.valid() || q.Seen == "" {
+			return answer{}, false
+		}
+		return answer{Item: m.claim(*q.Owner, q.Seen)}, true
+	})
+	mux.HandleFunc("POST /v1/hello", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Owner *ownerID `json:"owner"`
+			Count *bool    `json:"count"`
+		}
+		if !read(m, w, r, &q) {
+			return
+		}
+		if !q.Owner.valid() || q.Count == nil {
+			m.refuseForm(w)
+			return
+		}
+		s := m.greet(*q.Owner, *q.Count)
+		reply(w, http.StatusOK, hello{m.status(), s})
 	})
 	command(m, mux, "POST /v1/restore", func(q struct {
 		Number number `json:"number"`
@@ -238,7 +280,7 @@ func (m *Mover) handler() http.Handler {
 		if s := r.URL.Query().Get("after"); s != "" {
 			var err error
 			if after, err = parseNumber(s); err != nil {
-				reply(w, http.StatusBadRequest, answer{Marker: m.cfg.Marker, Reason: "bad_request"})
+				m.refuseForm(w)
 				return
 			}
 		}
@@ -250,8 +292,6 @@ func (m *Mover) handler() http.Handler {
 				reply(w, http.StatusForbidden, answer{Marker: m.cfg.Marker, Reason: "forbidden"})
 				return
 			}
-		} else if m.ready() == "" {
-			m.contact.heard(m.now())
 		}
 		mux.ServeHTTP(w, r)
 	})
@@ -269,18 +309,27 @@ func each[Q any, R any](qs []Q, do func(Q) R) []R {
 
 func command[Q any](m *Mover, mux *http.ServeMux, pattern string, do func(Q) (answer, bool)) {
 	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-		// Read all of it before the lock: a slow request must hold up nobody.
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
 		var q Q
-		if err == nil {
-			err = strictFrom(bytes.NewReader(raw), &q)
+		if read(m, w, r, &q) {
+			m.serial(w, func() (answer, bool) { return do(q) })
 		}
-		if err != nil {
-			reply(w, http.StatusBadRequest, answer{Marker: m.cfg.Marker, Reason: "bad_request"})
-			return
-		}
-		m.serial(w, func() (answer, bool) { return do(q) })
 	})
+}
+
+// read takes all of a request before any lock: a slow one must hold up nobody.
+func read(m *Mover, w http.ResponseWriter, r *http.Request, to any) bool {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
+	if err == nil {
+		err = strict(raw, to)
+	}
+	if err != nil {
+		m.refuseForm(w)
+	}
+	return err == nil
+}
+
+func (m *Mover) refuseForm(w http.ResponseWriter) {
+	reply(w, http.StatusBadRequest, answer{Marker: m.cfg.Marker, Reason: "bad_request"})
 }
 
 // serial answers after it has let go: a client that does not read must hold up nobody.

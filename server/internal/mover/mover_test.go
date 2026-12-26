@@ -138,7 +138,7 @@ func TestContact(t *testing.T) {
 	hear := func(d time.Duration, want int64) {
 		t.Helper()
 		at = at.Add(d)
-		if c.heard(at); c.elapsed() != want {
+		if c.heard(at, true); c.elapsed() != want {
 			t.Fatal(c.elapsed(), want)
 		}
 	}
@@ -207,7 +207,7 @@ var changes = map[string][]string{
 }
 
 // ownNames are the only ways to get a name that removeOwn and writeOwn take.
-var ownNames = []string{"ownName{markerFile}", "ownName{lockFile}", "ownName{stateFile}", "ownName{finishedFile}",
+var ownNames = []string{"ownName{markerFile}", "ownName{lockFile}", "ownName{stateFile}", "ownName{finishedFile}", "ownName{ownerFile}",
 	"ownName{string(n) + recordSuffix}", "ownName{o.name + tempSuffix}"}
 
 // A book is deleted by unlinking it, by renaming something over it, or by writing
@@ -226,8 +226,8 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 		}
 		return b.String()
 	}
-	allowed := strings.Fields("context encoding/hex encoding/json errors fmt io log/slog net net/http os path path/filepath slices strconv strings sync time bytes " +
-		"golang.org/x/sys/unix github.com/tqer39/media-mix-viewer/server/internal/library")
+	allowed := strings.Fields("context crypto/sha256 encoding/hex encoding/json errors fmt io log/slog net net/http os path path/filepath slices strconv strings sync time bytes " +
+		"golang.org/x/sys/unix github.com/tqer39/media-mix-viewer/server/internal/library github.com/tqer39/media-mix-viewer/server/internal/owner")
 	found, names := map[string][]string{}, []string{}
 	for _, path := range paths {
 		if strings.HasSuffix(path, "_test.go") {
@@ -316,6 +316,8 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 						t.Errorf("%s: %s uses %s without calling it", path, in, s)
 					}
 					switch {
+					case pkg == "owner" && !slices.Contains(comparing, s): // the rest of it writes tags
+						t.Errorf("%s: %s uses %s", path, in, s)
 					case pkg == "library" && s != "library.ID" && s != "library.RootLibrary":
 						if id, ok := n.X.(*ast.Ident); ok && id.Obj == nil {
 							t.Errorf("%s: %s uses %s", path, in, s)
@@ -352,7 +354,7 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("own names are %q, known are %q", names, want)
 	}
-	for _, own := range []string{markerFile, lockFile, stateFile, finishedFile, recordSuffix, tempSuffix, probeFile, probeOutside} {
+	for _, own := range []string{markerFile, lockFile, stateFile, finishedFile, ownerFile, recordSuffix, tempSuffix, probeFile, probeOutside} {
 		if strings.HasSuffix(own, bookSuffix) || strings.HasSuffix(strings.ToLower(own), ".cbz") {
 			t.Errorf("%s could be a book", own)
 		}
@@ -361,6 +363,9 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 
 // types are what the package uses of unix and os that is no function.
 var types = strings.Fields("unix.Stat_t unix.Statfs_t unix.OpenHow unix.Ucred os.File")
+
+// comparing is what the package uses of owner. None of it changes a file.
+var comparing = strings.Fields("owner.ID owner.Compare owner.Own owner.Unsure")
 
 // readingFlags is true for flags that are written out by name. The names are checked
 // where they are used. Only openInside passes on what it was given.
