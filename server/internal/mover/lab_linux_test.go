@@ -402,6 +402,138 @@ func TestL10FileSystem(t *testing.T) {
 	})
 }
 
+// withoutJournal takes the journal away from a disk that has one, as a repair may do.
+// What was ext3 is ext2 then. more are for debugfs, which changes names and nothing else.
+func (p *place) withoutJournal(more ...string) {
+	p.Helper()
+	p.unmount()
+	sh(p, "tune2fs", "-O", "^has_journal", p.dev)
+	for _, c := range more {
+		if out := sh(p, "debugfs", "-w", "-R", c, p.dev); strings.Contains(out, "rror") || strings.Contains(out, "not found") {
+			p.Fatal(c, out)
+		}
+	}
+	p.mount(p.dev)
+}
+
+// twice runs the command of docs/mover.md that looks for files under two names.
+func (p *place) twice() string {
+	p.Helper()
+	raw, err := os.ReadFile(os.Getenv("MMV_LAB_DOC"))
+	ck(p, err)
+	_, script, ok := strings.Cut(string(raw), "cd <漫画の置き場>\n")
+	script, _, end := strings.Cut(script, "  ```")
+	if !ok || !end {
+		p.Fatal("docs/mover.md has no such command")
+	}
+	return sh(p, "bash", "-c", "cd "+p.lib+"\n"+script)
+}
+
+// The way out stays open on a disk that lost its journal; the way in does not.
+func TestL10ReturnAllWithoutJournal(t *testing.T) {
+	needLab(t)
+	for _, fs := range []string{"ext4", "ext3"} {
+		t.Run(fs, func(t *testing.T) {
+			p := newPlace(t, fs, 64)
+			b := p.add("s/b.cbz")
+			m := p.start()
+			n := m.trashed(b)
+			m.stop()
+			p.withoutJournal()
+			before := p.tree()
+			for _, name := range []string{"init", ""} {
+				if code, out := p.command(name); code != 1 || !strings.Contains(out, "journal がありません") {
+					t.Fatal(name, code, out)
+				}
+			}
+			p.same("no journal", before)
+			p.onlyAt(b, inTrash(n))
+			code, out := p.command("return-all")
+			if code != 0 || !strings.Contains(out, "残った本: 0 冊") || !strings.Contains(out, "level=WARN") || !strings.Contains(out, "journal がありません") || !strings.Contains(out, "docs/mover.md") {
+				t.Fatal(code, out)
+			}
+			p.onlyAt(b, b.rel)
+			if out := p.twice(); out != "" {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
+// What a power cut can leave on such a disk, and what docs/mover.md says to do then.
+func TestL10PowerCutWithoutJournal(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext4", 64)
+	both, gone := p.add("s/both.cbz"), p.add("s/gone.cbz")
+	m := p.start()
+	twice, lost := m.trashed(both), m.trashed(gone)
+	m.stop()
+	p.withoutJournal(fmt.Sprintf("ln <%d> /books/s/both.cbz", both.Inode), "unlink /books/"+inTrash(lost))
+	left := func() {
+		t.Helper()
+		before := p.tree()
+		code, out := p.command("return-all")
+		if code != 1 || !strings.Contains(out, string(twice)+": "+reasonTexts[checkBoth]) || !strings.Contains(out, string(lost)+": "+reasonTexts[checkMissing]) {
+			t.Fatal(code, out)
+		}
+		for name, text := range p.tree() {
+			if strings.HasSuffix(text, " "+both.hash) && before[name] != text {
+				t.Fatalf("%s was %q, is %q", name, before[name], text)
+			}
+		}
+		if out := p.twice(); out != fmt.Sprint(both.Inode) {
+			t.Fatalf("%q, want %d", out, both.Inode)
+		}
+	}
+	left()
+	p.unmount()
+	if out, err := exec.Command("e2fsck", "-f", "-y", p.dev).CombinedOutput(); err == nil || err.(*exec.ExitError).ExitCode() != 1 { //nolint:errorlint // 1 is "mended"
+		t.Fatal(err, string(out))
+	}
+	p.mount(p.dev)
+	left()
+	sh(t, "mv", filepath.Join(p.lib, inTrash(twice)), filepath.Join(p.lib, trashFolder, string(twice)+recordSuffix), p.dir)
+	sh(t, "mv", "--no-clobber", filepath.Join(p.disk, "lost+found", fmt.Sprintf("#%d", gone.Inode)), filepath.Join(p.disk, "books", gone.rel))
+	if code, out := p.command("return-all"); code != 0 {
+		t.Fatal(code, out)
+	}
+	p.onlyAt(both, both.rel)
+	p.onlyAt(gone, gone.rel)
+	if out := p.twice(); out != "" {
+		t.Fatal(out)
+	}
+}
+
+// Without /sys, only the kind of the mount tells ext2 from ext4. The driver that is for
+// ext2 alone never shows more than that either.
+func TestL10HiddenSys(t *testing.T) {
+	needLab(t)
+	for fs, want := range map[string]string{"ext2": "journal がありません", "ext4": "journal があるかを確かめられません"} {
+		t.Run(fs, func(t *testing.T) {
+			p := bare(t, fs, 64)
+			books := filepath.Join(p.disk, "books")
+			ck(t, os.Mkdir(books, 0o755))
+			ck(t, os.Chown(books, moverUID, moverUID))
+			sh(t, "mount", "--bind", books, p.lib)
+			said := ""
+			for _, name := range []string{"init", "return-all"} {
+				c := exec.Command("unshare", "-m", "sh", "-c", `mount -t tmpfs none /sys && exec setpriv --reuid "$0" --regid "$0" --clear-groups "$@"`,
+					fmt.Sprint(moverUID), os.Args[0], name)
+				c.Env = append(p.env(), "PATH="+os.Getenv("PATH"))
+				c.Dir = "/"
+				out, _ := c.CombinedOutput()
+				if name == "init" && (c.ProcessState.ExitCode() == 0) != (fs == "ext4") {
+					t.Fatal(c.ProcessState, string(out))
+				}
+				said += string(out)
+			}
+			if !strings.Contains(said, want) {
+				t.Fatal(said)
+			}
+		})
+	}
+}
+
 // moves are the changes that L11 and L12 interrupt. Each returns the number, and
 // what to ask the mover for.
 var moves = []struct {

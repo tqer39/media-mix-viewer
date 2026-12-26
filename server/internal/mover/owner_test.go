@@ -105,6 +105,9 @@ func TestOwnA1File(t *testing.T) {
 
 // Two minutes since the last greeting, and since the mover became ready.
 func TestOwnA6Quiet(t *testing.T) {
+	if ownerQuiet != 2*time.Minute { // the rest goes by the variable
+		t.Fatalf("an owner that greets every minute can be replaced after %s", ownerQuiet)
+	}
 	h, start := decodeOwner(ownedBy(theOwner)), time.Now()
 	var c contact
 	at := func(d time.Duration, want reason) {
