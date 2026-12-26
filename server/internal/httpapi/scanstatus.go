@@ -18,6 +18,8 @@ type ScanStatus struct {
 	// ScanCounts include hidden books; nil leaves them out of the answer.
 	*ScanCounts
 	Error *string `json:"error"`
+	// CanDelete tells administrators that a mover is connected.
+	CanDelete bool `json:"canDelete,omitempty"`
 	// PageEditIssues is for administrators only.
 	PageEditIssues []library.UnfinishedEdit `json:"pageEditIssues,omitempty"`
 }
@@ -67,6 +69,12 @@ func (s *scanState) releasePublish() {
 	s.mu.Lock()
 	s.publishing--
 	s.mu.Unlock()
+}
+
+func (s *scanState) isRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
 }
 
 func (s *scanState) progress(res library.ScanResult) {

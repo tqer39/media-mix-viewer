@@ -231,7 +231,13 @@ func run(log *slog.Logger) error {
 		srv.Store.Mover = moverclient.New(ctx, settings.MoverSocket)
 	}
 	if settings.ScanOnStartup {
-		go srv.Scan(ctx) // refreshes metadata when it finishes
+		go func() {
+			// First, so that a move that a crash cut short is not left to the scan.
+			if any, err := srv.Store.AnyTrash(ctx); err != nil || any {
+				srv.SettleTrash(ctx, true)
+			}
+			srv.Scan(ctx) // refreshes metadata when it finishes
+		}()
 	} else {
 		// Database only: names, folder levels and stored ComicInfo.xml extracts.
 		go srv.RefreshMetadata(ctx)
@@ -239,6 +245,7 @@ func run(log *slog.Logger) error {
 
 	if srv.Store.Mover != nil {
 		go srv.GreetMover(ctx)
+		go srv.KeepTrash(ctx)
 	}
 
 	hs := &http.Server{
@@ -260,5 +267,5 @@ func run(log *slog.Logger) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), stopLimit)
 	defer cancel()
 	httpErr := hs.Shutdown(shutdown)
-	return errors.Join(httpErr, srv.CloseUploads(shutdown))
+	return errors.Join(httpErr, srv.CloseTrash(shutdown), srv.CloseUploads(shutdown))
 }

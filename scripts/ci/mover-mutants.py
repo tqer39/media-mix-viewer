@@ -1,4 +1,4 @@
-"""Break the mover on purpose, one way at a time, and check that its lab notices.
+"""Break the mover on purpose, and what the viewer makes of its answers, one way at a time, and check that its lab notices.
 
 Works on a copy of the server's source. Usage: mover-mutants.py OUT_DIR, as a user who
 may use sudo. Other users must be able to enter OUT_DIR.
@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHANGE, LOOK, MOVER, SERVE = "change_linux.go", "look_linux.go", "mover_linux.go", "serve_linux.go"
 OWNER, CLOCK = "owner.go", "clock.go"
+CATALOGUE = "../library/trash.go"  # the side of the viewer
 
 # name, test that must fail, (file, text, replacement)...
 MUTANTS = [
@@ -100,6 +101,8 @@ MUTANTS = [
     ("return-all needs an owner", "TestOwnA12ReturnAll/ext4", (MOVER, "	if err := m.load(false); err != nil {", "	if err := m.load(false); err != nil || m.readHolder().state != holdSet {")),
     ("a used number asks for the owner", "TestOwnA14UsedNumbers", (MOVER, "	if e, bad := m.find(q.Number); bad != nil {\n		return *bad\n	} else if e != nil {\n		if e.ID", "	if why := m.readHolder().relationTo(*q.Owner).refusal(); why != \"\" {\n		return refuse(why)\n	}\n	if e, bad := m.find(q.Number); bad != nil {\n		return *bad\n	} else if e != nil {\n		if e.ID")),
     ("a tag is written", "TestOnlyOwnFilesAreRemoved", (OWNER, "	h.state, h.id, h.since =", "	_ = owner.Create(nil, owner.Tag{})\n	h.state, h.id, h.since =")),
+    ("what cannot be read is taken for gone", "TestL14ByHand", (CATALOGUE, "		return bookUnclear, nil\n", "		return bookGone, nil\n")),
+    ("every request has numbers of its own", "TestLinkC8SentAgain", (CATALOGUE, "	return hex.EncodeToString(sum[:16])\n", "	_ = sum\n	return NewTrashNumber()\n")),
     ("a way to unlink is added", "TestOnlyOwnFilesAreRemoved", (SERVE, "func (m *Mover) tidy() {", "func (m *Mover) tidy() {\n	_ = os.Remove(m.cfg.Library)")),
 ]
 
@@ -121,11 +124,15 @@ def run(out: pathlib.Path, number: int, mutant: tuple) -> str:
     built = subprocess.run(["go", "test", "-c", "-vet=off", "-tags", "nodynamic", "-o", program, "./internal/mover"], cwd=copy, env=env, capture_output=True, text=True)
     if built.returncode:
         return f"BROKEN {name}: does not build\n{built.stderr}"
+    viewer = out / "viewer"
+    if any(file == CATALOGUE for file, _, _ in edits):
+        viewer = copy / "viewer"
+        subprocess.run(["go", "build", "-tags", "nodynamic", "-o", viewer, "./cmd/media-mix-viewer"], cwd=copy, env=env, check=True)
     lab = copy / "lab"
     lab.mkdir()
     pattern = "/".join(f"^{part}$" for part in test.split("/"))
     ran = subprocess.run(
-        ["sudo", "env", "MMV_LAB=1", f"MMV_LAB_DIR={lab}", f"MMV_LAB_VIEWER={out / 'viewer'}", f"MMV_LAB_DOC={ROOT / 'docs' / 'mover.md'}", program, "-test.v", "-test.timeout", "4m", "-test.run", pattern],
+        ["sudo", "env", "MMV_LAB=1", f"MMV_LAB_DIR={lab}", f"MMV_LAB_VIEWER={viewer}", f"MMV_LAB_DOC={ROOT / 'docs' / 'mover.md'}", program, "-test.v", "-test.timeout", "4m", "-test.run", pattern],
         cwd=copy / "internal" / "mover", capture_output=True, text=True, errors="replace",
     )
     if "--- SKIP" in ran.stdout:

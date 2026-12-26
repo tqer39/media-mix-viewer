@@ -29,3 +29,8 @@ printf '%s\n' "$base" \
   'COPY mover.test /mover.test' \
   'ENTRYPOINT ["/usr/local/bin/media-mix-viewer"]' >"$out/context/Dockerfile"
 docker build --quiet -t media-mix-viewer:mover-lab "$out/context"
+
+# Another reader of the same books, for LinkK1. This is 1.30.3.
+komga=gotson/komga@sha256:3585021bc37f2a6dd4247c7501c918cf5d760f4e20aaded6cbdc02730369e115
+docker pull --quiet "$komga"
+echo "$komga" >"$out/komga"

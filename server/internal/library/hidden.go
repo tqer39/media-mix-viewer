@@ -165,9 +165,10 @@ func (s *Store) RestoreHidden(ctx context.Context, batch string, books []string)
 	return n, nil
 }
 
-// AnyHidden reports whether any book is hidden, also one that is gone since.
+// AnyHidden reports whether any book is hidden or in the trash, also one that is gone
+// since: the numbers of a scan would tell how many.
 func (s *Store) AnyHidden(ctx context.Context) (hidden bool, err error) {
-	err = s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM hidden_books)`).Scan(&hidden)
+	err = s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM hidden_books) OR EXISTS(SELECT 1 FROM trash_items)`).Scan(&hidden)
 	return hidden, err
 }
 

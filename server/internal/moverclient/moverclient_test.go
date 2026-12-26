@@ -109,14 +109,97 @@ func TestNoAnswer(t *testing.T) {
 	}
 }
 
-// This version of the viewer must have no way to put a book in the trash. So nothing
-// but this package may talk to the mover, and it knows two commands.
+func TestBooks(t *testing.T) {
+	var sent []string
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		sent = append(sent, strings.TrimSpace(r.Method+" "+r.URL.String()+" "+string(raw)))
+		_, _ = io.WriteString(w, map[string]string{
+			"/v1/hello":         `{"marker":"m","ready":true,"inTrash":4,"lastDay":3,"dayLimit":2,"totalLimit":1,"relation":"own"}`,
+			"/v1/inspect":       `{"marker":"m","items":[{"id":"a","size":1,"mtimeNs":2,"inode":3},{"id":"b","reason":"linked"}]}`,
+			"/v1/trash":         `{"marker":"m","item":{"number":"n","id":"a","state":"trashed"}}`,
+			"/v1/restore":       `{"marker":"m","item":{"number":"n","state":"trashed","reason":"place_occupied"}}`,
+			"/v1/lookup":        `{"marker":"m","items":[{"number":"n","state":"none"}]}`,
+			"/v1/items":         `{"marker":"m","items":[{"number":"1","id":"a","state":"trashed","path":"g3g=","size":5,"moved":{"at":6}}],"next":"1"}`,
+			"/v1/items?after=1": `{"marker":"m","items":[{"number":"2","state":"trashed","reason":"check_missing"}]}`,
+		}[r.URL.String()])
+	})
+	s, err := c.Hello(t.Context(), self, true)
+	if want := (Status{"m", true, 4, 3, 2, 1}); err != nil || s.Status != want {
+		t.Fatalf("%+v %v", s, err)
+	}
+	path := "\x83x.cbz" // no UTF-8
+	m, found, err := c.Inspect(t.Context(), []Book{{"a", path}, {"b", "b.cbz"}})
+	if err != nil || m != "m" || len(found) != 2 || found[0].Identity != (Identity{1, 2, 3}) || found[1].Reason != "linked" {
+		t.Fatalf("%v %+v %v", m, found, err)
+	}
+	m, r, err := c.Trash(t.Context(), self, "n", Book{"a", path}, found[0].Identity)
+	if err != nil || m != "m" || r != (Result{"n", "a", "trashed", ""}) {
+		t.Fatalf("%v %+v %v", m, r, err)
+	}
+	if _, r, err = c.Restore(t.Context(), "n"); err != nil || r.Reason != "place_occupied" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, all, err := c.Lookup(t.Context(), []string{"n"}); err != nil || len(all) != 1 || all[0].State != "none" {
+		t.Fatalf("%+v %v", all, err)
+	}
+	m, items, err := c.Items(t.Context())
+	if err != nil || m != "m" || len(items) != 2 || string(items[0].Path) != "\x83x" || items[0].Size != 5 || items[0].Moved.At != 6 || items[1].Reason != "check_missing" {
+		t.Fatalf("%v %+v %v", m, items, err)
+	}
+	if want := []string{
+		`POST /v1/hello {"owner":{"file":"7","born":"1.5"},"count":true}`,
+		`POST /v1/inspect {"items":[{"id":"a","path":"g3guY2J6"},{"id":"b","path":"Yi5jYno="}]}`,
+		`POST /v1/trash {"number":"n","id":"a","path":"g3guY2J6","size":1,"mtimeNs":2,"inode":3,"owner":{"file":"7","born":"1.5"}}`,
+		`POST /v1/restore {"number":"n"}`,
+		`POST /v1/lookup {"numbers":["n"]}`,
+		"GET /v1/items", "GET /v1/items?after=1",
+	}; !slices.Equal(sent, want) {
+		t.Fatalf("%q", sent)
+	}
+}
+
+// Half an answer must not pass for "not in the trash".
+func TestAnswersThatDoNotFit(t *testing.T) {
+	for _, body := range []string{`{}`, `{"marker":"m"}`, `{"marker":"m","items":[]}`, `{"items":[{"number":"n","state":"none"}],"item":{"number":"n","state":"none"}}`,
+		`{"marker":"m","items":[{"number":"other","state":"none"}],"item":{"number":"other","state":"none"}}`,
+		`{"marker":"m","items":[{"number":"n"}],"item":{"number":"n"}}`} {
+		c := serve(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) })
+		if _, _, err := c.Lookup(t.Context(), []string{"n"}); !errors.Is(err, ErrVersion) {
+			t.Error("lookup", body, err)
+		}
+		if _, _, err := c.Restore(t.Context(), "n"); !errors.Is(err, ErrVersion) {
+			t.Error("restore", body, err)
+		}
+		if _, _, err := c.Trash(t.Context(), self, "n", Book{"a", "a.cbz"}, Identity{}); !errors.Is(err, ErrVersion) {
+			t.Error("trash", body, err)
+		}
+		if _, _, err := c.Inspect(t.Context(), []Book{{"a", "a.cbz"}}); !errors.Is(err, ErrVersion) {
+			t.Error("inspect", body, err)
+		}
+	}
+	turns := 0
+	c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		turns++
+		_, _ = io.WriteString(w, `{"marker":"m","items":[],"next":"1"}`)
+	})
+	if _, _, err := c.Items(t.Context()); !errors.Is(err, ErrVersion) || turns > 3 {
+		t.Error("goes round in circles", err, turns)
+	}
+	c = serve(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	if _, _, err := c.Lookup(t.Context(), []string{"n"}); !errors.Is(err, ErrNotReady) {
+		t.Error(err)
+	}
+}
+
+// Nothing but this package may talk to the mover, and it knows no way to remove a
+// book for good.
 func TestNothingElseIsSent(t *testing.T) {
 	var methods []string
 	for i := range reflect.TypeFor[*Client]().NumMethod() {
 		methods = append(methods, reflect.TypeFor[*Client]().Method(i).Name)
 	}
-	if !slices.Equal(methods, []string{"Claim", "Hello"}) {
+	if !slices.Equal(methods, []string{"Claim", "Hello", "Inspect", "Items", "Lookup", "Restore", "Stopping", "Trash"}) {
 		t.Errorf("the client can do %q", methods)
 	}
 	root := filepath.Join("..", "..")
@@ -167,8 +250,13 @@ func TestNothingElseIsSent(t *testing.T) {
 	if err != nil || files < 50 {
 		t.Fatal(files, err)
 	}
-	if len(commands) != 2 || !commands[helloPath] || !commands[ownerPath] {
-		t.Errorf("commands: %v", commands)
+	var known []string
+	for name := range commands {
+		known = append(known, name)
+	}
+	slices.Sort(known)
+	if !slices.Equal(known, []string{"/v1/hello", "/v1/inspect", "/v1/items", "/v1/lookup", "/v1/owner", "/v1/restore", "/v1/trash"}) {
+		t.Errorf("commands: %v", known)
 	}
 }
 
@@ -184,6 +272,10 @@ func TestStop(t *testing.T) {
 	for _, ask := range []func() error{
 		func() error { _, err := c.Hello(t.Context(), self, true); return err },
 		func() error { _, err := c.Claim(t.Context(), self, "x"); return err },
+		func() error {
+			_, _, err := c.Trash(t.Context(), self, "n", Book{"a", "a.cbz"}, Identity{})
+			return err
+		},
 	} {
 		until, stop := context.WithCancel(t.Context())
 		c.until = until
@@ -199,7 +291,7 @@ func TestStop(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("waits on")
 		}
-		if err := ask(); !errors.Is(err, context.Canceled) || len(asked) != 0 {
+		if err := ask(); !errors.Is(err, context.Canceled) || len(asked) != 0 || !c.Stopping() {
 			t.Fatal("asked after the stop", err)
 		}
 	}

@@ -107,6 +107,7 @@ func (s *Server) GreetMover(ctx context.Context) {
 		if t.State != before {
 			s.Log.Info("trash for the library", "state", t.State)
 			before = t.State
+			s.trash.ask() // it answers again, or says something else than before
 		}
 		next := greetEvery - time.Since(begun)
 		if t.State == library.TrashStopped {

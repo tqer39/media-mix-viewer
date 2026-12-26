@@ -42,18 +42,24 @@ type Server struct {
 	uploads        uploadState
 	scan           scanState
 	comicInfo      comicInfoState
+	trash          trashState
 }
 
-// Scan rescans the library unless a scan is already running. It blocks.
+// Scan rescans the library unless a scan is already running. It blocks, and first
+// waits for what keeps scans away, such as a look at the trash after the start.
 func (s *Server) Scan(ctx context.Context) {
-	if s.scan.begin(s.Now()) {
-		s.scanMount(ctx, "", false)
+	for !s.scan.begin(s.Now()) {
+		if s.scan.isRunning() || ctx.Err() != nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
+	s.scanMount(ctx, "", false)
 }
 
 // Publish running status before returning 202, so the first poll cannot miss it.
 func (s *Server) enqueueScan(ctx context.Context, id string, rebaseline bool) bool {
-	if s.scan.begin(s.Now()) {
+	if s.trash.begin(ctx, func() bool { return s.scan.begin(s.Now()) }) {
 		go s.scanMount(context.WithoutCancel(ctx), id, rebaseline)
 		return true
 	}
@@ -87,6 +93,7 @@ func (s *Server) scanMount(ctx context.Context, id string, rebaseline bool) {
 	}
 	s.Log.Info("scan finished", "books", res.Seen(), "added", res.Added, "updated", res.Updated, "unchanged", res.Unchanged,
 		"removed", res.Removed, "failed", res.Failed, "took", time.Since(start).Round(time.Millisecond))
+	s.trash.ask() // the library is there, and people may have put books back by hand
 }
 
 // Handler returns the root HTTP handler.
@@ -110,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	s.groupRoutes(api)
 	s.bulkRoutes(api)
 	s.hiddenRoutes(api)
+	s.trashRoutes(api)
 	s.shelfRoutes(api)
 	s.metadataRoutes(api)
 	s.proposalRoutes(api, mux)
@@ -141,6 +149,7 @@ func (s *Server) Handler() http.Handler {
 		st.CanScan = s.canScan(r)
 		st.Admin = s.admin(r)
 		if st.Admin {
+			st.CanDelete = s.Store.Mover != nil
 			var err error
 			if st.PageEditIssues, err = s.unfinishedEdits(r); err != nil {
 				s.fail(w, err)

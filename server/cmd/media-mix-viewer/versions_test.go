@@ -73,6 +73,7 @@ var decisions = []struct{ name, tables, query string }{
 	{"手直しした作者とサークル", "work_people", `SELECT work_id,role,name,position FROM work_people WHERE manual=1`},
 	{"棚", "shelves", `SELECT id,name,position,filter,tag_id,tag_name FROM shelves`},
 	{"隠した本", "hidden_books", `SELECT book_id,batch,hidden_at FROM hidden_books`},
+	{"削除した本", "trash_items", `SELECT number,marker,book_id,rel_path,title,series_title,size,batch,state,reason,moved_at FROM trash_items`},
 	{"進捗", "progress", `SELECT book_id,page,completed,updated_at FROM progress`},
 	{"再生の位置", "playback_position", `SELECT work,track,seconds,revision FROM playback_position`},
 	{"本の設定", "book_settings", `SELECT book_id,shift,single_pages,landscape_mode,portrait_mode FROM book_settings`},
@@ -122,7 +123,7 @@ var notCompared = map[string]string{
 
 // notAgain are the kinds that decideAgain has no example of: those that only
 // recomputing, scans, earlier versions, an import, a command or the setup make.
-var notAgain = strings.Fields("保留 公開をやめた階層の保留 以前の形で外したタグ 移した本 ページが新しい順の本 置き場 取り込んだ値 取り込みで外した名前")
+var notAgain = strings.Fields("保留 公開をやめた階層の保留 以前の形で外したタグ 移した本 ページが新しい順の本 置き場 取り込んだ値 取り込みで外した名前 削除した本")
 
 // added are the compared columns that an earlier version may not have, with
 // what stands for them there: what this version shows then. An example of
@@ -163,6 +164,7 @@ var columns = map[string]struct{ compared, not string }{
 	"tag_field_review":      {"book_id group_id reason role segment_id", ""},
 	"tag_links":             {"character_id origin original_id", ""},
 	"tag_suppressions":      {"group_id work_id", ""},
+	"trash_items":           {"batch book_id marker moved_at number reason rel_path series_title size state title", "checked_at"},
 	"withdrawn_tag_review":  {"book_id group_id name reason role", ""},
 	"work_facets":           {"name role work_id", "position"},
 	"work_fanza":            {"number work_id", "migrated"},
@@ -1013,9 +1015,11 @@ func TestVersionsKeepDecisions(t *testing.T) {
 			t.Errorf("nothing decided on the current version for %s", d.name)
 		}
 	}
-	// What the importer keeps came after some earlier versions.
+	// What the importer keeps, and the books in the trash, came after some earlier versions.
 	work.edit(`INSERT INTO imported_fields(source,work_id,role,name,field,held,run,position,admitted) VALUES ('komga',?1,'genre','取り込んだ名前','genre','','1',0,0);
- INSERT INTO import_exclusions(source,role,name,added) VALUES ('komga','genre','外した名前','1')`, library.ID("book", "library", "本/3.cbz"))
+ INSERT INTO import_exclusions(source,role,name,added) VALUES ('komga','genre','外した名前','1');
+ INSERT INTO trash_items(number,marker,book_id,rel_path,title,series_title,size,batch,state,moved_at)
+ VALUES ('n1','m1','gone','消した棚/1.cbz','題','消した棚',5,'b1','trashed','2026-01-02T03:04:05Z')`, library.ID("book", "library", "本/3.cbz"))
 	updated = work.decisions()
 	compare(t, "上げて決め、起動し直す", updated, work.twice(current))
 	updated = work.decisions()
