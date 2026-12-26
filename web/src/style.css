@@ -359,6 +359,14 @@ input.cover-select {
   justify-content: center;
   gap: 0.2rem 0.4rem;
 }
+/* Apart from the rest, so that it is not pressed for one of them. */
+.selection-delete {
+  display: inline-flex;
+  gap: 0.4rem;
+  margin-left: 12px;
+  padding-left: 24px;
+  border-left: 1px solid #4a6076;
+}
 /* What the last action did: always on a line of its own. */
 .selection-note {
   display: flex;

@@ -8,7 +8,9 @@ import { groupsChanged } from "../groupChanges";
 import { parseRoute, type Route } from "../router";
 import { type ChosenWorks, chosenByServer, dropFromSelection, useSelection } from "../selection";
 import { clientFor, findServer, type ServerConfig, serversChanged } from "../servers";
+import { offered } from "../shortcuts";
 import { useAsync } from "./common";
+import { useDelete } from "./DeleteWorks";
 import { useHide } from "./HideWorks";
 import { filterFromParams, narrows } from "./Search";
 import { SelectionBar } from "./SelectionBar";
@@ -50,10 +52,12 @@ const plain = (name: string) =>
     .trim()
     .toLowerCase();
 
-/** The chosen works whose server takes changes from this device. */
-function useAdmins(chosen: ChosenWorks[]): ChosenWorks[] {
+/** The chosen works' servers that take changes from this device, and those that can delete. */
+function useAdmins(chosen: ChosenWorks[]) {
   const statuses = useStatuses(chosen);
-  return chosen.filter((_, i) => statuses[i]?.admin === true);
+  const deleters = chosen.filter((_, i) => statuses[i]?.canDelete === true);
+  if (deleters.length > 0) offered.add("deleteSelection");
+  return { admins: chosen.filter((_, i) => statuses[i]?.admin === true), deleters };
 }
 
 /** Whether what is known about a server still goes for the connection in use. */
@@ -122,7 +126,7 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
   const selected = useSelection();
   const [chosen, setChosen] = useState<ChosenWorks[]>([]);
   useLayoutEffect(() => setChosen(chosenByServer(selected)), [selected]);
-  const admins = useAdmins(chosen);
+  const { admins, deleters } = useAdmins(chosen);
   const [open, setOpen] = useState<Kind>();
   const [note, setNote] = useState<Note>();
   const busy = note?.state === "busy";
@@ -131,13 +135,16 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
   const line = useRef<HTMLDivElement>(null);
   /** What gets the focus, or false. */
   const keepFocus = useRef<string | false>(false);
-  const visible = selected.size > 0 && !hidden;
+  // These two have a choice of their own, with buttons where the bar would be.
+  const aside = route?.name === "admin" && (route.focus === "hidden" || route.focus === "trash");
+  const visible = selected.size > 0 && !hidden && !aside;
   /** Before the focused button in the bar goes away: see the last effect. */
   const holdFocus = (next = CLOSE) => {
     const bar = line.current?.closest(".selection-bar");
     keepFocus.current = !!bar?.contains(document.activeElement) && next;
   };
   const hide = useHide({ admins, route, busy, say: setNote, holdFocus });
+  const deletion = useDelete({ deleters, route, busy, say: setNote, holdFocus });
   const some = selected.size > 0;
   useEffect(() => {
     if (some) setNote((n) => (n?.untilNext ? undefined : n));
@@ -293,6 +300,7 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
     <>
       <SelectionBar
         hidden={hidden}
+        aside={aside}
         onCloseNote={note && !busy ? closeNote : undefined}
         note={
           <div ref={line} class={note && !hidden ? `selection-note ${note.state}` : undefined}>
@@ -336,8 +344,10 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
             </button>
           ))}
         {hide.button}
+        {deletion.button}
       </SelectionBar>
       {hide.question}
+      {deletion.question}
       {open && visible && (
         <BulkDialog
           key={open}

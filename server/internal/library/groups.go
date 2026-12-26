@@ -39,6 +39,8 @@ type Group struct {
 	// HiddenCount is the number of hidden books with it, for administrators:
 	// deleting the group takes it from those as well.
 	HiddenCount int `json:"hiddenCount,omitempty"`
+	// TrashCount is the same for books in the trash.
+	TrashCount int `json:"trashCount,omitempty"`
 }
 type Membership struct {
 	GroupID   string `json:"groupId"`
@@ -64,7 +66,8 @@ var ErrGroup = errors.New("invalid group, duplicate name or invalid membership")
 func (s *Store) Groups(ctx context.Context, tagKind string, admin bool) ([]Group, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT g.id,g.kind,g.name,g.tag_kind,
  (SELECT COUNT(DISTINCT m.book_id) FROM group_members m JOIN visible_works w ON w.id=m.book_id WHERE m.group_id=g.id) AS n,
- CASE WHEN ?2 THEN (SELECT COUNT(DISTINCT m.book_id) FROM group_members m JOIN hidden_books h ON h.book_id=m.book_id JOIN books b ON b.id=m.book_id WHERE m.group_id=g.id) ELSE 0 END
+ CASE WHEN ?2 THEN (SELECT COUNT(DISTINCT m.book_id) FROM group_members m JOIN hidden_books h ON h.book_id=m.book_id JOIN books b ON b.id=m.book_id WHERE m.group_id=g.id) ELSE 0 END,
+ CASE WHEN ?2 THEN (SELECT COUNT(DISTINCT m.book_id) FROM group_members m WHERE m.group_id=g.id AND m.book_id IN (SELECT book_id FROM trash_items) AND m.book_id NOT IN (SELECT id FROM books)) ELSE 0 END
  FROM library_groups g WHERE (?1='' OR (g.kind='tag' AND g.tag_kind=?1)) AND (?2 OR n>0)
  ORDER BY g.kind, g.tag_kind, g.name COLLATE NATSORT`, tagKind, admin)
 	if err != nil {
@@ -74,7 +77,7 @@ func (s *Store) Groups(ctx context.Context, tagKind string, admin bool) ([]Group
 	index := map[string]int{}
 	for rows.Next() {
 		var g Group
-		if err := rows.Scan(&g.ID, &g.Kind, &g.Name, &g.TagKind, &g.Count, &g.HiddenCount); err != nil {
+		if err := rows.Scan(&g.ID, &g.Kind, &g.Name, &g.TagKind, &g.Count, &g.HiddenCount, &g.TrashCount); err != nil {
 			rows.Close()
 			return nil, err
 		}

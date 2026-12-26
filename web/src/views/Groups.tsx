@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { HttpClient } from "../api/http";
-import { ApiError, type ListFilter, type Segment } from "../api/types";
+import { ApiError, type Group, type ListFilter, type Segment } from "../api/types";
 import { useGroupChanges } from "../groupChanges";
 import { pageCount } from "../listing";
 import { href } from "../router";
@@ -12,6 +12,9 @@ import { Pager } from "./Pager";
 import { dockRequests, OpenPair, useLinkData, useLinkRevision } from "./pairs";
 import { narrows } from "./Search";
 import { TagAdmin } from "./TagAdmin";
+
+/** Volumes in the trash, which only administrators are told of: `count` is without them. */
+const inTrash = (g: Group) => (g.trashCount ? `、ゴミ箱に ${g.trashCount.toLocaleString()}` : "");
 
 export function Groups({
   client,
@@ -288,6 +291,7 @@ export function Groups({
                   {g.kind === "tag" && <small>{kindLabel(g.tagKind)} </small>}
                   {browse === "tag" && frequency.forgetting && g.frequency ? "消去：" : ""}
                   {g.name} <strong>{g.count}</strong>
+                  {!!g.trashCount && <small>（ゴミ箱に {g.trashCount.toLocaleString()}）</small>}
                   <ReadingCount value={g.frequency} />
                 </button>
               ))}
@@ -315,7 +319,8 @@ export function Groups({
             <option value="">{bookId ? "選択してください" : "すべての作品"}</option>
             {shownGroups.map((g) => (
               <option key={g.id} value={g.id}>
-                {g.kind === "tag" ? kindLabel(g.tagKind) : "コレクション"} · {g.name}（{g.count}）
+                {g.kind === "tag" ? kindLabel(g.tagKind) : "コレクション"} · {g.name}（{g.count}
+                {inTrash(g)}）
               </option>
             ))}
           </select>
@@ -412,6 +417,8 @@ export function Groups({
                     「{group.name}」を全作品から削除します。作品と読書記録は残ります。
                     {!!group.hiddenCount &&
                       `隠した本に ${group.hiddenCount.toLocaleString()} 件付いています。消すと、戻しても付きません。`}
+                    {!!group.trashCount &&
+                      `ゴミ箱の本に ${group.trashCount.toLocaleString()} 件付いています。消すと、戻しても付きません。`}
                   </p>
                 )}
                 {confirm && (
@@ -470,7 +477,10 @@ export function Groups({
         <>
           {browse && group && (
             <h2>
-              {group.name} <small>（{group.count}件）</small>
+              {group.name}{" "}
+              <small>
+                （{group.count}件{group.trashCount ? `${inTrash(group)}件` : ""}）
+              </small>
             </h2>
           )}
           {group?.kind === "collection" && (filter?.sort || filter?.order) && (

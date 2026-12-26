@@ -5,11 +5,13 @@ import { type ApiClient, ApiError, type Mount, type ScanStatus } from "../api/ty
 import { secureConnection } from "../connection";
 import { type AdminFocus, href } from "../router";
 import { findServer } from "../servers";
+import { offered } from "../shortcuts";
 import { ComicInfoPanel } from "./ComicInfoPanel";
 import { ErrorNote, useAsync } from "./common";
 import { ViewerNote } from "./Empty";
 import { HiddenWorks } from "./HiddenWorks";
 import { OwnerPanel } from "./OwnerPanel";
+import { TrashWorks } from "./TrashWorks";
 import { Upload } from "./Upload";
 
 export function formatDuration(ms: number | null): string {
@@ -33,7 +35,7 @@ export function ScanPanel(props: {
   baseUrl?: string;
   /** Moves focus to this part once it is shown (administrators only). */
   focus?: AdminFocus;
-  /** The search and the page of the hidden works. */
+  /** The search and the page of the hidden or deleted works. */
   find?: string;
   page?: number;
 }) {
@@ -54,6 +56,7 @@ export function ScanPanel(props: {
       (st) => {
         if (!live) return;
         setStatus(st);
+        if (st.canDelete) offered.add("deleteSelection");
         setError(undefined);
         if (st.running) timer = setTimeout(() => setTick((n) => n + 1), pollMs);
       },
@@ -98,7 +101,10 @@ export function ScanPanel(props: {
   if (error !== undefined) return <ErrorNote error={error} />;
   if (!status) return <p class="muted">走査の状態を読み込み中…</p>;
   if (!status.running) finished.current = status.finishedAt;
+  const parts: AdminFocus[] = ["mounts", "scan", "upload", "hidden"];
+  if (status.canDelete) parts.push("trash");
   const section = status.admin ? (props.focus ?? "mounts") : "scan";
+  const away = section === "hidden" || section === "trash";
   const issues = status.pageEditIssues ?? [];
   // OwnerPanel explains the books of places that are stopped as a whole, if it can.
   const unfinished =
@@ -127,7 +133,7 @@ export function ScanPanel(props: {
         <>
           <p class="muted">管理者用トークンで接続しています。</p>
           <nav class="section-links" aria-label="ライブラリ管理">
-            {(["mounts", "scan", "upload", "hidden"] as const).map((part) => (
+            {parts.map((part) => (
               <a
                 key={part}
                 href={href({ name: "admin", server: props.serverId, focus: part })}
@@ -139,6 +145,7 @@ export function ScanPanel(props: {
                     scan: "走査・進捗",
                     upload: "取り込み",
                     hidden: "隠した作品",
+                    trash: "ゴミ箱",
                   }[part]
                 }
               </a>
@@ -171,7 +178,7 @@ export function ScanPanel(props: {
         </div>
       )}
       {scanError !== undefined && <ErrorNote error={scanError} />}
-      {section === "hidden" && owner}
+      {away && owner}
       {section === "hidden" && client instanceof HttpClient && (
         <HiddenWorks
           client={client}
@@ -180,6 +187,18 @@ export function ScanPanel(props: {
           page={props.page ?? 1}
         />
       )}
+      {section === "trash" &&
+        client instanceof HttpClient &&
+        (status.canDelete ? (
+          <TrashWorks
+            client={client}
+            serverId={props.serverId}
+            find={props.find ?? ""}
+            page={props.page ?? 1}
+          />
+        ) : (
+          <p>このサーバーには、ゴミ箱がつながっていません。</p>
+        ))}
       <section hidden={section !== "scan" || (!status.admin && status.canScan === false)}>
         <h3 ref={scanHeading} tabIndex={-1}>
           走査・進捗
@@ -238,7 +257,7 @@ export function ScanPanel(props: {
           running={status.running}
           scan={rescan}
           focus={props.focus}
-          owner={section === "scan" || section === "hidden" ? null : owner}
+          owner={section === "scan" || away ? null : owner}
           onRegister={() => setRegistered((n) => n + 1)}
         />
       )}
@@ -276,7 +295,7 @@ function Mounts({
   const focused = useRef<AdminFocus | undefined>(undefined);
   useEffect(() => {
     if (!focus) focused.current = undefined;
-    if (focus === "scan" || focus === "hidden") {
+    if (focus === "scan" || focus === "hidden" || focus === "trash") {
       focused.current = undefined;
       return;
     }
@@ -301,7 +320,7 @@ function Mounts({
   };
   return (
     // Hidden, not removed: an import goes on.
-    <section hidden={focus === "hidden"}>
+    <section hidden={focus === "hidden" || focus === "trash"}>
       <div hidden={focus === "upload" || focus === "scan"}>
         <h3 ref={heading} tabIndex={-1}>
           置き場の管理

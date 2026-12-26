@@ -20,6 +20,8 @@ describe("routes", () => {
     { name: "admin", server: "self" },
     { name: "admin", server: "self", focus: "hidden" },
     { name: "admin", server: "a/b", focus: "hidden", find: "a&b c", page: 3 },
+    { name: "admin", server: "self", focus: "trash" },
+    { name: "admin", server: "a/b", focus: "trash", find: "a&b c", page: 3 },
     { name: "more" },
     { name: "unknown" },
     { name: "series", serverId: "srv-1", seriesId: "abc" },

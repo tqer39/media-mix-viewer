@@ -46,7 +46,8 @@ type OwnerTrash struct {
 	// Wait is how long it takes until another database can have it.
 	Wait *int64 `json:"wait,omitempty"`
 
-	seen string
+	seen   string
+	status moverclient.Status
 }
 
 // TrashKeptError is why the trash still belongs to another database. Its text is shown.
@@ -80,7 +81,7 @@ func (s *Store) askMover(ctx context.Context, count bool) OwnerTrash {
 		return OwnerTrash{State: TrashUnsure} // nothing to tell this database by
 	}
 	a, err := s.Mover.Hello(context.WithoutCancel(ctx), me.id, count)
-	t := OwnerTrash{State: TrashState(a.Relation), LastContact: a.LastContact, Wait: a.Wait, seen: a.Seen}
+	t := OwnerTrash{State: TrashState(a.Relation), LastContact: a.LastContact, Wait: a.Wait, seen: a.Seen, status: a.Status}
 	if a.Since != nil {
 		t.Since = time.Unix(a.Since.At, 0).UTC().Format(time.RFC3339)
 	}

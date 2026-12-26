@@ -103,7 +103,7 @@ func newHiddenLab(t *testing.T, logTo io.Writer) *hiddenLab {
 	l.values = map[string][]string{
 		"bookId": append(slices.Clone(l.books), seen), "seriesId": {l.series, l.lonely},
 		"workId":  append(slices.Clone(l.books), seen, l.series, l.lonely, l.voice),
-		"groupId": {l.tag, l.list}, "pageIndex": {"0"}, "pairingId": {"x"}, "trackId": {"x"}, "mountId": {"voice"}, "uploadId": {"x"},
+		"groupId": {l.tag, l.list}, "pageIndex": {"0"}, "pairingId": {"x"}, "trackId": {"x"}, "mountId": {"voice"}, "uploadId": {"x"}, "batchId": {"x"},
 	}
 	return l
 }

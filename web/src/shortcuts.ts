@@ -44,6 +44,7 @@ export type ShortcutId =
   | "suggestClose"
   | "selectRange"
   | "hideSelection"
+  | "deleteSelection"
   | "dialogClose";
 
 export interface Shortcut {
@@ -64,7 +65,13 @@ export interface Shortcut {
   match: (e: KeyLike) => boolean;
   /** False where the platform cannot do it; the list then says so. */
   available?: () => boolean;
+  /** Only listed once a server is known that can do it (`offered`). */
+  optional?: true;
 }
+
+export const offered = new Set<ShortcutId>();
+/** What the lists of keys show. */
+export const listed = (s: Shortcut) => !s.optional || offered.has(s.id);
 
 // Ctrl, or Cmd on a Mac. Alt combinations stay with the system and the browser.
 const command = (e: KeyLike) => (e.ctrlKey || e.metaKey) && !e.altKey;
@@ -266,6 +273,19 @@ export const SHORTCUTS: readonly Shortcut[] = [
       "選んだ作品を隠す。ファイルには触らず、すぐ後の「元に戻す」か、管理の「隠した作品」で戻せる。20冊からは先に確かめる。ホーム・漫画の一覧・シリーズの画面で、管理者トークンがあるときだけ働く。音声・動画の一覧を開いている間は働かない",
     via: "window",
     match: (e) => plain(e) && !e.shiftKey && (e.key === "h" || e.key === "H") && characterKeys(),
+  },
+  {
+    id: "deleteSelection",
+    group: "作品の選択",
+    keys: ["Delete", "D"],
+    label:
+      "選んだ作品のファイルをゴミ箱へ移す。必ず先に確かめる。Komga など、ほかのソフトからも消える。管理の「ゴミ箱」で戻せる。隠す（H）とは別の操作で、働く画面と条件は同じ",
+    via: "window",
+    match: (e) =>
+      plain(e) &&
+      !e.shiftKey &&
+      (e.key === "Delete" || ((e.key === "d" || e.key === "D") && characterKeys())),
+    optional: true,
   },
   {
     id: "dialogClose",

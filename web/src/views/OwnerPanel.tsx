@@ -73,6 +73,15 @@ const lastContact = (r: Report) =>
     ? "移動係の準備ができてからは、ありません"
     : time(new Date(r.at - r.trash.lastContact * 1000).toISOString());
 
+/** Books in the trash that only another database has records of. */
+const unknownBooks = (r: Report) =>
+  r.unknownBooks !== undefined && (
+    <>
+      <dt>この DB が知らない、ゴミ箱の本</dt>
+      <dd>{r.unknownBooks.toLocaleString()} 冊</dd>
+    </>
+  );
+
 /** The trash for the books of the read-only library. Never suggest removing its record. */
 function describeTrash(r: Report): string {
   const { state, wait = 0, lastContact: ago } = r.trash ?? { state: "" };
@@ -247,8 +256,10 @@ export function OwnerPanel(props: {
                 {data.unknownTrash === null ? "数えられませんでした" : `${data.unknownTrash} 個`}
                 {!!data.unknownTrash && "（前の版の残りのこともあります）"}
               </dd>
+              {unknownBooks(data)}
             </dl>
           )}
+          {!switches(data) && data.unknownBooks !== undefined && <dl>{unknownBooks(data)}</dl>}
           {/* Next to the button: on a phone the top is out of sight from there. */}
           {failed}
           <div class="actions">

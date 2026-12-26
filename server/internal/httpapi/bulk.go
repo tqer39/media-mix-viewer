@@ -38,7 +38,7 @@ func bulk[In, Out any](s *Server, run func(context.Context, In) (Out, error)) ht
 		}
 		out, err := run(r.Context(), in)
 		switch {
-		case writeHideConflict(w, err):
+		case writeHideConflict(w, err), writeTrashConflict(w, err):
 		case errors.Is(err, library.ErrBulkLimit):
 			writeError(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, library.ErrBulkChanged):

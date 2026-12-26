@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
-import { openShortcutHelp, SHORTCUTS, useShortcut } from "../shortcuts";
+import { listed, openShortcutHelp, SHORTCUTS, useShortcut } from "../shortcuts";
 import { RETURN_FOCUS, ShortcutHelp, ShortcutSummary } from "./ShortcutHelp";
 
 const root = document.createElement("div");
@@ -46,8 +46,11 @@ it("lists every shortcut from the shared table", async () => {
   const shown = [...root.querySelectorAll("[data-shortcut]")].map((e) =>
     e.getAttribute("data-shortcut"),
   );
-  expect(shown).toEqual(SHORTCUTS.map((s) => s.id));
-  for (const s of SHORTCUTS)
+  // Without a server that can delete, nothing tells of the keys for it.
+  const all = SHORTCUTS.filter(listed);
+  expect(SHORTCUTS.filter((s) => !listed(s)).map((s) => s.id)).toEqual(["deleteSelection"]);
+  expect(shown).toEqual(all.map((s) => s.id));
+  for (const s of all)
     expect(root.querySelector(`[data-shortcut="${s.id}"]`)?.textContent).toContain(s.label);
 });
 

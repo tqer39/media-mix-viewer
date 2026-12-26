@@ -406,7 +406,7 @@ func TestL10FileSystem(t *testing.T) {
 // What was ext3 is ext2 then. more are for debugfs, which changes names and nothing else.
 func (p *place) withoutJournal(more ...string) {
 	p.Helper()
-	p.unmount()
+	p.release(p.dev)
 	sh(p, "tune2fs", "-O", "^has_journal", p.dev)
 	for _, c := range more {
 		if out := sh(p, "debugfs", "-w", "-R", c, p.dev); strings.Contains(out, "rror") || strings.Contains(out, "not found") {
@@ -427,6 +427,35 @@ func (p *place) twice() string {
 		p.Fatal("docs/mover.md has no such command")
 	}
 	return sh(p, "bash", "-c", "cd "+p.lib+"\n"+script)
+}
+
+// After umount a disk can still be in use, by a process that has a copy of the mount.
+// tune2fs and e2fsck refuse it then, as docs/mover.md says, and the lab waits.
+func TestL10DiskStillHeld(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext3", 64)
+	holder := exec.Command("unshare", "-m", "--propagation", "private", "sh", "-c", "echo held; exec sleep 60")
+	out, err := holder.StdoutPipe()
+	ck(t, err)
+	ck(t, holder.Start())
+	t.Cleanup(func() { _ = holder.Process.Kill(); _ = holder.Wait() })
+	if _, err := io.ReadFull(out, make([]byte, len("held\n"))); err != nil {
+		t.Fatal(err)
+	}
+	p.unmount()
+	for want, c := range map[string][]string{"needs_recovery flag is set": {"tune2fs", "-O", "^has_journal", p.dev}, "is in use": {"e2fsck", "-f", "-y", p.dev}} {
+		if out, err := exec.Command(c[0], c[1:]...).CombinedOutput(); err == nil || !strings.Contains(string(out), want) {
+			t.Fatal(c, err, string(out))
+		}
+	}
+	if by := holders(p.dev); len(by) != 1 || !strings.HasSuffix(by[0], " sleep") {
+		t.Fatalf("%q", by)
+	}
+	time.AfterFunc(500*time.Millisecond, func() { _ = holder.Process.Kill() })
+	p.withoutJournal()
+	if out := sh(t, "tune2fs", "-l", p.dev); strings.Contains(out, "has_journal") || strings.Contains(out, "needs_recovery") {
+		t.Fatal(out)
+	}
 }
 
 // The way out stays open on a disk that lost its journal; the way in does not.
@@ -486,7 +515,7 @@ func TestL10PowerCutWithoutJournal(t *testing.T) {
 		}
 	}
 	left()
-	p.unmount()
+	p.release(p.dev)
 	if out, err := exec.Command("e2fsck", "-f", "-y", p.dev).CombinedOutput(); err == nil || err.(*exec.ExitError).ExitCode() != 1 { //nolint:errorlint // 1 is "mended"
 		t.Fatal(err, string(out))
 	}
@@ -517,7 +546,8 @@ func TestL10HiddenSys(t *testing.T) {
 			sh(t, "mount", "--bind", books, p.lib)
 			said := ""
 			for _, name := range []string{"init", "return-all"} {
-				c := exec.Command("unshare", "-m", "sh", "-c", `mount -t tmpfs none /sys && exec setpriv --reuid "$0" --regid "$0" --clear-groups "$@"`,
+				// As a slave, the copy of the mounts loses what other tests unmount meanwhile.
+				c := exec.Command("unshare", "-m", "--propagation", "slave", "sh", "-c", `mount -t tmpfs none /sys && exec setpriv --reuid "$0" --regid "$0" --clear-groups "$@"`,
 					fmt.Sprint(moverUID), os.Args[0], name)
 				c.Env = append(p.env(), "PATH="+os.Getenv("PATH"))
 				c.Dir = "/"
@@ -765,7 +795,7 @@ func newFlakey(t *testing.T, fs string) *flakey {
 		t.Skipf("L12 NOT CONFIRMED: no dm-flakey here: %s", out)
 	}
 	p := newPlace(t, fs, 320)
-	p.unmount()
+	p.release(p.dev)
 	f := &flakey{place: p, name: "mmv-" + filepath.Base(p.dir), loop: p.dev, size: sh(t, "blockdev", "--getsz", p.dev)}
 	sh(t, "dmsetup", "create", f.name, "--table", f.table(works))
 	t.Cleanup(func() {
@@ -797,7 +827,7 @@ func (f *flakey) load(writes string) {
 // powerBack ends what is left and shows what the disk really had.
 func (f *flakey) powerBack() {
 	f.Helper()
-	f.unmount()
+	f.release("/dev/mapper/" + f.name) // or the next mount would find the disk as before the cut
 	f.load(works)
 	f.mount("/dev/mapper/" + f.name)
 }

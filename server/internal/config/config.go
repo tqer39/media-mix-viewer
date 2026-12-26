@@ -66,6 +66,8 @@ type Settings struct {
 	Listen         string
 	// MoverSocket is where the mover listens, or empty if there is none.
 	MoverSocket string
+	// TrashBatch is how many books one operation may put in the trash.
+	TrashBatch int
 	// FolderLayouts gives folder levels a meaning for automatic metadata.
 	FolderLayouts metadata.Layouts
 }
@@ -123,6 +125,8 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 	s.ImageQuality = intVar("MMV_IMAGE_QUALITY", defaultQuality[s.ImageFormat], 1, 100)
 	s.DisplayMaxEdge = intVar("MMV_DISPLAY_MAX_EDGE", 2048, 256, 8192)
 	s.ThumbMaxEdge = intVar("MMV_THUMB_MAX_EDGE", 360, 64, 1024)
+
+	s.TrashBatch = intVar("MMV_TRASH_BATCH_LIMIT", 100, 1, 100)
 
 	s.APIToken = get("MMV_API_TOKEN", "")
 	if s.APIToken != "" && len(s.APIToken) < 16 {

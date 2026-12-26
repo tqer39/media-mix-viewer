@@ -59,6 +59,11 @@ const refreshWait = 2 * time.Second
 func (s *Server) hiddenChanged(ctx context.Context, books, unsettled int) {
 	s.Log.Info("hidden books changed", "books", books)
 	s.reportUnsettled(unsettled)
+	s.refreshSoon(ctx)
+}
+
+// refreshSoon waits for the recomputing for refreshWait and leaves the rest of it behind.
+func (s *Server) refreshSoon(ctx context.Context) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

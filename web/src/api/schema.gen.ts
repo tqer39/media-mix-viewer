@@ -725,6 +725,89 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/trash": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Books in the trash, the latest first (administrator only)
+     * @description Only with a mover connected; otherwise 404, like all addresses below this one. While
+     *     the trash belongs to another database, everything in it is listed.
+     */
+    get: operations["listTrash"];
+    put?: never;
+    /**
+     * Move the files of the chosen volumes to the trash, one by one (administrator only)
+     * @description Progress, tags, collections and links stay and come back when a book is put back.
+     *     Nothing is ever removed for good. The answer comes when all is done or after two
+     *     seconds; then the operation goes on, and getTrashOperation tells how far it is. The
+     *     same batch sent again moves nothing: it tells the same as long as the server remembers it
+     *     or some of its books are in the trash, and is refused with the code used after that.
+     */
+    post: operations["trashBooks"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/trash/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** What deleting the chosen works would do (administrator only) */
+    post: operations["previewTrash"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/trash/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Put the books of one operation, or the given ones, back (administrator only)
+     * @description Works like trashBooks. A book counts as done once it is in the catalogue again.
+     */
+    post: operations["restoreTrash"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/trash/operations/{batchId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** How far a deletion or restoration is (administrator only) */
+    get: operations["getTrashOperation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/books/{bookId}/groups": {
     parameters: {
       query?: never;
@@ -1773,6 +1856,8 @@ export interface components {
       count: number;
       /** @description Hidden books with the group, if any; administrators only. Deleting the group takes it from them too. */
       hiddenCount?: number;
+      /** @description The same for books in the trash */
+      trashCount?: number;
     };
     GroupInput: {
       name: string;
@@ -1874,6 +1959,87 @@ export interface components {
       batch: string;
       /** @description Listed books that the same operation hid */
       batchBooks: number;
+    };
+    TrashPreview: {
+      /** @description Names the operation; send it back */
+      batch: string;
+      /** @description Names the exact volumes and their files; send it back */
+      revision: string;
+      /** @description Volumes the works stand for */
+      books: number;
+      /** @description Series these volumes belong to */
+      series: number;
+      /** @description Works that are gone or hidden already */
+      missing: components["schemas"]["SelectedWork"][];
+      /** @description The choice has the series that gathers the books without a folder */
+      folderless: boolean;
+      /**
+       * Format: int64
+       * @description Bytes of all files
+       */
+      size: number;
+      /** @description The first volumes */
+      titles: string[];
+      /** @description Volumes that are begun and not finished */
+      reading: number;
+      /** @description Volumes of places that have no trash; nothing can be deleted while there are any */
+      elsewhere: number;
+      /** @description Most volumes of one operation */
+      limit: number;
+      /** @description Volumes that the trash takes now */
+      left: number;
+      inTrash: number;
+      totalLimit: number;
+      /** @description Why nothing can be deleted now, as a text to show, or empty */
+      blocked: string;
+    };
+    TrashOperation: {
+      batch: string;
+      /** @description Puts books back rather than away */
+      restore: boolean;
+      running: boolean;
+      /** @description Volumes asked for; 0 if the server does not remember the operation any more */
+      total: number;
+      done: number;
+      failed: {
+        title: string;
+        /** @description Text to show */
+        reason: string;
+      }[];
+      /** @description Why the rest was not tried, as a text to show, or empty */
+      stopped: string;
+    };
+    TrashList: {
+      /** @description own, other, unset, broken, unsure, newer, unknown, stopped, version or replaced. More may be added; treat others as unknown. */
+      state: string;
+      /** @description Why nothing can be deleted now, as a text to show, or empty */
+      blocked: string;
+      /** @description False while the mover does not answer; the list is that of checkedAt then */
+      canRestore: boolean;
+      /** @description When the list was last compared with the trash, or empty */
+      checkedAt: string;
+      /** @description Books in the trash, whoever put them there */
+      inTrash: number;
+      totalLimit: number;
+      /** @description Books that match, of which items is one page */
+      total: number;
+      items: {
+        /** @description Names this move; restores the book */
+        number: string;
+        id: string;
+        title: string;
+        seriesTitle: string;
+        /** Format: int64 */
+        size: number;
+        /** Format: date-time */
+        movedAt: string;
+        /** @description The operation that deleted the book */
+        batch: string;
+        /** @description Books of the same operation that are in the trash, whatever q is: restoring the batch puts back these */
+        batchBooks: number;
+        /** @description Why a person has to look, as a text to show, or empty */
+        reason: string;
+      }[];
     };
     GroupSelectionInput: {
       /** @description At most 1000 works standing for at most 5000 volumes */
@@ -1981,7 +2147,7 @@ export interface components {
       startPage: number;
       endPage: number;
     };
-    /** @description seen, added, updated, unchanged, removed and failed also count hidden books, so they are left out, all together, for viewers. Without an administrator token they are there as long as no book is hidden. */
+    /** @description seen, added, updated, unchanged, removed and failed also count hidden books, so they are left out, all together, for viewers. Without an administrator token they are there as long as no book is hidden or in the trash. */
     ScanStatus: {
       admin?: boolean;
       canScan?: boolean;
@@ -2004,6 +2170,8 @@ export interface components {
       failed?: number;
       /** @description Why the last scan stopped, when it failed as a whole */
       error: string | null;
+      /** @description There for administrators if a mover is connected, so that books can be put in the trash */
+      canDelete?: boolean;
       /** @description Books whose page edit was interrupted and could not be cleaned up (administrators only) */
       pageEditIssues?: {
         bookId: string;
@@ -2061,6 +2229,8 @@ export interface components {
       unknownTrash: number | null;
       /** @description Books whose interrupted edit is finished by taking over */
       unfinished: number;
+      /** @description Books in the trash that this database has no record of. There if it can take over and the mover told. */
+      unknownBooks?: number;
       /** @description The trash for books of the read-only library, which the mover keeps. Missing if this server has no mover. It belongs to one database, and taking over asks for it after the tags are done. */
       trash?: {
         /** @description own; unset (nobody has it yet), other or broken, which taking over ends; unsure (this disk cannot tell copies apart); newer (a later version of the mover wrote who has it); unknown (the mover is not ready, or was not asked); stopped (the mover does not answer); version (the mover is of another version). Treat others as unknown. */
@@ -4320,6 +4490,242 @@ export interface operations {
       401: components["responses"]["Unauthorized"];
       /** @description Administrator token required */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listTrash: {
+    parameters: {
+      query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+        /** @description Part of the title or of the series title */
+        q?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrashList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No mover is connected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  trashBooks: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          items: components["schemas"]["SelectedWork"][];
+          /** @description From previewTrash */
+          revision: string;
+          /** @description From previewTrash */
+          batch: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The operation as it is now */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrashOperation"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No mover is connected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /**
+       * @description Nothing was begun. With a code (busy, scan, blocked, limit, elsewhere, used or gone) error is
+       *     a text to show; without one the volumes are not those of revision.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  previewTrash: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GroupSelectionInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrashPreview"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No mover is connected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  restoreTrash: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          batch?: string;
+          numbers?: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description The operation as it is now */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrashOperation"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No mover is connected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /**
+       * @description Nothing was begun. With a code (busy, scan, blocked, limit, elsewhere or gone) error is
+       *     a text to show; without one the volumes are not those of revision.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  getTrashOperation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        batchId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrashOperation"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Nothing is known of it; it moved no book that is in the trash */
+      404: {
         headers: {
           [name: string]: unknown;
         };

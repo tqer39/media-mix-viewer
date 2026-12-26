@@ -2,7 +2,7 @@
 // without server-side rewrites.
 import { useEffect, useState } from "preact/hooks";
 
-export type AdminFocus = "mounts" | "upload" | "scan" | "hidden";
+export type AdminFocus = "mounts" | "upload" | "scan" | "hidden" | "trash";
 export const SETTINGS_SECTIONS = ["phone", "playback", "servers", "keys"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
@@ -17,7 +17,7 @@ export type Route =
       name: "admin";
       server?: string;
       focus?: AdminFocus;
-      /** The search in the list of hidden works and its page, counted from 1; left out on page 1. */
+      /** The search in the list of hidden or deleted works and its page, counted from 1; left out on page 1. */
       find?: string;
       page?: number;
     }
@@ -78,7 +78,7 @@ export function parseRoute(hash: string): Route {
     if (name === "admin") {
       const server = params.server;
       const focus = params.focus;
-      if (server && focus === "hidden") {
+      if (server && (focus === "hidden" || focus === "trash")) {
         const page = /^\d+$/.test(params.page ?? "") ? Number(params.page) : 1;
         return {
           name,
@@ -153,7 +153,7 @@ export function href(route: Route): string {
       const q = new URLSearchParams();
       if (route.server) q.set("server", route.server);
       if (route.server && route.focus) q.set("focus", route.focus);
-      if (route.server && route.focus === "hidden") {
+      if (route.server && (route.focus === "hidden" || route.focus === "trash")) {
         if (route.find) q.set("find", route.find);
         if (route.page !== undefined && route.page > 1) q.set("page", String(route.page));
       }

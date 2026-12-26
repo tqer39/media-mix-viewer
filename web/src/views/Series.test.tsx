@@ -358,6 +358,26 @@ it.each([false, true])(
   },
 );
 
+it("offers to delete a read-only volume as a whole where that is possible", async () => {
+  serve(() => ({
+    ...book("2", null),
+    pageCount: 10,
+    pages: [],
+    segments: [],
+    pageEditBlocked: "readOnly",
+  }));
+  const served = fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url.endsWith("/scan")
+      ? Promise.resolve(Response.json({ running: false, admin: false, canDelete: true }))
+      : served(url, init),
+  );
+  render(<Book serverId="self" bookId="2" />, root);
+  await vi.waitFor(() => expect(root.querySelector(".read-actions button")).toBeTruthy());
+  root.querySelector<HTMLButtonElement>(".read-actions button")?.click();
+  await vi.waitFor(() => expect(root.textContent).toContain("作品ごと隠すか、削除できます。"));
+});
+
 it.each([true, false])(
   "gates the reader edit link on pageEdit=%s and keeps the reading position",
   async (enabled) => {
