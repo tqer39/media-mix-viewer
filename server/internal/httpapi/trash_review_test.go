@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -259,6 +260,69 @@ func TestTrashLibraryAwayAfterTheMove(t *testing.T) {
 			t.Fatal("not settled", l.known(l.books[0]))
 		}
 		l.sameRows("away", rows)
+	}
+}
+
+// A database from before a deletion lists all that is in the trash, also while the library
+// cannot be compared with it, whether or not it knows a part of the books.
+func TestTrashListedWhileTheLibraryIsAway(t *testing.T) {
+	t.Parallel()
+	seen := library.ID("book", library.RootLibrary, "series-a/vol 1.cbz")
+	for _, c := range []struct {
+		knows     int
+		unscanned bool
+	}{{0, false}, {0, true}, {1, false}, {1, true}} {
+		t.Run(fmt.Sprintf("%d known, never scanned: %v", c.knows, c.unscanned), func(t *testing.T) {
+			t.Parallel()
+			l := newTrashLab(t, io.Discard)
+			rows := l.kept()
+			if op := l.trashed(book(append(slices.Clone(l.books), seen)...)...); op.Done != 3 {
+				t.Fatalf("%+v", op)
+			}
+			if _, err := l.srv.Store.DB.Exec("DELETE FROM trash_items WHERE number NOT IN (SELECT number FROM trash_items ORDER BY number LIMIT ?)", c.knows); err != nil {
+				t.Fatal(err)
+			}
+			if n := l.count("trash_items"); n != c.knows {
+				t.Fatal(n, "records")
+			}
+			back := l.aside()
+			if c.unscanned {
+				back()
+				if _, err := l.srv.Store.DB.Exec("DELETE FROM mount_identity"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				if l.srv.SettleTrash(t.Context(), true) {
+					t.Fatal("taken for compared")
+				}
+				if got := l.list(); got.InTrash != 3 || got.Total != 3 || len(got.Items) != 3 {
+					t.Fatalf("%+v", got)
+				}
+			}
+			if c.unscanned {
+				l.srv.Scan(t.Context())
+			} else {
+				back()
+			}
+			if !l.srv.SettleTrash(t.Context(), false) || l.list().Total != 3 {
+				t.Fatalf("%+v", l.list())
+			}
+			l.sameRows("listed", rows)
+		})
+	}
+}
+
+// Nothing counts as compared when the library is away and the trash becomes another one.
+func TestTrashReplacedWhileTheLibraryIsAway(t *testing.T) {
+	t.Parallel()
+	l := newTrashLab(t, io.Discard)
+	l.trashed(book(l.books[0])...)
+	back := l.aside()
+	defer back()
+	l.b.set(func() { l.b.after["lookup"] = func() { l.b.marker = "another" } })
+	if l.srv.SettleTrash(t.Context(), true) || l.b.marker != "another" {
+		t.Fatal("taken for compared")
 	}
 }
 
