@@ -120,7 +120,7 @@ func read(dir *os.Root) (Tag, string, error) {
 // one is there, also if it came at the same moment. After any error the tag may be
 // there all the same, if only the clearing up failed: read it again to know.
 func Create(dir *os.Root, t Tag) error {
-	return pathless(put(dir, t, func(temp string) error { return dir.Link(temp, Name) }))
+	return pathless(put(dir, t, func(temp string) error { return nameNew(dir, temp) }))
 }
 
 // Replace changes the owner. It refuses if the tag is no longer the one that Read
