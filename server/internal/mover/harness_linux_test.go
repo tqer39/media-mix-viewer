@@ -266,30 +266,30 @@ func (p *place) unmount() {
 	}
 }
 
-// release unmounts the disk and waits until the system has let go of it. A process with
+// release unmounts the disk, which is dev, and waits until the system has let go of it. A process with
 // mounts of its own, like one that another test has just started, may have taken along a
 // copy of this mount. Then umount succeeds here while the disk is still in use, and its
 // journal is not closed. Only an exclusive open tells.
-func (p *place) release() {
+func (p *place) release(dev string) {
 	p.Helper()
 	p.unmount()
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		h, err := unix.Open(p.dev, unix.O_RDONLY|unix.O_EXCL|unix.O_CLOEXEC, 0)
+		h, err := unix.Open(dev, unix.O_RDONLY|unix.O_EXCL|unix.O_CLOEXEC, 0)
 		if err == nil {
 			ck(p, unix.Close(h))
 			return
 		}
 		if !errors.Is(err, unix.EBUSY) || time.Now().After(end) {
-			p.Fatalf("%s is not free after umount: %v, mounted for %q", p.dev, err, p.holders())
+			p.Fatalf("%s is not free after umount: %v, mounted for %q", dev, err, holders(dev))
 		}
 	}
 }
 
-// holders are the processes that see the disk mounted.
-func (p *place) holders() (found []string) {
+// holders are the processes that see dev mounted.
+func holders(dev string) (found []string) {
 	all, _ := filepath.Glob("/proc/[0-9]*/mountinfo")
 	for _, name := range all {
-		if raw, err := os.ReadFile(name); err == nil && strings.Contains(string(raw), " "+p.dev+" ") {
+		if raw, err := os.ReadFile(name); err == nil && strings.Contains(string(raw), " "+dev+" ") {
 			comm, _ := os.ReadFile(filepath.Join(filepath.Dir(name), "comm"))
 			found = append(found, filepath.Base(filepath.Dir(name))+" "+strings.TrimSpace(string(comm)))
 		}
