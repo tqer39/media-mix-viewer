@@ -83,7 +83,7 @@ function describeTrash(r: Report): string {
     case "other":
       if (wait > 0 && ago !== undefined)
         return `漫画のゴミ箱を使っている別の viewer から、${ago} 秒前に連絡がありました。本番がそちらなら、何もしないでください。${r.token ? "替えるなら、そちらを止め、2分待ってから押すと、1回で済みます。" : ""}`;
-      return `漫画のゴミ箱は、${trashSince(r)}別の DB が使っています。最後の連絡: ${lastContact(r)}。${
+      return `漫画のゴミ箱は、${trashSince(r)}別の DB が使っています。最後の連絡: ${lastContact(r)}。${r.token ? copy : ""}${
         wait > 0 && r.token
           ? `ほかの viewer が使っていないか確かめています。あと ${wait} 秒待つと、1回で済みます。`
           : ""

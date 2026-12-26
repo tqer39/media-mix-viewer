@@ -45,12 +45,16 @@ type Standing struct {
 }
 
 // Client is for one socket.
-type Client struct{ http http.Client }
+type Client struct {
+	until context.Context //nolint:containedctx // the life of the process, not of a request
+	http  http.Client
+}
 
-// New does not connect yet. Each request has a connection of its own, so that a mover
+// New does not connect yet. When until ends, nobody waits for an answer any more: the
+// mover finishes or refuses what it was asked as a whole, and the next Hello tells. Each request has a connection of its own, so that a mover
 // that was started anew is found at once.
-func New(socket string) *Client {
-	return &Client{http.Client{Transport: &http.Transport{
+func New(until context.Context, socket string) *Client {
+	return &Client{until, http.Client{Transport: &http.Transport{
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, "unix", socket)
@@ -97,6 +101,10 @@ func (c *Client) Claim(ctx context.Context, id owner.ID, seen string) (Standing,
 func (c *Client) post(ctx context.Context, limit time.Duration, path string, body, to any) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	if err := c.until.Err(); err != nil {
+		return err
+	}
+	defer context.AfterFunc(c.until, cancel)()
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err

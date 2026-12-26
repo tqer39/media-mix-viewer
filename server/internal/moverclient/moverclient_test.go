@@ -40,7 +40,7 @@ func serve(t *testing.T, h http.HandlerFunc) *Client {
 	srv := &httptest.Server{Listener: ln, Config: &http.Server{Handler: h, ReadHeaderTimeout: time.Second}}
 	srv.Start()
 	t.Cleanup(srv.Close)
-	return New(socket)
+	return New(context.Background(), socket)
 }
 
 func TestWhatIsSent(t *testing.T) {
@@ -95,7 +95,7 @@ func TestAnotherVersion(t *testing.T) {
 }
 
 func TestNoAnswer(t *testing.T) {
-	if _, err := New(filepath.Join(t.TempDir(), "none")).Hello(t.Context(), self, true); err == nil {
+	if _, err := New(context.Background(), filepath.Join(t.TempDir(), "none")).Hello(t.Context(), self, true); err == nil {
 		t.Error("answered without a mover")
 	}
 	c := serve(t, func(_ http.ResponseWriter, r *http.Request) {
@@ -169,5 +169,38 @@ func TestNothingElseIsSent(t *testing.T) {
 	}
 	if len(commands) != 2 || !commands[helloPath] || !commands[ownerPath] {
 		t.Errorf("commands: %v", commands)
+	}
+}
+
+// A server that stops waits for no mover. A request that is only given up by a browser
+// does not come here at all.
+func TestStop(t *testing.T) {
+	asked := make(chan struct{}, 9)
+	c := serve(t, func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		asked <- struct{}{}
+		<-r.Context().Done()
+	})
+	for _, ask := range []func() error{
+		func() error { _, err := c.Hello(t.Context(), self, true); return err },
+		func() error { _, err := c.Claim(t.Context(), self, "x"); return err },
+	} {
+		until, stop := context.WithCancel(t.Context())
+		c.until = until
+		done := make(chan error, 1)
+		go func() { done <- ask() }()
+		<-asked
+		stop()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("waits on")
+		}
+		if err := ask(); !errors.Is(err, context.Canceled) || len(asked) != 0 {
+			t.Fatal("asked after the stop", err)
+		}
 	}
 }

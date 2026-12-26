@@ -195,10 +195,6 @@ func run(log *slog.Logger) error {
 		Log:      log,
 		Now:      time.Now,
 	}
-	if settings.MoverSocket != "" {
-		srv.Store.Mover = moverclient.New(settings.MoverSocket)
-	}
-
 	if err := srv.Store.ConfigureMounts(); err != nil {
 		return fmt.Errorf("configure mounts: %w", err)
 	}
@@ -231,6 +227,9 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	inUse = lock
+	if settings.MoverSocket != "" {
+		srv.Store.Mover = moverclient.New(ctx, settings.MoverSocket)
+	}
 	if settings.ScanOnStartup {
 		go srv.Scan(ctx) // refreshes metadata when it finishes
 	} else {

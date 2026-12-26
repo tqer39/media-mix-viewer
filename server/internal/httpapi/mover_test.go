@@ -215,7 +215,7 @@ func (f *moverFixture) restarted(mounts []config.Mount) {
 	old := f.srv.Store
 	f.srv.Settings.Mounts = mounts
 	f.srv.Store = &library.Store{DB: old.DB, Root: old.Root, Extra: mounts, Layouts: old.Layouts, PageTrash: old.PageTrash,
-		DBPath: f.database, Mover: moverclient.New(f.socket)}
+		DBPath: f.database, Mover: moverclient.New(context.Background(), f.socket)}
 	if err := f.srv.Store.ConfigureMounts(); err != nil {
 		f.t.Fatal(err)
 	}
