@@ -10,6 +10,8 @@ import {
   type GroupSelection,
   type GroupSelectionEdit,
   type GroupSelectionResult,
+  type HiddenBook,
+  type HidePreview,
   type LibraryOwner,
   type ListFilter,
   type ListWindow,
@@ -697,6 +699,49 @@ export class HttpClient implements ApiClient {
   }
   undoGroupSelection(undo: string) {
     return this.selectionRequest<GroupSelectionResult>("/api/v1/group-selection/undo", { undo });
+  }
+  private async hiddenRequest<T>(
+    path: "/api/v1/admin/hidden" | "/api/v1/admin/hidden/preview" | "/api/v1/admin/hidden/restore",
+    body: unknown,
+  ): Promise<T> {
+    const res = await this.request(
+      path,
+      {},
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      "",
+      409,
+    );
+    if (res.status !== 409) return res.json();
+    const answer = await res.json().catch(() => undefined);
+    throw new ApiError(409, "conflict", answer?.code);
+  }
+  previewHide(items: SelectedWork[]) {
+    return this.hiddenRequest<HidePreview>("/api/v1/admin/hidden/preview", { items });
+  }
+  /** All of the volumes `revision` stands for, or none. The code of a 409 may be "editing". */
+  hideBooks(items: SelectedWork[], revision: string) {
+    return this.hiddenRequest<{ batch: string; books: number }>("/api/v1/admin/hidden", {
+      items,
+      revision,
+    });
+  }
+  /** How many are back; those that were not hidden do not count. */
+  async restoreHidden(which: { batch: string } | { books: string[] }) {
+    const path = "/api/v1/admin/hidden/restore";
+    return (await this.hiddenRequest<{ restored: number }>(path, which)).restored;
+  }
+  async listHidden(q: string, window: ListWindow): Promise<Paged<HiddenBook>> {
+    const query = new URLSearchParams({
+      ...(q && { q }),
+      offset: String(window.offset),
+      limit: String(window.limit),
+    });
+    const res = await this.request("/api/v1/admin/hidden", {}, {}, `?${query}`);
+    return pageOf(await res.json(), res.headers.get("X-Total-Count"), window);
   }
   getScanStatus() {
     return this.json<ScanStatus>("/api/v1/scan");

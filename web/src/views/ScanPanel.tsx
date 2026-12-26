@@ -8,6 +8,7 @@ import { findServer } from "../servers";
 import { ComicInfoPanel } from "./ComicInfoPanel";
 import { ErrorNote, useAsync } from "./common";
 import { ViewerNote } from "./Empty";
+import { HiddenWorks } from "./HiddenWorks";
 import { OwnerPanel } from "./OwnerPanel";
 import { Upload } from "./Upload";
 
@@ -32,6 +33,9 @@ export function ScanPanel(props: {
   baseUrl?: string;
   /** Moves focus to this part once it is shown (administrators only). */
   focus?: AdminFocus;
+  /** The search and the page of the hidden works. */
+  find?: string;
+  page?: number;
 }) {
   const baseUrl = props.baseUrl ?? "";
   const { client, pollMs = 2000 } = props;
@@ -123,13 +127,20 @@ export function ScanPanel(props: {
         <>
           <p class="muted">管理者用トークンで接続しています。</p>
           <nav class="section-links" aria-label="ライブラリ管理">
-            {(["mounts", "scan", "upload"] as const).map((part) => (
+            {(["mounts", "scan", "upload", "hidden"] as const).map((part) => (
               <a
                 key={part}
                 href={href({ name: "admin", server: props.serverId, focus: part })}
                 aria-current={section === part ? "page" : undefined}
               >
-                {{ mounts: "置き場", scan: "走査・進捗", upload: "取り込み" }[part]}
+                {
+                  {
+                    mounts: "置き場",
+                    scan: "走査・進捗",
+                    upload: "取り込み",
+                    hidden: "隠した作品",
+                  }[part]
+                }
               </a>
             ))}
           </nav>
@@ -160,6 +171,15 @@ export function ScanPanel(props: {
         </div>
       )}
       {scanError !== undefined && <ErrorNote error={scanError} />}
+      {section === "hidden" && owner}
+      {section === "hidden" && client instanceof HttpClient && (
+        <HiddenWorks
+          client={client}
+          serverId={props.serverId}
+          find={props.find ?? ""}
+          page={props.page ?? 1}
+        />
+      )}
       <section hidden={section !== "scan" || (!status.admin && status.canScan === false)}>
         <h3 ref={scanHeading} tabIndex={-1}>
           走査・進捗
@@ -214,7 +234,7 @@ export function ScanPanel(props: {
           running={status.running}
           scan={rescan}
           focus={props.focus}
-          owner={section === "scan" ? null : owner}
+          owner={section === "scan" || section === "hidden" ? null : owner}
           onRegister={() => setRegistered((n) => n + 1)}
         />
       )}
@@ -252,7 +272,7 @@ function Mounts({
   const focused = useRef<AdminFocus | undefined>(undefined);
   useEffect(() => {
     if (!focus) focused.current = undefined;
-    if (focus === "scan") {
+    if (focus === "scan" || focus === "hidden") {
       focused.current = undefined;
       return;
     }
@@ -276,7 +296,8 @@ function Mounts({
     }
   };
   return (
-    <section>
+    // Hidden, not removed: an import goes on.
+    <section hidden={focus === "hidden"}>
       <div hidden={focus === "upload" || focus === "scan"}>
         <h3 ref={heading} tabIndex={-1}>
           置き場の管理

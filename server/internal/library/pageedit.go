@@ -361,3 +361,16 @@ func (s *Store) EditPages(ctx context.Context, id, trashPath string, in PageActi
 	}
 	return nil
 }
+
+// EditReadOnly is the BookDetail.PageEditBlocked of a book in a place this
+// server never changes.
+const EditReadOnly = "readOnly"
+
+func (s *Store) InReadOnlyPlace(ctx context.Context, book string) (bool, error) {
+	var mount string
+	if err := s.DB.QueryRowContext(ctx, "SELECT root FROM books WHERE id=?", book).Scan(&mount); err != nil {
+		return false, err
+	}
+	m, ok := s.Mount(mount)
+	return ok && !m.PageEdit && !m.CanImport(), nil
+}

@@ -39,6 +39,8 @@ function BookDetail(props: BookProps) {
   const meta = edited?.key === workKey ? edited.meta : undefined;
   const book = state.data;
   const [editRequest, requestEdit] = useState(props.editPages ? 1 : 0);
+  // Said when asked for: there is nothing to repair, unlike for the other reasons.
+  const readOnly = book?.pageEditBlocked === "readOnly";
   useShortcut("up", () => {
     location.hash = book
       ? href({ name: "series", serverId: props.serverId, seriesId: book.seriesId })
@@ -111,13 +113,24 @@ function BookDetail(props: BookProps) {
                     最初から読む
                   </a>
                 )}
-                {client instanceof HttpClient && book.pageEdit && book.pageCount > 0 && (
-                  <button type="button" onClick={() => requestEdit((n) => n + 1)}>
-                    ページを編集
-                  </button>
-                )}
+                {client instanceof HttpClient &&
+                  (book.pageEdit || readOnly) &&
+                  book.pageCount > 0 && (
+                    <button type="button" onClick={() => requestEdit((n) => n + 1)}>
+                      ページを編集
+                    </button>
+                  )}
               </div>
-              {book.pageEditBlocked && (
+              {readOnly && (
+                <div role="status">
+                  {editRequest > 0 && (
+                    <p class="notice">
+                      この本のページは消せません。前からある漫画は、ページ単位の編集に対応していないためです。作品ごと隠すことはできます。
+                    </p>
+                  )}
+                </div>
+              )}
+              {book.pageEditBlocked && !readOnly && (
                 <p class="notice">
                   {book.pageEditBlocked === "unfinished"
                     ? "前回のページ編集の片付けが終わっていないため、この本のページ編集を止めています"

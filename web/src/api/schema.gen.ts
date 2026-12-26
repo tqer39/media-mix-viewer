@@ -2180,7 +2180,7 @@ export interface components {
     };
     BookDetail: {
       pageRevision?: string;
-      /** @description Kind of reason why page edits of this book are off (administrators only). "unfinished" means an interrupted edit is not cleaned up, "owner" that the tag of the mount does not let this server change books. More may be added; treat others as unknown. */
+      /** @description Kind of reason why page edits of this book are off (administrators only). "unfinished" means an interrupted edit is not cleaned up, "owner" that the tag of the mount does not let this server change books, "readOnly" that this server never changes books of that mount. More may be added; treat others as unknown. */
       pageEditBlocked?: string;
       /** @description Text to show with pageEditBlocked, if there is more to say */
       pageEditReason?: string;

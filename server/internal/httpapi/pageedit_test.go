@@ -166,3 +166,53 @@ func TestUnfinishedPageEditIsExplained(t *testing.T) {
 		t.Fatal(res.Code, res.Body)
 	}
 }
+
+func TestReadOnlyPlaceIsExplained(t *testing.T) {
+	const admin = "admin-dummy-0123456789"
+	places := map[string]config.Mount{}
+	for _, m := range []config.Mount{
+		{ID: "old", Name: "Old"},
+		{ID: "imports", Name: "Imports", Kind: "manga", Writable: true},
+		{ID: "page-edit", Name: "Editable", PageEdit: true},
+	} {
+		m.Path = t.TempDir()
+		testcbz.Write(t, filepath.Join(m.Path, "dummy.cbz"), testcbz.Mixed())
+		places[m.ID] = m
+	}
+	for _, trash := range []bool{true, false} {
+		h := newHarness(t, func(s *config.Settings) {
+			s.AdminToken = admin
+			if trash {
+				var err error
+				if s.PageTrash, err = os.MkdirTemp(t.TempDir(), "private"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, m := range places {
+				s.Mounts = append(s.Mounts, m)
+			}
+		})
+		for id := range places {
+			if err := h.srv.Store.Register(t.Context(), id, true); err != nil {
+				t.Fatal(err)
+			}
+			h.srv.scanMount(t.Context(), id, false)
+		}
+		for id := range places {
+			want := ""
+			if trash && id == "old" {
+				want = library.EditReadOnly
+			}
+			url := "/api/v1/books/" + library.ID("book", id, "dummy.cbz")
+			h.auth = admin
+			d := decodeJSON[library.BookDetail](t, h.do("GET", url, nil))
+			if d.PageEditBlocked != want || d.PageEditReason != "" || (d.PageEdit != nil) != (trash && id == "page-edit") {
+				t.Errorf("trash %v, %s: edit %v, blocked %q", trash, id, d.PageEdit, d.PageEditBlocked)
+			}
+			h.auth = token
+			if d := decodeJSON[library.BookDetail](t, h.do("GET", url, nil)); d.PageEditBlocked != "" {
+				t.Errorf("a viewer sees %q", d.PageEditBlocked)
+			}
+		}
+	}
+}

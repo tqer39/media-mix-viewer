@@ -51,7 +51,9 @@ function App(props: {
     case "tags":
       return <Tags params={route.params} />;
     case "admin":
-      return <Admin server={route.server} focus={route.focus} />;
+      return (
+        <Admin server={route.server} focus={route.focus} find={route.find} page={route.page} />
+      );
     case "more":
       return <More />;
     case "pair":
@@ -245,7 +247,7 @@ export function RoutedViews() {
       )}
       {route.name === "settings" && <Settings section={route.section} />}
       {/* The choice outlives its list, so its count is on every screen but the reader. */}
-      <BulkGroups hidden={route.name === "reader"} />
+      <BulkGroups hidden={route.name === "reader"} route={route} />
     </>
   );
 }

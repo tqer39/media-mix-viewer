@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { WorkMeta } from "../api/types";
+import { ApiError, type WorkMeta } from "../api/types";
+import { useBookChanges } from "../groupChanges";
 import { listHref } from "../listing";
 import { localProgress, newestProgress, startPage } from "../progress";
 import { nextToRead, readingState, stateLabel } from "../reading";
@@ -25,6 +26,7 @@ export function Series(props: { serverId: string; seriesId: string }) {
         : Promise.reject(new Error("接続先が見つかりません")),
     [client, props.seriesId],
     linkRevision,
+    useBookChanges(),
   );
   // A correction belongs to one series on one server; the view is reused across both.
   const workKey = JSON.stringify([props.serverId, props.seriesId]);
@@ -43,8 +45,10 @@ export function Series(props: { serverId: string; seriesId: string }) {
   useShortcut("up", () => {
     location.hash = listHref();
   });
-  // A failed refresh keeps the list on screen and says so there.
-  if (state.error !== undefined && !state.data)
+  // A failed refresh keeps the list on screen and says so there, unless the series is gone:
+  // its last volume may have been hidden here.
+  const gone = state.error instanceof ApiError && state.error.status === 404;
+  if (state.error !== undefined && (!state.data || gone))
     return (
       <main class="page list-page">
         <nav class="crumbs" aria-label="現在地">

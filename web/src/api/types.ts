@@ -43,6 +43,8 @@ export type SelectedWork = S["SelectedWork"];
 export type GroupSelection = S["GroupSelection"];
 export type GroupSelectionEdit = S["GroupSelectionEdit"];
 export type GroupSelectionResult = S["GroupSelectionResult"];
+export type HidePreview = S["HidePreview"];
+export type HiddenBook = S["HiddenBook"];
 export type Shelf = S["Shelf"];
 export type ShelfFilter = S["ShelfFilter"];
 export type ShelfInput = S["ShelfInput"];
@@ -147,6 +149,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Tells apart refusals with the same status, where the server does. */
+    readonly code?: string,
   ) {
     super(message);
   }

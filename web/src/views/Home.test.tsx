@@ -277,6 +277,23 @@ it("drops a pending deletion when the filter changes through the URL", async () 
   expect(requests.filter((r) => r.startsWith("DELETE"))).toEqual([]);
 });
 
+it.each([undefined, 3])(
+  "tells what a deletion takes from hidden volumes (%s)",
+  async (hiddenCount) => {
+    adminGroups([{ id: "a", name: "A", ...(hiddenCount && { hiddenCount }) }], []);
+    location.hash = "#/?size=48&group.self=a";
+    render(<RoutedHome />, root);
+    await vi.waitFor(() => expect(root.querySelector(".edit-groups")).toBeTruthy());
+    root.querySelector<HTMLButtonElement>(".edit-groups")?.click();
+    await vi.waitFor(() => expect(root.querySelector(".groups button.danger")).toBeTruthy());
+    root.querySelector<HTMLButtonElement>(".groups button.danger")?.click();
+    await vi.waitFor(() => expect(root.textContent).toContain("全作品から削除します"));
+    const text = "隠した本に 3 件付いています。消すと、戻しても付きません。";
+    expect(!!root.textContent?.includes(text)).toBe(!!hiddenCount);
+    expect(root.textContent?.includes("隠した本")).toBe(!!hiddenCount);
+  },
+);
+
 it("drops a filter that names a deleted group without a history entry", async () => {
   adminGroups([{ id: "a", name: "A" }], []);
   location.hash = "#/?size=48&group.self=missing&page.self=2";

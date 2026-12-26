@@ -304,6 +304,12 @@ func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 					v.PageEditBlocked, v.PageEditReason = library.EditUnfinished, issue.Reason
 				}
 			}
+			if err == nil && v.PageEditBlocked == "" {
+				var readOnly bool
+				if readOnly, err = s.Store.InReadOnlyPlace(r.Context(), v.ID); readOnly {
+					v.PageEditBlocked = library.EditReadOnly
+				}
+			}
 		}
 	}
 	if err != nil {

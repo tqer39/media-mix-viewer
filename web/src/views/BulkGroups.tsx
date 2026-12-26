@@ -5,10 +5,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { ApiError, type Group, type GroupSelectionEdit } from "../api/types";
 import { groupsChanged } from "../groupChanges";
-import { parseRoute } from "../router";
+import { parseRoute, type Route } from "../router";
 import { type ChosenWorks, chosenByServer, dropFromSelection, useSelection } from "../selection";
 import { clientFor, findServer, type ServerConfig, serversChanged } from "../servers";
 import { useAsync } from "./common";
+import { useHide } from "./HideWorks";
 import { filterFromParams, narrows } from "./Search";
 import { SelectionBar } from "./SelectionBar";
 import "./bulk.css";
@@ -24,10 +25,14 @@ interface Target {
   kind: Kind;
   name: string;
 }
-interface Note extends Target {
+/** What the last action did, or does. */
+export interface Note {
+  server: ServerConfig;
   text: string;
   state: "busy" | "done" | "failed";
-  undo?: string;
+  undo?: () => void;
+  /** It goes away when the next choice begins. */
+  untilNext?: boolean;
 }
 
 const volumes = (n: number) => `${n.toLocaleString()} 冊`;
@@ -98,7 +103,7 @@ async function lookAgain(client: HttpClient, chosen: ChosenWorks, target: Target
 }
 
 /** The bar of chosen works with what can be done to them. */
-export function BulkGroups({ hidden }: { hidden?: boolean }) {
+export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route }) {
   const selected = useSelection();
   const [chosen, setChosen] = useState<ChosenWorks[]>([]);
   useLayoutEffect(() => setChosen(chosenByServer(selected)), [selected]);
@@ -109,6 +114,16 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
   const line = useRef<HTMLDivElement>(null);
   const keepFocus = useRef(false);
   const visible = selected.size > 0 && !hidden;
+  /** Before the focused button in the bar goes away: see the last effect. */
+  const holdFocus = () => {
+    const bar = line.current?.closest(".selection-bar");
+    keepFocus.current = !!bar?.contains(document.activeElement);
+  };
+  const hide = useHide({ chosen, admins, route, busy, say: setNote, holdFocus });
+  const some = selected.size > 0;
+  useEffect(() => {
+    if (some) setNote((n) => (n?.untilNext ? undefined : n));
+  }, [some]);
   useEffect(() => {
     if (!visible) setOpen(undefined);
   }, [visible]);
@@ -148,7 +163,8 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
     if (!(client instanceof HttpClient)) return;
     const { name, kind } = target;
     setOpen(undefined);
-    setNote({ ...target, state: "busy", text: "変更しています…" });
+    const { server } = target;
+    setNote({ server, state: "busy", text: "変更しています…" });
     try {
       const r = await client.editGroupSelection({ ...edit, items: works.items });
       const parts: string[] = [];
@@ -180,28 +196,32 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
               : `${volumes(r.unchanged)}には前から${inIt}いました。`,
           );
       }
-      setNote({ ...target, state: "done", text: parts.join(""), undo: r.undo });
+      const id = r.undo;
+      setNote({
+        server,
+        state: "done",
+        text: parts.join(""),
+        undo: id ? () => void undo(target, id) : undefined,
+      });
     } catch (e) {
       const text =
         refusal(e, name, !!edit.new) ??
         (await lookAgain(client, works, target, edit.groupId || undefined));
-      setNote({ ...target, state: "failed", text });
+      setNote({ server, state: "failed", text });
     }
     groupsChanged();
   }
 
-  async function undo(last: Note) {
-    const client = clientFor(last.server);
-    if (
-      !last.undo ||
-      !(client instanceof HttpClient) ||
-      !same(last.server, findServer(last.server.id))
-    )
-      return;
-    setNote({ ...last, state: "busy", text: "元に戻しています…" });
+  async function undo(last: Target, id: string) {
+    const { server } = last;
+    const client = clientFor(server);
+    if (!(client instanceof HttpClient) || !same(server, findServer(server.id))) return;
+    const again = () => void undo(last, id);
+    // The button stays, so that it keeps the focus.
+    setNote({ server, state: "busy", text: "元に戻しています…", undo: again });
     let next: Note;
     try {
-      const r = await client.undoGroupSelection(last.undo);
+      const r = await client.undoGroupSelection(id);
       const text = [
         r.changed
           ? `「${last.name}」の変更を元に戻しました（${volumes(r.changed)}）。`
@@ -211,7 +231,7 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
       ]
         .filter(Boolean)
         .join("");
-      next = { ...last, state: "done", text, undo: undefined };
+      next = { server, state: "done", text };
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
       const refused: Record<number, string> = {
@@ -222,12 +242,12 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
         410: "後から変更されたかを確かめる記録が失われたため、元に戻せません。何も変えていません。",
       };
       next = {
-        ...last,
+        server,
         state: "failed",
         text:
           refused[status] ??
           "元に戻せたか分かりません。通信状態を確認して、もう一度「元に戻す」を押してください。",
-        undo: refused[status] ? undefined : last.undo,
+        undo: refused[status] ? undefined : again,
       };
     }
     keepFocus.current = !!line.current?.contains(document.activeElement);
@@ -251,7 +271,7 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
               <button
                 type="button"
                 aria-disabled={busy || undefined}
-                onClick={() => !busy && void undo(note)}
+                onClick={() => !busy && note.undo?.()}
               >
                 元に戻す
               </button>
@@ -265,7 +285,6 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
         }
         noted={!!note}
       >
-        {/* Later actions on the choice go after these; one that deletes goes last. */}
         {admins.length > 0 &&
           (["tag", "collection"] as const).map((kind) => (
             <button
@@ -284,7 +303,9 @@ export function BulkGroups({ hidden }: { hidden?: boolean }) {
               {nouns[kind]}
             </button>
           ))}
+        {hide.button}
       </SelectionBar>
+      {hide.question}
       {open && visible && (
         <BulkDialog
           key={open}

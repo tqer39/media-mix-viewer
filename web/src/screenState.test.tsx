@@ -90,6 +90,8 @@ beforeEach(() => {
     if (url.endsWith("/links")) return Response.json({ works: [], admin: false });
     if (url.endsWith("/scan")) return Response.json({ running: false, admin });
     if (url.endsWith("/library-owner")) return Response.json({ state: "ok", places: [] });
+    if (url.includes("/admin/hidden?"))
+      return Response.json([], { headers: { "X-Total-Count": "200" } });
     if (url.endsWith("/groups")) return Response.json(GROUPS);
     if (url.includes("kinds")) return Response.json(KINDS);
     if (url.includes("/metadata"))
@@ -748,6 +750,7 @@ const SCREENS = [
   "#/tags?server=self&kind=collection",
   "#/admin",
   "#/admin?server=self&focus=scan",
+  "#/admin?server=self&focus=hidden",
   "#/more",
   "#/settings",
   "#/s/self/book/b1",
@@ -761,6 +764,10 @@ const ACTIONS: Record<string, () => void | Promise<void>> = {
     button("次へ", ".page-list").click();
     await listsPages("25〜48");
     find('a[aria-label="30 ページから読む"]').click();
+  },
+  "#/admin?server=self&focus=hidden": async () => {
+    button("次のページ", ".hidden-works").click();
+    await vi.waitFor(() => expect(location.hash).toContain("page=2"));
   },
   // The page is written after a pause.
   "#/s/self/read/b1?p=2": async () => {
