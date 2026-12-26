@@ -105,7 +105,7 @@ func TestListPagesJoinToTheWholeList(t *testing.T) {
 	s := orderStore(t, 1)
 	ctx := context.Background()
 	// Each part asks about a hundred times, so all have a copy and go side by side.
-	filled := testdb.Template{Open: func(path string) (*sql.DB, error) {
+	filled := testdb.Template{Reuse: true, Open: func(path string) (*sql.DB, error) {
 		if _, err := s.DB.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
 			return nil, err
 		}

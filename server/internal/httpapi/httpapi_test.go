@@ -47,6 +47,9 @@ func newHarness(t *testing.T, mutate func(*config.Settings)) *harness {
 
 var empty = testdb.Template{Open: library.Open}
 
+// often is for tests that repeat the same reads hundreds of times.
+var often = testdb.Template{Open: library.Open, Reuse: true}
+
 type apiContract struct {
 	doc    *openapi3.T
 	router routers.Router
@@ -72,6 +75,11 @@ const hang = time.Minute
 // newHarnessWithLog also lets a test add archives to the library before the scan.
 func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Writer, extra func(root string)) *harness {
 	t.Helper()
+	return newHarnessOn(t, &empty, mutate, logTo, extra)
+}
+
+func newHarnessOn(t *testing.T, from *testdb.Template, mutate func(*config.Settings), logTo io.Writer, extra func(root string)) *harness {
+	t.Helper()
 	dir := t.TempDir()
 	root := filepath.Join(dir, "lib")
 	testcbz.Write(t, filepath.Join(root, "series-a", "vol 1.cbz"), testcbz.Mixed())
@@ -91,7 +99,7 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 	if mutate != nil {
 		mutate(&settings)
 	}
-	db := empty.New(t, filepath.Join(dir, "test.db"))
+	db := from.New(t, filepath.Join(dir, "test.db"))
 	srv := &Server{
 		Settings: settings,
 		Store:    &library.Store{DB: db, Root: root, Extra: settings.Mounts, Layouts: settings.FolderLayouts},

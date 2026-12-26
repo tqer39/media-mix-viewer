@@ -46,7 +46,7 @@ func newHiddenLab(t *testing.T, logTo io.Writer) *hiddenLab {
 	l := &hiddenLab{viewer: token, admin: "admin-fixture-0123456789"}
 	info := `<ComicInfo><Title>秘密題</Title><Writer>秘密作者</Writer><Teams>秘密サークル</Teams><Publisher>秘密出版</Publisher><Imprint>秘密レーベル</Imprint>` +
 		`<Genre>秘密ジャンル</Genre><Characters>秘密人物</Characters><OriginalWork>秘密原作</OriginalWork><Tags>秘密タグ</Tags></ComicInfo>`
-	l.harness = newHarnessWithLog(t, func(s *config.Settings) {
+	l.harness = newHarnessOn(t, &often, func(s *config.Settings) {
 		s.AdminToken = l.admin
 		s.Mounts = []config.Mount{{ID: "voice", Kind: "audio", Name: "Voice", Path: voice}}
 	}, logTo, func(root string) {

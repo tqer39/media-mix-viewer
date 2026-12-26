@@ -17,6 +17,9 @@ const dsn = "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchron
 // Template is an empty database made by Open, once for a test program.
 type Template struct {
 	Open func(path string) (*sql.DB, error) // library.Open, which this package cannot import
+	// Reuse keeps each query prepared, for tests that repeat the same ones hundreds of
+	// times: preparing them is most of their time.
+	Reuse bool
 
 	once sync.Once
 	raw  []byte
@@ -63,7 +66,13 @@ func (m *Template) New(t testing.TB, path string) *sql.DB {
 	if err := errors.Join(err, f.Close()); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+dsn)
+	name := "sqlite"
+	if m.Reuse {
+		if name = "sqlite-reusing"; registerReusing() != nil {
+			t.Fatal(registerReusing())
+		}
+	}
+	db, err := sql.Open(name, "file:"+filepath.ToSlash(path)+dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
