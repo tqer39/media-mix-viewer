@@ -372,3 +372,93 @@ it("forgets the result when the server's access changes", async () => {
   saveServers([{ ...DEFAULT_SERVER, token: "changed" }]);
   await vi.waitFor(() => expect(named("元に戻す")).toBeUndefined());
 });
+
+it("closes the dialog when the browser goes back", async () => {
+  await open();
+  await click("内容のタグ「旅」を付ける");
+  await says("「旅」を 11 冊に付けます。");
+  dispatchEvent(new PopStateEvent("popstate"));
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  await says("3 件を選択中");
+  expect(edits()).toEqual([]);
+  // It opens at its start again.
+  await click("選んだ作品のタグ");
+  await vi.waitFor(() => expect(named("内容のタグ「旅」を付ける")).toBeTruthy());
+});
+
+it("does not say that nothing changed when the lost change may have been the one", async () => {
+  await open();
+  await click("内容のタグ「旅」を付ける");
+  // The server goes on after the answer was given up, and is done after the next look.
+  onEdit = () => new Response(null, { status: 504 });
+  await click("11 冊に付ける");
+  await says("16 冊のうち 5 冊に「旅」");
+  await click("選んだ作品のタグ");
+  await click("内容のタグ「旅」を付ける");
+  onEdit = () => new Response(null, { status: 409 });
+  await click("11 冊に付ける");
+  await says("今回は何も変えていません。");
+  await says("返事が途切れた前の操作で、もう変わっているかもしれません。");
+  // Another tag was not part of it.
+  await click("選んだ作品のタグ");
+  await click("内容のタグ「海」を付ける");
+  await click("16 冊に付ける");
+  await says("「海」の付き方・名前・種類が変わりました。何も変えていません。");
+  // Known again after an answer.
+  onEdit = () => Response.json(result);
+  for (const refused of [false, true]) {
+    if (refused) onEdit = () => new Response(null, { status: 409 });
+    await click("選んだ作品のタグ");
+    await click("内容のタグ「旅」を付ける");
+    await click("11 冊に付ける");
+    await says(refused ? "種類が変わりました。何も変えていません。" : "付けました");
+  }
+});
+
+it("does not say that nothing changed when a lost undo may have been done", async () => {
+  await open();
+  await click("内容のタグ「旅」を付ける");
+  await click("11 冊に付ける");
+  onUndo = () => new Response(null, { status: 504 });
+  await click("元に戻す");
+  await says("元に戻せたか分かりません");
+  onUndo = () => new Response(null, { status: 403 });
+  await click("元に戻す");
+  await says("元に戻すには管理者トークンが必要です。今回は何も変えていません。返事が途切れた前の");
+});
+
+const move = () => saveServers([{ ...DEFAULT_SERVER, baseUrl: "https://moved.example" }]);
+
+it("names the connection to look at when it changed before an undo was answered", async () => {
+  await open();
+  await click("内容のタグ「旅」を付ける");
+  await click("11 冊に付ける");
+  onUndo = () => {
+    move();
+    return new Response(null, { status: 503 });
+  };
+  await click("元に戻す");
+  await says("接続先が変わったため、元に戻せたか分かりません。前の接続先で確かめてください。");
+  expect(named("元に戻す")).toBeUndefined();
+  expect(calls.filter((c) => c.url.includes("moved.example") && c.url.endsWith("/undo"))).toEqual(
+    [],
+  );
+});
+
+it("names the connection to look at when it changed before a change was answered", async () => {
+  await open();
+  await click("内容のタグ「旅」を付ける");
+  onEdit = () => {
+    move();
+    state.books = -1; // the old connection does not answer either
+    throw new TypeError("network");
+  };
+  const fetched = fetch;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (state.books < 0) throw new TypeError("network");
+    return fetched(url, init);
+  });
+  await click("11 冊に付ける");
+  await says("接続先が変わったため、前の接続先で確かめてください。");
+  expect(root.textContent).not.toContain("つながったら");
+});
