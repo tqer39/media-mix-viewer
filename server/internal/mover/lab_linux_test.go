@@ -1443,9 +1443,11 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 		`|renameat2\(\d+, "[^"]*", \d+, "[^"]*", RENAME_NOREPLACE\)`)
 	opening := regexp.MustCompile(`O_WRONLY|O_RDWR|O_TRUNC|O_CREAT|creat\(`)
 	ownFile := regexp.MustCompile(`openat\(\d+, "(` + hex32 + `\.json\.tmp|(state|owner)\.json\.tmp|finished\.jsonl\.tmp|probe)"`)
+	// The last line of a thread that ended before strace read which call it was in.
+	unread := regexp.MustCompile(`^\d+ +\?\?\?\( <detached \.\.\.>$`)
 	seen := map[string]int{}
 	for _, line := range wholeCalls(string(raw)) {
-		if !strings.Contains(line, "(") {
+		if !strings.Contains(line, "(") || unread.MatchString(strings.TrimSpace(line)) {
 			continue
 		}
 		call := regexp.MustCompile(`[a-z0-9_]+\(`).FindString(line)
