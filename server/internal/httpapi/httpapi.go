@@ -59,7 +59,7 @@ func (s *Server) Scan(ctx context.Context) {
 
 // Publish running status before returning 202, so the first poll cannot miss it.
 func (s *Server) enqueueScan(ctx context.Context, id string, rebaseline bool) bool {
-	if s.scan.begin(s.Now()) {
+	if s.trash.begin(ctx, func() bool { return s.scan.begin(s.Now()) }) {
 		go s.scanMount(context.WithoutCancel(ctx), id, rebaseline)
 		return true
 	}

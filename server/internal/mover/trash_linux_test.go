@@ -72,8 +72,8 @@ func (v *station) all() map[string][]string {
 	found := map[string][]string{}
 	for _, name := range append([]string{"books", "pages", "series"}, personal...) {
 		columns := "*"
-		if name == "work_meta" { // without the stamp that says what is to be computed again
-			columns = "work_id,kind,comicinfo,comic_stamp,auto_title,auto_title_source,manual_title,manual_authors,manual_circles"
+		if name == "work_meta" { // without the stamps that say what is to be read or computed again
+			columns = "work_id,kind,comicinfo,auto_title,auto_title_source,manual_title,manual_authors,manual_circles"
 		}
 		found[name] = v.s.rows("SELECT " + columns + " FROM " + name)
 	}

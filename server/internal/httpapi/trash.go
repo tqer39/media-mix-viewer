@@ -44,13 +44,14 @@ type trashState struct {
 	once     sync.Once
 }
 
-// begin takes the work, unless another operation is at it.
-func (t *trashState) begin(ctx context.Context) bool {
+// begin tries to begin something, again and again as long as only the settling is in the way.
+func (t *trashState) begin(ctx context.Context, try func() bool) bool {
 	for end := time.Now().Add(settleWait); ; {
-		if t.work.TryLock() {
+		before := t.settling.Load() // it may end just after the try
+		if try() {
 			return true
 		}
-		if !t.settling.Load() || time.Now().After(end) {
+		if !before && !t.settling.Load() || time.Now().After(end) {
 			return false
 		}
 		select {
@@ -151,7 +152,7 @@ func (s *Server) startTrash(ctx context.Context, op TrashOperation, plan func(co
 	} else if !errors.Is(err, library.ErrNotFound) {
 		return op, err
 	}
-	if !t.begin(ctx) {
+	if !t.begin(ctx, t.work.TryLock) {
 		return op, errTrashBusy
 	}
 	if !s.scan.reservePublish() {
