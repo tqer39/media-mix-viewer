@@ -125,7 +125,7 @@ def run(out: pathlib.Path, number: int, mutant: tuple) -> str:
     lab.mkdir()
     pattern = "/".join(f"^{part}$" for part in test.split("/"))
     ran = subprocess.run(
-        ["sudo", "env", "MMV_LAB=1", f"MMV_LAB_DIR={lab}", f"MMV_LAB_VIEWER={out / 'viewer'}", program, "-test.v", "-test.timeout", "4m", "-test.run", pattern],
+        ["sudo", "env", "MMV_LAB=1", f"MMV_LAB_DIR={lab}", f"MMV_LAB_VIEWER={out / 'viewer'}", f"MMV_LAB_DOC={ROOT / 'docs' / 'mover.md'}", program, "-test.v", "-test.timeout", "4m", "-test.run", pattern],
         cwd=copy / "internal" / "mover", capture_output=True, text=True, errors="replace",
     )
     if "--- SKIP" in ran.stdout:
