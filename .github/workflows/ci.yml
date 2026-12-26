@@ -168,9 +168,6 @@ jobs:
           restore-keys: go-${{ runner.os }}-
       - name: Install file system tools
         run: bash scripts/ci/mover-tools.sh
-      - name: Repeat (temporary)
-        if: matrix.part == 'lab'
-        run: mise exec -- bash scripts/ci/repeat-races.sh
       - name: L1 to L22, A1 to A18, B1 to B12, C1 to C7, K1
         if: matrix.part == 'lab'
         run: |
