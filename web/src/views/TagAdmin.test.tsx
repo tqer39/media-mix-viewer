@@ -111,6 +111,27 @@ it("keeps browsing separate from edits and filters by kind and alias", async () 
   expect(root.textContent).not.toContain("コレクションを作成");
 });
 
+it("tells beside a tag how many volumes in the trash have it", async () => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/groups"))
+      return Response.json([
+        { ...groups[0], id: "x", name: "片付け", count: 0, trashCount: 1200 },
+        { ...groups[0], id: "y", name: "ほか", count: 0 },
+      ]);
+    if (url.endsWith("/scan")) return Response.json({ admin: true });
+    return Response.json([]);
+  });
+  render(
+    <Groups client={new HttpClient("http://localhost", "t")} serverId="s" browse="tag" />,
+    root,
+  );
+  const badges = () =>
+    [...root.querySelectorAll(".group-options button")].map((b) => b.textContent);
+  await vi.waitFor(() => expect(badges()).toHaveLength(2));
+  expect(badges().filter((b) => b?.includes("片付け 0（ゴミ箱に 1,200）"))).toHaveLength(1);
+  expect(badges().filter((b) => b?.includes("ゴミ箱"))).toHaveLength(1);
+});
+
 it("opens each matching story at its first page on the same endpoint", async () => {
   const urls: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {

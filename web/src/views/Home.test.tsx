@@ -223,7 +223,7 @@ it("shows the same layout in the options of every connection", async () => {
   });
 });
 
-function adminGroups(groups: { id: string; name: string }[], requests: string[]) {
+function adminGroups(groups: { id: string; name: string; count?: number }[], requests: string[]) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${url}`);
     if (url === "/api/v1/groups") return Response.json(groups.map((g) => ({ ...g, kind: "tag" })));
@@ -293,6 +293,25 @@ it.each([undefined, 3])(
     expect(root.textContent?.includes("隠した本")).toBe(!!hiddenCount);
   },
 );
+
+it.each([undefined, 3])("tells of the volumes in the trash (%s)", async (trashCount) => {
+  adminGroups([{ id: "a", name: "A", count: 0, ...(trashCount && { trashCount }) }], []);
+  location.hash = "#/?size=48&group.self=a";
+  render(<RoutedHome />, root);
+  await vi.waitFor(() => expect(root.querySelector(".edit-groups")).toBeTruthy());
+  await vi.waitFor(() =>
+    expect(root.querySelector('.groups option[value="a"]')?.textContent).toContain(
+      trashCount ? "A（0、ゴミ箱に 3）" : "A（0）",
+    ),
+  );
+  root.querySelector<HTMLButtonElement>(".edit-groups")?.click();
+  await vi.waitFor(() => expect(root.querySelector(".groups button.danger")).toBeTruthy());
+  root.querySelector<HTMLButtonElement>(".groups button.danger")?.click();
+  await vi.waitFor(() => expect(root.textContent).toContain("全作品から削除します"));
+  const text = "ゴミ箱の本に 3 件付いています。消すと、戻しても付きません。";
+  expect(!!root.textContent?.includes(text)).toBe(!!trashCount);
+  expect(root.textContent?.includes("ゴミ箱")).toBe(!!trashCount);
+});
 
 it("drops a filter that names a deleted group without a history entry", async () => {
   adminGroups([{ id: "a", name: "A" }], []);

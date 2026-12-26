@@ -41,7 +41,7 @@ const refuse = (code: string, error: string) => Response.json({ code, error }, {
 beforeEach(() => {
   document.body.append(root);
   saveServers([DEFAULT_SERVER]);
-  Object.assign(pace, { poll: 5, again: 5 });
+  Object.assign(pace, { poll: 5, again: 5, settle: 5 });
   offered.clear();
   canDelete = true;
   narrow = false;
@@ -110,7 +110,7 @@ const named = (label: string) =>
   );
 const DELETE = "選んだ作品をゴミ箱へ移す";
 const click = async (label: string) => {
-  await vi.waitFor(() => expect(named(label), label).toBeTruthy());
+  await vi.waitFor(() => expect(named(label)?.disabled, label).toBe(false));
   named(label)?.click();
 };
 const says = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
@@ -261,6 +261,7 @@ it("does nothing for a key that is still held", async () => {
   press("Delete");
   await vi.waitFor(() => expect(named(YES)).toBeTruthy());
   const yes = named(YES) as HTMLButtonElement;
+  await vi.waitFor(() => expect(yes.disabled).toBe(false));
   for (const key of ["Enter", " "]) {
     expect(press(key, { repeat: true }, yes).defaultPrevented).toBe(true);
     expect(press(key, {}, yes).defaultPrevented).toBe(false);
@@ -279,6 +280,7 @@ it("runs once however often it is pressed", async () => {
       done = () => resolve(answer());
     });
   const yes = named(YES);
+  await vi.waitFor(() => expect(yes?.disabled).toBe(false));
   yes?.click();
   yes?.click();
   await says("ゴミ箱へ移しています…");
@@ -305,6 +307,7 @@ it.each([
   const yes = named(`${books} 冊をゴミ箱へ移す`) as HTMLButtonElement;
   const field = root.querySelector<HTMLInputElement>("dialog input");
   expect(!!field).toBe(types);
+  await wait();
   expect(yes.disabled).toBe(types);
   if (!field) return;
   const type = (text: string) => {
@@ -387,7 +390,7 @@ it("finds the end when the answer is lost", async () => {
   expect(asked("/trash").length).toBe(1);
 });
 
-it("knows that nothing was moved when the server never heard of it", async () => {
+it("does not say for sure that nothing was moved when the server never heard of it", async () => {
   onDelete = () => {
     throw new TypeError("network");
   };
@@ -395,7 +398,10 @@ it("knows that nothing was moved when the server never heard of it", async () =>
   await ready();
   press("Delete");
   await click(YES);
-  await says("今回は何も移していません。");
+  await says(
+    "移していないようです。後から移ることがあるので、一覧から消えたら、管理の「ゴミ箱」を見てください。",
+  );
+  expect(root.textContent).not.toContain("何も移していません");
   expect(calls.filter((c) => c.url.includes("/operations/")).length).toBe(2);
   expect(named("元に戻す")).toBeUndefined();
   await says("2 件を選択中");
@@ -412,11 +418,12 @@ it("does not claim to know the end while the server is away", async () => {
 
 it("tells what is in the trash after the server was started anew", async () => {
   onDelete = () => answer({ running: true, total: 9, done: 1 });
-  onLook = () => answer({ total: 0, done: 4, stopped: "サーバーが途中で止まりました" });
+  onLook = () => answer({ total: 0, done: 4, stopped: "この操作の途中経過は残っていません" });
   await ready();
   press("Delete");
   await click(YES);
-  await says("サーバーが途中で止まりました。4 冊は、ゴミ箱にあります。残りは移していません。");
+  await says("この操作の途中経過は残っていません。今、4 冊がゴミ箱にあります。");
+  expect(root.textContent).not.toContain("残りは移していません");
   expect(named("元に戻す")).toBeTruthy();
 });
 
@@ -436,6 +443,70 @@ it("says what the server says when it is at something else", async () => {
   await click(YES);
   await says("走査か取り込みが動いています。今回は何も削除していません。");
   await says("2 件を選択中");
+});
+
+it("does not say that nothing was deleted when the same request came before", async () => {
+  onDelete = () => refuse("used", "この削除の要求は、前に届いています");
+  await ready();
+  press("Delete");
+  await click(YES);
+  await says("この削除の要求は、前に届いています。");
+  expect(root.textContent).not.toContain("何も削除していません");
+});
+
+it("takes no second tap for an answer", async () => {
+  pace.settle = 150;
+  await ready();
+  press("Delete");
+  await vi.waitFor(() => expect(named(YES)).toBeTruthy());
+  const yes = named(YES) as HTMLButtonElement;
+  expect(yes.disabled).toBe(true);
+  yes.click();
+  // Not where the button that asked was, and the way out is open at once.
+  const choices = [...root.querySelectorAll<HTMLButtonElement>(".bulk-choices button")];
+  expect(choices.map((b) => b.textContent)).toEqual([YES, "やめる"]);
+  expect(choices[1]?.disabled).toBe(false);
+  expect(document.activeElement).toBe(choices[1]);
+  // Whoever goes on tapping has not read it yet.
+  for (let i = 0; i < 6; i++) {
+    await wait();
+    yes.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    yes.click();
+  }
+  expect(yes.disabled).toBe(true);
+  expect(asked("/trash").length).toBe(0);
+  await click(YES);
+  await says("2 冊をゴミ箱へ移しました。");
+  expect(asked("/trash").length).toBe(1);
+});
+
+it.each(["hidden", "trash"] as const)("leaves the screen of %s works free", async (focus) => {
+  const away: Route = { name: "admin", server: "self", focus };
+  await ready();
+  show(away);
+  await vi.waitFor(() => expect(root.textContent).not.toContain("件を選択中"));
+  expect(root.querySelector(".selection-bar")).toBeNull();
+  // Esc is not about what is not shown, and the choice is there again on the lists.
+  press("Escape");
+  await wait();
+  show();
+  await says("2 件を選択中");
+  // What a deletion did, and the way back, stay.
+  press("Delete");
+  await click(YES);
+  await says("2 冊をゴミ箱へ移しました。");
+  choose("book", "c");
+  await says("1 件を選択中");
+  press("Delete");
+  onDelete = () => answer({ done: 1, failed: [{ title: "架空の巻 1", reason: "使用中です" }] });
+  await click(YES);
+  await says("1 冊は移せませんでした。");
+  show(away);
+  await vi.waitFor(() => expect(root.textContent).not.toContain("件を選択中"));
+  await says("1 冊は移せませんでした。");
+  expect(root.querySelector(".selection-bar")).toBeTruthy();
+  await click("元に戻す");
+  await says("2 冊を戻しました。");
 });
 
 it("takes works that are gone out of the choice", async () => {

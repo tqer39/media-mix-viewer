@@ -1,6 +1,6 @@
 // Moves the files of the chosen works to the trash, for administrators of a server with a
 // mover. Always asked about first. Unlike hiding, this changes what other programs see.
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { ApiError, type TrashPreview } from "../api/types";
 import { booksChanged } from "../groupChanges";
@@ -16,7 +16,7 @@ import {
 } from "../selection";
 import { clientFor } from "../servers";
 import { useShortcut } from "../shortcuts";
-import { carryOut, fileSize, outcome, turnedDown } from "../trash";
+import { carryOut, fileSize, outcome, pace, turnedDown } from "../trash";
 import { type Note, stays, useCloseOnMove } from "./BulkGroups";
 import { LISTS, movedOn } from "./HideWorks";
 
@@ -172,11 +172,13 @@ export function useDelete(props: {
         clearSelection();
       }
       const why = changed ? "一覧が変わりました。もう一度選んでください。" : turnedDown(e);
+      // The same request came before, and may have moved them.
+      const used = e instanceof ApiError && e.code === "used";
       say({
         server,
         state: "failed",
         text: why
-          ? `${why}${NOTHING}`
+          ? `${why}${used ? "" : NOTHING}`
           : !stays(server)
             ? "接続先が変わったため、移せたか分かりません。前の接続先の「ゴミ箱」で確かめてください。"
             : "移せたか分かりません。つながったら、管理の「ゴミ箱」で確かめてください。",
@@ -307,13 +309,38 @@ function useNarrow() {
 /** Full-width digits and separators are fine. */
 const typedNumber = (text: string) => text.normalize("NFKC").replace(/[\s,冊]/g, "");
 
+/**
+ * False until the question has been there for a moment without a touch: a second tap on what
+ * opened it, or on whatever was there before, is no answer to it.
+ */
+function useSettled() {
+  const [settled, setSettled] = useState(false);
+  // After it was drawn, however long that took.
+  useEffect(() => {
+    if (settled) return;
+    const settle = () => setTimeout(() => setSettled(true), pace.settle);
+    let timer = settle();
+    const again = () => {
+      clearTimeout(timer);
+      timer = settle();
+    };
+    addEventListener("pointerdown", again, true);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener("pointerdown", again, true);
+    };
+  }, [settled]);
+  return settled;
+}
+
 function Ask(props: { preview: TrashPreview; onClose: () => void; onDelete: () => void }) {
   const { books, series, folderless, size, titles, reading, inTrash, totalLimit } = props.preview;
   const dialog = useRef<HTMLDialogElement>(null);
   const no = useRef<HTMLButtonElement>(null);
   const [typed, setTyped] = useState("");
   const asksNumber = books >= TYPE_FROM || folderless;
-  const ready = !asksNumber || typedNumber(typed) === String(books);
+  const settled = useSettled();
+  const ready = settled && (!asksNumber || typedNumber(typed) === String(books));
   useLayoutEffect(() => {
     const d = dialog.current;
     const opener = document.activeElement;
@@ -393,11 +420,12 @@ function Ask(props: { preview: TrashPreview; onClose: () => void; onDelete: () =
         </label>
       )}
       <div class="bulk-choices">
-        <button type="button" ref={no} onClick={props.onClose}>
-          やめる
-        </button>
+        {/* On the other side than the button that asked, which is at the right of the bar. */}
         <button type="button" class="danger" disabled={!ready} onClick={props.onDelete}>
           {volumes(books)}をゴミ箱へ移す
+        </button>
+        <button type="button" ref={no} onClick={props.onClose}>
+          やめる
         </button>
       </div>
     </dialog>

@@ -3,8 +3,11 @@
 import type { HttpClient } from "./api/http";
 import { ApiError, type TrashOperation } from "./api/types";
 
-/** How often the server is asked how far it is, and how long to wait after a failure. */
-export const pace = { poll: 700, again: 1500, tries: 5 };
+/**
+ * How often the server is asked how far it is, and how long to wait after a failure. `settle`
+ * is how long the question whether to delete is there before it takes a yes.
+ */
+export const pace = { poll: 700, again: 1500, tries: 5, settle: 800 };
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const volumes = (n: number) => `${n.toLocaleString()} 冊`;
 
@@ -47,7 +50,7 @@ export async function carryOut(
       await pause(pace.again);
       op = await look(client, batch, alive);
     }
-    // The server never heard of it.
+    // The server never heard of it, or has forgotten it. It may even be held up on the way.
     if (!op)
       return { batch, restore: false, running: false, total: 0, done: 0, failed: [], stopped: "" };
   }
@@ -73,8 +76,8 @@ export function outcome(op: TrashOperation): string {
   // Started anew since: only what is in the trash is known.
   if (total === 0)
     return done > 0
-      ? `${stopped ? `${stopped}。` : ""}${volumes(done)}は、ゴミ箱にあります。残りは移していません。`
-      : "今回は何も移していません。";
+      ? `${stopped ? `${stopped}。` : ""}今、${volumes(done)}がゴミ箱にあります。`
+      : "移していないようです。後から移ることがあるので、一覧から消えたら、管理の「ゴミ箱」を見てください。";
   if (left <= 0) return `${volumes(done)}を${did}。`;
   const why = failed.filter((f) => f.reason !== stopped);
   const some = why.slice(0, 3).map((f) => `「${f.title}」: ${f.reason}。`);

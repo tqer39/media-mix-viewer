@@ -154,7 +154,9 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
   const line = useRef<HTMLDivElement>(null);
   /** What gets the focus, or false. */
   const keepFocus = useRef<string | false>(false);
-  const visible = selected.size > 0 && !hidden;
+  // These two have a choice of their own, with buttons where the bar would be.
+  const aside = route?.name === "admin" && (route.focus === "hidden" || route.focus === "trash");
+  const visible = selected.size > 0 && !hidden && !aside;
   /** Before the focused button in the bar goes away: see the last effect. */
   const holdFocus = (next = CLOSE) => {
     const bar = line.current?.closest(".selection-bar");
@@ -317,6 +319,7 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
     <>
       <SelectionBar
         hidden={hidden}
+        aside={aside}
         onCloseNote={note && !busy ? closeNote : undefined}
         note={
           <div ref={line} class={note && !hidden ? `selection-note ${note.state}` : undefined}>

@@ -126,3 +126,7 @@ dialog.bulk::backdrop {
 .delete-ask .bulk-choices {
   justify-content: space-between;
 }
+/* A touch on it goes to the question, which then waits a little longer. */
+.delete-ask .danger:disabled {
+  pointer-events: none;
+}
