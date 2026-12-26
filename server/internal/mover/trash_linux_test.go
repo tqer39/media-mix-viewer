@@ -584,6 +584,28 @@ func TestL14ByHand(t *testing.T) {
 	})
 }
 
+// L14: the mover is not asked for a book that the viewer cannot look at, though it could
+// move it.
+func TestL14NotLookedAt(t *testing.T) {
+	t.Parallel()
+	needLab(t)
+	v := stock(newPlace(t, "ext4", 64))
+	b := v.books[2]
+	p := v.preview(b)
+	folder := filepath.Dir(filepath.Join(v.lib, b.rel))
+	ck(t, os.Chmod(folder, 0o700))
+	before := v.tree()
+	if op, err := v.confirm(p, b); err != nil || op.Done != 0 || len(op.Failed) != 1 || !strings.Contains(op.Failed[0].Reason, "権限") {
+		t.Fatalf("%+v %v", op, err)
+	}
+	v.same("not looked at", before)
+	v.whole("not looked at")
+	ck(t, os.Chmod(folder, 0o755))
+	v.away(b)
+	v.emptied()
+	v.whole("readable again")
+}
+
 // L14: either side is killed at every step. After the next start the screen tells where
 // the book is, and the other way still works.
 func TestL14Kill(t *testing.T) {

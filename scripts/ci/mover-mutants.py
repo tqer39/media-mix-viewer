@@ -102,6 +102,7 @@ MUTANTS = [
     ("a used number asks for the owner", "TestOwnA14UsedNumbers", (MOVER, "	if e, bad := m.find(q.Number); bad != nil {\n		return *bad\n	} else if e != nil {\n		if e.ID", "	if why := m.readHolder().relationTo(*q.Owner).refusal(); why != \"\" {\n		return refuse(why)\n	}\n	if e, bad := m.find(q.Number); bad != nil {\n		return *bad\n	} else if e != nil {\n		if e.ID")),
     ("a tag is written", "TestOnlyOwnFilesAreRemoved", (OWNER, "	h.state, h.id, h.since =", "	_ = owner.Create(nil, owner.Tag{})\n	h.state, h.id, h.since =")),
     ("what cannot be read is taken for gone", "TestL14ByHand", (CATALOGUE, "		return bookUnclear, nil\n", "		return bookGone, nil\n")),
+    ("a book that cannot be looked at is moved", "TestL14NotLookedAt", (CATALOGUE, "	case bookUnclear:\n		return TrashOutcome{Reason: textLook}, nil\n", "")),
     ("every request has numbers of its own", "TestLinkC8SentAgain", (CATALOGUE, "	return hex.EncodeToString(sum[:16])\n", "	_ = sum\n	return NewTrashNumber()\n")),
     ("a way to unlink is added", "TestOnlyOwnFilesAreRemoved", (SERVE, "func (m *Mover) tidy() {", "func (m *Mover) tidy() {\n	_ = os.Remove(m.cfg.Library)")),
 ]

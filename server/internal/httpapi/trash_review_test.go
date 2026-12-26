@@ -262,6 +262,47 @@ func TestTrashLibraryAwayAfterTheMove(t *testing.T) {
 	}
 }
 
+// A database from before the deletion lists all that is in the trash, also while the
+// library cannot be compared with it.
+func TestTrashListedWhileTheLibraryIsAway(t *testing.T) {
+	t.Parallel()
+	seen := library.ID("book", library.RootLibrary, "series-a/vol 1.cbz")
+	for _, unscanned := range []bool{false, true} {
+		l := newTrashLab(t, io.Discard)
+		rows := l.kept()
+		if op := l.trashed(book(append(slices.Clone(l.books), seen)...)...); op.Done != 3 {
+			t.Fatalf("%+v", op)
+		}
+		if _, err := l.srv.Store.DB.Exec("DELETE FROM trash_items"); err != nil {
+			t.Fatal(err)
+		}
+		back := l.aside()
+		if unscanned {
+			back()
+			if _, err := l.srv.Store.DB.Exec("DELETE FROM mount_identity"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 2 {
+			if l.srv.SettleTrash(t.Context(), true) {
+				t.Fatal("taken for compared")
+			}
+			if got := l.list(); got.InTrash != 3 || got.Total != 3 || len(got.Items) != 3 {
+				t.Fatalf("%+v", got)
+			}
+		}
+		if unscanned {
+			l.srv.Scan(t.Context())
+		} else {
+			back()
+		}
+		if !l.srv.SettleTrash(t.Context(), false) || l.list().Total != 3 {
+			t.Fatalf("%+v", l.list())
+		}
+		l.sameRows("listed", rows)
+	}
+}
+
 // A scan that went well may have changed what the comparison sees.
 func TestScanMakesTheTrashCompare(t *testing.T) {
 	t.Parallel()

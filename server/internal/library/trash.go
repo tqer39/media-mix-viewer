@@ -839,13 +839,17 @@ func (s *Store) adoptItems(ctx context.Context, marker string, known map[string]
 			it.number, marker, it.id, rel, t.Title, t.SeriesTitle, i.Size, i.Number, itemTrashed, t.MovedAt); err != nil {
 			return changed, false, err
 		}
+		if away {
+			continue // all are listed, and compared in a later round
+		}
 		c, reason, err := s.settleItem(ctx, it, i.Result, retry)
 		changed = changed || c
-		if err != nil || reason == reasonAway {
+		if err != nil {
 			return changed, true, err
 		}
+		away = reason == reasonAway
 	}
-	return changed, false, nil
+	return changed, away, nil
 }
 
 // TrashItem is one row of the trash screen.
