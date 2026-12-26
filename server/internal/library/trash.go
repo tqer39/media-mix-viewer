@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 	"github.com/tqer39/media-mix-viewer/server/internal/moverclient"
 )
@@ -883,18 +885,17 @@ func (s *Store) TrashList(ctx context.Context, q string, w Window) (TrashList, e
 	}
 	key := nameMatchKey(q)
 	all = slices.DeleteFunc(all, func(t TrashItem) bool { return !nameMatch(t.Title, key) && !nameMatch(t.SeriesTitle, key) })
-	batches := map[string]int{}
+	batches, latest := map[string]int{}, map[string]string{}
 	for _, t := range all {
 		batches[t.Batch]++
+		latest[t.Batch] = max(latest[t.Batch], t.MovedAt)
 	}
 	for i := range all {
 		all[i].BatchBooks, all[i].Reason = batches[all[i].Batch], trashText(all[i].Reason)
 	}
 	slices.SortStableFunc(all, func(a, b TrashItem) int {
-		if c := strings.Compare(b.MovedAt, a.MovedAt); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Number, b.Number)
+		return cmp.Or(strings.Compare(latest[b.Batch], latest[a.Batch]), strings.Compare(a.Batch, b.Batch),
+			archive.NaturalCompare(a.SeriesTitle, b.SeriesTitle), archive.NaturalCompare(a.Title, b.Title), strings.Compare(a.Number, b.Number))
 	})
 	out.Total, out.Items = len(all), append([]TrashItem{}, Slice(all, w)...)
 	return out, nil

@@ -766,6 +766,28 @@ func TestTrashGoesOnAfterARefusal(t *testing.T) {
 	l.sameRows("refused", rows)
 }
 
+// The latest operation is first, and within one the volumes are as on a shelf.
+func TestTrashOrder(t *testing.T) {
+	t.Parallel()
+	l := newTrashLab(t, io.Discard)
+	for i, b := range [][4]string{ // batch, series, title, time
+		{"new", "b", "vol 10", "2026-01-02T00:00:05Z"}, {"old", "a", "vol 1", "2026-01-01T00:00:00Z"}, {"new", "b", "vol 2", "2026-01-02T00:00:09Z"},
+		{"new", "a", "vol 3", "2026-01-02T00:00:07Z"}, {"old", "a", "vol 0", "2026-01-01T00:00:01Z"},
+	} {
+		if _, err := l.srv.Store.DB.Exec(`INSERT INTO trash_items(number,marker,book_id,rel_path,title,series_title,size,batch,state,moved_at) VALUES (?,'m',?,'x',?,?,1,?,'trashed',?)`,
+			fmt.Sprint(i), fmt.Sprint(i), b[2], b[1], b[0], b[3]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	for _, i := range l.list().Items {
+		got = append(got, i.Batch+" "+i.SeriesTitle+" "+i.Title)
+	}
+	if want := []string{"new a vol 3", "new b vol 2", "new b vol 10", "old a vol 0", "old a vol 1"}; !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
+	}
+}
+
 // The choice was confirmed for these very files.
 func TestTrashOnlyWhatWasConfirmed(t *testing.T) {
 	t.Parallel()
