@@ -530,7 +530,7 @@ func TestHideDoesNotWaitForEveryWork(t *testing.T) {
 		if rec.Code != 200 {
 			t.Error(rec.Code, rec.Body)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(hang):
 		t.Error("still waiting")
 		defer func() { <-done }()
 	}

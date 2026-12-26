@@ -583,7 +583,7 @@ func TestReadingGoesOnWhileTheTrashIsClaimed(t *testing.T) {
 		if code != http.StatusNoContent || saved >= 300 || saved == 0 {
 			t.Fatal(code, saved)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(hang):
 		t.Fatal("saving a page waits for the mover")
 	}
 }
@@ -643,7 +643,7 @@ func (f *moverFixture) greeting(every, again time.Duration) {
 
 func (f *moverFixture) greeted(n int) []bool {
 	f.t.Helper()
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(hang); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		f.m.mu.Lock()
 		got := slices.Clone(f.m.greets)
 		f.m.mu.Unlock()

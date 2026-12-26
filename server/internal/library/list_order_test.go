@@ -113,6 +113,7 @@ func TestListPagesJoinToTheWholeList(t *testing.T) {
 	}}
 	for _, f := range []Filter{{}, {Sort: "author"}, {Sort: "circle"}, {Sort: "path"}, {Q: "巻"}, {Group: "g"}} {
 		for _, desc := range []bool{false, true} {
+			f := f // the parts run after the loop
 			f.Desc = desc
 			db := filled.New(t, filepath.Join(t.TempDir(), "test.db"))
 			t.Run(fmt.Sprintf("%s%s%s desc=%v", f.Sort, f.Q, f.Group, desc), func(t *testing.T) {
