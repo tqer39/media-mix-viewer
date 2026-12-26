@@ -679,8 +679,8 @@ func TestGreetingMakesNoTag(t *testing.T) {
 
 // One greeting that is lost must not make a gap of two minutes.
 func TestGreetingIsRepeatedSoon(t *testing.T) {
-	if greetEvery != time.Minute || greetAgain != 10*time.Second {
-		t.Fatal(greetEvery, greetAgain)
+	if greetEvery != time.Minute || greetAgain != 10*time.Second || greetLimit != 10*time.Second {
+		t.Fatal(greetEvery, greetAgain, greetLimit)
 	}
 	f := newMoverFixture(t)
 	f.stopMover()

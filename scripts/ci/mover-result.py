@@ -52,7 +52,7 @@ def main() -> int:
     log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
     found: dict[str, list[tuple[str, str]]] = {n: [] for n in NAMES}
     for result, name in re.findall(r"^\s*--- (PASS|FAIL|SKIP): (Test\S+)", log, re.M):
-        for number in re.findall(r"^TestOwn(A\d+)|^TestLink(B\d+)|^Test(L\d+)", name.split("/")[0]):
+        for number in re.findall(r"^TestOwn(A\d+)|^TestLink(B\d+)|(L\d+)", name.split("/")[0]):
             found["".join(number)].append((result, name))
     bad = False
     print("| 番号 | 確かめたこと | 結果 | 補足 |\n| --- | --- | --- | --- |")
