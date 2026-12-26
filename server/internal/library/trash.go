@@ -771,10 +771,17 @@ func (s *Store) SettleTrash(ctx context.Context, retry bool, now time.Time) (cha
 	}
 	all = true
 	known := map[string]bool{}
+	for _, it := range items {
+		known[it.number] = true
+	}
+	away := false // the library, for one book as for all
 	for chunk := range slices.Chunk(items, moverclient.MaxBatch) {
+		if away {
+			break
+		}
 		numbers := make([]string, len(chunk))
 		for i, it := range chunk {
-			numbers[i], known[it.number] = it.number, true
+			numbers[i] = it.number
 		}
 		marker, found, err := s.Mover.Lookup(ctx, numbers)
 		if err != nil || marker != v.status.Marker {
@@ -783,19 +790,26 @@ func (s *Store) SettleTrash(ctx context.Context, retry bool, now time.Time) (cha
 		for i, it := range chunk {
 			c, reason, err := s.settleItem(ctx, it, found[i], retry)
 			changed = changed || c
-			if err != nil || reason == reasonAway { // so are the others
+			if err != nil {
 				return changed, false, err
+			}
+			if away = reason == reasonAway; away {
+				break
 			}
 			onItsWay := found[i].State == "moving" || found[i].State == "restoring"
 			all = all && (!onItsWay || needsPerson(found[i].Reason))
 		}
 	}
 	if v.owned() && v.status.InTrash > 0 {
-		c, away, err := s.adoptItems(ctx, v.status.Marker, known, retry)
+		var c bool
+		c, away, err = s.adoptItems(ctx, v.status.Marker, known, retry, away)
 		changed = changed || c
-		if err != nil || away {
+		if err != nil {
 			return changed, false, err
 		}
+	}
+	if away {
+		return changed, false, nil
 	}
 	_, err = s.DB.ExecContext(ctx, `UPDATE trash_items SET checked_at=? WHERE marker=?`, now.UTC().Format(time.RFC3339), v.status.Marker)
 	return changed, all && err == nil, err
@@ -819,12 +833,13 @@ func (s *Store) trashItems(ctx context.Context, marker string) ([]trashRow, erro
 }
 
 // adoptItems makes records for books in the trash that this database, such as an older
-// copy that was put back, does not know.
-func (s *Store) adoptItems(ctx context.Context, marker string, known map[string]bool, retry bool) (changed, away bool, err error) {
+// copy that was put back, does not know. With the library away it only makes the records.
+func (s *Store) adoptItems(ctx context.Context, marker string, known map[string]bool, retry, gone bool) (changed, away bool, err error) {
 	now, all, err := s.Mover.Items(ctx)
 	if err != nil || now != marker {
-		return false, false, err
+		return false, gone, err
 	}
+	away = gone
 	for _, i := range all {
 		rel := string(i.Path)
 		if known[i.Number] || ID("book", RootLibrary, rel) != i.ID {
