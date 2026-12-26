@@ -203,6 +203,11 @@ func TestL9NotUTF8(t *testing.T) {
 		if after := s.rows(query); !slices.Equal(before, after) {
 			t.Fatalf("%q became %q", before, after)
 		}
+		// A folder may have such a name too, also if it has to be made again.
+		deep := p.add("\x83\x65\n/\x83\x58/b.cbz")
+		k := m.trashed(deep)
+		ck(t, os.RemoveAll(filepath.Join(p.lib, "\x83\x65\n")))
+		m.restored(k, deep)
 		if r := s.rows("SELECT book_id,page FROM progress"); len(r) != 1 || !strings.Contains(r[0], b.id) {
 			t.Fatal(r)
 		}

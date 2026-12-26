@@ -893,6 +893,28 @@ func TestLabCommands(t *testing.T) {
 	m.restored(n, a)
 }
 
+// A move that is in finished.jsonl and still has its record, as after a crash, is
+// one move for the limits.
+func TestLabCountedOnce(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext4", 64)
+	a, b := p.add("a.cbz"), p.add("b.cbz")
+	now := time.Now().Unix()
+	r := record{Path: []byte(a.rel), identity: a.identity,
+		summary: summary{recordVersion, newNumber(), a.id, stateRestored, stamp{now, 0}, &stamp{now, 0}}}
+	p.put(string(r.Number)+recordSuffix, encode(r))
+	p.put(finishedFile, encode(r.summary))
+	m := p.start("MMV_MOVER_DAY_LIMIT=2")
+	if s := m.wait(true); s.LastDay != 1 || s.InTrash != 0 || s.Check != 0 {
+		t.Fatalf("%+v", s)
+	}
+	if p.recordOf(r.Number) != nil {
+		t.Fatal("the record is still there")
+	}
+	m.trashed(b)
+	m.is(m.trash(newNumber(), a), stateNone, reasonLimitDay)
+}
+
 // return-all works although finished.jsonl is broken, and a mover does not start
 // to take commands then. Books that cannot come back are counted.
 func TestLabReturnAll(t *testing.T) {
