@@ -54,7 +54,15 @@ func TestLeaveAServer(t *testing.T) {
 	if how == "" {
 		t.Skip("only for TestNoServerOutlivesItsTest")
 	}
+	// TestNoServerOutlivesItsTest may be ended too. This process then has to end the
+	// server, so it must not go first because nobody reads what it prints.
+	signal.Ignore(syscall.SIGPIPE)
 	s := launch(t, os.Args[0])
+	go func() {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		_ = s.c.Process.Kill()
+		os.Exit(1)
+	}()
 	s.wait("msg=listening")
 	fmt.Println("ready", s.c.Process.Pid)
 	switch how {
@@ -76,6 +84,7 @@ func TestNoServerOutlivesItsTest(t *testing.T) {
 			_, env := editPlace(t)
 			c := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestLeaveAServer$") //nolint:gosec // the test binary itself
 			c.Env = append(append(os.Environ(), env...), "MMV_TEST_LEAVE="+how, more)
+			endWithParent(t, c)
 			out, err := c.StdoutPipe()
 			if err != nil {
 				t.Fatal(err)
