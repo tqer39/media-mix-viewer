@@ -54,7 +54,7 @@ MUTANTS = [
     ("a mended record is not read again", "TestLabMendedRecord", (SERVE, "if err := m.load(true); err != nil {", "if err := error(nil); err != nil {")),
     ("others wait while an answer is written", "TestLabAnswersNotRead", (SERVE, "	reply(w, code, a)\n", "	m.op.Lock()\n	defer m.op.Unlock()\n	reply(w, code, a)\n")),
     ("an answer may take for ever", "TestLabAnswersNotRead", (SERVE, "WriteTimeout: writeLimit, ", "")),
-    ("init loses the number", "TestLabInitNotConfirmed", (CHANGE, "return true, library.Sync()", "return false, library.Sync()")),
+    ("init loses the number", "TestLabInitNotConfirmed", (MOVER, "	if !made {", "	if !made || err != nil {")),
     (
         "a book moves without a record",
         "TestL22FullOrReadOnly/ext4",
@@ -105,7 +105,7 @@ def run(out: pathlib.Path, number: int, mutant: tuple) -> str:
     if "--- FAIL: " + test.split("/")[0] not in ran.stdout:
         return f"BROKEN {name}: {test} did not fail as a test\n{ran.stdout[-2000:]}{ran.stderr[-2000:]}"
     said = [line.strip() for line in ran.stdout.splitlines() if "_test.go:" in line]
-    return f"caught {name}: {test}: {said[0][:200] if said else ''}"
+    return f"caught {name}: {test}: {said[-1][:200] if said else ''}"
 
 
 def main() -> int:
