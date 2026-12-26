@@ -8,6 +8,7 @@ import (
 )
 
 func TestGroups(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = "admin-fixture" })
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
 	books := decodeJSON[library.SeriesDetail](t, h.do("GET", "/api/v1/series/"+series[0].ID, nil)).Books
@@ -63,6 +64,7 @@ func TestGroups(t *testing.T) {
 }
 
 func TestSplitPreservesOriginalTags(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = "admin-fixture" })
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
 	b := decodeJSON[library.SeriesDetail](t, h.do("GET", "/api/v1/series/"+series[0].ID, nil)).Books[0]
@@ -104,6 +106,7 @@ func TestSplitPreservesOriginalTags(t *testing.T) {
 }
 
 func TestGroupChapterMatches(t *testing.T) {
+	t.Parallel()
 	const admin = "admin-fixture"
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = admin })
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))

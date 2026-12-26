@@ -78,6 +78,7 @@ func reasons(s *Suggestion) string {
 }
 
 func TestSuggestionSources(t *testing.T) {
+	t.Parallel()
 	s, ids := suggestSetup(t)
 	ctx := context.Background()
 	got, err := s.SuggestTags(ctx, ids["a3"], "")
@@ -123,6 +124,7 @@ func TestSuggestionSources(t *testing.T) {
 }
 
 func TestSuggestionDecisions(t *testing.T) {
+	t.Parallel()
 	s, ids := suggestSetup(t)
 	ctx := context.Background()
 	a3 := ids["a3"]
@@ -182,6 +184,7 @@ func TestSuggestionDecisions(t *testing.T) {
 // New terms (no tag has the name) are kept apart. Adopting one either makes
 // a tag or files it under an existing tag as an alias.
 func TestSuggestionNewTerms(t *testing.T) {
+	t.Parallel()
 	s, ids := suggestSetup(t)
 	ctx := context.Background()
 	work := ID("book", RootLibrary, unsure)
@@ -215,6 +218,7 @@ func TestSuggestionNewTerms(t *testing.T) {
 }
 
 func TestSuggestionsForSegmentsAndAudio(t *testing.T) {
+	t.Parallel()
 	s, ids := suggestSetup(t)
 	ctx := context.Background()
 	seg, err := s.CreateSegment(ctx, ids["a3"], SegmentInput{Title: "第1話", StartPage: 0, EndPage: 0}, time.Now())
@@ -238,6 +242,7 @@ func TestSuggestionsForSegmentsAndAudio(t *testing.T) {
 }
 
 func TestSuggestionMembershipTransitions(t *testing.T) {
+	t.Parallel()
 	for _, op := range []string{"merge-manual", "remove", "stale-hide", "stale-show"} {
 		t.Run(op, func(t *testing.T) {
 			s, ids := suggestSetup(t)
@@ -361,6 +366,7 @@ func TestSuggestionMergeOrigins(t *testing.T) {
 }
 
 func TestSuggestionAutoReturnsAfterMerge(t *testing.T) {
+	t.Parallel()
 	for _, origin := range []string{"auto", "manual"} {
 		t.Run(origin, func(t *testing.T) {
 			s, ids := suggestSetup(t)

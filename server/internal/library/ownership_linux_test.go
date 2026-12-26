@@ -16,6 +16,7 @@ import (
 // A query cut short makes database/sql open the file again, by its name. Another
 // database may be there by then.
 func TestReopenedDatabaseIsNoticed(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	c := l.copied()
 	_, err := c.s.DB.Exec("CREATE TABLE only_in_the_copy(x)")
@@ -59,6 +60,7 @@ func TestReopenedDatabaseIsNoticed(t *testing.T) {
 
 // The disk of the database numbers its files anew with each mount.
 func TestRenumberedDatabaseGoesOn(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	self := l.s.owner.self
 	if self.Born == "" {

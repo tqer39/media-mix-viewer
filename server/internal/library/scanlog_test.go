@@ -13,6 +13,7 @@ import (
 )
 
 func TestScanLogsRelativePathOfBadArchive(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	bad := filepath.Join(root, "series-b", "broken.cbz")
 	if err := os.MkdirAll(filepath.Dir(bad), 0o755); err != nil {
@@ -39,6 +40,7 @@ func TestScanLogsRelativePathOfBadArchive(t *testing.T) {
 }
 
 func TestScanStoresSizeOfBadCRCPNG(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	testcbz.WriteEntries(t, filepath.Join(root, "series-c", "crc.cbz"), []testcbz.Entry{
 		{Name: "01.png", Data: testcbz.BadCRCPNG(t, 120, 90)},

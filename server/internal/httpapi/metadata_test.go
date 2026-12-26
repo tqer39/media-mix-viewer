@@ -20,6 +20,7 @@ import (
 
 // All names are invented.
 func TestMetadataAPI(t *testing.T) {
+	t.Parallel()
 	h := newHarnessWithLog(t, func(s *config.Settings) { s.AdminToken = "admin-fixture-0123456789" }, io.Discard, func(root string) {
 		testcbz.Write(t, filepath.Join(root, "[架空サークル (山田花子)] 星の庭 (架空原作).cbz"), testcbz.Mixed()[:1])
 	})
@@ -81,7 +82,7 @@ func TestMetadataAPI(t *testing.T) {
 	if h.do("POST", job, nil).Code != http.StatusAccepted {
 		t.Fatal("start")
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(hang)
 	for decodeJSON[ComicInfoJob](t, h.do("GET", job, nil)).Running {
 		if time.Now().After(deadline) {
 			t.Fatal("job did not finish")
@@ -99,6 +100,7 @@ func TestMetadataAPI(t *testing.T) {
 // Search and sort combine with paging: the window applies to the filtered,
 // ordered list and the header counts all matches. All names are invented.
 func TestSearchWithPaging(t *testing.T) {
+	t.Parallel()
 	h := newHarnessWithLog(t, nil, io.Discard, func(root string) {
 		for _, name := range []string{"[山田花子] 星の庭 1", "[山田花子] 星の庭 2", "[山田花子] 星の庭 3"} {
 			testcbz.Write(t, filepath.Join(root, "庭", name+".cbz"), testcbz.Mixed()[:1])
@@ -130,6 +132,7 @@ func TestSearchWithPaging(t *testing.T) {
 // collection keeps its order, and viewers cannot probe hidden groups. All
 // names are invented.
 func TestGroupWithSearchSortAndPaging(t *testing.T) {
+	t.Parallel()
 	extra := t.TempDir()
 	testcbz.Write(t, filepath.Join(extra, "隠し", "Hidden [Secret].cbz"), testcbz.Mixed()[:1])
 	admin := strings.Repeat("g", 24)
@@ -221,6 +224,7 @@ func TestGroupWithSearchSortAndPaging(t *testing.T) {
 }
 
 func TestComicInfoLimit(t *testing.T) {
+	t.Parallel()
 	const job = "/api/v1/admin/metadata/comicinfo"
 	const admin = "admin-fixture-0123456789"
 	h := newHarnessWithLog(t, func(s *config.Settings) { s.AdminToken = admin }, io.Discard, func(root string) {
@@ -247,7 +251,7 @@ func TestComicInfoLimit(t *testing.T) {
 		if h.do("POST", job+query, nil).Code != http.StatusAccepted {
 			t.Fatal("start")
 		}
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(hang)
 		for {
 			state := decodeJSON[ComicInfoJob](t, h.do("GET", job, nil))
 			if !state.Running {
@@ -275,6 +279,7 @@ func TestComicInfoLimit(t *testing.T) {
 // Books that cannot be read do not keep a limited run from the rest, stay
 // counted, and are tried again.
 func TestComicInfoLimitPassesUnreadableBooks(t *testing.T) {
+	t.Parallel()
 	const job = "/api/v1/admin/metadata/comicinfo"
 	const admin = "admin-fixture-0123456789"
 	h := newHarnessWithLog(t, func(s *config.Settings) { s.AdminToken = admin }, io.Discard, func(root string) {
@@ -299,7 +304,7 @@ func TestComicInfoLimitPassesUnreadableBooks(t *testing.T) {
 		if h.do("POST", job+query, nil).Code != http.StatusAccepted {
 			t.Fatal("start")
 		}
-		deadline := time.Now().Add(20 * time.Second)
+		deadline := time.Now().Add(hang)
 		for {
 			got := decodeJSON[ComicInfoJob](t, h.do("GET", job, nil))
 			if !got.Running {
@@ -326,6 +331,7 @@ func TestComicInfoLimitPassesUnreadableBooks(t *testing.T) {
 
 // A server that stops during the refresh of its start did not fail.
 func TestStoppedRefreshIsNoError(t *testing.T) {
+	t.Parallel()
 	var log bytes.Buffer
 	h := newHarnessWithLog(t, func(*config.Settings) {}, &log, func(string) {})
 	log.Reset()

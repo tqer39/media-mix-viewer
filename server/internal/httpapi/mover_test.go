@@ -261,6 +261,7 @@ func (f *moverFixture) is(places library.PlaceState, trash library.TrashState) l
 var someoneElse = &moverID{"99", "9.9"}
 
 func TestTrashIsDecidedWithOnePress(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		mover  func(m *fakeMover)
@@ -309,6 +310,7 @@ func TestTrashIsDecidedWithOnePress(t *testing.T) {
 
 // As long as another viewer is at work, only what this one can see changes hands.
 func TestTrashStaysWithTheOneAtWork(t *testing.T) {
+	t.Parallel()
 	f := newMoverFixture(t)
 	f.m.owner, f.m.quiet = someoneElse, 100
 	f.takenBy("1")
@@ -334,6 +336,7 @@ func TestTrashStaysWithTheOneAtWork(t *testing.T) {
 
 // A place that is only out of reach says nothing about whose the trash is.
 func TestTrashDoesNotWaitForOtherPlaces(t *testing.T) {
+	t.Parallel()
 	for _, mover := range []*moverID{nil, someoneElse} {
 		for name, spoil := range map[string]func(f *moverFixture){
 			"gone": func(f *moverFixture) { f.move(f.imports) },
@@ -394,6 +397,7 @@ func (f *moverFixture) tags() (all string) {
 
 // With a tag of another database that has to stay, the trash would be of no use.
 func TestNoButtonBesideANewerTag(t *testing.T) {
+	t.Parallel()
 	f := newMoverFixture(t)
 	f.m.owner = someoneElse
 	r := f.report()
@@ -423,6 +427,7 @@ func (f *moverFixture) refused(token, tags string) {
 
 // These are not for a person to decide here.
 func TestNoButtonForATrashThatCannotBeHad(t *testing.T) {
+	t.Parallel()
 	f := newMoverFixture(t)
 	token := f.is(library.PlaceOwn, library.TrashUnset).Token
 	for _, state := range []library.TrashState{library.TrashUnsure, library.TrashNewer, library.TrashUnknown} {
@@ -449,6 +454,7 @@ func TestNoButtonForATrashThatCannotBeHad(t *testing.T) {
 }
 
 func TestPressIsAboutWhatWasShown(t *testing.T) {
+	t.Parallel()
 	for _, tags := range []bool{false, true} {
 		t.Run(fmt.Sprint("tags ", tags), func(t *testing.T) {
 			f := newMoverFixture(t)
@@ -494,6 +500,7 @@ func TestPressIsAboutWhatWasShown(t *testing.T) {
 }
 
 func TestPressThatFailsMidway(t *testing.T) {
+	t.Parallel()
 	t.Run("a tag cannot be rewritten", func(t *testing.T) {
 		f := newMoverFixture(t)
 		f.takenBy("1")
@@ -564,6 +571,7 @@ func TestPressThatFailsMidway(t *testing.T) {
 
 // A slow mover must not hold up those who read.
 func TestReadingGoesOnWhileTheTrashIsClaimed(t *testing.T) {
+	t.Parallel()
 	f := newMoverFixture(t)
 	r := f.report()
 	saved := 0
@@ -579,7 +587,7 @@ func TestReadingGoesOnWhileTheTrashIsClaimed(t *testing.T) {
 		if code != http.StatusNoContent || saved >= 300 || saved == 0 {
 			t.Fatal(code, saved)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(hang):
 		t.Fatal("saving a page waits for the mover")
 	}
 }
@@ -587,6 +595,7 @@ func TestReadingGoesOnWhileTheTrashIsClaimed(t *testing.T) {
 // The file under the name of the database is another one now, so this server knows
 // nothing about it.
 func TestNothingIsSentForAReplacedDatabase(t *testing.T) {
+	t.Parallel()
 	for _, places := range []bool{true, false} {
 		t.Run(fmt.Sprint("places ", places), func(t *testing.T) {
 			f := newMoverFixture(t)
@@ -638,7 +647,7 @@ func (f *moverFixture) greeting(every, again time.Duration) {
 
 func (f *moverFixture) greeted(n int) []bool {
 	f.t.Helper()
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(hang); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		f.m.mu.Lock()
 		got := slices.Clone(f.m.greets)
 		f.m.mu.Unlock()
@@ -651,6 +660,7 @@ func (f *moverFixture) greeted(n int) []bool {
 }
 
 func TestGreetings(t *testing.T) {
+	// Not beside others: it changes how often a server greets.
 	f := newMoverFixture(t)
 	f.greeting(30*time.Millisecond, 10*time.Millisecond)
 	if got := f.greeted(3); slices.Contains(got, false) {
@@ -670,6 +680,7 @@ func TestGreetings(t *testing.T) {
 }
 
 func TestGreetingMakesNoTag(t *testing.T) {
+	t.Parallel()
 	f := newMoverFixture(t)
 	path := filepath.Join(f.edit, owner.Name)
 	if err := os.Remove(path); err != nil {
@@ -683,6 +694,7 @@ func TestGreetingMakesNoTag(t *testing.T) {
 
 // One greeting that is lost must not make a gap of two minutes.
 func TestGreetingIsRepeatedSoon(t *testing.T) {
+	// Not beside others: it changes how often a server greets.
 	if greetEvery != time.Minute || greetAgain != 10*time.Second || greetLimit != 10*time.Second {
 		t.Fatal(greetEvery, greetAgain, greetLimit)
 	}
@@ -700,6 +712,7 @@ func TestGreetingIsRepeatedSoon(t *testing.T) {
 
 // A busy database or a disk that hangs must not make this server look gone.
 func TestGreetingsGoOnWhileEverythingIsStuck(t *testing.T) {
+	// Not beside others: it measures how long it waits.
 	for _, what := range []string{"database", "place"} {
 		t.Run(what, func(t *testing.T) {
 			f := newMoverFixture(t)
@@ -732,6 +745,7 @@ func TestGreetingsGoOnWhileEverythingIsStuck(t *testing.T) {
 
 // Whatever the mover does, the rest of the server does not notice.
 func TestAnyMoverLeavesTheRestAlone(t *testing.T) {
+	// Not beside others: it changes how often a server greets.
 	for how, want := range map[string]library.TrashState{"version": library.TrashVersion, "silent": library.TrashStopped, "gone": library.TrashStopped} {
 		t.Run(how, func(t *testing.T) {
 			f := newMoverFixture(t)
@@ -763,6 +777,7 @@ func TestAnyMoverLeavesTheRestAlone(t *testing.T) {
 
 // Without a mover the answers are the same to the byte as before there was one.
 func TestWithoutAMover(t *testing.T) {
+	t.Parallel()
 	f := newOwnerFixture(t)
 	keys := func() string {
 		var all map[string]json.RawMessage
@@ -802,6 +817,7 @@ func TestWithoutAMover(t *testing.T) {
 }
 
 func TestTrashIsForAdministratorsOnly(t *testing.T) {
+	t.Parallel()
 	f := newMoverFixture(t)
 	r := f.report()
 	f.m.sent()

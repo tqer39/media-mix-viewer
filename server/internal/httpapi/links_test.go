@@ -14,6 +14,7 @@ import (
 )
 
 func TestSources(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = "admin-fixture" })
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
 	books := decodeJSON[library.SeriesDetail](t, h.do("GET", "/api/v1/series/"+series[0].ID, nil)).Books
@@ -59,6 +60,7 @@ func TestSources(t *testing.T) {
 }
 
 func TestWorkLinks(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = "admin-fixture" })
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
 	books := decodeJSON[library.SeriesDetail](t, h.do("GET", "/api/v1/series/"+series[0].ID, nil)).Books
@@ -92,6 +94,7 @@ func TestWorkLinks(t *testing.T) {
 }
 
 func TestLinkedWorkDisplayNames(t *testing.T) {
+	t.Parallel()
 	var mounts []config.Mount
 	for _, id := range []string{"one", "two", "three"} {
 		root := t.TempDir()
@@ -181,6 +184,7 @@ func TestLinkedWorkDisplayNames(t *testing.T) {
 }
 
 func TestPublicMediaTitles(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, dir := range []string{".", "PrivateParent/vol 1", "OtherParent/vol 1", "AAA"} {
 		folder := filepath.Join(root, dir)

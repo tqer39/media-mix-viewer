@@ -11,6 +11,7 @@ import (
 )
 
 func TestBackupIdentity(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"empty-root", "copy-root", "wrong-hash", "same-hash", "missing", "bad-second", "retry"} {
 		t.Run(scenario, func(t *testing.T) {
 			check := func(err error) {

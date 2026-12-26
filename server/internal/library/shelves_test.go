@@ -53,6 +53,7 @@ func shelf(t *testing.T, s *Store, id string, admin bool) Shelf {
 }
 
 func TestReadFilter(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	all := bookIDs(t, s, Filter{})
@@ -88,6 +89,7 @@ func TestReadFilter(t *testing.T) {
 // The list filter and the administrator's collection targets must agree on
 // what is missing, field by field.
 func TestMissingFilterMatchesProposalTargets(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	a := ID("book", RootLibrary, parody)
@@ -132,6 +134,7 @@ func TestMissingFilterMatchesProposalTargets(t *testing.T) {
 }
 
 func TestShelfLifecycle(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	before := bookIDs(t, s, Filter{})
@@ -197,6 +200,7 @@ func TestShelfLifecycle(t *testing.T) {
 
 // A change made from an old view must not undo what another device saved.
 func TestShelfChangesFromAnOldViewAreRefused(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	old, err := s.SaveShelf(ctx, "", ShelfInput{Name: ptr("途中"), Filter: &ShelfFilter{Read: "reading"}})
@@ -234,6 +238,7 @@ func TestShelfChangesFromAnOldViewAreRefused(t *testing.T) {
 }
 
 func TestShelfLimits(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	save := func(name string) error {
@@ -261,6 +266,7 @@ func TestShelfLimits(t *testing.T) {
 
 // What counts as filled where the rows alone do not tell.
 func TestMissingFilterCountsDecisions(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	book := ID("book", RootLibrary, unsure)
@@ -325,6 +331,7 @@ func TestMissingFilterCountsDecisions(t *testing.T) {
 }
 
 func TestShelfConditionsThatStopMatching(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	tag := tagByName(t, s, "original", "架空原作")
@@ -386,6 +393,7 @@ func TestShelfConditionsThatStopMatching(t *testing.T) {
 
 // Names carried only by works in a hidden mount stay hidden from viewers.
 func TestShelfHidesNamesOfHiddenWorks(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	series, err := s.Facets(ctx, "series", "")
@@ -422,6 +430,7 @@ func TestShelfHidesNamesOfHiddenWorks(t *testing.T) {
 //
 //	MMV_SHELF_SCALE=7500 go test -tags nodynamic -run ShelfScale -v ./internal/library/
 func TestShelfScale(t *testing.T) {
+	t.Parallel()
 	n, _ := strconv.Atoi(os.Getenv("MMV_SHELF_SCALE"))
 	if n <= 0 {
 		t.Skip("set MMV_SHELF_SCALE to run")

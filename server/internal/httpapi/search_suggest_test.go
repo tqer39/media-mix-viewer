@@ -21,6 +21,7 @@ const suggestURL = "/api/v1/search-suggestions?q="
 // No name of an unregistered or unavailable mount reaches anyone, not even an
 // administrator, and what was typed is in no log. All names are invented.
 func TestSearchSuggestionsShowOnlyVisibleWorks(t *testing.T) {
+	t.Parallel()
 	extra := t.TempDir()
 	entries := []testcbz.Entry{{Name: "1.png", Data: testcbz.Image(t, "1.png", 8, 12)}, {Name: "ComicInfo.xml", Data: []byte(
 		`<ComicInfo><Title>ヒミツ題名</Title><Writer>ヒミツ作者</Writer><Teams>ヒミツ会</Teams><Publisher>ヒミツ出版</Publisher><Imprint>ヒミツ文庫</Imprint>` +
@@ -84,6 +85,7 @@ func TestSearchSuggestionsShowOnlyVisibleWorks(t *testing.T) {
 }
 
 func TestSearchSuggestionRequests(t *testing.T) {
+	t.Parallel()
 	var log bytes.Buffer
 	h := newHarnessWithLog(t, nil, &log, nil)
 	if list := decodeJSON[[]library.SearchSuggestion](t, h.do("GET", suggestURL+"SERIES&limit=1", nil)); len(list) != 1 || list[0].Kind != "series" || list[0].Name != "series-a" || list[0].Books != 2 || list[0].SeriesID == "" {

@@ -19,6 +19,7 @@ import (
 )
 
 func TestUpload(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	const admin = "admin-test-0123456789"
 	h := newHarness(t, func(s *config.Settings) {
@@ -197,6 +198,7 @@ func TestUpload(t *testing.T) {
 }
 
 func TestUploadConfiguredAlias(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	alias := filepath.Join(t.TempDir(), "alias")
 	if err := os.Symlink(root, alias); err != nil {
@@ -228,6 +230,7 @@ func TestUploadConfiguredAlias(t *testing.T) {
 }
 
 func TestCloseUploadsWaitsForWorker(t *testing.T) {
+	t.Parallel()
 	s := &Server{}
 	root := t.TempDir()
 	dir, err := os.OpenRoot(root)

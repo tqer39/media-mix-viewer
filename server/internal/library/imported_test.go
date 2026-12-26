@@ -61,6 +61,7 @@ func sameTables(t *testing.T, before, after map[string][]string) {
 // An imported value fills an empty field everywhere values are read, and
 // steps back as soon as the book has a value of its own.
 func TestImportedValuesFillEmptyFields(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "test.db")
@@ -160,6 +161,7 @@ func TestImportedValuesFillEmptyFields(t *testing.T) {
 // The script against a database this server made: nothing but its own two
 // tables ever changes, whatever the server does in between.
 func TestImportKomgaScript(t *testing.T) {
+	t.Parallel()
 	python := ""
 	for _, name := range []string{"python3", "python"} {
 		// Windows has a python3 that only opens the store.

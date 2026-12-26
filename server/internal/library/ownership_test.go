@@ -195,6 +195,7 @@ var entries = []entry{
 
 // A copy has every record the original has, and must follow none of them.
 func TestCopyChangesNothing(t *testing.T) {
+	t.Parallel()
 	for _, e := range entries {
 		t.Run(e.name, func(t *testing.T) {
 			l := newOwnerLab(t, "a.cbz")
@@ -261,6 +262,7 @@ func (h *onTag) Enabled(context.Context, slog.Level) bool { return true }
 
 // The place may change hands while an edit is being prepared.
 func TestSecondComparison(t *testing.T) {
+	t.Parallel()
 	for _, gone := range []bool{false, true} {
 		for _, e := range entries {
 			if strings.HasPrefix(e.name, "recover-edit") || e.name == "recover-import" || e.name == "empty" {
@@ -309,6 +311,7 @@ func TestSecondComparison(t *testing.T) {
 // A copy that finds one free place must not take it before it has seen that the
 // other belongs to someone: the original would then be the one that stops.
 func TestCopyMakesNoTag(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	l.ck(os.Remove(filepath.Join(l.imports, owner.Name)))
 	c := l.copied()
@@ -324,6 +327,7 @@ func TestCopyMakesNoTag(t *testing.T) {
 
 // Without all places nobody can say whether another database is in use.
 func TestUnclearPlaceMakesNoTag(t *testing.T) {
+	t.Parallel()
 	replaced := func(l *ownerLab) {
 		l.ck(os.Rename(l.imports, l.imports+"-away"))
 		l.ck(os.Mkdir(l.imports, 0o700)) // the disk is out, its mount point is there
@@ -364,6 +368,7 @@ func TestUnclearPlaceMakesNoTag(t *testing.T) {
 // The scan brings a copy's records in line with the files, so the number must be
 // from before it, or a copy would look like the database in use.
 func TestMismatchIsCountedBeforeTheScan(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz", "b.cbz", "c.cbz")
 	c := l.copied()
 	l.ck(l.edit("a.cbz", "delete"))
@@ -383,6 +388,7 @@ func TestMismatchIsCountedBeforeTheScan(t *testing.T) {
 }
 
 func TestReportOfAnExactCopy(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	l.ck(l.edit("a.cbz", "delete"))
 	_, err := l.s.DB.Exec("INSERT INTO progress(book_id,page,completed,updated_at) VALUES(?,1,0,'2026-01-02T03:04:05Z')", l.id("a.cbz"))
@@ -404,6 +410,7 @@ func TestReportOfAnExactCopy(t *testing.T) {
 
 // The trash has no tag. Its files stay if nothing says whose they are.
 func TestTrashStaysWithoutItsPlace(t *testing.T) {
+	t.Parallel()
 	for name, lose := range map[string]func(*ownerLab){
 		"row":        func(l *ownerLab) { _, err := l.s.DB.Exec("DELETE FROM books"); l.ck(err) },
 		"mount":      func(l *ownerLab) { l.s.Extra = l.s.Extra[1:] },
@@ -433,6 +440,7 @@ func TestTrashStaysWithoutItsPlace(t *testing.T) {
 }
 
 func TestTakeOver(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz", "b.cbz")
 	original := l.read(filepath.Join(l.root, "a.cbz"))
 	l.emptying("b.cbz")
@@ -485,6 +493,7 @@ func TestTakeOver(t *testing.T) {
 
 // The person decided about what the screen showed, not about what came later.
 func TestTakeOverNeedsWhatWasShown(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	c := l.copied()
 	r := c.report()
@@ -509,6 +518,7 @@ func TestTakeOverNeedsWhatWasShown(t *testing.T) {
 
 // What a newer version wrote is not for this one to judge, nor is the rest then.
 func TestNewerTagIsNotTakenOver(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	c := l.copied()
 	l.ck(os.WriteFile(filepath.Join(l.imports, owner.Name), []byte(`{"v":99}`), 0o600))
@@ -529,6 +539,7 @@ func TestNewerTagIsNotTakenOver(t *testing.T) {
 // A folder in place of the tag, or a tag nobody can read, cannot be rewritten: no
 // button that would do nothing, and the books come back once it is removed.
 func TestTagThatOnlyAPersonCanRemove(t *testing.T) {
+	t.Parallel()
 	for name, block := range map[string]func(*ownerLab, string){
 		"folder": func(l *ownerLab, path string) { l.ck(os.Mkdir(path, 0o700)) },
 		"unreadable": func(l *ownerLab, path string) {
@@ -559,6 +570,7 @@ func TestTagThatOnlyAPersonCanRemove(t *testing.T) {
 
 // What the place does not allow is told with what to do about it.
 func TestTagThatCannotBeRewritten(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	c := l.copied()
 	token := c.report().Token
@@ -585,6 +597,7 @@ func TestTagThatCannotBeRewritten(t *testing.T) {
 // Whoever looks first after a tag is gone owns the place without being asked, so
 // what people are told must never lead a copy's administrator there.
 func TestNoTextSuggestsRemovingTheTag(t *testing.T) {
+	t.Parallel()
 	for _, issue := range []EditIssue{issueOwner, issueSwapped, issueTag, issueTop, issueKept, issueLeft} {
 		if strings.Contains(issue.Text, "消") {
 			t.Error(issue.Text)
@@ -595,6 +608,7 @@ func TestNoTextSuggestsRemovingTheTag(t *testing.T) {
 // Folders that take edits below a top folder that takes no tag: edits stop, the
 // reason says what to do, and it goes away without a restart once that is done.
 func TestUnwritableTopFolder(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		t.Skip("every folder can be written to here")
 	}
@@ -627,6 +641,7 @@ func TestUnwritableTopFolder(t *testing.T) {
 // The page of a book follows what a person repaired by hand. An edit that waited
 // for it does not go on by itself, and says so.
 func TestRepairedTagIsNoticed(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz", "b.cbz")
 	l.swapping("a.cbz")
 	path := filepath.Join(l.root, owner.Name)
@@ -655,6 +670,7 @@ func TestRepairedTagIsNoticed(t *testing.T) {
 }
 
 func TestBrokenTag(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	path := filepath.Join(l.root, owner.Name)
 	l.ck(os.WriteFile(path, []byte("{"), 0o600))
@@ -673,6 +689,7 @@ func TestBrokenTag(t *testing.T) {
 
 // A tag that vanished comes back by itself, and starts the days anew.
 func TestVanishedTag(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	l.ck(os.Remove(filepath.Join(l.root, owner.Name)))
 	l.ck(l.edit("a.cbz", "delete"))
@@ -684,6 +701,7 @@ func TestVanishedTag(t *testing.T) {
 
 // Where copies cannot be told apart, people go on working.
 func TestUnsurePlaceAllowsEdits(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	l.s.owner.blind = true
 	l.is(PlaceUnsure, PlaceUnsure)
@@ -698,6 +716,7 @@ func TestUnsurePlaceAllowsEdits(t *testing.T) {
 // The connection may be opened again by name at any time, so the name must keep
 // leading to the file it did at the start.
 func TestDatabaseReplacedWhileRunning(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	other := l.copied()
 	l.s.owner.path = other.s.owner.path
@@ -726,6 +745,7 @@ func TestDatabaseReplacedWhileRunning(t *testing.T) {
 
 // A place that is only read gets no tag, and one that is there is not looked at.
 func TestReadOnlyPlacesAreLeftAlone(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	c := l.copied()
 	c.s.Extra = []config.Mount{{ID: "page-edit", Name: "Dummy", Path: l.root}, {ID: "extra", Name: "Imports", Path: l.imports}}
@@ -743,6 +763,7 @@ func TestReadOnlyPlacesAreLeftAlone(t *testing.T) {
 
 // Turning a place off on the screen does not stop the repair of its books.
 func TestDisabledPlaceIsCompared(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	l.swapping("a.cbz")
 	l.ck(l.s.Register(t.Context(), "page-edit", false))
@@ -755,6 +776,7 @@ func TestDisabledPlaceIsCompared(t *testing.T) {
 }
 
 func TestCopyStillReads(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	l.interrupted()
 	c := l.copied()
@@ -798,6 +820,7 @@ var fileChanges = map[string]struct {
 }
 
 func TestEveryFileChangeHasAnEntry(t *testing.T) {
+	t.Parallel()
 	changing := strings.Fields("Remove RemoveAll Rename Link Symlink OpenFile Create CreateTemp Mkdir MkdirAll MkdirTemp WriteFile Chtimes Chmod Chown Lchown Truncate WriteAt CopyFS")
 	found := map[string]int{}
 	for _, pkg := range []string{"library", "httpapi"} {

@@ -40,6 +40,7 @@ func labelsOf(list []SearchSuggestion) []string {
 }
 
 func TestFoldName(t *testing.T) {
+	t.Parallel()
 	for _, tc := range [][2]string{
 		{"ゴ", "ご"}, {"ご", "ご"}, {"ｺﾞ", "ご"}, {"コ゛", "ご"}, {"コ\u3099", "ご"},
 		{"ハ゜", "ぱ"}, {"ヴ", "ゔ"}, {"ヽ", "ゝ"}, {"ＡＢＣ　１２", "abc 12"}, {"Abc", "abc"},
@@ -76,6 +77,7 @@ func searchSuggestSetup(t *testing.T) (*Store, string) {
 }
 
 func TestSearchSuggestionKinds(t *testing.T) {
+	t.Parallel()
 	s, _ := searchSuggestSetup(t)
 	want := []string{
 		// The volumes of the series are left out; this title only contains it.
@@ -113,6 +115,7 @@ func TestSearchSuggestionKinds(t *testing.T) {
 
 // The names and counts are those of the filter lists.
 func TestSearchSuggestionsAgreeWithFacets(t *testing.T) {
+	t.Parallel()
 	s, _ := searchSuggestSetup(t)
 	ctx := context.Background()
 	// Set by hand on a series, a person belongs to each of its books.
@@ -197,6 +200,7 @@ func TestSearchSuggestionTags(t *testing.T) {
 }
 
 func TestSearchSuggestionLimits(t *testing.T) {
+	t.Parallel()
 	s, root := searchSuggestSetup(t)
 	for i := range 5 {
 		for v := range i + 1 {
@@ -238,6 +242,7 @@ func TestSearchSuggestionLimits(t *testing.T) {
 // Series and titles come first and are never crowded out by kinds with more
 // books; the names of a kind stay together.
 func TestSearchSuggestionOrder(t *testing.T) {
+	t.Parallel()
 	entry := func(kind, name string, books int) suggestEntry {
 		return suggestEntry{SearchSuggestion: SearchSuggestion{Kind: kind, Name: name, Books: books}, order: slices.Index(suggestKinds, kind), keys: []string{foldName(name)}}
 	}
@@ -276,6 +281,7 @@ func TestSearchSuggestionOrder(t *testing.T) {
 
 // What a romaji ending matches as typed comes first; the rest fills up.
 func TestSearchSuggestionRomajiEnding(t *testing.T) {
+	t.Parallel()
 	s, root := searchSuggestSetup(t)
 	testcbz.Write(t, filepath.Join(root, "朝のゴb", "1.cbz"), testcbz.Mixed()[:1])
 	scan(t, s)
@@ -294,6 +300,7 @@ func TestSearchSuggestionRomajiEnding(t *testing.T) {
 // A second mount holds every kind of name; none may be offered once the mount
 // is unregistered or unavailable, without waiting for anything.
 func TestSearchSuggestionsHideUnreachableMounts(t *testing.T) {
+	t.Parallel()
 	s, root := searchSuggestSetup(t)
 	ctx := context.Background()
 	extra := filepath.Join(filepath.Dir(root), "extra")
@@ -358,6 +365,7 @@ func TestSearchSuggestionsHideUnreachableMounts(t *testing.T) {
 // SQLite gives the row number of the last book to the next one, so the number of
 // books and their rows can be the same as before.
 func TestSearchSuggestionsForgetReplacedBook(t *testing.T) {
+	t.Parallel()
 	s, root := searchSuggestSetup(t)
 	add := func(name string) string {
 		path := filepath.Join(root, name, "1.cbz")
@@ -380,6 +388,7 @@ func TestSearchSuggestionsForgetReplacedBook(t *testing.T) {
 }
 
 func TestSearchSuggestionsFollowChanges(t *testing.T) {
+	t.Parallel()
 	s, _ := searchSuggestSetup(t)
 	ctx := context.Background()
 	id := bookByPath(t, s, "雑多/c.cbz").ID
@@ -410,6 +419,7 @@ func TestSearchSuggestionsFollowChanges(t *testing.T) {
 
 // Requests overlap while someone types and a mount goes away; run with -race.
 func TestSearchSuggestionsAtOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := searchSuggestSetup(t)
 	ctx := context.Background()
 	id := bookByPath(t, s, "雑多/c.cbz").ID

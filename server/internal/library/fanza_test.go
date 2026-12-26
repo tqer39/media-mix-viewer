@@ -11,6 +11,7 @@ import (
 )
 
 func TestFanzaExactLabels(t *testing.T) {
+	t.Parallel()
 	db, err := Open(filepath.Join(t.TempDir(), "labels.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +38,7 @@ func TestFanzaExactLabels(t *testing.T) {
 }
 
 func TestFanzaReferencesAndDecisions(t *testing.T) {
+	t.Parallel()
 	db, err := Open(filepath.Join(t.TempDir(), "refs.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +88,7 @@ INSERT INTO suggestions(id,kind,target,value,value_key,source,created_at,state) 
 }
 
 func TestFanzaMigration(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "dummy.db")
 	open := func() *sql.DB {
 		db, err := Open(path)

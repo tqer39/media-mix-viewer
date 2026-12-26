@@ -10,6 +10,7 @@ import (
 )
 
 func TestFrequencyIsolation(t *testing.T) {
+	t.Parallel()
 	const admin = "admin-fixture"
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = admin })
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
@@ -119,6 +120,7 @@ func TestFrequencyIsolation(t *testing.T) {
 }
 
 func TestGuidePreservesSharedProgress(t *testing.T) {
+	t.Parallel()
 	const admin = "admin-fixture"
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = admin })
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
@@ -161,6 +163,7 @@ func TestGuidePreservesSharedProgress(t *testing.T) {
 // The answer to a save is the record every later read shows, so a device can tell a save
 // of another one from its own.
 func TestSaveAnswersWithTheRecord(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
 	path := "/api/v1/books/" + series[0].CoverBookID

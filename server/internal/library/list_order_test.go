@@ -14,6 +14,7 @@ import (
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/testdb"
 )
 
 // orderTitles contradict each other when full width digits are not numbers,
@@ -24,11 +25,7 @@ var orderTitles = []string{"9%", "１０％", "２０％", "５０％", "100%", 
 // registered in a random order. Two of the series have the same public name.
 func orderStore(t *testing.T, seed int64) *Store {
 	t.Helper()
-	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := empty.New(t, filepath.Join(t.TempDir(), "test.db"))
 	type row struct{ id, series, rel, title string }
 	var books []row
 	for i, title := range orderTitles {
@@ -62,48 +59,67 @@ func orderStore(t *testing.T, seed int64) *Store {
 	return &Store{DB: db}
 }
 
+// pagesJoin reads both lists whole, and page by page.
+func pagesJoin(t *testing.T, s *Store, f Filter) {
+	t.Helper()
+	ctx := context.Background()
+	lists := map[string]func(Window) ([]string, int, error){
+		"books": func(w Window) (ids []string, total int, err error) {
+			list, total, err := s.SearchBooks(ctx, f, w)
+			for _, b := range list {
+				ids = append(ids, b.ID)
+			}
+			return ids, total, err
+		},
+		"series": func(w Window) (ids []string, total int, err error) {
+			list, total, err := s.SearchSeries(ctx, f, w)
+			for _, x := range list {
+				ids = append(ids, x.ID)
+			}
+			return ids, total, err
+		},
+	}
+	for kind, list := range lists {
+		whole, total, err := list(Window{})
+		if err != nil || len(whole) != total {
+			t.Fatal(kind, f, len(whole), total, err)
+		}
+		for _, size := range []int{1, 7} {
+			var joined []string
+			for at := 0; at < total; at += size {
+				page, _, err := list(Window{Limit: size, Offset: at})
+				if err != nil {
+					t.Fatal(err)
+				}
+				joined = append(joined, page...)
+			}
+			if !slices.Equal(joined, whole) {
+				t.Errorf("%s %+v by %d:\n got %v\nwant %v", kind, f, size, joined, whole)
+			}
+		}
+	}
+}
+
 func TestListPagesJoinToTheWholeList(t *testing.T) {
 	t.Parallel()
 	s := orderStore(t, 1)
 	ctx := context.Background()
+	// Each part asks about a hundred times, so all have a copy and go side by side.
+	filled := testdb.Template{Reuse: true, Open: func(path string) (*sql.DB, error) {
+		if _, err := s.DB.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+			return nil, err
+		}
+		return Open(path)
+	}}
 	for _, f := range []Filter{{}, {Sort: "author"}, {Sort: "circle"}, {Sort: "path"}, {Q: "巻"}, {Group: "g"}} {
 		for _, desc := range []bool{false, true} {
+			f := f // the parts run after the loop
 			f.Desc = desc
-			lists := map[string]func(Window) ([]string, int, error){
-				"books": func(w Window) (ids []string, total int, err error) {
-					list, total, err := s.SearchBooks(ctx, f, w)
-					for _, b := range list {
-						ids = append(ids, b.ID)
-					}
-					return ids, total, err
-				},
-				"series": func(w Window) (ids []string, total int, err error) {
-					list, total, err := s.SearchSeries(ctx, f, w)
-					for _, x := range list {
-						ids = append(ids, x.ID)
-					}
-					return ids, total, err
-				},
-			}
-			for kind, list := range lists {
-				whole, total, err := list(Window{})
-				if err != nil || len(whole) != total {
-					t.Fatal(kind, f, len(whole), total, err)
-				}
-				for _, size := range []int{1, 7} {
-					var joined []string
-					for at := 0; at < total; at += size {
-						page, _, err := list(Window{Limit: size, Offset: at})
-						if err != nil {
-							t.Fatal(err)
-						}
-						joined = append(joined, page...)
-					}
-					if !slices.Equal(joined, whole) {
-						t.Errorf("%s %+v by %d:\n got %v\nwant %v", kind, f, size, joined, whole)
-					}
-				}
-			}
+			db := filled.New(t, filepath.Join(t.TempDir(), "test.db"))
+			t.Run(fmt.Sprintf("%s%s%s desc=%v", f.Sort, f.Q, f.Group, desc), func(t *testing.T) {
+				t.Parallel()
+				pagesJoin(t, &Store{DB: db}, f)
+			})
 		}
 	}
 	// Equal titles in series of the same name end with the ID.
@@ -135,6 +151,7 @@ func TestListPagesJoinToTheWholeList(t *testing.T) {
 
 // A volume without pages has no cover and cannot be opened.
 func TestCoverHasPages(t *testing.T) {
+	t.Parallel()
 	s := orderStore(t, 1)
 	ctx := context.Background()
 	d, err := s.GetSeries(ctx, "s1")
@@ -160,6 +177,7 @@ func TestCoverHasPages(t *testing.T) {
 }
 
 func TestPlaybackAndLinkOrder(t *testing.T) {
+	t.Parallel()
 	s := orderStore(t, 1)
 	root := t.TempDir()
 	s.Extra = []config.Mount{{ID: "mix", Name: "Mix", Path: root, Kind: "audio"}}
@@ -251,6 +269,7 @@ func TestVolumeOrder(t *testing.T) {
 }
 
 func TestNamesInNaturalOrder(t *testing.T) {
+	t.Parallel()
 	s := orderStore(t, 1)
 	ctx := context.Background()
 	if _, err := s.DB.Exec(`DELETE FROM group_members; DELETE FROM library_groups; DELETE FROM work_people`); err != nil {

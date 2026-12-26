@@ -35,6 +35,7 @@ func total(t *testing.T, h *harness, path string) ([]library.SeriesSummary, int)
 }
 
 func TestSeriesPagesAreStableAndComplete(t *testing.T) {
+	t.Parallel()
 	h := pagedHarness(t)
 	all, n := total(t, h, "/api/v1/series")
 	if len(all) != 6 || n != 6 {
@@ -78,6 +79,7 @@ func TestSeriesPagesAreStableAndComplete(t *testing.T) {
 }
 
 func TestGroupBooksPages(t *testing.T) {
+	t.Parallel()
 	h := pagedHarness(t)
 	all, _ := total(t, h, "/api/v1/series")
 	h.auth = "admin-fixture-0123"
@@ -118,6 +120,7 @@ func raw(h *harness, path string) *httptest.ResponseRecorder {
 }
 
 func TestTotalIsExposedCrossOrigin(t *testing.T) {
+	t.Parallel()
 	const allowed = "https://ui.example.test"
 	h := newHarness(t, func(s *config.Settings) { s.CORSOrigins = []string{allowed} })
 	req := httptest.NewRequest("GET", "/api/v1/series?limit=1", nil)
