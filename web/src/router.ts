@@ -2,7 +2,7 @@
 // without server-side rewrites.
 import { useEffect, useState } from "preact/hooks";
 
-export type AdminFocus = "mounts" | "upload" | "scan";
+export type AdminFocus = "mounts" | "upload" | "scan" | "hidden";
 export const SETTINGS_SECTIONS = ["phone", "playback", "servers", "keys"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
@@ -13,7 +13,14 @@ export type Route =
   | { name: "manga"; params?: Record<string, string> }
   | { name: "tags"; params?: Record<string, string> }
   /** Scan, storage and import, apart from reading. `server` and `focus` pick a section. */
-  | { name: "admin"; server?: string; focus?: AdminFocus }
+  | {
+      name: "admin";
+      server?: string;
+      focus?: AdminFocus;
+      /** The search in the list of hidden works and its page, counted from 1; left out on page 1. */
+      find?: string;
+      page?: number;
+    }
   /** Administration, settings and help on narrow screens. */
   | { name: "more" }
   /** `section` brings one part of the page into view; without it, the top. */
@@ -71,6 +78,16 @@ export function parseRoute(hash: string): Route {
     if (name === "admin") {
       const server = params.server;
       const focus = params.focus;
+      if (server && focus === "hidden") {
+        const page = /^\d+$/.test(params.page ?? "") ? Number(params.page) : 1;
+        return {
+          name,
+          server,
+          focus,
+          ...(params.find ? { find: params.find } : {}),
+          ...(page > 1 && page <= 1_000_000 ? { page } : {}),
+        };
+      }
       return {
         name,
         ...(server ? { server } : {}),
@@ -136,6 +153,10 @@ export function href(route: Route): string {
       const q = new URLSearchParams();
       if (route.server) q.set("server", route.server);
       if (route.server && route.focus) q.set("focus", route.focus);
+      if (route.server && route.focus === "hidden") {
+        if (route.find) q.set("find", route.find);
+        if (route.page !== undefined && route.page > 1) q.set("page", String(route.page));
+      }
       const query = q.toString();
       return query ? `#/admin?${query}` : "#/admin";
     }

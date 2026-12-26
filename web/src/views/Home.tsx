@@ -8,7 +8,7 @@ import {
   type SeriesSummary,
 } from "../api/types";
 import { isUnauthorized } from "../connection";
-import { useGroupChanges } from "../groupChanges";
+import { useBookChanges, useGroupChanges } from "../groupChanges";
 import {
   listPosition,
   listState,
@@ -388,6 +388,7 @@ export function Home(props: { params?: ListParams; shelf?: boolean }) {
     clients,
     linkRevision,
     attempt,
+    useBookChanges(),
   );
   const shelves = useShelves(servers, at?.id, attempt);
   const entry = at && shelves.list.find((s) => s.server.id === at.serverId);

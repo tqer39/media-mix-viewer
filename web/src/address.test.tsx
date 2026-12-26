@@ -340,6 +340,7 @@ it.each([
   "#/tags?server=self&kind=tag",
   "#/admin?server=self&focus=scan",
   "#/admin?server=self&focus=upload",
+  "#/admin?server=self&focus=hidden&find=a&page=2",
   "#/more",
   "#/settings",
   "#/settings/phone",

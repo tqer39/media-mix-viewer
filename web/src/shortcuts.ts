@@ -43,6 +43,7 @@ export type ShortcutId =
   | "suggestPick"
   | "suggestClose"
   | "selectRange"
+  | "hideSelection"
   | "dialogClose";
 
 export interface Shortcut {
@@ -256,6 +257,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
       "直前にチェックした作品からここまでを、並んでいる順にまとめて選ぶ。全部選択済みのときと、チェックを外した直後は、まとめて外す。Shift を押している間、起点と、選ぶか外すかと、件数を表紙に出す。クリックは表紙のどこでもよく、Space はチェックにフォーカスがあるとき。別の表紙に出ていたときは、1回目の Space で表示だけを移す。同じ列に表示中の作品だけが対象",
     via: "focus",
     match: (e) => plain(e) && e.shiftKey && e.key === " ",
+  },
+  {
+    id: "hideSelection",
+    group: "作品の選択",
+    keys: ["H"],
+    label:
+      "選んだ作品を隠す。ファイルには触らず、すぐ後の「元に戻す」か、管理の「隠した作品」で戻せる。20冊からは先に確かめる。ホーム・漫画の一覧・シリーズの画面で、管理者トークンがあるときだけ働く。音声・動画の一覧を開いている間は働かない",
+    via: "window",
+    match: (e) => plain(e) && !e.shiftKey && (e.key === "h" || e.key === "H") && characterKeys(),
   },
   {
     id: "dialogClose",

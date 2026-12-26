@@ -158,6 +158,9 @@ export function onSelection(listener: () => void): () => void {
   };
 }
 
+/** The choice as it is now, for work that began with an earlier one. It is never changed in place. */
+export const currentSelection = () => selected;
+
 export function useSelection(): ReadonlySet<string> {
   const [value, setValue] = useState(selected);
   useLayoutEffect(() => {

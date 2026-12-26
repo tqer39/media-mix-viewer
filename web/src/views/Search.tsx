@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { ListFilter, WorkMeta } from "../api/types";
+import { useBookChanges } from "../groupChanges";
 import { withList } from "../listing";
 import { replaceHere } from "../media";
 import { href, navigate, parseRoute, type Route } from "../router";
@@ -478,6 +479,7 @@ function FacetList({
   params: Record<string, string>;
 }) {
   const [version, refresh] = useState(0);
+  const changes = useBookChanges();
   const frequency = useFrequency(
     servers.map(clientFor).filter((c): c is HttpClient => c instanceof HttpClient),
     () => refresh((v) => v + 1),
@@ -509,7 +511,7 @@ function FacetList({
       hasNext: groups.some((g) => g.more),
       empty: groups.every((g) => !g.items.length),
     };
-  }, [field, term, page, version, frequency.rank, ...servers.map(clientFor)]);
+  }, [field, term, page, version, changes, frequency.rank, ...servers.map(clientFor)]);
   const label = labels[field];
   const current = filterFromParams(params);
   const active = selected(current, field);

@@ -335,6 +335,29 @@ it.each([
   expect(root.querySelector(".read-actions button")).toBeNull();
 });
 
+it.each([false, true])(
+  "says that a volume in a read-only place cannot be edited once asked, by address: %s",
+  async (editPages) => {
+    serve(() => ({
+      ...book("2", null),
+      pageCount: 10,
+      pages: [],
+      segments: [],
+      pageEditBlocked: "readOnly",
+    }));
+    render(<Book serverId="self" bookId="2" editPages={editPages} />, root);
+    await vi.waitFor(() => expect(root.querySelector(".read-actions button")).toBeTruthy());
+    const button = root.querySelector<HTMLButtonElement>(".read-actions button");
+    expect(button?.textContent).toBe("ページを編集");
+    const text =
+      "この本のページは消せません。前からある漫画は、ページ単位の編集に対応していないためです。作品ごと隠すことはできます。";
+    expect(!!root.textContent?.includes(text)).toBe(editPages);
+    button?.click();
+    await vi.waitFor(() => expect(root.textContent).toContain(text));
+    expect(root.querySelector(".page-grid input[type=checkbox]")).toBeNull();
+  },
+);
+
 it.each([true, false])(
   "gates the reader edit link on pageEdit=%s and keeps the reading position",
   async (enabled) => {

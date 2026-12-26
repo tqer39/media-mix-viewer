@@ -18,6 +18,8 @@ describe("routes", () => {
     { name: "admin" },
     { name: "admin", server: "a/b", focus: "upload" },
     { name: "admin", server: "self" },
+    { name: "admin", server: "self", focus: "hidden" },
+    { name: "admin", server: "a/b", focus: "hidden", find: "a&b c", page: 3 },
     { name: "more" },
     { name: "unknown" },
     { name: "series", serverId: "srv-1", seriesId: "abc" },
@@ -45,6 +47,17 @@ describe("routes", () => {
     expect(screen("#/s/self/read/b1?p=4&in=c&at=x")).toBe(screen("#/s/self/read/b1?in=c"));
     expect(screen("#/s/self/read/b1?p=4")).not.toBe(screen("#/s/self/read/b2?p=4"));
     expect(screen("#/s/self/book/b1?at-page=2")).not.toBe(screen("#/s/self/book/b1"));
+  });
+  it("keeps the search and page of the hidden works only where they mean something", () => {
+    const hidden = { name: "admin", server: "self", focus: "hidden" };
+    for (const page of ["0", "1", "-1", "x", "1.5"])
+      expect(parseRoute(`#/admin?server=self&focus=hidden&find=&page=${page}`)).toEqual(hidden);
+    expect(parseRoute("#/admin?server=self&focus=scan&find=a&page=2")).toEqual({
+      name: "admin",
+      server: "self",
+      focus: "scan",
+    });
+    expect(parseRoute("#/admin?focus=hidden&find=a&page=2")).toEqual({ name: "admin" });
   });
   it("ignores a bad page parameter", () => {
     expect(parseRoute("#/s/self/read/b1?page=x")).toEqual({

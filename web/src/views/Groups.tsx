@@ -410,6 +410,8 @@ export function Groups({
                 {confirm && (
                   <p role="alert">
                     「{group.name}」を全作品から削除します。作品と読書記録は残ります。
+                    {!!group.hiddenCount &&
+                      `隠した本に ${group.hiddenCount.toLocaleString()} 件付いています。消すと、戻しても付きません。`}
                   </p>
                 )}
                 {confirm && (
