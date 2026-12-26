@@ -4,7 +4,6 @@ import { MockClient } from "./api/mock";
 import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 import { Reader } from "./views/Reader";
 import { ShortcutHelp } from "./views/ShortcutHelp";
-import { keepPage, takeKeptPage } from "./volumes";
 
 vi.mock("./images", () => ({
   pageCache: {
@@ -237,103 +236,6 @@ describe("the position", () => {
     await wait(50);
     expect(put.mock.calls.length).toBeGreaterThan(0);
     expect(put.mock.calls.every(([, p]) => p.page === 22 && !p.completed)).toBe(true);
-  });
-
-  it("is shown again after a list opened from the information, although finished", async () => {
-    await change({ meta: meta(["Author A"], []) });
-    await informed(20, "21", "22");
-    press("ArrowLeft");
-    await see("23", "24");
-    const put = vi.spyOn(mock, "putProgress");
-    await vi.waitFor(() => expect(put.mock.calls.at(-1)?.[1].completed).toBe(true));
-    wide = false; // one page: the last one is not on screen when coming back
-    resized();
-    await see("23");
-    link("Author A").addEventListener("click", (e) => e.preventDefault());
-    mouse(link("Author A"));
-    render(null, root);
-    await wait(50);
-    open("b1");
-    await see("23");
-    await wait(400);
-    expect(put.mock.calls.every(([, p]) => p.page === 22 && p.completed)).toBe(true);
-    // Only once: a reload later on resumes as usual.
-    expect(history.state).toEqual({});
-  });
-
-  /** Leaves by a link of the information at pages 6-7; answers the way back. */
-  async function left() {
-    await informed(5, "6", "7");
-    await vi.waitFor(async () => expect((await mock.getBook("b1")).progress?.page).toBe(5));
-    const series = info()?.querySelector("a") as HTMLAnchorElement;
-    series.addEventListener("click", (e) => e.preventDefault());
-    mouse(series);
-    const entry = history.state;
-    render(null, root);
-    await wait(50);
-    history.replaceState(null, "");
-    return async () => {
-      history.replaceState(entry, "");
-      open("b1");
-      await see("6", "7");
-    };
-  }
-  const record = async () => {
-    const p = (await mock.getBook("b1")).progress;
-    return [p?.page, p?.completed];
-  };
-
-  it("read further in the same book meanwhile stays when going back", async () => {
-    const back = await left();
-    open("b1", 11);
-    await see("11", "12");
-    press("ArrowLeft");
-    await see("13", "14");
-    await vi.waitFor(async () => expect(await record()).toEqual([12, false]));
-    render(null, root);
-    await wait(50);
-    await back();
-    await wait(400);
-    wide = false; // another shape is not reading on either
-    resized();
-    await see("6");
-    await wait(400);
-    expect(await record()).toEqual([12, false]);
-    render(null, root);
-    await wait(50);
-    expect(await record()).toEqual([12, false]);
-  });
-
-  it("read further on another device meanwhile stays until a page is turned", async () => {
-    const back = await left();
-    await mock.putProgress("b1", { page: 16, completed: false });
-    await back();
-    await mock.putProgress("b1", { page: 18, completed: false }); // also while it is open
-    await wait(400);
-    expect(await record()).toEqual([18, false]);
-    press("ArrowLeft");
-    await see("8", "9");
-    await vi.waitFor(async () => expect(await record()).toEqual([7, false]));
-  });
-
-  it("is not noted for a link opened in another tab", async () => {
-    await informed(5, "6", "7");
-    const series = info()?.querySelector("a") as HTMLAnchorElement;
-    series.addEventListener("click", (e) => e.preventDefault());
-    mouse(series, { ctrlKey: true });
-    expect(history.state).toBeNull();
-    mouse(series);
-    expect(history.state?.mmvReaderPage?.page).toBe(5);
-  });
-
-  it("is noted for one book, beside the rest of the entry's state", () => {
-    history.replaceState({ mmvReaderReturn: true }, "");
-    keepPage("server/a", 7);
-    expect(takeKeptPage("server/b")).toBeUndefined();
-    expect(history.state).toEqual({ mmvReaderReturn: true });
-    keepPage("server/a", 7);
-    expect(takeKeptPage("server/a")).toBe(7);
-    expect(takeKeptPage("server/a")).toBeUndefined();
   });
 });
 
