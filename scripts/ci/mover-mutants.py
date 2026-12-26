@@ -1,7 +1,7 @@
 """Break the mover on purpose, one way at a time, and check that its lab notices.
 
-Works on a copy of the server's source. Usage: mover-mutants.py OUT_DIR, after
-mover-build.sh and as a user who may use sudo.
+Works on a copy of the server's source. Usage: mover-mutants.py OUT_DIR, as a user who
+may use sudo. Other users must be able to enter OUT_DIR.
 """
 
 import os
@@ -53,6 +53,8 @@ MUTANTS = [
 
 
 def run(out: pathlib.Path, number: int, mutant: tuple) -> str:
+    """What the test says about a broken mover. Without edits it has to pass: a lab
+    that cannot run at all would seem to notice everything."""
     name, test, *edits = mutant
     copy = out / "mutants" / str(number)
     shutil.copytree(ROOT / "server", copy)
@@ -76,6 +78,8 @@ def run(out: pathlib.Path, number: int, mutant: tuple) -> str:
     )
     if "--- SKIP" in ran.stdout:
         return f"SKIPPED {name}: {test} cannot run here"
+    if not edits:
+        return "" if ran.returncode == 0 and "--- PASS: " in ran.stdout else f"BROKEN {test} fails for the mover as it is\n{ran.stdout[-3000:]}{ran.stderr[-1000:]}"
     if ran.returncode == 0:
         return f"MISSED {name}: {test} passes"
     if "--- FAIL: " + test.split("/")[0] not in ran.stdout:
@@ -86,8 +90,10 @@ def run(out: pathlib.Path, number: int, mutant: tuple) -> str:
 
 def main() -> int:
     out = pathlib.Path(sys.argv[1]).resolve()
+    tests = sorted({m[1] for m in MUTANTS})
+    work = MUTANTS + [("as it is", test) for test in tests]
     with ThreadPoolExecutor(3) as pool:
-        results = list(pool.map(lambda x: run(out, *x), enumerate(MUTANTS)))
+        results = [r for r in pool.map(lambda x: run(out, *x), enumerate(work)) if r]
     print("\n".join(results))
     return int(any(not r.startswith(("caught", "SKIPPED")) for r in results))
 

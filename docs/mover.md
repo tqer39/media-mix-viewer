@@ -120,8 +120,8 @@
 
 ```sh
 bash scripts/ci/mover-tools.sh
-bash scripts/ci/mover-build.sh out
-bash scripts/ci/mover-lab.sh out
+bash scripts/ci/mover-build.sh /tmp/mover
+bash scripts/ci/mover-lab.sh /tmp/mover
 ```
 
-`python3 scripts/ci/mover-mutants.py out` は、移動係をわざと壊し、試験が落ちることを確かめます。
+`python3 scripts/ci/mover-mutants.py /tmp/mover` は、移動係をわざと壊し、試験が落ちることを確かめます。

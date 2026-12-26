@@ -162,11 +162,11 @@ jobs:
       - name: L1 to L22
         if: matrix.part == 'lab'
         run: |
-          mise exec -- bash scripts/ci/mover-build.sh "$RUNNER_TEMP/mover"
-          bash scripts/ci/mover-lab.sh "$RUNNER_TEMP/mover"
+          mise exec -- bash scripts/ci/mover-build.sh /tmp/mover
+          bash scripts/ci/mover-lab.sh /tmp/mover
       - name: Break it on purpose
         if: matrix.part == 'mutants'
-        run: mise exec -- python3 scripts/ci/mover-mutants.py "$RUNNER_TEMP/mover"
+        run: mise exec -- python3 scripts/ci/mover-mutants.py /tmp/mover
 
   web:
     needs: changes

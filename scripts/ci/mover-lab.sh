@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run L1 to L13 and L20 to L22 on disk images of this machine, as root. Only for a
 # machine that is thrown away. Usage: mover-lab.sh OUT_DIR [TEST_PATTERN]
+# Other users must be able to enter OUT_DIR: the mover and the viewer run as such.
 set -euo pipefail
 
 out=$(realpath "$1")
