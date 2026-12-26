@@ -152,9 +152,9 @@ export function HiddenWorks(props: {
       )}
       {operations.map(([first, ...rest]) =>
         first ? (
-          <section key={first.batch} aria-label={`${when(first)}に隠した作品`}>
+          <section key={first.batch} aria-label={`${when(first)} に隠した作品`}>
             <div class="hidden-when">
-              <span>{when(first)}に隠した作品</span>
+              <span>{when(first)} に隠した作品</span>
               {first.batchBooks > 1 && (
                 <button
                   type="button"
