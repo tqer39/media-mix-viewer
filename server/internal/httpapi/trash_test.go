@@ -119,6 +119,7 @@ func (b *bin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if do := b.before[name]; do != nil {
 		do(rel)
+		answer["marker"] = b.marker
 	}
 	switch name {
 	case "inspect":
@@ -703,6 +704,32 @@ func TestTrashOfACopy(t *testing.T) {
 			t.Fatal(asked)
 		}
 	})
+	t.Run("the place is taken over in the middle", func(t *testing.T) {
+		f := newMoverFixture(t)
+		l := withBin(&hiddenLab{harness: f.harness, admin: ownerAdmin})
+		l.b.root = f.srv.Store.Root
+		var items []library.SelectedWork
+		for range 2 {
+			var id string
+			if err := f.srv.Store.DB.QueryRow("SELECT id FROM books WHERE root=? ORDER BY rel_path LIMIT 1 OFFSET ?", library.RootLibrary, len(items)).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			items = append(items, book(id)...)
+		}
+		var once sync.Once
+		l.b.before["trash"] = func(string) { once.Do(func() { f.takenBy("1") }) }
+		op := l.trash(items...)
+		if op.Total != 2 || op.Done != 1 || !strings.Contains(op.Stopped, "別の DB") || len(l.b.items) != 1 {
+			t.Fatalf("%+v", op)
+		}
+	})
+	t.Run("another trash at the last moment", func(t *testing.T) {
+		l := newTrashLab(t, io.Discard)
+		l.b.before["inspect"] = func(string) { l.b.marker = "another" }
+		if op := l.trash(book(l.books[0])...); op.Done != 0 || op.Stopped == "" || l.count("trash_items") != 0 || slices.Contains(l.b.sent(), "trash") {
+			t.Fatalf("%+v", op)
+		}
+	})
 	t.Run("page edit places have no trash", func(t *testing.T) {
 		f := newMoverFixture(t)
 		l := withBin(&hiddenLab{harness: f.harness, admin: ownerAdmin})
@@ -737,6 +764,28 @@ func TestTrashGoesOnAfterARefusal(t *testing.T) {
 		t.Fatal("a record of a book that never moved")
 	}
 	l.sameRows("refused", rows)
+}
+
+// The latest operation is first, and within one the volumes are as on a shelf.
+func TestTrashOrder(t *testing.T) {
+	t.Parallel()
+	l := newTrashLab(t, io.Discard)
+	for i, b := range [][4]string{ // batch, series, title, time
+		{"new", "b", "vol 10", "2026-01-02T00:00:05Z"}, {"old", "a", "vol 1", "2026-01-01T00:00:00Z"}, {"new", "b", "vol 2", "2026-01-02T00:00:09Z"},
+		{"new", "a", "vol 3", "2026-01-02T00:00:07Z"}, {"old", "a", "vol 0", "2026-01-01T00:00:01Z"},
+	} {
+		if _, err := l.srv.Store.DB.Exec(`INSERT INTO trash_items(number,marker,book_id,rel_path,title,series_title,size,batch,state,moved_at) VALUES (?,'m',?,'x',?,?,1,?,'trashed',?)`,
+			fmt.Sprint(i), fmt.Sprint(i), b[2], b[1], b[0], b[3]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	for _, i := range l.list().Items {
+		got = append(got, i.Batch+" "+i.SeriesTitle+" "+i.Title)
+	}
+	if want := []string{"new a vol 3", "new b vol 2", "new b vol 10", "old a vol 0", "old a vol 1"}; !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
+	}
 }
 
 // The choice was confirmed for these very files.
@@ -889,6 +938,61 @@ func TestTrashSentTwice(t *testing.T) {
 	if again := decodeJSON[TrashOperation](t, send()); again.Running || again.Done != 2 || len(l.b.items) != 2 {
 		t.Fatalf("%+v", again)
 	}
+}
+
+// The records are compared after every operation. Whoever restores the next book meanwhile
+// waits for that, and is not sent away.
+func TestTrashWhileSettling(t *testing.T) {
+	t.Parallel()
+	l := newTrashLab(t, io.Discard)
+	op := l.trashed(book(l.books...)...)
+	reached, hold := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	l.b.set(func() {
+		l.b.before["lookup"] = func(string) { once.Do(func() { close(reached); <-hold }) }
+	})
+	settled := make(chan bool, 1)
+	go func() { settled <- l.srv.SettleTrash(context.Background(), true) }()
+	<-reached
+	time.AfterFunc(300*time.Millisecond, func() { close(hold) })
+	if op := l.restore(map[string]any{"batch": op.Batch}); op.Done != 2 {
+		t.Fatalf("%+v", op)
+	}
+	if !<-settled {
+		t.Fatal("not settled")
+	}
+}
+
+// What could not be compared is compared again soon, not after the long break.
+func TestTrashNotComparedYet(t *testing.T) {
+	t.Parallel()
+	l := newTrashLab(t, io.Discard)
+	l.trashed(book(l.books[0])...)
+	settle := func(what string, want bool) {
+		t.Helper()
+		if got := l.srv.SettleTrash(t.Context(), true); got != want {
+			t.Errorf("%s: %v", what, got)
+		}
+	}
+	settle("all well", true)
+	l.b.set(func() { l.b.silent["hello"] = true })
+	settle("no answer", false)
+	l.b.set(func() { l.b.silent["hello"], l.b.notReady = false, true })
+	settle("not ready", false)
+	l.b.set(func() { l.b.notReady, l.b.silent["lookup"] = false, true })
+	settle("the answer is lost", false)
+	state := func(to string) {
+		l.b.set(func() {
+			l.b.silent["lookup"] = false
+			for _, i := range l.b.items {
+				i.State = to
+			}
+		})
+	}
+	state("moving")
+	settle("on its way", false)
+	state("trashed")
+	settle("well again", true)
 }
 
 // What others do to a book just while it moves is not lost.

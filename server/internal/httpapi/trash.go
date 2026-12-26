@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
@@ -37,8 +38,27 @@ type trashState struct {
 	// work is held by an operation, or while the records are settled. Scans are kept
 	// away meanwhile.
 	work sync.Mutex
-	wake chan struct{}
-	once sync.Once
+	// settling is set while the records are settled, which takes only a moment.
+	settling atomic.Bool
+	wake     chan struct{}
+	once     sync.Once
+}
+
+// begin takes the work, unless another operation is at it.
+func (t *trashState) begin(ctx context.Context) bool {
+	for end := time.Now().Add(settleWait); ; {
+		if t.work.TryLock() {
+			return true
+		}
+		if !t.settling.Load() || time.Now().After(end) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 func (t *trashState) signal() chan struct{} {
@@ -131,7 +151,7 @@ func (s *Server) startTrash(ctx context.Context, op TrashOperation, plan func(co
 	} else if !errors.Is(err, library.ErrNotFound) {
 		return op, err
 	}
-	if !t.work.TryLock() {
+	if !t.begin(ctx) {
 		return op, errTrashBusy
 	}
 	if !s.scan.reservePublish() {
@@ -278,10 +298,12 @@ func (s *Server) listTrash(w http.ResponseWriter, r *http.Request) {
 }
 
 // How often the records are compared with the mover while nothing happens, and how soon
-// again when a scan or an operation is in the way.
-var (
+// again when a scan or an operation is in the way or the mover does not answer. settleWait
+// is how long an operation waits for that.
+const (
 	settleEvery = 10 * time.Minute
 	settleAgain = 5 * time.Second
+	settleWait  = 10 * time.Second
 )
 
 // KeepTrash blocks until ctx ends. GreetMover wakes it when the mover answers again.
@@ -303,11 +325,18 @@ func (s *Server) KeepTrash(ctx context.Context) {
 }
 
 // SettleTrash brings the catalogue in line with the trash, unless something else is at
-// work. It takes no longer than an answer of the mover if there is nothing to do.
+// work. It takes no longer than an answer of the mover if there is nothing to do, and is
+// false if it has to be tried again soon.
 func (s *Server) SettleTrash(ctx context.Context, retry bool) bool {
 	if s.Store.Mover == nil {
 		return true
 	}
+	// A mover that is silent must not keep scans away while it is waited for.
+	if !s.Store.TrashAnswers(ctx) {
+		return false
+	}
+	s.trash.settling.Store(true)
+	defer s.trash.settling.Store(false) // after the lock is free, so that nobody gives up in between
 	if !s.trash.work.TryLock() {
 		return false
 	}
@@ -316,7 +345,7 @@ func (s *Server) SettleTrash(ctx context.Context, retry bool) bool {
 		return false
 	}
 	defer s.scan.releasePublish()
-	changed, err := s.Store.SettleTrash(ctx, retry, s.Now())
+	changed, all, err := s.Store.SettleTrash(ctx, retry, s.Now())
 	if err != nil && ctx.Err() == nil {
 		s.Log.Warn("trash not compared, trying again later", "err", err)
 	}
@@ -324,7 +353,7 @@ func (s *Server) SettleTrash(ctx context.Context, retry bool) bool {
 		s.Log.Info("catalogue brought in line with the trash")
 		s.refreshSoon(ctx)
 	}
-	return true
+	return all
 }
 
 // CloseTrash waits for the book that is being moved. The mover is not waited for: the
