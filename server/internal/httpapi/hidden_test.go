@@ -61,10 +61,11 @@ func newHiddenLab(t *testing.T, logTo io.Writer) *hiddenLab {
 		t.Fatal(err)
 	}
 	l.srv.Scan(ctx)
-	var err error
-	if l.doc, err = openapi3.NewLoader().LoadFromFile(filepath.Join("..", "..", "..", "api", "openapi.yaml")); err != nil {
+	api, err := contract()
+	if err != nil {
 		t.Fatal(err)
 	}
+	l.doc = api.doc
 	id := func(kind, path string) string { return library.ID(kind, library.RootLibrary, path) }
 	l.books = []string{id("book", "series-a/秘密の巻.cbz"), id("book", "秘密の棚/秘密の巻.cbz")}
 	l.series, l.lonely = id("series", "series-a"), id("series", "秘密の棚")
@@ -222,16 +223,23 @@ func TestNothingShowsHiddenBooks(t *testing.T) {
 			t.Errorf("%s is still shown by %d reads: %v", s, len(urls), urls[:min(len(urls), 5)])
 		}
 	}
-	// A hidden work cannot be told from one that never was.
+	// A hidden work cannot be told from one that never was. Reads that differ only in
+	// the ID have the same unknown one, which is asked once.
+	unknowns := map[string]*httptest.ResponseRecorder{}
 	for u, rec := range after {
 		for _, id := range append(slices.Clone(l.books), l.lonely, l.tag, l.list) {
 			if !strings.Contains(u, "/"+id) {
 				continue
 			}
-			req := httptest.NewRequest("GET", strings.ReplaceAll(u, "/"+id, "/0123456789abcdef"), nil)
-			req.Header.Set("Authorization", "Bearer "+l.auth)
-			unknown := httptest.NewRecorder()
-			l.h.ServeHTTP(unknown, req)
+			never := strings.ReplaceAll(u, "/"+id, "/0123456789abcdef")
+			unknown := unknowns[never]
+			if unknown == nil {
+				req := httptest.NewRequest("GET", never, nil)
+				req.Header.Set("Authorization", "Bearer "+l.auth)
+				unknown = httptest.NewRecorder()
+				l.h.ServeHTTP(unknown, req)
+				unknowns[never] = unknown
+			}
 			if rec.Code != unknown.Code || rec.Body.String() != unknown.Body.String() {
 				t.Errorf("%s: %d %s, but %d %s for an unknown one", u, rec.Code, rec.Body, unknown.Code, unknown.Body)
 			}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -43,13 +45,31 @@ func newHarness(t *testing.T, mutate func(*config.Settings)) *harness {
 	return newHarnessWithLog(t, mutate, io.Discard, nil)
 }
 
-// newHarnessWithLog also lets a test add archives to the library before the scan.
 var empty = testdb.Template{Open: library.Open}
+
+type apiContract struct {
+	doc    *openapi3.T
+	router routers.Router
+}
+
+// contract is api/openapi.yaml, read and checked once. The tests only read it.
+var contract = sync.OnceValues(func() (c apiContract, err error) {
+	loader := openapi3.NewLoader()
+	if c.doc, err = loader.LoadFromFile(filepath.Join("..", "..", "..", "api", "openapi.yaml")); err != nil {
+		return c, err
+	}
+	if err = c.doc.Validate(loader.Context); err != nil {
+		return c, fmt.Errorf("openapi.yaml is invalid: %w", err)
+	}
+	c.router, err = gorillamux.NewRouter(c.doc)
+	return c, err
+})
 
 // hang is when a test gives up on something that should end by itself. It is long, for
 // a busy machine: no test measures it.
 const hang = time.Minute
 
+// newHarnessWithLog also lets a test add archives to the library before the scan.
 func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Writer, extra func(root string)) *harness {
 	t.Helper()
 	dir := t.TempDir()
@@ -88,15 +108,7 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 	}
 	srv.Scan(context.Background())
 
-	loader := openapi3.NewLoader()
-	doc, err := loader.LoadFromFile(filepath.Join("..", "..", "..", "api", "openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := doc.Validate(loader.Context); err != nil {
-		t.Fatalf("openapi.yaml is invalid: %v", err)
-	}
-	router, err := gorillamux.NewRouter(doc)
+	api, err := contract()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +117,7 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 			t.Error(err)
 		}
 	})
-	return &harness{srv: srv, auth: token, t: t, h: srv.Handler(), router: router, seen: map[string]bool{}}
+	return &harness{srv: srv, auth: token, t: t, h: srv.Handler(), router: api.router, seen: map[string]bool{}}
 }
 
 // do sends a request with the token and checks both request and response against
