@@ -14,6 +14,7 @@ import { useDelete } from "./DeleteWorks";
 import { useHide } from "./HideWorks";
 import { filterFromParams, narrows } from "./Search";
 import { SelectionBar } from "./SelectionBar";
+import { useStatuses } from "./statuses";
 import "./bulk.css";
 
 type Kind = "tag" | "collection";
@@ -53,30 +54,10 @@ const plain = (name: string) =>
 
 /** The chosen works' servers that take changes from this device, and those that can delete. */
 function useAdmins(chosen: ChosenWorks[]) {
-  const known = useRef(new WeakMap<object, { admin?: boolean; deletes?: boolean }>());
-  const [, update] = useState(0);
-  const clients = chosen.map((c) => clientFor(c.server));
-  useEffect(() => {
-    for (const client of clients) {
-      if (!(client instanceof HttpClient) || known.current.has(client)) continue;
-      known.current.set(client, {});
-      client.getScanStatus().then(
-        (status) => {
-          const deletes = status.canDelete === true;
-          known.current.set(client, { admin: status.admin === true, deletes });
-          if (deletes) offered.add("deleteSelection");
-          update((n) => n + 1);
-        },
-        // Asked again with the next choice.
-        () => known.current.delete(client),
-      );
-    }
-  }, [chosen]);
-  const about = (i: number) => known.current.get(clients[i] as object);
-  return {
-    admins: chosen.filter((_, i) => about(i)?.admin),
-    deleters: chosen.filter((_, i) => about(i)?.deletes),
-  };
+  const statuses = useStatuses(chosen);
+  const deleters = chosen.filter((_, i) => statuses[i]?.canDelete === true);
+  if (deleters.length > 0) offered.add("deleteSelection");
+  return { admins: chosen.filter((_, i) => statuses[i]?.admin === true), deleters };
 }
 
 /** Whether what is known about a server still goes for the connection in use. */
