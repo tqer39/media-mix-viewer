@@ -449,9 +449,9 @@ func TestLinkC8SentAgain(t *testing.T) {
 		t.Fatalf("%+v %v", op, err)
 	}
 	v.back(2, map[string]any{"batch": p.Batch})
-	before := v.tree()
 	again := func(when string) {
 		t.Helper()
+		before := v.tree() // a mover that starts writes its own state anew
 		if op, err := v.confirm(p, books...); err == nil || !strings.Contains(err.Error(), `"used"`) {
 			t.Fatalf("%s: %+v %v", when, op, err)
 		}
