@@ -940,10 +940,16 @@ func TestTrashSentTwice(t *testing.T) {
 	}
 }
 
-// The records are compared after every operation. Whoever restores the next book meanwhile
-// waits for that, and is not sent away.
+// The records are compared after every operation. Whoever restores the next book or starts a
+// scan meanwhile waits for that, and is not sent away.
 func TestTrashWhileSettling(t *testing.T) {
 	t.Parallel()
+	for _, scan := range []bool{false, true} {
+		t.Run(fmt.Sprint("scan ", scan), func(t *testing.T) { trashWhileSettling(t, scan) })
+	}
+}
+
+func trashWhileSettling(t *testing.T, scan bool) {
 	l := newTrashLab(t, io.Discard)
 	op := l.trashed(book(l.books...)...)
 	reached, hold := make(chan struct{}), make(chan struct{})
@@ -955,7 +961,14 @@ func TestTrashWhileSettling(t *testing.T) {
 	go func() { settled <- l.srv.SettleTrash(context.Background(), true) }()
 	<-reached
 	time.AfterFunc(300*time.Millisecond, func() { close(hold) })
-	if op := l.restore(map[string]any{"batch": op.Batch}); op.Done != 2 {
+	if scan {
+		if rec := l.do("POST", "/api/v1/scan", nil); rec.Code != http.StatusAccepted {
+			t.Fatal(rec.Code, rec.Body)
+		}
+		for l.srv.scan.isRunning() {
+			time.Sleep(5 * time.Millisecond)
+		}
+	} else if op := l.restore(map[string]any{"batch": op.Batch}); op.Done != 2 {
 		t.Fatalf("%+v", op)
 	}
 	if !<-settled {
