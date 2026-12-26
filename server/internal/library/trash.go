@@ -697,48 +697,53 @@ func (s *Store) RestoreBook(ctx context.Context, number string) (TrashOutcome, e
 
 const textBack = "ファイルは戻しましたが、元の場所を確かめられません。走査し直してください"
 
+// TrashAnswers tells whether the mover can be asked about the trash now.
+func (s *Store) TrashAnswers(ctx context.Context) bool {
+	v, err := s.lookTrash(ctx)
+	return err == nil && v.answered()
+}
+
 // SettleTrash asks the mover about every number that has not ended, and brings the
 // catalogue in line. The caller keeps scans and other changes away. It tells whether the
-// catalogue changed.
-func (s *Store) SettleTrash(ctx context.Context, retry bool, now time.Time) (changed bool, err error) {
-	if s.Mover == nil {
-		return false, nil
-	}
+// catalogue changed, and whether all of it was compared.
+func (s *Store) SettleTrash(ctx context.Context, retry bool, now time.Time) (changed, all bool, err error) {
 	v, err := s.lookTrash(ctx)
 	if err != nil || !v.answered() {
-		return false, err
+		return false, false, err
 	}
 	items, err := s.trashItems(ctx, v.status.Marker)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
+	all = true
 	known := map[string]bool{}
 	for chunk := range slices.Chunk(items, moverclient.MaxBatch) {
 		numbers := make([]string, len(chunk))
 		for i, it := range chunk {
 			numbers[i], known[it.number] = it.number, true
 		}
-		marker, all, err := s.Mover.Lookup(ctx, numbers)
+		marker, found, err := s.Mover.Lookup(ctx, numbers)
 		if err != nil || marker != v.status.Marker {
-			return changed, err
+			return changed, false, err
 		}
 		for i, it := range chunk {
-			c, _, err := s.settleItem(ctx, it, all[i], retry)
+			c, _, err := s.settleItem(ctx, it, found[i], retry)
 			changed = changed || c
 			if err != nil {
-				return changed, err
+				return changed, false, err
 			}
+			all = all && (found[i].State != "moving" || needsPerson(found[i].Reason))
 		}
 	}
 	if v.owned() && v.status.InTrash > 0 {
 		c, err := s.adoptItems(ctx, v.status.Marker, known, retry)
 		changed = changed || c
 		if err != nil {
-			return changed, err
+			return changed, false, err
 		}
 	}
 	_, err = s.DB.ExecContext(ctx, `UPDATE trash_items SET checked_at=? WHERE marker=?`, now.UTC().Format(time.RFC3339), v.status.Marker)
-	return changed, err
+	return changed, all && err == nil, err
 }
 
 func (s *Store) trashItems(ctx context.Context, marker string) ([]trashRow, error) {

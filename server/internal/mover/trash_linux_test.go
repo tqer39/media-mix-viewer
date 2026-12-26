@@ -71,7 +71,11 @@ func (v *station) all() map[string][]string {
 	v.Helper()
 	found := map[string][]string{}
 	for _, name := range append([]string{"books", "pages", "series"}, personal...) {
-		found[name] = v.s.rows("SELECT * FROM " + name)
+		columns := "*"
+		if name == "work_meta" { // without the stamp that says what is to be computed again
+			columns = "work_id,kind,comicinfo,comic_stamp,auto_title,auto_title_source,manual_title,manual_authors,manual_circles"
+		}
+		found[name] = v.s.rows("SELECT " + columns + " FROM " + name)
 	}
 	return found
 }
@@ -670,6 +674,12 @@ func (v *shelf) mended(when string) {
 			v.Fatalf("%s: %q is at %q", when, b.rel, at)
 		}
 	}
+	// The mover looks at its disk again from time to time.
+	for end := time.Now().Add(90 * time.Second); !v.list().CanRestore; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(end) {
+			v.Fatalf("%s: %+v\n%s", when, v.list(), v.m.log)
+		}
+	}
 	v.emptied()
 	v.whole(when)
 }
@@ -920,9 +930,14 @@ type komgaBook struct {
 func (k *komga) scan(control string) map[string]komgaBook {
 	k.Helper()
 	k.comic(control)
-	ck(k, k.call("POST", "/api/v1/libraries/"+k.id+"/scan", nil, nil))
 	var all map[string]komgaBook
-	k.until("Komga did not find "+control, time.Minute, func() bool {
+	var asked time.Time
+	k.until("Komga did not find "+control, 2*time.Minute, func() bool {
+		// It drops the request if it is already scanning, such as after the library was added.
+		if time.Since(asked) > 5*time.Second && (all == nil || all[control].ID == "") {
+			ck(k, k.call("POST", "/api/v1/libraries/"+k.id+"/scan", nil, nil))
+			asked = time.Now()
+		}
 		var list struct{ Content []komgaBook }
 		ck(k, k.call("GET", "/api/v1/books?unpaged=true", nil, &list))
 		all = map[string]komgaBook{}

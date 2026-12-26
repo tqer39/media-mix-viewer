@@ -891,6 +891,61 @@ func TestTrashSentTwice(t *testing.T) {
 	}
 }
 
+// The records are compared after every operation. Whoever restores the next book meanwhile
+// waits for that, and is not sent away.
+func TestTrashWhileSettling(t *testing.T) {
+	t.Parallel()
+	l := newTrashLab(t, io.Discard)
+	op := l.trashed(book(l.books...)...)
+	reached, hold := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	l.b.set(func() {
+		l.b.before["lookup"] = func(string) { once.Do(func() { close(reached); <-hold }) }
+	})
+	settled := make(chan bool, 1)
+	go func() { settled <- l.srv.SettleTrash(context.Background(), true) }()
+	<-reached
+	time.AfterFunc(300*time.Millisecond, func() { close(hold) })
+	if op := l.restore(map[string]any{"batch": op.Batch}); op.Done != 2 {
+		t.Fatalf("%+v", op)
+	}
+	if !<-settled {
+		t.Fatal("not settled")
+	}
+}
+
+// What could not be compared is compared again soon, not after the long break.
+func TestTrashNotComparedYet(t *testing.T) {
+	t.Parallel()
+	l := newTrashLab(t, io.Discard)
+	l.trashed(book(l.books[0])...)
+	settle := func(what string, want bool) {
+		t.Helper()
+		if got := l.srv.SettleTrash(t.Context(), true); got != want {
+			t.Errorf("%s: %v", what, got)
+		}
+	}
+	settle("all well", true)
+	l.b.set(func() { l.b.silent["hello"] = true })
+	settle("no answer", false)
+	l.b.set(func() { l.b.silent["hello"], l.b.notReady = false, true })
+	settle("not ready", false)
+	l.b.set(func() { l.b.notReady, l.b.silent["lookup"] = false, true })
+	settle("the answer is lost", false)
+	state := func(to string) {
+		l.b.set(func() {
+			l.b.silent["lookup"] = false
+			for _, i := range l.b.items {
+				i.State = to
+			}
+		})
+	}
+	state("moving")
+	settle("on its way", false)
+	state("trashed")
+	settle("well again", true)
+}
+
 // What others do to a book just while it moves is not lost.
 func TestTrashBesideOtherWork(t *testing.T) {
 	t.Parallel()
