@@ -43,7 +43,7 @@ export function useStatuses(chosen: ChosenWorks[]): (ScanStatus | undefined)[] {
     const current = () => questions.get(client) === question;
     const next = () => ask(client, failed + 1);
     question.timer = setTimeout(next, nth(patience.answer, failed));
-    client.getScanStatus(open.signal).then(
+    client.askStatus(open.signal).then(
       (status) => {
         if (!current()) return;
         known.set(client, status);
