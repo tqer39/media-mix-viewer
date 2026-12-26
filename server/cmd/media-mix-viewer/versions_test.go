@@ -360,7 +360,8 @@ func openRaw(t *testing.T, path string) *sql.DB {
 	return db
 }
 
-// buildPrevious builds the server of an earlier commit of this repository.
+// buildPrevious builds the server of an earlier commit of this repository. If go
+// test reaches its time limit, one that runs stays behind: see endWithParent.
 func buildPrevious(t *testing.T, commit string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -435,9 +436,13 @@ func launch(t *testing.T, program string, env ...string) *running {
 		t.Fatal(err)
 	}
 	s.c.Stdout = s.c.Stderr
+	endWithParent(t, s.c)
 	if err := s.c.Start(); err != nil {
 		t.Fatal(err)
 	}
+	// The context only tells it to end. A test that fails here may be the last one,
+	// and this process would be gone before that happens.
+	t.Cleanup(func() { _ = s.c.Process.Kill(); _ = s.c.Wait() })
 	go func() {
 		defer close(s.lines)
 		for in := bufio.NewScanner(out); in.Scan(); {
@@ -454,7 +459,7 @@ func (s *running) wait(mark string) {
 	if strings.Contains(s.log.String(), mark) {
 		return
 	}
-	limit := time.After(2 * time.Minute)
+	limit := time.After(patience)
 	for {
 		select {
 		case line, ok := <-s.lines:
@@ -488,10 +493,20 @@ func (s *running) end(kill bool) {
 	} else if s.c.Process.Signal(syscall.SIGTERM) != nil { // Windows has no such signal
 		_ = s.c.Process.Kill()
 	}
-	for line := range s.lines {
-		s.log.WriteString(line + "\n")
-		if strings.Contains(line, "level=ERROR") {
-			s.t.Error(line)
+	limit := time.After(patience)
+	for open := true; open; {
+		var line string
+		select {
+		case line, open = <-s.lines:
+			if open {
+				s.log.WriteString(line + "\n")
+			}
+			if strings.Contains(line, "level=ERROR") {
+				s.t.Error(line)
+			}
+		case <-limit:
+			s.t.Error("the server does not stop")
+			_ = s.c.Process.Kill()
 		}
 	}
 	_ = s.c.Wait()
@@ -510,7 +525,7 @@ func call[T any](s *running, method, path string, body any) T {
 	}
 	req.Header.Set("Authorization", "Bearer "+s.token)
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		s.t.Fatal(err)
 	}
