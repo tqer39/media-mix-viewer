@@ -4662,12 +4662,14 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Saved */
-      204: {
+      /** @description Saved. The record as it is afterwards; with guide, the one that was there already if any. Older servers answer 204 without a body. */
+      200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          "application/json": components["schemas"]["Progress"];
+        };
       };
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];

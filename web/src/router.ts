@@ -28,7 +28,8 @@ export type Route =
   /** `page` (zero-based) scrolls to the spread holding that page. */
   | { name: "spreads"; serverId: string; bookId: string; page?: number }
   /**
-   * `page` (zero-based) opens the reader at that page instead of the saved position.
+   * `page` (zero-based here, counted from 1 as `p` in the address) opens the reader at that
+   * page instead of the saved position. The reader keeps it at the page on screen.
    * `list` is the ordered collection the reader was opened from; otherwise the series.
    */
   | {
@@ -37,7 +38,10 @@ export type Route =
       bookId: string;
       page?: number;
       list?: string;
-      /** endpointTag() of the server the page was chosen on; the page applies only there. */
+      /**
+       * endpointTag() of the server the page was chosen on, or pageTag() once the reader
+       * wrote it; the page applies only there, and to that edition of the pages.
+       */
       at?: string;
     };
 
@@ -98,14 +102,18 @@ export function parseRoute(hash: string): Route {
       return { name: "spreads", serverId: parts[1], bookId: parts[3], ...page };
     if (parts[2] === "read") {
       const params = new URLSearchParams(query);
-      const page = Number(params.get("page"));
+      const count = (key: string, from: number) => {
+        const n = /^\d+$/.test(params.get(key) ?? "") ? Number(params.get(key)) : -1;
+        return Number.isSafeInteger(n) && n >= from ? { page: n - from } : undefined;
+      };
       const list = params.get("in");
       const at = params.get("at");
       return {
         name: "reader",
         serverId: parts[1],
         bookId: parts[3],
-        ...(Number.isInteger(page) && page >= 0 && params.has("page") ? { page } : {}),
+        // Older addresses have `page`, counted from 0.
+        ...(count("p", 1) ?? count("page", 0)),
         ...(list ? { list } : {}),
         ...(at ? { at } : {}),
       };
@@ -153,13 +161,20 @@ export function href(route: Route): string {
       }`;
     case "reader": {
       const query = new URLSearchParams();
-      if (route.page !== undefined) query.set("page", String(route.page));
+      if (route.page !== undefined) query.set("p", String(route.page + 1));
       if (route.list) query.set("in", route.list);
       if (route.at) query.set("at", route.at);
       const q = query.toString();
       return `#/s/${e(route.serverId)}/read/${e(route.bookId)}${q ? `?${q}` : ""}`;
     }
   }
+}
+
+/** What a screen is about: the same while the reader only moves to another page. */
+export function screenOf(route: Route): string {
+  if (route.name !== "reader") return href(route);
+  const { page: _page, at: _at, ...rest } = route;
+  return href(rest);
 }
 
 // A screen doing work that leaving would interrupt can ask before the app moves

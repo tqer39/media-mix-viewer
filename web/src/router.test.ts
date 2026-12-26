@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { href, parseRoute, type Route } from "./router";
+import { href, parseRoute, type Route, screenOf } from "./router";
 
 const home = (params: Record<string, string>): Route => ({ name: "home", params });
 
@@ -35,6 +35,17 @@ describe("routes", () => {
   it("round-trips", () => {
     for (const r of routes) expect(parseRoute(href(r))).toEqual(r);
   });
+  it("counts the page in the reader's address from 1", () => {
+    expect(href({ name: "reader", serverId: "self", bookId: "b1", page: 0 })).toBe(
+      "#/s/self/read/b1?p=1",
+    );
+  });
+  it("takes two pages of the same book for the same screen", () => {
+    const screen = (hash: string) => screenOf(parseRoute(hash));
+    expect(screen("#/s/self/read/b1?p=4&in=c&at=x")).toBe(screen("#/s/self/read/b1?in=c"));
+    expect(screen("#/s/self/read/b1?p=4")).not.toBe(screen("#/s/self/read/b2?p=4"));
+    expect(screen("#/s/self/book/b1?at-page=2")).not.toBe(screen("#/s/self/book/b1"));
+  });
   it("ignores a bad page parameter", () => {
     expect(parseRoute("#/s/self/read/b1?page=x")).toEqual({
       name: "reader",
@@ -54,6 +65,7 @@ describe("routes", () => {
       "#/s/self/read/b1?page=10&in=c1&at=x1",
       { name: "reader", serverId: "self", bookId: "b1", page: 10, list: "c1", at: "x1" },
     ],
+    ["#/s/self/read/b1?p=11", { name: "reader", serverId: "self", bookId: "b1", page: 10 }],
     ["#/settings", { name: "settings" }],
     [
       "#/tags?server=self&kind=tag&group=g&page=2",
