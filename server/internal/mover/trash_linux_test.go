@@ -434,6 +434,56 @@ func TestLinkC7VersionBefore(t *testing.T) {
 	})
 }
 
+// C8: the request of a deletion that arrives again after the books were put back moves
+// none of them, also after both sides started anew, and with a database from before it.
+func TestLinkC8SentAgain(t *testing.T) {
+	t.Parallel()
+	needLab(t)
+	v := stock(newPlace(t, "ext4", 64))
+	books := v.books[:2]
+	v.down()
+	early := v.copied("early", v.places...)
+	v.up()
+	p := v.preview(books...)
+	if op, err := v.confirm(p, books...); err != nil || op.Done != 2 {
+		t.Fatalf("%+v %v", op, err)
+	}
+	v.back(2, map[string]any{"batch": p.Batch})
+	before := v.tree()
+	again := func(when string) {
+		t.Helper()
+		if op, err := v.confirm(p, books...); err == nil || !strings.Contains(err.Error(), `"used"`) {
+			t.Fatalf("%s: %+v %v", when, op, err)
+		}
+		v.same(when, before)
+		v.whole(when)
+	}
+	v.down()
+	v.m.stop()
+	v.m = v.start()
+	v.up()
+	again("after a start")
+	v.down()
+	for _, file := range []string{"library.db", "library.db-wal", "library.db-shm"} {
+		raw, err := os.ReadFile(filepath.Join(early.state, file))
+		if os.IsNotExist(err) {
+			err = os.Truncate(filepath.Join(v.state, file), 0)
+			if os.IsNotExist(err) {
+				continue
+			}
+			ck(t, err)
+			continue
+		}
+		ck(t, err)
+		ck(t, os.WriteFile(filepath.Join(v.state, file), raw, 0o600)) // the same file, so it still owns the trash
+	}
+	v.up()
+	again("with the database from before")
+	v.away(books...) // chosen anew
+	v.emptied()
+	v.whole("chosen anew")
+}
+
 // L14: deleting and putting back takes nothing, also with scans and restarts between.
 func TestL14Rows(t *testing.T) {
 	onEach(t, func(t *testing.T, fs string) {

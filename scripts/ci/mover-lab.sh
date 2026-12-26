@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run L1 to L22, OwnA1 to OwnA18, LinkB1 to LinkC7 and LinkK1 (Komga) on disk images of this machine, as root. Only
+# Run L1 to L22, OwnA1 to OwnA18, LinkB1 to LinkC8 and LinkK1 (Komga) on disk images of this machine, as root. Only
 # for a machine that is thrown away. Usage: mover-lab.sh OUT_DIR [TEST_PATTERN]
 # Other users must be able to enter OUT_DIR: the mover and the viewer run as such.
 set -euo pipefail
