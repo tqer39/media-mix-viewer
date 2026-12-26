@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import type { Segment, WorkMeta } from "../api/types";
 import { listHref } from "../listing";
@@ -41,6 +41,19 @@ function BookDetail(props: BookProps) {
   const [editRequest, requestEdit] = useState(props.editPages ? 1 : 0);
   // Said when asked for: there is nothing to repair, unlike for the other reasons.
   const readOnly = book?.pageEditBlocked === "readOnly";
+  const [deletes, setDeletes] = useState(false);
+  const explains = readOnly && editRequest > 0 && client instanceof HttpClient;
+  useEffect(() => {
+    if (!explains) return;
+    let live = true;
+    client.getScanStatus().then(
+      (status) => live && setDeletes(status.canDelete === true),
+      () => {}, // the shorter text is right too
+    );
+    return () => {
+      live = false;
+    };
+  }, [explains]);
   useShortcut("up", () => {
     location.hash = book
       ? href({ name: "series", serverId: props.serverId, seriesId: book.seriesId })
@@ -125,7 +138,8 @@ function BookDetail(props: BookProps) {
                 <div role="status">
                   {editRequest > 0 && (
                     <p class="notice">
-                      この本のページは消せません。前からある漫画は、ページ単位の編集に対応していないためです。作品ごと隠すことはできます。
+                      この本のページは消せません。前からある漫画は、ページ単位の編集に対応していないためです。
+                      {deletes ? "作品ごと隠すか、削除できます。" : "作品ごと隠すことはできます。"}
                     </p>
                   )}
                 </div>

@@ -111,3 +111,18 @@ dialog.bulk::backdrop {
   opacity: 0.5;
   cursor: default;
 }
+.delete-titles {
+  max-height: 30dvh;
+  margin: 0.6rem 0;
+  padding: 0.4rem 0 0.4rem 1.2rem;
+  overflow: auto;
+  border-block: 1px solid #383838;
+}
+.delete-number input {
+  display: block;
+  width: 8rem;
+  margin-top: 0.4rem;
+}
+.delete-ask .bulk-choices {
+  justify-content: space-between;
+}

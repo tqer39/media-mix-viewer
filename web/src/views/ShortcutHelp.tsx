@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
+  listed,
   OWN_DIALOG,
   openShortcutHelp,
   SHORTCUTS,
@@ -100,7 +101,7 @@ export function ShortcutHelp() {
           <div key={group}>
             <h3>{group}</h3>
             <dl>
-              {SHORTCUTS.filter((s) => s.group === group).map((s) => (
+              {SHORTCUTS.filter((s) => s.group === group && listed(s)).map((s) => (
                 <div key={s.id} data-shortcut={s.id}>
                   <dt>
                     {s.keys.map((k, i) => (
