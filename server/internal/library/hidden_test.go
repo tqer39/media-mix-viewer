@@ -82,6 +82,7 @@ func foundBy(t *testing.T, s *Store, q string) (n int) {
 }
 
 func TestHideAndRestoreFollowTheSeries(t *testing.T) {
+	t.Parallel()
 	s, _, garden := hideSetup(t)
 	before, err := s.GetSeries(t.Context(), garden)
 	if err != nil {
@@ -133,6 +134,7 @@ func TestHideAndRestoreFollowTheSeries(t *testing.T) {
 // A name most of the books share stays the title when only its books are left:
 // hidden ones must not count towards the majority.
 func TestHiddenBooksDoNotVoteOnTheTitle(t *testing.T) {
+	t.Parallel()
 	s, _, garden := hideSetup(t)
 	title := func() string {
 		t.Helper()
@@ -175,6 +177,7 @@ func TestHiddenBooksDoNotVoteOnTheTitle(t *testing.T) {
 // Unreadable stored metadata makes the ordinary recomputation fail for every
 // series. What a hidden book left behind must go all the same.
 func TestHideWithBrokenMetadata(t *testing.T) {
+	t.Parallel()
 	broken := func(t *testing.T, s *Store, book string) {
 		t.Helper()
 		exec(t, s, `UPDATE work_meta SET comicinfo='{"series":' WHERE work_id=?`, book)
@@ -218,6 +221,7 @@ func TestHideWithBrokenMetadata(t *testing.T) {
 // An earlier version recomputes a series with its hidden books. The next start
 // of this one takes them out before anyone can ask.
 func TestSettleHiddenAtStart(t *testing.T) {
+	t.Parallel()
 	s, _, garden := hideSetup(t)
 	other := ID("series", RootLibrary, "同人")
 	hide(t, s, volume(gardenBook(1)), volume(ID("book", RootLibrary, "同人/info.cbz")))
@@ -265,6 +269,7 @@ func TestSettleHiddenAtStart(t *testing.T) {
 }
 
 func TestHideRefusals(t *testing.T) {
+	t.Parallel()
 	s, _, garden := hideSetup(t)
 	try := func(revision string, items ...SelectedWork) error {
 		_, err := s.Hide(t.Context(), items, revision, suggestNow)
@@ -318,6 +323,7 @@ func TestHideRefusals(t *testing.T) {
 }
 
 func TestHideFolderless(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	scan(t, s)
 	p, err := s.PreviewHide(t.Context(), []SelectedWork{series(ID("series", RootLibrary, ""))})
@@ -327,6 +333,7 @@ func TestHideFolderless(t *testing.T) {
 }
 
 func TestHiddenBooksList(t *testing.T) {
+	t.Parallel()
 	s, _, garden := hideSetup(t)
 	first := hide(t, s, volume(gardenBook(2)), volume(gardenBook(1)))
 	second := hide(t, s, volume(ID("book", RootLibrary, "同人/info.cbz")))
@@ -378,6 +385,7 @@ func TestHiddenBooksList(t *testing.T) {
 // Scans keep a book hidden, also when its file is replaced or goes and comes
 // back. A renamed one is another book.
 func TestHiddenThroughScans(t *testing.T) {
+	t.Parallel()
 	s, root, garden := hideSetup(t)
 	hide(t, s, volume(gardenBook(1)))
 	if err := s.SaveProgress(t.Context(), gardenBook(1), 0, true, suggestNow); !errors.Is(err, ErrNotFound) {
@@ -420,6 +428,7 @@ func TestHiddenThroughScans(t *testing.T) {
 
 // Tags and collections keep their hidden works, and say so to administrators.
 func TestGroupsCountHiddenBooks(t *testing.T) {
+	t.Parallel()
 	s, _, _ := hideSetup(t)
 	exec(t, s, `INSERT INTO library_groups(id,kind,name) VALUES ('tag','tag','Example'),('list','collection','Order')`)
 	for _, g := range []string{"tag", "list"} {
@@ -462,6 +471,7 @@ func TestGroupsCountHiddenBooks(t *testing.T) {
 
 // Suggestions of tags count what an administrator can see.
 func TestSuggestionReasonsLeaveOutHiddenBooks(t *testing.T) {
+	t.Parallel()
 	s, _, _ := hideSetup(t)
 	exec(t, s, `INSERT INTO library_groups(id,kind,name) VALUES ('a','tag','Alpha'),('b','tag','Bravo')`)
 	for i := 1; i <= 3; i++ {
@@ -495,6 +505,7 @@ func TestSuggestionReasonsLeaveOutHiddenBooks(t *testing.T) {
 // A page edit that a crash left unfinished is cleaned up for a hidden book too,
 // so that the server starts.
 func TestHiddenBookWithUnfinishedEdit(t *testing.T) {
+	t.Parallel()
 	l := newEditLab(t, "a.cbz")
 	hide(t, l.s, volume(l.id("a.cbz")))
 	id := l.fileID("a.cbz")
@@ -512,6 +523,7 @@ func TestHiddenBookWithUnfinishedEdit(t *testing.T) {
 
 // Databases from before have the old view, which CREATE IF NOT EXISTS keeps.
 func TestHiddenBooksOnAnEarlierDatabase(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "s.db")
 	s := &Store{}
 	reopenFieldDB(t, s, file)
@@ -546,6 +558,7 @@ func hiddenIDs(t *testing.T, s *Store) (out []string) {
 
 // Hiding touches no file, on a copy of the database either (see ownership.go).
 func TestHideTouchesNoFile(t *testing.T) {
+	t.Parallel()
 	l := newOwnerLab(t, "a.cbz")
 	c := l.copied()
 	if err := c.s.CheckOwner(t.Context()); err != nil {

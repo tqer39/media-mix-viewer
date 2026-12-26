@@ -272,6 +272,7 @@ func TestExplicitFacetContentConflict(t *testing.T) {
 }
 
 func TestFacetRoleCorrection(t *testing.T) {
+	t.Parallel()
 	for _, pair := range [][2]string{{"Genre", "Characters"}, {"Characters", "Genre"}} {
 		t.Run(pair[0], func(t *testing.T) {
 			dir := t.TempDir()

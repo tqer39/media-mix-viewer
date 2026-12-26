@@ -139,6 +139,7 @@ func TestCircleSplitKeepsManualNames(t *testing.T) {
 // A held tag waits for a person whatever ComicInfo.xml says about its name,
 // through later reads and restarts, and can then still be detached.
 func TestHeldTagsWaitForAPerson(t *testing.T) {
+	t.Parallel()
 	fields := map[string]string{
 		"author": "Writer", "circle": "Teams", "publisher": "Publisher", "label": "Imprint",
 		"genre": "Genre", "character": "Characters", "original": "OriginalWork", "series": "Series", "content": "Tags",
@@ -388,6 +389,7 @@ func TestLanguageKeepsEarlierDecisions(t *testing.T) {
 // The aliases of a language tag keep working when it gets its own kind,
 // whether the tag itself changes or a content tag a person used stays.
 func TestLanguageKeepsAliases(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const one, two, later = "Demo/1.cbz", "Demo/2.cbz", "Demo/3.cbz"
 	id := ID("book", RootLibrary, one)
@@ -631,6 +633,7 @@ func TestGenreTakesTagsThatAreNotHeld(t *testing.T) {
 // An alias keeps a tag from being moved to a field. A tag that ComicInfo.xml
 // lists as content has no field to move to, so a restart must not hold it.
 func TestAliasedContentIsNotHeldByARestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const rel = "Demo/1.cbz"
 	id := ID("book", RootLibrary, rel)
