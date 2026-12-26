@@ -598,10 +598,12 @@ func numberVolumes(ctx context.Context, tx *sql.Tx, series string) error {
 func (s *Store) resolveSeries(ctx context.Context, tx *sql.Tx, id, rel string) (metadata.Resolved, error) {
 	var r metadata.Resolved
 	// A name that only some of the books carry does not describe a folder of
-	// different works. Books not read yet count as not carrying it.
+	// different works. Books not read yet count as not carrying it. Hidden books
+	// count nowhere, also not in the total. Those of a mount that is off do: it
+	// may be off for a moment, so visible_books would not do here.
 	var series string
 	err := tx.QueryRowContext(ctx, `SELECT json_extract(m.comicinfo,'$.series') AS name FROM books b JOIN work_meta m ON m.work_id=b.id
- WHERE b.series_id=?1 AND name<>'' GROUP BY name HAVING COUNT(*)*2 > (SELECT COUNT(*) FROM books WHERE series_id=?1)`, id).Scan(&series)
+ WHERE b.series_id=?1`+notHidden+` AND name<>'' GROUP BY name HAVING COUNT(*)*2 > (SELECT COUNT(*) FROM books b WHERE b.series_id=?1`+notHidden+`)`, id).Scan(&series)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return r, err
 	}
@@ -613,7 +615,7 @@ func (s *Store) resolveSeries(ctx context.Context, tx *sql.Tx, id, rel string) (
 		r.Title, r.TitleSource = folder.Title, metadata.Folder
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT e.role, e.name, e.source, COUNT(*) AS n FROM effective_people e JOIN books b ON b.id=e.work_id
- WHERE b.series_id=? GROUP BY e.role, e.name, e.source ORDER BY n DESC, MIN(b.rel_path), MIN(e.position)`, id)
+ WHERE b.series_id=?`+notHidden+` GROUP BY e.role, e.name, e.source ORDER BY n DESC, MIN(b.rel_path), MIN(e.position)`, id)
 	if err != nil {
 		return r, err
 	}
@@ -844,7 +846,7 @@ var ErrInvalidMeta = errors.New("invalid metadata")
 // workKind finds a visible work and returns its kind and fallback title.
 func (s *Store) workKind(ctx context.Context, id string) (kind, title string, err error) {
 	err = s.DB.QueryRowContext(ctx, `SELECT 'book', title FROM visible_books WHERE id=?1
- UNION ALL SELECT 'series', public_name(title) FROM visible_series WHERE id=?1
+ UNION ALL SELECT 'series', public_name(title) FROM visible_series WHERE id=?1 AND EXISTS(SELECT 1 FROM visible_books WHERE series_id=?1)
  UNION ALL SELECT 'playback', name_source FROM visible_works WHERE id=?1 AND kind<>'manga' LIMIT 1`, id).Scan(&kind, &title)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNotFound

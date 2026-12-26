@@ -72,6 +72,7 @@ var decisions = []struct{ name, tables, query string }{
 	{"手直しした欄", "work_meta", `SELECT work_id,manual_authors,manual_circles FROM work_meta WHERE manual_authors OR manual_circles`},
 	{"手直しした作者とサークル", "work_people", `SELECT work_id,role,name,position FROM work_people WHERE manual=1`},
 	{"棚", "shelves", `SELECT id,name,position,filter,tag_id,tag_name FROM shelves`},
+	{"隠した本", "hidden_books", `SELECT book_id,batch,hidden_at FROM hidden_books`},
 	{"進捗", "progress", `SELECT book_id,page,completed,updated_at FROM progress`},
 	{"再生の位置", "playback_position", `SELECT work,track,seconds,revision FROM playback_position`},
 	{"本の設定", "book_settings", `SELECT book_id,shift,single_pages,landscape_mode,portrait_mode FROM book_settings`},
@@ -139,6 +140,7 @@ var columns = map[string]struct{ compared, not string }{
 	"character_confirmed":   {"character_id", ""},
 	"deleted_tags":          {"name tag_kind", ""},
 	"group_members":         {"book_id group_id origin position segment_id", ""},
+	"hidden_books":          {"batch book_id hidden_at", ""},
 	"import_exclusions":     {"added name role source", ""},
 	"imported_fields":       {"admitted field held name position role run source work_id", ""},
 	"library_groups":        {"id kind name tag_kind", ""},
@@ -640,6 +642,14 @@ func deletePage(s *running) {
 	call[any](s, "POST", "/admin/books/"+edited+"/pages", object{"action": "delete", "version": version, "first": 1, "last": 1})
 }
 
+// hideBook takes a book out of sight.
+func hideBook(s *running, id string) {
+	s.t.Helper()
+	items := []object{{"kind": "book", "id": id}}
+	revision := call[struct{ Revision string }](s, "POST", "/admin/hidden/preview", object{"items": items}).Revision
+	call[any](s, "POST", "/admin/hidden", object{"items": items, "revision": revision})
+}
+
 // propose has some proposals accepted, one rejected, and one still waiting.
 func propose(s *running, book, value string) {
 	s.t.Helper()
@@ -711,6 +721,7 @@ func decideAgain(s *running, label string) {
 		do("PUT", "/books/"+three+"/settings", object{"landscapeMode": "double", "portraitMode": "single"})
 		do("PUT", "/books/"+three+"/progress", object{"page": 1, "completed": false}) // not read yet: the times are in seconds
 		deletePage(s)
+		hideBook(s, library.ID("book", "library", "階層のタグ/題/1.cbz"))
 		voice := voiceOf(s)
 		do("PUT", "/playback/"+voice.ID+"/position", object{"trackId": voice.Tracks[0].ID, "seconds": 20, "revision": positions[1], "base": positions[0]})
 	} else { // it does not know those, and must leave them
