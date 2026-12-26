@@ -129,7 +129,9 @@ def run(out: pathlib.Path, number: int, mutant: tuple) -> str:
         return f"MISSED {name}: {test} passes"
     if "--- FAIL: " + test.split("/")[0] not in ran.stdout:
         return f"BROKEN {name}: {test} did not fail as a test\n{ran.stdout[-2000:]}{ran.stderr[-2000:]}"
-    said = [line.strip() for line in ran.stdout.splitlines() if "_test.go:" in line]
+    if "only the clean-up failed: " in ran.stdout:
+        return f"BROKEN {name}: {test} noticed nothing but a failed clean-up\n{ran.stdout[-2000:]}"
+    said = [line.strip() for line in ran.stdout.splitlines() if "_test.go:" in line and "after the failure: " not in line]
     return f"caught {name}: {test}: {said[-1][:200] if said else ''}"
 
 

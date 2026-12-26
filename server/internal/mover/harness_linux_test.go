@@ -179,6 +179,17 @@ func sh(t testing.TB, name string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// untidy reports a failed clean-up. After a real failure it is only a remark, so that
+// what caught a broken mover is not mistaken for this.
+func untidy(t testing.TB, format string, args ...any) {
+	t.Helper()
+	if t.Failed() {
+		t.Logf("after the failure: "+format, args...)
+		return
+	}
+	t.Errorf("only the clean-up failed: "+format, args...)
+}
+
 func labDir(t testing.TB) string {
 	t.Helper()
 	dir, err := os.MkdirTemp(os.Getenv("MMV_LAB_DIR"), "lab")
@@ -187,7 +198,7 @@ func labDir(t testing.TB) string {
 	t.Cleanup(func() {
 		// Never remove through a mount that could not be taken off.
 		if raw, _ := os.ReadFile("/proc/self/mounts"); strings.Contains(string(raw), dir+"/") {
-			t.Errorf("still mounted below %s", dir)
+			untidy(t, "still mounted below %s", dir)
 			return
 		}
 		_ = os.RemoveAll(dir)
@@ -248,7 +259,7 @@ func (p *place) unmount() {
 	for _, d := range []string{p.lib, p.disk} {
 		for exec.Command("mountpoint", "-q", d).Run() == nil {
 			if out, err := exec.Command("umount", d).CombinedOutput(); err != nil {
-				p.Errorf("umount %s: %s", d, out)
+				untidy(p, "umount %s: %s", d, out)
 				return
 			}
 		}
@@ -259,7 +270,7 @@ func (p *place) detach() {
 	p.unmount()
 	if p.dev != "" {
 		if out, err := exec.Command("losetup", "-d", p.dev).CombinedOutput(); err != nil {
-			p.Errorf("losetup -d: %s", out)
+			untidy(p, "losetup -d: %s", out)
 		}
 		p.dev = ""
 	}
