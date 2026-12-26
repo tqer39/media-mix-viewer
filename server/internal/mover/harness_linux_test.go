@@ -86,7 +86,11 @@ func moverRole() {
 	if err == nil {
 		switch command {
 		case "init":
-			err = Init(cfg, markerHex, os.Stdout)
+			marker := markerHex
+			if other := os.Getenv("MMV_TEST_INIT"); other != "" {
+				marker = other
+			}
+			err = Init(cfg, marker, os.Stdout)
 		case "return-all":
 			err = ReturnAll(cfg, log, os.Stdout)
 		default:

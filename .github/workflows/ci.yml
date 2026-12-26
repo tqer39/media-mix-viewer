@@ -70,7 +70,10 @@ jobs:
               - 'server/internal/library/scan.go'
               - 'server/internal/library/ownership.go'
               - 'server/internal/library/trashowner.go'
+              - 'server/internal/library/trash.go'
+              - 'server/internal/library/hidden.go'
               - 'server/internal/httpapi/owner.go'
+              - 'server/internal/httpapi/trash.go'
               - 'server/internal/moverclient/**'
               - 'server/internal/owner/**'
               - 'server/go.mod'
@@ -136,7 +139,7 @@ jobs:
         env:
           MMV_TEST_VERSIONS: "1"
 
-  # 移動係を、使い捨ての機械のディスクイメージと、本番に近いコンテナで動かす（docs/mover.md の L1 から L22、A1 から A18、B1 から B12）。
+  # 移動係を、使い捨ての機械のディスクイメージと、本番に近いコンテナで動かす（docs/mover.md の L1 から L22、A1 から A18、B1 から B12、C1 から C7、K1）。
   # mutants は、わざと壊した移動係で、同じ試験が落ちることを確かめる。
   mover:
     needs: changes
@@ -165,7 +168,7 @@ jobs:
           restore-keys: go-${{ runner.os }}-
       - name: Install file system tools
         run: bash scripts/ci/mover-tools.sh
-      - name: L1 to L22, A1 to A18, B1 to B12
+      - name: L1 to L22, A1 to A18, B1 to B12, C1 to C7, K1
         if: matrix.part == 'lab'
         run: |
           mise exec -- bash scripts/ci/mover-build.sh /tmp/mover

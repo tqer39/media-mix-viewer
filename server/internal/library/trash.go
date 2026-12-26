@@ -343,6 +343,7 @@ func refusedFor(code string) TrashOutcome {
 
 const (
 	textUnknown = "移動係の返事が途切れました。つながったときに、自動で確かめ直します"
+	textAway    = "漫画の置き場がつながっていません。ディスクを確かめてください"
 	textMarker  = "別のゴミ箱がつながっています。移動係の設定を確かめてください"
 )
 
@@ -363,6 +364,10 @@ func (s *Store) TrashBook(ctx context.Context, b TrashBook, batch string, now ti
 	}
 	if !same {
 		return TrashOutcome{Reason: "確認した後に、この本の情報が変わりました"}, nil
+	}
+	// The mover may hold on to a disk that this side has lost, or see another one.
+	if s.lookAtBook(ctx, b.rel) == bookAway {
+		return TrashOutcome{Reason: textAway, Stop: true}, nil
 	}
 	book := moverclient.Book{ID: b.ID, Path: b.rel}
 	marker, found, err := s.Mover.Inspect(ctx, []moverclient.Book{book})

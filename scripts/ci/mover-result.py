@@ -46,6 +46,16 @@ NAMES = {
     "B3": "本物が動いている間の写しからの切り替え、止めて2分後の切り替え",
     "B7": "切り替えの途中でサーバーや移動係が止まる",
     "B12": "持ち主を知らない版の移動係につないだサーバー",
+    "C1": "写しから削除を頼む",
+    "C2": "置き場の印とゴミ箱の持ち主が別の DB",
+    "C3": "動いている間に DB が入れ替わる",
+    "C4": "持ち主を知らない版の移動係に削除を頼む",
+    "C5": "写しから戻した本が、本物の側でそろう",
+    "C6": "写しは、知らない本の記録を作らない",
+    "C7": "return-all と、前の版との行き来",
+    "L14": "進み具合とタグの行が減らない。確認後の差し替え、途中の強制終了",
+    "L15": "つないだまま、ディスクが外れる、替わる、壊れる、いっぱいになる",
+    "K1": "Komga から消え、戻る。ゴミ箱を読まない",
 }
 
 
@@ -53,8 +63,10 @@ def main() -> int:
     log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
     found: dict[str, list[tuple[str, str]]] = {n: [] for n in NAMES}
     for result, name in re.findall(r"^\s*--- (PASS|FAIL|SKIP): (Test\S+)", log, re.M):
-        for number in re.findall(r"^TestOwn(A\d+)|^TestLink(B\d+)|(L\d+)", name.split("/")[0]):
-            found["".join(number)].append((result, name))
+        test = name.split("/")[0]
+        link = re.match(r"TestLink((?:[BCK]\d+)+)", test)
+        for number in re.findall(r"[BCK]\d+", link[1]) if link else re.findall(r"(?<=^TestOwn)A\d+|L\d+", test):
+            found[number].append((result, name))
     bad = False
     print("| 番号 | 確かめたこと | 結果 | 補足 |\n| --- | --- | --- | --- |")
     for number, what in NAMES.items():

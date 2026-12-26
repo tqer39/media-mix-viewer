@@ -254,6 +254,7 @@ ZIP64 の拡張データ付き終了レコードは受け付けません。展�
 | `MMV_DB_PATH` | `/state/library.db`（イメージ） | SQLite のファイル |
 | `MMV_PAGE_TRASH` | 未設定 | [専用書庫でのページ削除・復元と1冊の移行](docs/page-edit.md)に使う非公開の退避先 |
 | `MMV_MOVER_SOCKET` | 未設定 | [移動係](docs/mover.md)のソケット（絶対パス）。未設定なら、移動係を使わない |
+| `MMV_TRASH_BATCH_LIMIT` | `100` | 一度に[削除](docs/mover.md#サーバーのつなぎ方)できる冊数（1〜100）。移動係をつないだときだけ使う |
 | `MMV_CACHE_DIR` | `/cache`（イメージ） | 縮小版のキャッシュ置き場。消しても作り直される |
 | `MMV_LISTEN` | `:8080` | 待ち受けるアドレス |
 | `MMV_API_TOKEN` | なし | API のトークン（16文字以上）。未設定だと閲覧用 API は誰でも使える（起動時に警告を出す） |

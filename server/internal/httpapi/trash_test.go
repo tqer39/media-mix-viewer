@@ -1150,6 +1150,10 @@ func TestL15LibraryAway(t *testing.T) {
 		if got := l.count("books"); got == 0 {
 			t.Fatal("the books are forgotten")
 		}
+		// The mover may still see the disk that this side has lost.
+		if op := l.trash(book(l.books[1])...); op.Done != 0 || !strings.Contains(op.Stopped, "つながっていません") || l.b.inTrash() != 0 || l.count("trash_items") != 1 {
+			t.Fatalf("%+v", op)
+		}
 		l.sameRows("away", rows)
 		if empty {
 			if err := os.Remove(root); err != nil {
