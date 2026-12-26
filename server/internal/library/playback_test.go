@@ -12,6 +12,7 @@ import (
 )
 
 func TestPlaybackRootChangedDuringWalk(t *testing.T) {
+	t.Parallel()
 	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +50,7 @@ func TestPlaybackRootChangedDuringWalk(t *testing.T) {
 }
 
 func TestPlaybackNestedTitles(t *testing.T) {
+	t.Parallel()
 	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -79,6 +81,7 @@ func TestPlaybackNestedTitles(t *testing.T) {
 	}
 }
 func TestPlaybackScan(t *testing.T) {
+	t.Parallel()
 	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)

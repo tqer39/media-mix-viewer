@@ -9,6 +9,7 @@ import (
 )
 
 func TestShelvesAPI(t *testing.T) {
+	t.Parallel()
 	const admin = "admin-fixture"
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = admin })
 	const base = "/api/v1/shelves"
@@ -89,6 +90,7 @@ func TestShelvesAPI(t *testing.T) {
 }
 
 func TestShelvesNeedAnAdministrator(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	if h.do("GET", "/api/v1/shelves", nil).Code != 200 || h.do("POST", "/api/v1/shelves", map[string]any{"name": "x", "filter": map[string]any{"q": "x"}}).Code != http.StatusForbidden {
 		t.Fatal("without an administrator token shelves are read-only")

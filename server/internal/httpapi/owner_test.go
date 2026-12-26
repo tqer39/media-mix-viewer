@@ -72,6 +72,7 @@ func (f *ownerFixture) report() library.OwnerReport {
 }
 
 func TestLibraryOwner(t *testing.T) {
+	t.Parallel()
 	f := newOwnerFixture(t)
 	if r := f.report(); r.State != "ok" || len(r.Places) != 2 || r.Places[0].State != library.PlaceOwn || r.Token != "" {
 		t.Fatalf("%+v", r)
@@ -156,6 +157,7 @@ func TestLibraryOwner(t *testing.T) {
 
 // A transfer that began before the place changed hands may only be cancelled.
 func TestUploadStopsWhenThePlaceChangesHands(t *testing.T) {
+	t.Parallel()
 	f := newOwnerFixture(t)
 	data := zipBytes(t)
 	u := (&recoveryFixture{f.harness, f.imports}).begin("a.zip", data, 200)
@@ -179,6 +181,7 @@ func TestUploadStopsWhenThePlaceChangesHands(t *testing.T) {
 
 // Nobody has to open the administrator's page or restart to see that it is over.
 func TestBookFollowsTheRepairedTag(t *testing.T) {
+	t.Parallel()
 	f := newOwnerFixture(t)
 	path := filepath.Join(f.edit, owner.Name)
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {

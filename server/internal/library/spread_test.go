@@ -21,6 +21,7 @@ func spreadPages(kinds string) []spreadPage {
 }
 
 func TestBuildSpreadsLikeTheReader(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../api/spread-cases.json")
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +43,7 @@ func TestBuildSpreadsLikeTheReader(t *testing.T) {
 }
 
 func TestShiftAfterDelete(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, pages     string
 		singles, remove []int
@@ -81,6 +83,7 @@ func TestShiftAfterDelete(t *testing.T) {
 // Deleting the page set apart by the shift keeps the other pairs, and restoring it brings
 // the shift back unless it was changed by hand in between.
 func TestShiftSurvivesPageEdits(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := t.Context()
 	check := func(err error) {

@@ -13,6 +13,7 @@ import (
 // interruption boundary. Neither an unconfirmed generation nor another
 // mounted directory is a valid target.
 func TestRestartPendingDiscard(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"before-rename", "after-rename", "after-remove"} {
 		t.Run(phase, func(t *testing.T) {
 			ctx := t.Context()

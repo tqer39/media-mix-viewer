@@ -10,6 +10,7 @@ import (
 )
 
 func TestProposalWorkflow(t *testing.T) {
+	t.Parallel()
 	const admin = "admin-fixture-0123456789"
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = admin })
 	books := decodeJSON[[]library.BookSummary](t, h.do("GET", "/api/v1/books", nil))

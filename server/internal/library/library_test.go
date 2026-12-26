@@ -24,11 +24,7 @@ func setup(t *testing.T) (*Store, string) {
 	if err := os.WriteFile(filepath.Join(root, "series-a", "notes.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	db, err := Open(filepath.Join(dir, "state", "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := empty.New(t, filepath.Join(dir, "state", "test.db"))
 	return &Store{DB: db, Root: root}, root
 }
 
@@ -44,6 +40,7 @@ func scan(t *testing.T, s *Store) ScanResult {
 }
 
 func TestScanAndQuery(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := context.Background()
 	if res := scan(t, s); res.Added != 3 || res.Failed != 0 {
@@ -101,6 +98,7 @@ func TestScanAndQuery(t *testing.T) {
 }
 
 func TestProgressSettingsAndContinue(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := context.Background()
 	scan(t, s)
@@ -138,6 +136,7 @@ func TestProgressSettingsAndContinue(t *testing.T) {
 }
 
 func TestRemovedBooksAndKeptProgress(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	ctx := context.Background()
 	scan(t, s)
@@ -171,6 +170,7 @@ func TestRemovedBooksAndKeptProgress(t *testing.T) {
 }
 
 func TestSeriesReadingBeyondContinueLimit(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	ctx := context.Background()
 	if err := os.Remove(filepath.Join(root, "loose.cbz")); err != nil {

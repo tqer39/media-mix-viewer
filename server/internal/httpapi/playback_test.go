@@ -14,6 +14,7 @@ import (
 )
 
 func TestPlaybackRange(t *testing.T) {
+	t.Parallel()
 	root, books := t.TempDir(), t.TempDir()
 	silence := []byte("RIFF\xa4\x3e\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x80\x3e\x00\x00" + strings.Repeat("\x80", 16000))
 	if err := os.WriteFile(filepath.Join(root, "sample.wav"), silence, 0600); err != nil {
@@ -32,7 +33,7 @@ func TestPlaybackRange(t *testing.T) {
 	if h.do("PUT", mount, map[string]bool{"enabled": true}).Code != 204 || h.do("POST", mount+"/scan", nil).Code != 202 {
 		t.Fatal("scan")
 	}
-	for deadline := time.Now().Add(5 * time.Second); decodeJSON[ScanStatus](t, h.do("GET", "/api/v1/scan", nil)).Running; {
+	for deadline := time.Now().Add(hang); decodeJSON[ScanStatus](t, h.do("GET", "/api/v1/scan", nil)).Running; {
 		if time.Now().After(deadline) {
 			t.Fatal("timeout")
 		}

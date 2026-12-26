@@ -11,6 +11,7 @@ import (
 // The first read sees only the legacy merged Tags array. Recollection is
 // limited to the changed dummy archive and disambiguates Genre from Tags.
 func TestFacetMigrationAndRecollection(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "test.db")
 	s := &Store{Root: filepath.Join(dir, "library")}
@@ -96,6 +97,7 @@ func TestFacetMigrationAndRecollection(t *testing.T) {
 }
 
 func TestPublisherIndexUpgrade(t *testing.T) {
+	t.Parallel()
 	s, root := metaSetup(t)
 	comicInfoCBZ(t, filepath.Join(root, "Demo", "1.cbz"), "<ComicInfo><Publisher>Demo Press</Publisher></ComicInfo>")
 	scan(t, s)
@@ -117,6 +119,7 @@ func TestPublisherIndexUpgrade(t *testing.T) {
 }
 
 func TestVisibleFacets(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, root := metaSetup(t)
 	comicInfoCBZ(t, filepath.Join(root, "Demo", "[Writer] First (Source).cbz"), "<ComicInfo><Publisher>Demo Press</Publisher><Imprint>Line,Second</Imprint><OriginalWork>Source</OriginalWork><Genre>Fantasy, History</Genre><Characters>Iris</Characters></ComicInfo>")
@@ -189,6 +192,7 @@ func TestVisibleFacets(t *testing.T) {
 }
 
 func TestFacetSameVolume(t *testing.T) {
+	t.Parallel()
 	s, root := metaSetup(t)
 	for i, xml := range []string{"<Genre>History</Genre><Characters>Iris</Characters>", "<Genre>Fantasy</Genre><Characters>Leo</Characters>"} {
 		comicInfoCBZ(t, filepath.Join(root, "Demo", []string{"1.cbz", "2.cbz"}[i]), "<ComicInfo>"+xml+"</ComicInfo>")
@@ -217,6 +221,7 @@ func TestFacetSameVolume(t *testing.T) {
 }
 
 func TestExplicitFacetContentConflict(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "db")
 	s := &Store{Root: filepath.Join(dir, "lib")}
@@ -318,6 +323,7 @@ func TestFacetRoleCorrection(t *testing.T) {
 }
 
 func TestFacetCorrectionProtectsOtherSources(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "db")
 	s := &Store{Root: filepath.Join(dir, "lib")}

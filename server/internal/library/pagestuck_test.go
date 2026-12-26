@@ -130,6 +130,7 @@ func (l *editLab) read(path string) string {
 
 // One book that cannot be repaired must not hold back the others.
 func TestStuckBookDoesNotBlockOthers(t *testing.T) {
+	t.Parallel()
 	l := newEditLab(t, "a.cbz", "b.cbz", "c.cbz")
 	original := l.read(filepath.Join(l.root, "a.cbz"))
 	for _, n := range []string{"a", "b"} {
@@ -156,6 +157,7 @@ func TestStuckBookDoesNotBlockOthers(t *testing.T) {
 // A scan must neither drop the row nor take pages from a file that recovery
 // may still replace.
 func TestScanKeepsUnfinishedBook(t *testing.T) {
+	t.Parallel()
 	l := newEditLab(t, "a.cbz", "b.cbz")
 	book := func() (size, pages int64) {
 		t.Helper()
@@ -184,6 +186,7 @@ func TestScanKeepsUnfinishedBook(t *testing.T) {
 
 // The state on disk after each step of a swap that never committed.
 func TestRecoverEachUncommittedStep(t *testing.T) {
+	t.Parallel()
 	for step, name := range []string{"recorded", "set aside", "linked", "published"} {
 		t.Run(name, func(t *testing.T) {
 			l := newEditLab(t, "a.cbz", "b.cbz")
@@ -219,6 +222,7 @@ func TestRecoverEachUncommittedStep(t *testing.T) {
 // After the commit the new file is the book. Until it is confirmed, the only
 // other copy, in the trash, must stay.
 func TestRecoverCommittedRestore(t *testing.T) {
+	t.Parallel()
 	l := newEditLab(t, "a.cbz", "b.cbz")
 	original := l.read(filepath.Join(l.root, "a.cbz"))
 	l.ck(l.edit("a.cbz", "delete"))
@@ -262,6 +266,7 @@ func TestRecoverCommittedRestore(t *testing.T) {
 
 // Trash that cannot be emptied belongs to one book as well.
 func TestStuckDiscardDoesNotBlockOthers(t *testing.T) {
+	t.Parallel()
 	l := newEditLab(t, "a.cbz", "b.cbz", "c.cbz")
 	l.ck(l.edit("a.cbz", "delete"))
 	l.ck(l.edit("c.cbz", "delete"))
@@ -289,6 +294,7 @@ func TestStuckDiscardDoesNotBlockOthers(t *testing.T) {
 // Overwriting a file in place keeps its identity, so only the contents tell
 // it apart from the one the edit wrote.
 func TestOverwrittenFilesAreKept(t *testing.T) {
+	t.Parallel()
 	const foreign = "written by someone else"
 	overwrite := func(l *editLab, name string) {
 		l.Helper()
@@ -372,6 +378,7 @@ func TestOverwrittenFilesAreKept(t *testing.T) {
 // The steps of docs/page-edit.md for files that were copied and so have new
 // identities: check the contents, name the right file, drop the one record.
 func TestManualRepairOfCopiedFiles(t *testing.T) {
+	t.Parallel()
 	for _, committed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("committed=%v", committed), func(t *testing.T) {
 			l := newEditLab(t, "a.cbz", "b.cbz")
@@ -411,6 +418,7 @@ func TestManualRepairOfCopiedFiles(t *testing.T) {
 
 // Records of older versions carry no digests: repair, but destroy nothing.
 func TestRecordWithoutDigestsKeepsBothFiles(t *testing.T) {
+	t.Parallel()
 	for _, committed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("committed=%v", committed), func(t *testing.T) {
 			l := newEditLab(t, "a.cbz", "b.cbz")
@@ -437,6 +445,7 @@ func TestRecordWithoutDigestsKeepsBothFiles(t *testing.T) {
 
 // A database that cannot be written is not one book's problem.
 func TestDatabaseWriteFailureIsNotOneBooks(t *testing.T) {
+	t.Parallel()
 	for _, on := range []string{"DELETE ON page_swap", "UPDATE ON page_backup", "DELETE ON page_discard", "DELETE ON page_backup"} {
 		t.Run(on, func(t *testing.T) {
 			l := newEditLab(t, "a.cbz", "b.cbz")
@@ -462,6 +471,7 @@ func TestDatabaseWriteFailureIsNotOneBooks(t *testing.T) {
 
 // Nothing may be left for the next start once a restore has succeeded.
 func TestRestoreFinishesItsOwnCleanup(t *testing.T) {
+	t.Parallel()
 	l := newEditLab(t, "a.cbz")
 	l.ck(l.edit("a.cbz", "delete"))
 	l.ck(l.edit("a.cbz", "restore"))

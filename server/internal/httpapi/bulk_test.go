@@ -10,6 +10,7 @@ import (
 )
 
 func TestGroupSelection(t *testing.T) {
+	t.Parallel()
 	const admin = "admin-fixture"
 	h := newHarness(t, func(s *config.Settings) { s.AdminToken = admin })
 	id := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))[0].ID
@@ -121,6 +122,7 @@ func TestGroupSelection(t *testing.T) {
 }
 
 func TestGroupSelectionWithoutAdminToken(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(s *config.Settings) { s.APIToken = "" })
 	h.auth = ""
 	if h.do("POST", "/api/v1/group-selection", map[string]any{"items": []library.SelectedWork{{Kind: "book", ID: "x"}}}).Code != 403 {

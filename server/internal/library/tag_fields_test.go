@@ -11,6 +11,7 @@ import (
 )
 
 func TestTagFields(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "dummy.db")
 	open := func() *sql.DB {
 		db, err := Open(path)
@@ -90,6 +91,7 @@ CREATE TRIGGER fail BEFORE INSERT ON work_people WHEN NEW.name='Writer' BEGIN SE
 }
 
 func TestTagFieldDecisions(t *testing.T) {
+	t.Parallel()
 	db, err := Open(filepath.Join(t.TempDir(), "decisions.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +130,7 @@ func TestTagFieldDecisions(t *testing.T) {
 }
 
 func TestPublicationFields(t *testing.T) {
+	t.Parallel()
 	e, err := metadata.ParseComicInfo([]byte("<ComicInfo><Publisher>Press</Publisher><Imprint>Label</Imprint><Teams>Team</Teams></ComicInfo>"))
 	if err != nil || !slices.Equal(e.Publishers, []string{"Press"}) || !slices.Equal(e.Labels, []string{"Label"}) || !slices.Equal(e.Circles, []string{"Team"}) {
 		t.Fatal(e, err)
@@ -135,6 +138,7 @@ func TestPublicationFields(t *testing.T) {
 }
 
 func TestNewWorkTagEvidenceAndLayoutWithdrawal(t *testing.T) {
+	t.Parallel()
 	db, err := Open(filepath.Join(t.TempDir(), "new.db"))
 	if err != nil {
 		t.Fatal(err)

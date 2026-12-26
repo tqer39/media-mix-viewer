@@ -114,6 +114,7 @@ func (x pageLab) publish(name string, pages ...string) {
 }
 
 func TestNewBooksHaveNaturalPages(t *testing.T) {
+	t.Parallel()
 	x := newPageLab(t)
 	file, id := filepath.Join(x.lib, "new.cbz"), ID("book", RootLibrary, "new.cbz")
 	x.write(file, mixedPages...)
@@ -145,6 +146,7 @@ func TestNewBooksHaveNaturalPages(t *testing.T) {
 }
 
 func TestEarlierBooksKeepTheirPages(t *testing.T) {
+	t.Parallel()
 	x := newPageLab(t)
 	file, id := filepath.Join(x.lib, "old.cbz"), ID("book", RootLibrary, "old.cbz")
 	x.write(file, mixedPages...)
@@ -198,6 +200,7 @@ func TestEarlierBooksKeepTheirPages(t *testing.T) {
 // left_pages keeps the order of pages by number, past ten too, and only where
 // the archive may not tell it.
 func TestLeftPages(t *testing.T) {
+	t.Parallel()
 	x := newPageLab(t)
 	many := make([]string, 25)
 	for i := range many {
@@ -258,6 +261,7 @@ func TestLeftPages(t *testing.T) {
 // Tools with an older SQLite, such as the importer on Python 3.11, cannot open
 // the database at all if a trigger, view or index has syntax they do not know.
 func TestSchemaHasNoRecentSyntax(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	recent := regexp.MustCompile(`(?i)->|\b(?:HAVING|FILTER *\(|STRICT|RETURNING|MATERIALIZED|RIGHT JOIN|FULL JOIN|DISTINCT FROM)|\b(?:json_group_\w+|group_concat|string_agg)\([^()]*ORDER BY`)
 	if !recent.MatchString("json_group_array(name ORDER BY idx)") {
@@ -284,6 +288,7 @@ func TestSchemaHasNoRecentSyntax(t *testing.T) {
 
 // Any record that counts pages keeps the order, even without work_meta.
 func TestCountedPagesKeepTheOrder(t *testing.T) {
+	t.Parallel()
 	for name, q := range map[string]string{
 		"nothing":       "SELECT ?",
 		"work_meta":     `INSERT INTO work_meta(work_id,kind) VALUES(?,'book')`,
@@ -312,6 +317,7 @@ func TestCountedPagesKeepTheOrder(t *testing.T) {
 }
 
 func TestPageOrderOnReplacedMount(t *testing.T) {
+	t.Parallel()
 	x := newPageLab(t)
 	old, fresh := ID("book", "add", "old.cbz"), ID("book", "add", "new.cbz")
 	for _, name := range []string{"old.cbz", "new.cbz"} {
@@ -336,6 +342,7 @@ func TestPageOrderOnReplacedMount(t *testing.T) {
 }
 
 func TestAdoptedBookKeepsItsPages(t *testing.T) {
+	t.Parallel()
 	x := newPageLab(t)
 	id := ID("book", RootLibrary, "old.cbz")
 	from, to := filepath.Join(x.lib, "old.cbz"), filepath.Join(x.edit, "old.cbz")
@@ -355,6 +362,7 @@ func TestAdoptedBookKeepsItsPages(t *testing.T) {
 }
 
 func TestPageEditsKeepTheOrder(t *testing.T) {
+	t.Parallel()
 	for name, pages := range map[string][]string{"old": earlierPages, "new": naturalPages} {
 		t.Run(name, func(t *testing.T) {
 			x := newPageLab(t)
@@ -402,6 +410,7 @@ func TestPageEditsKeepTheOrder(t *testing.T) {
 // Tracks have the order of lists. The position names its track, so it stays
 // on the same one when a scan finds them in the earlier order.
 func TestTrackOrderKeepsThePosition(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	x := pageLab{T: t, Store: s}
 	root := t.TempDir()

@@ -15,6 +15,7 @@ import (
 // The page modes are written with the same rights as the shift: by any reader who may see
 // the book, also where an administrator token exists.
 func TestPageModeRights(t *testing.T) {
+	t.Parallel()
 	extra := t.TempDir()
 	testcbz.Write(t, filepath.Join(extra, "Series", "Dummy.cbz"), testcbz.Mixed())
 	admin := strings.Repeat("a", 24)

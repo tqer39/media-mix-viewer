@@ -10,6 +10,7 @@ import (
 )
 
 func TestZipDirectoryLimit(t *testing.T) {
+	t.Parallel()
 	makeArchive := func(n int) []byte {
 		var b bytes.Buffer
 		w := zip.NewWriter(&b)

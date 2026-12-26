@@ -14,6 +14,7 @@ import (
 )
 
 func TestAddRootAndDisconnect(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	scan(t, s)
 	ctx := context.Background()
@@ -108,6 +109,7 @@ func TestAddRootAndDisconnect(t *testing.T) {
 }
 
 func TestArchiveEscape(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	scan(t, s)
 	outside := filepath.Join(t.TempDir(), "outside.cbz")
@@ -135,6 +137,7 @@ func TestArchiveEscape(t *testing.T) {
 }
 
 func TestScanIncompleteDoesNotPrune(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	scan(t, s)
 	if err := os.Remove(filepath.Join(root, "loose.cbz")); err != nil {
@@ -151,6 +154,7 @@ func TestScanIncompleteDoesNotPrune(t *testing.T) {
 }
 
 func TestRebaselineRequiresApproval(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	scan(t, s)
 	if err := os.Rename(root, root+"-old"); err != nil {
@@ -170,6 +174,7 @@ func TestRebaselineRequiresApproval(t *testing.T) {
 }
 
 func TestLinkOnlyMount(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.Root = t.TempDir()
 	testcbz.Write(t, filepath.Join(s.Root, "archive.zip"), testcbz.Mixed())
@@ -185,6 +190,7 @@ func TestLinkOnlyMount(t *testing.T) {
 }
 
 func TestFailedMountDoesNotBlockPruningHealthyMount(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	other := t.TempDir()
 	s.Extra = []config.Mount{{ID: "extra", Name: "Extra", Path: other}}
@@ -213,6 +219,7 @@ func TestFailedMountDoesNotBlockPruningHealthyMount(t *testing.T) {
 }
 
 func TestReplacedVolumeAndFailedConfirmation(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	scan(t, s)
 	if err := os.Rename(root, root+"-away"); err != nil {
@@ -245,6 +252,7 @@ func TestReplacedVolumeAndFailedConfirmation(t *testing.T) {
 }
 
 func TestWritableRegistrationBaseline(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := context.Background()
 	root := t.TempDir()
@@ -282,6 +290,7 @@ func TestWritableRegistrationBaseline(t *testing.T) {
 }
 
 func TestPublishChecksConfiguredRoot(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	old := t.TempDir()
 	s.Extra = []config.Mount{{ID: "extra", Name: "Books", Path: t.TempDir(), Writable: true}}
@@ -312,6 +321,7 @@ func TestPublishChecksConfiguredRoot(t *testing.T) {
 }
 
 func TestInterruptedPublicationBeforeScan(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"linked", "beforeLink", "replacement", "replacementAfterCleanup", "readonly", "committed"} {
 		t.Run(mode, func(t *testing.T) {
 			s, _ := setup(t)
@@ -407,6 +417,7 @@ func TestInterruptedPublicationBeforeScan(t *testing.T) {
 }
 
 func TestSyncFailureKeepsRecoveryIntent(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	var syncMode int
 	if err := s.DB.QueryRow("PRAGMA synchronous").Scan(&syncMode); err != nil || syncMode != 2 {

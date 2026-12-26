@@ -9,6 +9,7 @@ import (
 )
 
 func TestSegmentsCRUD(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := context.Background()
 	scan(t, s)
@@ -57,6 +58,7 @@ func TestSegmentsCRUD(t *testing.T) {
 }
 
 func TestSegmentValidation(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := context.Background()
 	scan(t, s)
@@ -90,6 +92,7 @@ func TestSegmentValidation(t *testing.T) {
 }
 
 func TestSplitRollback(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := context.Background()
 	scan(t, s)

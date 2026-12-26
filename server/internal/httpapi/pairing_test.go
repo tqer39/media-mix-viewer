@@ -54,6 +54,7 @@ func (h *harness) pairingState(id string) string {
 }
 
 func TestPairingGivesTheViewingTokenOnce(t *testing.T) {
+	t.Parallel()
 	for name, auth := range map[string]string{"viewer": token, "admin": pairingUser} {
 		t.Run(name, func(t *testing.T) {
 			h, logs := pairingHarness(t)
@@ -87,6 +88,7 @@ func TestPairingGivesTheViewingTokenOnce(t *testing.T) {
 }
 
 func TestPairingNeedsAViewingCredential(t *testing.T) {
+	t.Parallel()
 	h, _ := pairingHarness(t)
 	for _, auth := range []string{"", "wrong", "Bearer"} {
 		h.auth = auth
@@ -105,6 +107,7 @@ func TestPairingNeedsAViewingCredential(t *testing.T) {
 }
 
 func TestPairingWithoutAViewingTokenHandsOverNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(s *config.Settings) { s.APIToken, s.AdminToken = "", pairingUser })
 	for _, auth := range []string{"", pairingUser} {
 		h.auth = auth
@@ -118,6 +121,7 @@ func TestPairingWithoutAViewingTokenHandsOverNothing(t *testing.T) {
 }
 
 func TestPairingEnds(t *testing.T) {
+	t.Parallel()
 	h, _ := pairingHarness(t)
 	now := h.srv.Now()
 	h.srv.Now = func() time.Time { return now }
@@ -153,6 +157,7 @@ func TestPairingEnds(t *testing.T) {
 
 // Anyone can send wrong codes, so they must not end the one on the screen.
 func TestPairingSurvivesWrongCodes(t *testing.T) {
+	t.Parallel()
 	h, _ := pairingHarness(t)
 	p := h.issue()
 	for range 50 {
@@ -169,6 +174,7 @@ func TestPairingSurvivesWrongCodes(t *testing.T) {
 }
 
 func TestPairingConcurrentClaims(t *testing.T) {
+	t.Parallel()
 	h, _ := pairingHarness(t)
 	body := `{"code":"` + h.issue().Code + `"}`
 	var wg sync.WaitGroup
@@ -198,6 +204,7 @@ func TestPairingConcurrentClaims(t *testing.T) {
 // Link previews and prefetching only GET. Neither the page nor the API path may
 // spend the code, and a UI on another listed origin can still claim it.
 func TestPairingIsNotSpentByOpeningTheLink(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(s *config.Settings) { s.CORSOrigins = []string{"https://ui.example.test"} })
 	p := h.issue()
 	for _, req := range []*http.Request{

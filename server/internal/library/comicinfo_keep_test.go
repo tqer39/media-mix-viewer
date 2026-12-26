@@ -100,6 +100,7 @@ func (f *keepFixture) pending() int {
 // Books read before comicFormat was raised are read once more, with or
 // without a ComicInfo.xml.
 func TestOlderReadsAreRepeated(t *testing.T) {
+	t.Parallel()
 	f := newKeepFixture(t)
 	f.write(map[string]string{"Demo/1.cbz": "<Writer>山田花子（架空堂、星の工房）</Writer>", "Demo/2.cbz": ""})
 	if f.pending() != 0 {
@@ -121,6 +122,7 @@ func TestOlderReadsAreRepeated(t *testing.T) {
 
 // Names set by hand win over the split, and stay when it is recomputed.
 func TestCircleSplitKeepsManualNames(t *testing.T) {
+	t.Parallel()
 	f := newKeepFixture(t)
 	f.write(map[string]string{"Demo/1.cbz": "<Writer>山田花子(架空堂)</Writer>"})
 	id := ID("book", RootLibrary, "Demo/1.cbz")
@@ -206,6 +208,7 @@ func TestHeldTagsWaitForAPerson(t *testing.T) {
 // An undecided proposal survives new information about the same file, but not
 // a different file in its place.
 func TestProposalsFollowTheFile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newKeepFixture(t)
 	f.write(map[string]string{"Demo/#1.cbz": "<Title>星の庭</Title><Number>1</Number>", "Demo/#2.cbz": "<Title>星の庭</Title><Number>2</Number>"})
@@ -241,6 +244,7 @@ func TestProposalsFollowTheFile(t *testing.T) {
 }
 
 func TestSameTitlesGetVolumeNumbers(t *testing.T) {
+	t.Parallel()
 	f := newKeepFixture(t)
 	f.write(map[string]string{
 		"A/#1.cbz": "<Title>星の庭</Title><Number>1</Number>", "A/#2.cbz": "<Title>星の庭</Title><Number>2</Number>",
@@ -268,6 +272,7 @@ func TestSameTitlesGetVolumeNumbers(t *testing.T) {
 }
 
 func TestFolderNameUnlessMostBooksShareASeries(t *testing.T) {
+	t.Parallel()
 	f := newKeepFixture(t)
 	f.write(map[string]string{"まとめ/1.cbz": "<Series>星の庭</Series>", "まとめ/2.cbz": "<Series>星の庭</Series>", "まとめ/3.cbz": "", "まとめ/4.cbz": ""})
 	title := func() string { return f.one(`SELECT auto_title FROM work_meta WHERE kind='series'`) }
@@ -286,6 +291,7 @@ func TestFolderNameUnlessMostBooksShareASeries(t *testing.T) {
 
 // A book whose only automatic tag is a language lacks content.
 func TestLanguageIsNotContent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newKeepFixture(t)
 	f.write(map[string]string{
@@ -317,6 +323,7 @@ func TestLanguageIsNotContent(t *testing.T) {
 // Before the language kind existed, languages were content tags. What a
 // person did with those stays.
 func TestLanguageKeepsEarlierDecisions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const rel = "Demo/1.cbz"
 	id := ID("book", RootLibrary, rel)
@@ -545,6 +552,7 @@ func TestLanguageKeepsAliases(t *testing.T) {
 }
 
 func TestComicInfoReaderResumes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newKeepFixture(t)
 	books := map[string]string{}
@@ -574,6 +582,7 @@ func TestComicInfoReaderResumes(t *testing.T) {
 // Once the read fills the field a held tag names, no proposal can take the
 // tag along. Removing it from the work does, for good.
 func TestHeldTagOfAFilledFieldIsRemovedByHand(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newKeepFixture(t)
 	f.write(map[string]string{"Demo/1.cbz": "<Writer>Held Name</Writer>"})
@@ -607,6 +616,7 @@ func TestHeldTagOfAFilledFieldIsRemovedByHand(t *testing.T) {
 // An automatic tag that is not held moves to Genre, both when the read finds
 // it there and at the start after it.
 func TestGenreTakesTagsThatAreNotHeld(t *testing.T) {
+	t.Parallel()
 	for _, during := range []string{"read", "start"} {
 		t.Run(during, func(t *testing.T) {
 			f := newKeepFixture(t)
@@ -711,6 +721,7 @@ func TestAliasedContentIsNotHeldByARestart(t *testing.T) {
 }
 
 func TestReaderCountsInvalidComicInfo(t *testing.T) {
+	t.Parallel()
 	f := newKeepFixture(t)
 	f.write(map[string]string{"Demo/1.cbz": "<Title>broken", "Demo/2.cbz": "<Title>星の庭</Title>"})
 	f.unreadAll()

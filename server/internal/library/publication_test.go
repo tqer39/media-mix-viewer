@@ -10,6 +10,7 @@ import (
 // Exercise the previous CHECK, a combined cache, an already detached
 // publisher and both kinds of original candidates, using only dummy data.
 func TestPublicationUpgrade(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "dummy.db")
 	s := &Store{}
 	reopenFieldDB(t, s, file)
@@ -68,6 +69,7 @@ func TestPublicationUpgrade(t *testing.T) {
 }
 
 func TestPublicationCollection(t *testing.T) {
+	t.Parallel()
 	s, root := metaSetup(t)
 	const rel = "[Writer] Story (Source) [Line].cbz"
 	file := filepath.Join(root, rel)
@@ -148,6 +150,7 @@ func TestAmbiguousPublicationTagsStayAttached(t *testing.T) {
 }
 
 func TestPublicationNeedsEvidenceOnTheSameBook(t *testing.T) {
+	t.Parallel()
 	s, root := metaSetup(t)
 	const rel = "[Writer] 【Line】 Story (Source).cbz"
 	path := filepath.Join(root, rel)

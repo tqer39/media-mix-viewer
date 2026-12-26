@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -24,6 +26,7 @@ import (
 	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
 	"github.com/tqer39/media-mix-viewer/server/internal/testcbz"
+	"github.com/tqer39/media-mix-viewer/server/internal/testdb"
 )
 
 const token = "test-token-0123456789"
@@ -42,8 +45,40 @@ func newHarness(t *testing.T, mutate func(*config.Settings)) *harness {
 	return newHarnessWithLog(t, mutate, io.Discard, nil)
 }
 
+var empty = testdb.Template{Open: library.Open}
+
+// often is for tests that repeat the same reads hundreds of times.
+var often = testdb.Template{Open: library.Open, Reuse: true}
+
+type apiContract struct {
+	doc    *openapi3.T
+	router routers.Router
+}
+
+// contract is api/openapi.yaml, read and checked once. The tests only read it.
+var contract = sync.OnceValues(func() (c apiContract, err error) {
+	loader := openapi3.NewLoader()
+	if c.doc, err = loader.LoadFromFile(filepath.Join("..", "..", "..", "api", "openapi.yaml")); err != nil {
+		return c, err
+	}
+	if err = c.doc.Validate(loader.Context); err != nil {
+		return c, fmt.Errorf("openapi.yaml is invalid: %w", err)
+	}
+	c.router, err = gorillamux.NewRouter(c.doc)
+	return c, err
+})
+
+// hang is when a test gives up on something that should end by itself. It is long, for
+// a busy machine: no test measures it.
+const hang = time.Minute
+
 // newHarnessWithLog also lets a test add archives to the library before the scan.
 func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Writer, extra func(root string)) *harness {
+	t.Helper()
+	return newHarnessOn(t, &empty, mutate, logTo, extra)
+}
+
+func newHarnessOn(t *testing.T, from *testdb.Template, mutate func(*config.Settings), logTo io.Writer, extra func(root string)) *harness {
 	t.Helper()
 	dir := t.TempDir()
 	root := filepath.Join(dir, "lib")
@@ -64,11 +99,7 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 	if mutate != nil {
 		mutate(&settings)
 	}
-	db, err := library.Open(filepath.Join(dir, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := from.New(t, filepath.Join(dir, "test.db"))
 	srv := &Server{
 		Settings: settings,
 		Store:    &library.Store{DB: db, Root: root, Extra: settings.Mounts, Layouts: settings.FolderLayouts},
@@ -85,15 +116,7 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 	}
 	srv.Scan(context.Background())
 
-	loader := openapi3.NewLoader()
-	doc, err := loader.LoadFromFile(filepath.Join("..", "..", "..", "api", "openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := doc.Validate(loader.Context); err != nil {
-		t.Fatalf("openapi.yaml is invalid: %v", err)
-	}
-	router, err := gorillamux.NewRouter(doc)
+	api, err := contract()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +125,7 @@ func newHarnessWithLog(t *testing.T, mutate func(*config.Settings), logTo io.Wri
 			t.Error(err)
 		}
 	})
-	return &harness{srv: srv, auth: token, t: t, h: srv.Handler(), router: router, seen: map[string]bool{}}
+	return &harness{srv: srv, auth: token, t: t, h: srv.Handler(), router: api.router, seen: map[string]bool{}}
 }
 
 // do sends a request with the token and checks both request and response against
@@ -154,6 +177,7 @@ func decodeJSON[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 }
 
 func TestAPIConformsToOpenAPI(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
@@ -295,6 +319,7 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 }
 
 func TestInvalidBodies(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
 	id := series[0].CoverBookID
@@ -310,6 +335,7 @@ func TestInvalidBodies(t *testing.T) {
 }
 
 func TestBearerAuth(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	for _, auth := range []string{"", "Bearer wrong-token", "Basic " + token, "Bearer"} {
 		req := httptest.NewRequest("GET", "/api/v1/series", nil)
@@ -333,6 +359,7 @@ func TestBearerAuth(t *testing.T) {
 }
 
 func TestNoTokenMeansOpen(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(s *config.Settings) { s.APIToken = "" })
 	rec := httptest.NewRecorder()
 	h.h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/series", nil))
@@ -342,6 +369,7 @@ func TestNoTokenMeansOpen(t *testing.T) {
 }
 
 func TestCORS(t *testing.T) {
+	t.Parallel()
 	const allowed = "https://ui.example.test"
 	h := newHarness(t, func(s *config.Settings) { s.CORSOrigins = []string{allowed} })
 
@@ -375,6 +403,7 @@ func TestCORS(t *testing.T) {
 }
 
 func TestBrokenPagesAndLogs(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	h := newHarnessWithLog(t, nil, &logs, func(root string) {
 		testcbz.WriteEntries(t, filepath.Join(root, "series-b", "mixed.cbz"), []testcbz.Entry{
@@ -408,6 +437,7 @@ func TestBrokenPagesAndLogs(t *testing.T) {
 }
 
 func TestMountPermissionsAndBrowsing(t *testing.T) {
+	t.Parallel()
 	const admin = "admin-test-0123456789"
 	other := t.TempDir()
 	testcbz.Write(t, filepath.Join(other, "series-a", "vol 1.cbz"), testcbz.Mixed()[:1])
@@ -442,7 +472,7 @@ func TestMountPermissionsAndBrowsing(t *testing.T) {
 		t.Fatal("registration or scan failed")
 	}
 	h.auth = token
-	for deadline := time.Now().Add(5 * time.Second); ; {
+	for deadline := time.Now().Add(hang); ; {
 		r := h.do("GET", "/api/v1/scan", nil)
 		st := decodeJSON[ScanStatus](t, r)
 		if st.Admin || st.CanScan || strings.Contains(r.Body.String(), "freeBytes") {
@@ -492,6 +522,7 @@ func TestMountPermissionsAndBrowsing(t *testing.T) {
 }
 
 func TestPublicLibraryHasNoAdmin(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(s *config.Settings) { s.APIToken = "" })
 	h.auth = ""
 	if h.do("GET", "/api/v1/admin/mounts", nil).Code != 403 {
@@ -500,6 +531,7 @@ func TestPublicLibraryHasNoAdmin(t *testing.T) {
 }
 
 func TestBusyScanIsNotAccepted(t *testing.T) {
+	t.Parallel()
 	srv := &Server{Now: time.Now, Store: &library.Store{}, Settings: config.Settings{AdminToken: token}}
 	srv.scan.begin(time.Now())
 	rec := httptest.NewRecorder()

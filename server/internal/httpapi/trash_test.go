@@ -320,7 +320,7 @@ func (l *trashLab) ended(rec *httptest.ResponseRecorder) TrashOperation {
 		l.t.Fatal(rec.Code, rec.Body)
 	}
 	op := decodeJSON[TrashOperation](l.t, rec)
-	for end := time.Now().Add(20 * time.Second); op.Running; time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(hang); op.Running; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			l.t.Fatalf("%+v", op)
 		}
