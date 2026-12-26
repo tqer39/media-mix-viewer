@@ -549,13 +549,15 @@ it.each<[string, LibraryOwner, string[]]>([
     alone(heldTrash),
     [
       `漫画のゴミ箱は、${day("2026-01-02T03:04:05Z")} から別の DB が使っています。`,
-      `最後の連絡: ${new Date("2026-01-09T03:00:00Z").toLocaleString()}。`,
+      `最後の連絡: ${new Date("2026-01-09T03:00:00Z").toLocaleString()}。写しや試しのサーバーなら、何もしないでください。`,
     ],
   ],
   [
     "another database, never heard of",
     alone({ ...heldTrash, lastContact: undefined }),
-    ["最後の連絡: 移動係の準備ができてからは、ありません。"],
+    [
+      "最後の連絡: 移動係の準備ができてからは、ありません。写しや試しのサーバーなら、何もしないでください。",
+    ],
   ],
   [
     "another viewer at work",
@@ -568,7 +570,9 @@ it.each<[string, LibraryOwner, string[]]>([
   [
     "the mover has just begun",
     alone({ ...heldTrash, lastContact: undefined, wait: 40 }),
-    ["ほかの viewer が使っていないか確かめています。あと 40 秒待つと、1回で済みます。"],
+    [
+      "写しや試しのサーバーなら、何もしないでください。ほかの viewer が使っていないか確かめています。あと 40 秒待つと、1回で済みます。",
+    ],
   ],
   [
     "nobody",

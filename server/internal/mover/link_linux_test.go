@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -445,4 +446,64 @@ func TestLinkB12MoverBefore(t *testing.T) {
 		t.Fatal(series)
 	}
 	p.same("another version", before)
+}
+
+// The viewer is stopped while the mover is at it. The trash has one owner or none
+// afterwards, never half of one, and the next look at the screen tells which.
+func TestLinkB7StopMeanwhile(t *testing.T) {
+	for _, c := range []struct {
+		at    string
+		kill  bool // the mover too
+		after string
+	}{{"written", false, "own"}, {"written", true, "unset"}, {"named", true, "own"}} {
+		t.Run(fmt.Sprint(c.at, " kill ", c.kill), func(t *testing.T) {
+			t.Parallel()
+			p := fresh(t)
+			m := p.start()
+			a := p.station("a", p.writable("w"))
+			a.up().register()
+			r := a.is("unset", "own")
+			reached, release := make(chan struct{}), make(chan struct{})
+			free := sync.OnceFunc(func() { close(release) })
+			t.Cleanup(free)
+			var once sync.Once
+			m.at(func(step string) bool {
+				on := true
+				if step == c.at {
+					once.Do(func() { close(reached); <-release; on = !c.kill })
+				}
+				return on
+			})
+			go func() { _ = a.s.call("POST", "/admin/library-owner", map[string]string{"token": r.Token}, nil) }()
+			select {
+			case <-reached:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the mover was not asked:", a.s.log)
+			}
+			begun := time.Now()
+			a.down()
+			if took, code := time.Since(begun), a.s.c.ProcessState.ExitCode(); code != 0 || took > 3*time.Second {
+				t.Fatalf("exit %d after %v\n%s", code, took, a.s.log)
+			}
+			free()
+			if c.kill {
+				m.dead()
+				p.start()
+			} else {
+				for end := time.Now().Add(10 * time.Second); p.onDisk().state != holdSet; time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(end) {
+						t.Fatal("the mover did not finish:", m.log)
+					}
+				}
+			}
+			if h := p.onDisk(); h.state != holdSet && h != noHolder {
+				t.Fatalf("half an owner: %+v", h)
+			}
+			a.up().is(c.after, "own")
+			if c.after != "own" {
+				a.pressed()
+				a.is("own", "own")
+			}
+		})
+	}
 }
