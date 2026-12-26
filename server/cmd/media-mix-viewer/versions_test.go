@@ -416,6 +416,14 @@ type running struct {
 	token string
 	lines chan string
 	log   strings.Builder
+	// fails marks the one error the test brings about. It may be logged at any
+	// time, as the work in the background does not wait for anything.
+	fails string
+}
+
+// broken tells an error that the test did not ask for.
+func (s *running) broken(line string) bool {
+	return strings.Contains(line, "level=ERROR") && (s.fails == "" || !strings.Contains(line, s.fails))
 }
 
 func startServer(t *testing.T, program string, env ...string) *running {
@@ -470,7 +478,7 @@ func (s *running) wait(mark string) {
 				s.t.Fatalf("the server ended (%v) before %q\n%s", err, mark, s.log.String())
 			}
 			s.log.WriteString(line + "\n")
-			if strings.Contains(line, "level=ERROR") {
+			if s.broken(line) {
 				s.t.Fatal(s.log.String())
 			}
 			if strings.Contains(line, mark) {
@@ -503,7 +511,7 @@ func (s *running) end(kill bool) {
 			if open {
 				s.log.WriteString(line + "\n")
 			}
-			if strings.Contains(line, "level=ERROR") {
+			if s.broken(line) {
 				s.t.Error(line)
 			}
 		case <-limit:

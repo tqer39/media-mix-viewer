@@ -49,10 +49,16 @@ func TestStartSettlesHiddenBooks(t *testing.T) {
 	p.edit(`INSERT OR REPLACE INTO work_people(work_id,role,manual,name,source,position) VALUES (?,'author',0,'作者1','comicinfo',0)`, series)
 	p.edit(`UPDATE work_meta SET comicinfo='{"series":' WHERE work_id=?`, library.ID("book", "library", "庭/2.cbz"))
 	s = launch(t, os.Args[0], append(p.env, "MMV_DB_PATH="+p.path(), "MMV_SCAN_ON_STARTUP=false")...)
+	s.fails = `msg="metadata refresh failed" err="SQL logic error: malformed JSON`
 	s.wait("msg=listening")
 	if got := catalogue(s, series); strings.Contains(got, "作者1") {
 		t.Fatal(got)
 	}
+	s.wait(s.fails) // before or after listening
+	if got := catalogue(s, series); strings.Contains(got, "作者1") {
+		t.Fatal("after the recomputation", got)
+	}
+	s.stop()
 	if out := s.log.String(); !strings.Contains(out, `msg="hidden series cleanup failed" series=1`) {
 		t.Fatal(out)
 	}
