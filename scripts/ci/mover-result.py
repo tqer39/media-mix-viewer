@@ -41,6 +41,10 @@ NAMES = {
     "A15": "写しの restore と同時の trash",
     "A17": "動いている間に owner.json が変わる",
     "A18": "owner.json を書けない",
+    "B1": "使う DB を決める場面の全部（移動係とサーバー2つ）",
+    "B2": "誰も押さなければ、決まらない",
+    "B3": "本物が動いている間の写しからの切り替え、止めて2分後の切り替え",
+    "B12": "持ち主を知らない版の移動係につないだサーバー",
 }
 
 
@@ -48,7 +52,7 @@ def main() -> int:
     log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
     found: dict[str, list[tuple[str, str]]] = {n: [] for n in NAMES}
     for result, name in re.findall(r"^\s*--- (PASS|FAIL|SKIP): (Test\S+)", log, re.M):
-        for number in re.findall(r"^TestOwn(A\d+)|(L\d+)", name.split("/")[0]):
+        for number in re.findall(r"^TestOwn(A\d+)|^TestLink(B\d+)|^Test(L\d+)", name.split("/")[0]):
             found["".join(number)].append((result, name))
     bad = False
     print("| 番号 | 確かめたこと | 結果 | 補足 |\n| --- | --- | --- | --- |")

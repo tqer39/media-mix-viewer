@@ -90,6 +90,7 @@ type OwnerPlace struct {
 	Placed bool `json:"placed"`
 
 	path, identity, seen string
+	late                 bool // it did not answer in time
 }
 
 type ownership struct {
@@ -104,6 +105,7 @@ type ownership struct {
 	// the records in line with the files.
 	evidence *ownerEvidence
 	last     atomic.Pointer[ownerSurvey]
+	me       atomic.Pointer[databaseID] // path and self, for those who must not wait for mu
 }
 
 type ownerEvidence struct {
@@ -150,11 +152,14 @@ func (v *ownerSurvey) check(mount string) (OwnerPlace, error) {
 	return OwnerPlace{}, issueMount // never registered
 }
 
-// token stands for everything the person was shown the places by.
-func (v *ownerSurvey) token(self owner.ID) string {
+// token stands for everything the person was shown the places and the trash by.
+func (v *ownerSurvey) token(self owner.ID, trash *OwnerTrash) string {
 	text := fmt.Appendf(nil, "%q %q", self.File, self.Born)
 	for _, p := range v.places {
 		text = fmt.Appendf(text, " %q %q %q", p.ID, p.State, p.seen)
+	}
+	if trash != nil {
+		text = fmt.Appendf(text, " trash %q %q", trash.State, trash.seen)
 	}
 	sum := sha256.Sum256(text)
 	return hex.EncodeToString(sum[:])
@@ -194,6 +199,7 @@ func (s *Store) identify(ctx context.Context) error {
 		s.logger().Warn("cannot tell which file the database is, changes to books are off", "err", err)
 	}
 	o.self, o.known = id, true
+	o.me.Store(&databaseID{o.path, id})
 	return nil
 }
 
@@ -229,7 +235,7 @@ func (s *Store) survey(ctx context.Context, create bool) (*ownerSurvey, error) {
 		return nil, err
 	}
 	o := &s.owner
-	if len(v.places) == 0 {
+	if len(v.places) == 0 && s.Mover == nil {
 		o.last.Store(v)
 		return v, nil
 	}
@@ -283,7 +289,7 @@ func (s *Store) eachPlace(ctx context.Context, v *ownerSurvey, which func(PlaceS
 			})
 			if err != nil {
 				done = p
-				done.State = PlaceUnreachable
+				done.State, done.late = PlaceUnreachable, errors.Is(err, context.DeadlineExceeded)
 			}
 			v.places[i] = done
 		})
@@ -552,6 +558,8 @@ type OwnerReport struct {
 	UnknownTrash *int         `json:"unknownTrash"`
 	// Unfinished counts the books whose interrupted edit taking over completes.
 	Unfinished int `json:"unfinished"`
+	// Trash is the one for books of the read-only library, if there is a mover.
+	Trash *OwnerTrash `json:"trash,omitempty"`
 }
 
 // OwnerReport compares again.
@@ -565,6 +573,9 @@ func (s *Store) OwnerReport(ctx context.Context) (OwnerReport, error) {
 		return OwnerReport{}, err
 	}
 	r := OwnerReport{State: "ok", Places: append([]OwnerPlace{}, v.places...)}
+	if s.Mover != nil {
+		r.Trash = &OwnerTrash{State: TrashUnknown}
+	}
 	switch {
 	case v.swapped:
 		r.State = "replaced"
@@ -572,18 +583,31 @@ func (s *Store) OwnerReport(ctx context.Context) (OwnerReport, error) {
 	case v.any(func(p PlaceState) bool { return p == PlaceOther }):
 		r.State = "stopped"
 	}
-	if evidence == nil {
-		return r, nil
+	if evidence != nil {
+		if err = s.addEvidence(ctx, &r, v, evidence, path); err != nil {
+			return r, err
+		}
 	}
-	if canTakeOver(v) {
-		r.Token = v.token(self)
+	if s.Mover != nil { // last, as its answer is about this moment
+		if s.owner.me.Load().replaced() { // the counting took a while
+			r.State = "replaced"
+			return r, nil
+		}
+		*r.Trash = s.askMover(ctx, v.counts())
 	}
+	if canTakeOver(v) || canClaim(v, r.Trash) {
+		r.Token = v.token(self, r.Trash)
+	}
+	return r, nil
+}
+
+func (s *Store) addEvidence(ctx context.Context, r *OwnerReport, v *ownerSurvey, evidence *ownerEvidence, path string) error {
 	r.Mismatched = evidence.mismatched
 	if evidence.lastRead != "" {
 		r.LastRead = &evidence.lastRead
 	}
-	if err = s.DB.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT book FROM page_swap UNION SELECT book FROM page_discard)").Scan(&r.Unfinished); err != nil {
-		return r, err
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT book FROM page_swap UNION SELECT book FROM page_discard)").Scan(&r.Unfinished); err != nil {
+		return err
 	}
 	// A scan changes neither of these, so they may be as of now.
 	if at, e := fsid.Bounded(ctx, "owner-changed:"+path, countLimit, nil, func(ctx context.Context, _ func(struct{})) (time.Time, error) {
@@ -594,18 +618,25 @@ func (s *Store) OwnerReport(ctx context.Context) (OwnerReport, error) {
 	}
 	known, err := s.trashNames(ctx)
 	if err != nil {
-		return r, err
+		return err
 	}
 	if n, e := fsid.Bounded(ctx, "owner-trash:"+path, countLimit, nil, func(context.Context, func(struct{})) (int, error) {
 		return unknownFiles(s.PageTrash, known)
 	}); e == nil {
 		r.UnknownTrash = &n
 	}
-	return r, nil
+	return nil
 }
 
 func canTakeOver(v *ownerSurvey) bool {
 	return !v.swapped && v.any(PlaceState.asks) && !v.any(func(p PlaceState) bool { return p == PlaceNewer })
+}
+
+// canClaim ignores places that are only out of reach: they do not say whose the trash
+// is. But while a tag of another database has to stay, the trash would be of no use.
+func canClaim(v *ownerSurvey, trash *OwnerTrash) bool {
+	return trash != nil && trash.State.asks() && !v.swapped &&
+		(canTakeOver(v) || !v.any(func(p PlaceState) bool { return p == PlaceOther }))
 }
 
 func lastChange(ctx context.Context, places []OwnerPlace) (time.Time, error) {
@@ -671,34 +702,38 @@ func unknownFiles(path string, known map[string]bool) (int, error) {
 
 // TakeOver makes this database the one that changes the books, if everything is
 // still as the token says, and finishes the page edits that waited. Nothing else
-// ever rewrites a tag that names another database.
-func (s *Store) TakeOver(ctx context.Context, token string) error {
+// ever rewrites a tag that names another database. trash is what TrashOwner says now.
+// The answer tells whether there were tags to rewrite.
+func (s *Store) TakeOver(ctx context.Context, token string, trash *OwnerTrash) (bool, error) {
 	if !s.editMu.TryLock() {
-		return ErrPageConflict
+		return false, ErrPageConflict
 	}
 	defer s.editMu.Unlock()
-	if err := s.rewriteTags(ctx, token); err != nil {
-		return err
+	if tags, err := s.rewriteTags(ctx, token, trash); err != nil || !tags {
+		return tags, err
 	}
 	var blocked BlockedEdits
 	if err := s.RecoverPageSwaps(context.WithoutCancel(ctx)); err != nil && !errors.As(err, &blocked) {
-		return err
+		return true, err
 	}
-	return nil
+	return true, nil
 }
 
-func (s *Store) rewriteTags(ctx context.Context, token string) error {
+func (s *Store) rewriteTags(ctx context.Context, token string, trash *OwnerTrash) (bool, error) {
 	s.owner.mu.Lock()
 	defer s.owner.mu.Unlock()
 	v, err := s.survey(ctx, false)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if v.swapped {
-		return issueSwapped
+		return false, issueSwapped
 	}
-	if !canTakeOver(v) || token != v.token(s.owner.self) {
-		return ErrOwnerChanged
+	if !canTakeOver(v) && !canClaim(v, trash) || token != v.token(s.owner.self, trash) {
+		return false, ErrOwnerChanged
+	}
+	if !canTakeOver(v) {
+		return false, nil // only the trash
 	}
 	var mu sync.Mutex
 	var errs []error
@@ -726,13 +761,13 @@ func (s *Store) rewriteTags(ctx context.Context, token string) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if err = errors.Join(append(errs, err)...); err != nil {
-		return err
+		return false, err
 	}
 	if after.any(PlaceState.asks) || done < asked {
-		return ErrOwnerChanged
+		return false, ErrOwnerChanged
 	}
 	s.logger().Info("an administrator made this database the one in use")
-	return nil
+	return true, nil
 }
 
 // ownerIssue tells a refusal by the tags from a fault of the place.

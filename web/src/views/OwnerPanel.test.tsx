@@ -527,3 +527,177 @@ it("looks again when a scan ends or a place is registered", async () => {
   button("登録")?.click();
   await vi.waitFor(() => expect(looks).toBe(3));
 });
+
+type Trash = NonNullable<LibraryOwner["trash"]>;
+const heldTrash: Trash = {
+  state: "other",
+  since: "2026-01-02T03:04:05Z",
+  lastContact: 86400,
+  wait: 0,
+};
+const alone = (trash: Trash, token: string | null = "seen"): LibraryOwner => ({
+  ...ok,
+  token: token ?? undefined,
+  trash,
+});
+const alertText = () => root.querySelector("[role=alert]")?.textContent ?? "";
+const day = (iso: string) => new Date(iso).toLocaleDateString();
+
+it.each<[string, LibraryOwner, string[]]>([
+  [
+    "another database, silent for long",
+    alone(heldTrash),
+    [
+      `漫画のゴミ箱は、${day("2026-01-02T03:04:05Z")} から別の DB が使っています。`,
+      `最後の連絡: ${new Date("2026-01-09T03:00:00Z").toLocaleString()}。`,
+    ],
+  ],
+  [
+    "another database, never heard of",
+    alone({ ...heldTrash, lastContact: undefined }),
+    ["最後の連絡: 移動係の準備ができてからは、ありません。"],
+  ],
+  [
+    "another viewer at work",
+    alone({ ...heldTrash, lastContact: 20, wait: 100 }),
+    [
+      "別の viewer から、20 秒前に連絡がありました。本番がそちらなら、何もしないでください。",
+      "替えるなら、そちらを止め、2分待ってから押すと、1回で済みます。",
+    ],
+  ],
+  [
+    "the mover has just begun",
+    alone({ ...heldTrash, lastContact: undefined, wait: 40 }),
+    ["ほかの viewer が使っていないか確かめています。あと 40 秒待つと、1回で済みます。"],
+  ],
+  [
+    "nobody",
+    alone({ state: "unset", wait: 0 }),
+    ["まだ決まっていません。写しや試しのサーバーなら、何もしないでください。"],
+  ],
+  [
+    "broken",
+    alone({ state: "broken", wait: 0 }),
+    ["記録が壊れています。写しや試しのサーバーなら、何もしないでください。"],
+  ],
+  [
+    "a disk that cannot tell",
+    alone({ state: "unsure" }, null),
+    ["写しを見分けられません。DB を、サーバーと同じ機械の普通のディスクに置いてください。"],
+  ],
+  ["a later version", alone({ state: "newer" }, null), ["新しい版で開いてください。"]],
+  ["another version of the mover", alone({ state: "version" }, null), ["版が合いません"]],
+  ["no mover", alone({ state: "stopped" }, null), ["今は確かめられません", "動いているか"]],
+  ["a mover that is not ready", alone({ state: "unknown" }, null), ["今は確かめられません"]],
+])("tells about the trash: %s", async (_, value, texts) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-10T03:00:00Z") });
+  await show(value, false);
+  for (const text of ["漫画をゴミ箱へ移せません", ...texts]) expect(alertText()).toContain(text);
+  // This is not about the places.
+  expect(alertText()).not.toContain("ページの編集");
+  expect(alertText()).not.toContain("合わない本");
+  expect(alertText()).not.toContain("最後に読んだ日時");
+  expect(root.textContent).not.toMatch(/owner\.json|消し|削除/);
+  expect(!!button("この DB を本番で使う")).toBe(!!value.token);
+});
+
+it("names the trash in use among the places", async () => {
+  await show({ ...ok, trash: { state: "own", since: "2026-01-02T03:04:05Z" } });
+  expect(root.querySelector("section")?.textContent).toContain(
+    `漫画のゴミ箱: ${day("2026-01-02T03:04:05Z")} からこの DB が使っています。`,
+  );
+  expect(root.querySelector("[role=alert]")).toBeNull();
+  expect(root.querySelector("button")).toBeNull();
+});
+
+it("takes the trash alone after a question about the trash alone", async () => {
+  document.body.append(root);
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-10T03:00:00Z") });
+  await show({
+    ...alone(heldTrash),
+    // It is out of reach, which does not matter here.
+    places: ok.places.map((p, i) => (i ? { ...p, state: "unreachable" } : p)),
+  });
+  expect(alertText()).toContain("一部の置き場で");
+  await open();
+  const text = dialog()?.textContent;
+  expect(text).toContain("別の DB が使い始めた日");
+  expect(text).toContain(day("2026-01-02T03:04:05Z"));
+  expect(text).toContain(new Date("2026-01-09T03:00:00Z").toLocaleString());
+  expect(text).toContain("漫画をゴミ箱へ移せるのは、この DB だけになります。");
+  expect(text).not.toContain("本を変えられなくなります");
+  expect(text).not.toContain("⚠");
+  expect(text).not.toContain("切り替わりません");
+  expect(document.activeElement?.textContent).toBe("やめる");
+  report = { ...ok, trash: { state: "own" } };
+  button("本番で使う")?.click();
+  await vi.waitFor(() => expect(root.textContent).toContain("本番で使うようにしました。"));
+  expect(root.textContent).not.toContain("ただし");
+  expect(posts).toEqual([{ token: "seen" }]);
+});
+
+it("takes the places and the trash with one press, and says what is left", async () => {
+  const both = { ...stopped, trash: { ...heldTrash, lastContact: 20, wait: 100 } };
+  await show(both, false);
+  expect(alertText()).toContain("ページの編集と取り込みを止めています");
+  expect(alertText()).toContain("20 秒前に連絡がありました");
+  expect(root.querySelectorAll("[role=alert]").length).toBe(1);
+  await open();
+  const text = dialog()?.textContent;
+  expect(text).toContain("今まで使っていた DB は、本を変えられなくなります。");
+  expect(text).toContain("漫画をゴミ箱へ移せるのも、この DB だけになります。");
+  expect(text).toContain("別の viewer が動いている間は、ゴミ箱は切り替わりません。");
+  report = { ...ok, token: "next", trash: both.trash };
+  button("本番で使う")?.click();
+  await vi.waitFor(() =>
+    expect(root.textContent).toContain("ただし、漫画のゴミ箱は切り替わっていません。"),
+  );
+  expect(alertText()).toContain("20 秒前に連絡がありました");
+  expect(alertText()).not.toContain("ページの編集");
+  expect(button("この DB を本番で使う")).toBeTruthy();
+});
+
+it("does not warn any more after the time to wait", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-10T03:00:00Z") });
+  await show(alone({ ...heldTrash, lastContact: undefined, wait: 40 }));
+  await open();
+  expect(dialog()?.textContent).toContain("ゴミ箱は切り替わりません");
+  button("やめる")?.click();
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  await vi.waitFor(() => expect(button("もう一度確かめる")).toBeTruthy());
+  vi.setSystemTime(new Date("2026-01-10T03:00:41Z"));
+  await open();
+  expect(dialog()?.textContent).not.toContain("ゴミ箱は切り替わりません");
+});
+
+it("shows why the mover refused", async () => {
+  await show(alone(heldTrash));
+  await open();
+  for (const [error, text] of [
+    ["動いているので、切り替えませんでした。", "動いているので、切り替えませんでした。"],
+    ["library tags changed", "置き場か漫画のゴミ箱の状態が変わりました"],
+  ]) {
+    answer = () => Response.json({ error }, { status: 409 });
+    button("本番で使う")?.click();
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain(text));
+  }
+  expect(changed).not.toHaveBeenCalled();
+});
+
+it("offers nothing for the trash beside a tag of a later version", async () => {
+  const places = [
+    { id: "a", name: "編集用", state: "other", placed: false },
+    { id: "b", name: "取り込み用", state: "newer", placed: false },
+  ];
+  await show({ ...stopped, token: undefined, places, trash: heldTrash });
+  expect(button("この DB を本番で使う")).toBeUndefined();
+  expect(alertText()).toContain("新しい版で開いてください");
+  expect(alertText()).not.toContain("押すと");
+});
+
+it("does not speak of the trash when the database was replaced", async () => {
+  await show({ ...ok, state: "replaced", places: [], trash: { state: "unknown" } });
+  expect(alertText()).toContain("起動し直してください");
+  expect(alertText()).toContain("漫画をゴミ箱へ移せません");
+  expect(alertText()).not.toContain("確かめられません");
+});

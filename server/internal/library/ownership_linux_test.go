@@ -49,7 +49,7 @@ func TestReopenedDatabaseIsNoticed(t *testing.T) {
 	if err := l.edit("a.cbz", "delete"); !errors.Is(err, issueSwapped) {
 		t.Fatal(err)
 	}
-	if err := l.s.TakeOver(t.Context(), "x"); !errors.Is(err, issueSwapped) {
+	if err := takeOver(l.s, "x"); !errors.Is(err, issueSwapped) {
 		t.Fatal(err)
 	}
 	if !maps.Equal(l.files(), before) {

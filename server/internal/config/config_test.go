@@ -142,3 +142,16 @@ func TestFolderLayout(t *testing.T) {
 		t.Fatal("invalid layout accepted")
 	}
 }
+
+func TestMoverSocket(t *testing.T) {
+	if s, err := Load(lookup(nil)); err != nil || s.MoverSocket != "" {
+		t.Fatal(s.MoverSocket, err)
+	}
+	path := filepath.Join(t.TempDir(), "mover.sock")
+	if s, err := Load(lookup(map[string]string{"MMV_MOVER_SOCKET": path})); err != nil || s.MoverSocket != path {
+		t.Fatal(s.MoverSocket, err)
+	}
+	if _, err := Load(lookup(map[string]string{"MMV_MOVER_SOCKET": "mover.sock"})); err == nil {
+		t.Fatal("took a relative path")
+	}
+}

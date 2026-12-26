@@ -1365,7 +1365,7 @@ export interface paths {
     put?: never;
     /**
      * Make the database in use the one that changes the books from now on (administrator only)
-     * @description Rewrites the tags that name another database or are broken, and finishes interrupted edits and imports of this database. The other server can change no book after that.
+     * @description Rewrites the tags that name another database or are broken, and finishes interrupted edits and imports of this database. The other server can change no book after that. If there is a mover, it is then asked for its trash. If tags were rewritten but the mover refuses, this is still a success: read the state again.
      */
     post: operations["takeOverLibrary"];
     delete?: never;
@@ -2061,6 +2061,20 @@ export interface components {
       unknownTrash: number | null;
       /** @description Books whose interrupted edit is finished by taking over */
       unfinished: number;
+      /** @description The trash for books of the read-only library, which the mover keeps. Missing if this server has no mover. It belongs to one database, and taking over asks for it after the tags are done. */
+      trash?: {
+        /** @description own; unset (nobody has it yet), other or broken, which taking over ends; unsure (this disk cannot tell copies apart); newer (a later version of the mover wrote who has it); unknown (the mover is not ready, or was not asked); stopped (the mover does not answer); version (the mover is of another version). Treat others as unknown. */
+        state: string;
+        /**
+         * Format: date-time
+         * @description When the database that has it began to use it
+         */
+        since?: string;
+        /** @description Seconds since that database was last heard of. Missing if it was not since the mover became ready. */
+        lastContact?: number;
+        /** @description Seconds until another database can have it. Zero if now, missing if waiting does not help. While it is more than zero, taking over changes the tags only. */
+        wait?: number;
+      };
     };
     Mount: {
       writable?: boolean;
@@ -5668,7 +5682,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description A scan or edit is running, the state is no longer the one shown, or the database file was replaced */
+      /** @description A scan or edit is running, the state is no longer the one shown, the database file was replaced, or only the trash was to be taken over and the mover refused */
       409: {
         headers: {
           [name: string]: unknown;

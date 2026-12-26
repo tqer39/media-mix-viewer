@@ -72,6 +72,11 @@ func (l *ownerLab) files() map[string]string {
 	return found
 }
 
+func takeOver(s *Store, token string) error {
+	_, err := s.TakeOver(context.Background(), token, nil)
+	return err
+}
+
 func (l *ownerLab) tagOf(place string) owner.Tag {
 	l.Helper()
 	dir, err := os.OpenRoot(place)
@@ -439,13 +444,13 @@ func TestTakeOver(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	before := l.files()
-	if err := c.s.TakeOver(t.Context(), "x"); !errors.Is(err, ErrOwnerChanged) || !maps.Equal(l.files(), before) {
+	if err := takeOver(c.s, "x"); !errors.Is(err, ErrOwnerChanged) || !maps.Equal(l.files(), before) {
 		t.Fatal("took over without the token", err)
 	}
-	if err := l.s.TakeOver(t.Context(), r.Token); !errors.Is(err, ErrOwnerChanged) {
+	if err := takeOver(l.s, r.Token); !errors.Is(err, ErrOwnerChanged) {
 		t.Fatal("the owner has nothing to take over", err)
 	}
-	l.ck(c.s.TakeOver(t.Context(), r.Token))
+	l.ck(takeOver(c.s, r.Token))
 	if l.read(filepath.Join(l.root, "a.cbz")) != original {
 		t.Error("the waiting edit was not finished")
 	}
@@ -470,7 +475,7 @@ func TestTakeOver(t *testing.T) {
 	if r.State != "stopped" || *r.Mismatched == 0 {
 		t.Fatalf("%+v", r)
 	}
-	l.ck(l.s.TakeOver(t.Context(), r.Token))
+	l.ck(takeOver(l.s, r.Token))
 	l.is(PlaceOwn, PlaceOwn)
 	c.is(PlaceOther, PlaceOther)
 	if err := c.edit("b.cbz", "delete"); !errors.Is(err, issueOwner) {
@@ -484,9 +489,9 @@ func TestTakeOverNeedsWhatWasShown(t *testing.T) {
 	c := l.copied()
 	r := c.report()
 	third := l.copied()
-	l.ck(third.s.TakeOver(t.Context(), third.report().Token))
+	l.ck(takeOver(third.s, third.report().Token))
 	before := l.files()
-	if err := c.s.TakeOver(t.Context(), r.Token); !errors.Is(err, ErrOwnerChanged) || !maps.Equal(l.files(), before) {
+	if err := takeOver(c.s, r.Token); !errors.Is(err, ErrOwnerChanged) || !maps.Equal(l.files(), before) {
 		t.Fatal("took over from another owner", err)
 	}
 	// One of the two tags done, then a stop: the rest still asks.
@@ -498,7 +503,7 @@ func TestTakeOverNeedsWhatWasShown(t *testing.T) {
 	if err := c.edit("a.cbz", "delete"); !errors.Is(err, issueOwner) {
 		t.Fatal(err)
 	}
-	l.ck(c.s.TakeOver(t.Context(), c.report().Token))
+	l.ck(takeOver(c.s, c.report().Token))
 	c.is(PlaceOwn, PlaceOwn)
 }
 
@@ -516,7 +521,7 @@ func TestNewerTagIsNotTakenOver(t *testing.T) {
 	v, err := c.s.survey(t.Context(), false)
 	c.s.owner.mu.Unlock()
 	l.ck(err)
-	if err := c.s.TakeOver(t.Context(), v.token(c.s.owner.self)); !errors.Is(err, ErrOwnerChanged) || !maps.Equal(l.files(), before) {
+	if err := takeOver(c.s, v.token(c.s.owner.self, nil)); !errors.Is(err, ErrOwnerChanged) || !maps.Equal(l.files(), before) {
 		t.Fatal(err)
 	}
 }
@@ -568,7 +573,7 @@ func TestTagThatCannotBeRewritten(t *testing.T) {
 		l.ck(os.Chmod(l.root, 0o500))                  //nolint:gosec // a folder
 		defer func() { _ = os.Chmod(l.root, 0o700) }() //nolint:gosec // a folder
 	}
-	err := c.s.TakeOver(t.Context(), token)
+	err := takeOver(c.s, token)
 	if !errors.Is(err, issueKept) || strings.Contains(err.Error(), l.root) {
 		t.Fatal(err)
 	}
@@ -661,7 +666,7 @@ func TestBrokenTag(t *testing.T) {
 	if r.State != "ok" || r.Token == "" || r.Mismatched == nil {
 		t.Fatalf("%+v", r)
 	}
-	l.ck(l.s.TakeOver(t.Context(), r.Token))
+	l.ck(takeOver(l.s, r.Token))
 	l.is(PlaceOwn, PlaceOwn)
 	l.ck(l.edit("a.cbz", "delete"))
 }
@@ -710,7 +715,7 @@ func TestDatabaseReplacedWhileRunning(t *testing.T) {
 		if r := l.report(); r.State != "replaced" || r.Token != "" {
 			t.Fatalf("%+v", r)
 		}
-		if err := l.s.TakeOver(t.Context(), "x"); !errors.Is(err, issueSwapped) {
+		if err := takeOver(l.s, "x"); !errors.Is(err, issueSwapped) {
 			t.Fatal(err)
 		}
 	}

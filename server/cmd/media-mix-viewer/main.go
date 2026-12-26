@@ -20,6 +20,7 @@ import (
 	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
 	"github.com/tqer39/media-mix-viewer/server/internal/mover"
+	"github.com/tqer39/media-mix-viewer/server/internal/moverclient"
 	"github.com/tqer39/media-mix-viewer/server/internal/webui"
 )
 
@@ -194,6 +195,9 @@ func run(log *slog.Logger) error {
 		Log:      log,
 		Now:      time.Now,
 	}
+	if settings.MoverSocket != "" {
+		srv.Store.Mover = moverclient.New(settings.MoverSocket)
+	}
 
 	if err := srv.Store.ConfigureMounts(); err != nil {
 		return fmt.Errorf("configure mounts: %w", err)
@@ -232,6 +236,10 @@ func run(log *slog.Logger) error {
 	} else {
 		// Database only: names, folder levels and stored ComicInfo.xml extracts.
 		go srv.RefreshMetadata(ctx)
+	}
+
+	if srv.Store.Mover != nil {
+		go srv.GreetMover(ctx)
 	}
 
 	hs := &http.Server{

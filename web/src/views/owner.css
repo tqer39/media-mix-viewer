@@ -1,10 +1,12 @@
-.owner-notice dl {
+.owner-notice dl,
+.owner-confirm dl {
   display: grid;
   grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
   gap: 0.3rem 1rem;
   margin: 0.6rem 0;
 }
-.owner-notice dd {
+.owner-notice dd,
+.owner-confirm dd {
   margin: 0;
 }
 .owner-server {
@@ -37,11 +39,13 @@
   justify-content: flex-end;
 }
 @media (max-width: 480px) {
-  .owner-notice dl {
+  .owner-notice dl,
+  .owner-confirm dl {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
-  .owner-notice dd {
+  .owner-notice dd,
+  .owner-confirm dd {
     margin-bottom: 0.5rem;
   }
 }

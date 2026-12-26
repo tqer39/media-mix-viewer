@@ -5,6 +5,8 @@ import { ErrorNote, useAsync } from "./common";
 import "./owner.css";
 
 type Place = LibraryOwner["places"][number];
+/** With when it arrived, as the trash tells its times in seconds before that. */
+type Report = LibraryOwner & { at: number };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString();
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "分かりません");
@@ -58,6 +60,49 @@ function describe(p: Place, all: Place[], canTake: boolean): string {
   }
 }
 
+/** The tags are rewritten if the administrator says so, not only the trash. */
+const switches = (r: LibraryOwner) =>
+  !!r.token && r.places.some(asks) && !r.places.some((p) => p.state === "newer");
+/** Taking over also asks for the trash. */
+const claims = (r: LibraryOwner) =>
+  !!r.token && !!r.trash && ["other", "unset", "broken"].includes(r.trash.state);
+
+const trashSince = (r: LibraryOwner) => (r.trash?.since ? `${day(r.trash.since)} から` : "");
+const lastContact = (r: Report) =>
+  r.trash?.lastContact === undefined
+    ? "移動係の準備ができてからは、ありません"
+    : time(new Date(r.at - r.trash.lastContact * 1000).toISOString());
+
+/** The trash for the books of the read-only library. Never suggest removing its record. */
+function describeTrash(r: Report): string {
+  const { state, wait = 0, lastContact: ago } = r.trash ?? { state: "" };
+  const copy = "写しや試しのサーバーなら、何もしないでください。";
+  switch (state) {
+    case "own":
+      return `漫画のゴミ箱: ${trashSince(r)}この DB が使っています。`;
+    case "other":
+      if (wait > 0 && ago !== undefined)
+        return `漫画のゴミ箱を使っている別の viewer から、${ago} 秒前に連絡がありました。本番がそちらなら、何もしないでください。${r.token ? "替えるなら、そちらを止め、2分待ってから押すと、1回で済みます。" : ""}`;
+      return `漫画のゴミ箱は、${trashSince(r)}別の DB が使っています。最後の連絡: ${lastContact(r)}。${
+        wait > 0 && r.token
+          ? `ほかの viewer が使っていないか確かめています。あと ${wait} 秒待つと、1回で済みます。`
+          : ""
+      }`;
+    case "unset":
+      return `漫画のゴミ箱を使う DB が、まだ決まっていません。${copy}`;
+    case "broken":
+      return `漫画のゴミ箱の持ち主の記録が壊れています。${copy}`;
+    case "unsure":
+      return "漫画のゴミ箱: 今の DB の置き場では、写しを見分けられません。DB を、サーバーと同じ機械の普通のディスクに置いてください。";
+    case "newer":
+      return "漫画のゴミ箱: 新しい版が書いた記録です。新しい版で開いてください。";
+    case "version":
+      return "漫画のゴミ箱: 移動係の版が合いません。サーバーと移動係を同じ版にしてください。";
+    default:
+      return `漫画のゴミ箱は、今は確かめられません。${r.token ? "先に移動係を動かすと、1回で済みます。" : "移動係が動いているか確かめてください。"}`;
+  }
+}
+
 /** Zero proves nothing: a scan of an earlier start hides the difference. */
 function mismatch(n: number | null): string {
   if (n === null) return "数えられませんでした";
@@ -83,12 +128,12 @@ export function OwnerPanel(props: {
   const { client, onExplain, held = 0 } = props;
   const [asked, ask] = useState(0);
   const { data, error, loading } = useAsync(
-    () => client.libraryOwner(),
+    () => client.libraryOwner().then((r): Report => ({ ...r, at: Date.now() })),
     [client, asked, props.revision],
     true,
   );
   // What the person was shown: a later answer must not change the question.
-  const [question, setQuestion] = useState<LibraryOwner>();
+  const [question, setQuestion] = useState<Report>();
   const [said, say] = useState<"took" | "checked">();
   const notice = useRef<HTMLDivElement>(null);
   const word = useRef<HTMLParagraphElement>(null);
@@ -98,6 +143,10 @@ export function OwnerPanel(props: {
   const trouble = data?.places.filter((p) => !usual(p)) ?? [];
   const stopped = !!data && data.state !== "ok";
   const explained = !silent && (stopped || trouble.length > 0);
+  // The mover is not asked about a database that was replaced.
+  const trashKept = !!data?.trash && data.trash.state !== "own" && data.state !== "replaced";
+  // Without places to write to, that is all there is to stop.
+  const trashOnly = !explained || data?.places.length === 0;
   useEffect(() => {
     if (!loading) onExplain?.(explained);
   }, [loading, explained, onExplain]);
@@ -141,15 +190,15 @@ export function OwnerPanel(props: {
     <ul class="owner-places">
       {list.map((p) => (
         <li key={p.id}>
-          {p.name}: {describe(p, data.places, !!data.token)}
+          {p.name}: {describe(p, data.places, switches(data))}
         </li>
       ))}
     </ul>
   );
   const message =
     said === "took" && (loading || failed || !stopped)
-      ? "この DB を本番で使うようにしました。"
-      : said === "checked" && !loading && !failed && !explained
+      ? `この DB を本番で使うようにしました。${trashKept && !loading && !failed ? "ただし、漫画のゴミ箱は切り替わっていません。" : ""}`
+      : said === "checked" && !loading && !failed && !explained && !trashKept
         ? "確かめました。止まっている置き場はありません。"
         : "";
   return (
@@ -159,13 +208,15 @@ export function OwnerPanel(props: {
           {message}
         </p>
       )}
-      {explained ? (
+      {explained || trashKept ? (
         <div class="notice owner-notice" role="alert" ref={notice} tabIndex={-1}>
           <p>
             <strong>
-              {all
-                ? "ページの編集と取り込みを止めています"
-                : "一部の置き場で、ページの編集と取り込みを止めています"}
+              {trashOnly
+                ? "漫画をゴミ箱へ移せません"
+                : all
+                  ? "ページの編集と取り込みを止めています"
+                  : "一部の置き場で、ページの編集と取り込みを止めています"}
             </strong>
           </p>
           {replaced && <p>DB のファイルが入れ替わりました。サーバーを起動し直してください。</p>}
@@ -176,13 +227,14 @@ export function OwnerPanel(props: {
             </p>
           )}
           {!replaced && trouble.length > 0 && places(trouble)}
+          {trashKept && <p>{describeTrash(data)}</p>}
           {held > 0 && (
             <p>
               編集の途中の本が {held} 冊あります。残っているファイル（*.old
               など）は、消したり、上書きしたり、名前を変えたりしないでください。
             </p>
           )}
-          {data.token && (
+          {switches(data) && (
             <dl>
               <dt>この DB で最後に読んだ日時</dt>
               <dd>{data.lastRead ? time(data.lastRead) : "記録がありません"}</dd>
@@ -224,9 +276,10 @@ export function OwnerPanel(props: {
           </div>
         )
       )}
-      {props.detail && !replaced && data.places.some(usual) && (
+      {props.detail && !replaced && (data.places.some(usual) || data.trash?.state === "own") && (
         <section aria-label="本の置き場を使っている DB">
-          {places(data.places.filter(usual))}
+          {data.places.some(usual) && places(data.places.filter(usual))}
+          {data.trash?.state === "own" && <p>{describeTrash(data)}</p>}
         </section>
       )}
       {question?.token && (
@@ -250,7 +303,7 @@ export function OwnerPanel(props: {
 function Confirm(props: {
   client: HttpClient;
   server: string;
-  report: LibraryOwner;
+  report: Report;
   token: string;
   onClose: (changed: boolean) => void;
 }) {
@@ -274,10 +327,16 @@ function Confirm(props: {
   useEffect(() => {
     if (!busy) stop.current?.focus(); // again after a failure
   }, [busy]);
+  const tags = switches(report);
+  const claim = claims(report);
+  const other = claim && report.trash?.state === "other";
+  // Whether it was long enough is for the mover to say.
+  const early = other && Date.now() - report.at < (report.trash?.wait ?? 0) * 1000;
   const edited = (report.mismatched ?? 0) > 0;
   const trash = (report.unknownTrash ?? 0) > 0;
-  const uncounted = report.mismatched === null || report.unknownTrash === null;
-  const left = report.places.filter((p) => !usual(p) && !asks(p));
+  const uncounted = tags && (report.mismatched === null || report.unknownTrash === null);
+  // They have nothing to do with the trash.
+  const left = tags ? report.places.filter((p) => !usual(p) && !asks(p)) : [];
   const submit = async () => {
     setBusy(true);
     setProblem("");
@@ -285,7 +344,7 @@ function Confirm(props: {
       await props.client.takeOverLibrary(props.token);
       props.onClose(true);
     } catch (e) {
-      setProblem(takeOverProblem(e));
+      setProblem(takeOverProblem(e, !!report.trash));
       setBusy(false);
     }
   };
@@ -325,13 +384,29 @@ function Confirm(props: {
           ）は、切り替わりません。先に直してください。このまま続けると、後で使えるようになったときに、またすべての置き場が止まることがあります。
         </p>
       )}
+      {early && (
+        <p class="notice">
+          {report.trash?.lastContact === undefined
+            ? "ほかの viewer が漫画のゴミ箱を使っていないか確かめている間は、ゴミ箱は切り替わりません。"
+            : "漫画のゴミ箱を使っている別の viewer が動いている間は、ゴミ箱は切り替わりません。本番がそちらなら、やめてください。"}
+        </p>
+      )}
+      {other && (
+        <dl>
+          <dt>漫画のゴミ箱を、別の DB が使い始めた日</dt>
+          <dd>{report.trash?.since ? day(report.trash.since) : "分かりません"}</dd>
+          <dt>最後の連絡</dt>
+          <dd>{lastContact(report)}</dd>
+        </dl>
+      )}
       <h3>試すためではなく、これからこの DB を本番で使いますか。</h3>
       <p>続けると:</p>
       <ul>
         {report.unfinished > 0 && (
           <li>編集の途中だった {report.unfinished} 冊を、この DB の記録に合わせます。</li>
         )}
-        <li>今まで使っていた DB は、本を変えられなくなります。</li>
+        {tags && <li>今まで使っていた DB は、本を変えられなくなります。</li>}
+        {claim && <li>漫画をゴミ箱へ移せるの{tags ? "も" : "は"}、この DB だけになります。</li>}
       </ul>
       {busy && <p role="status">切り替えています…</p>}
       {problem && <p role="alert">{problem}</p>}
@@ -347,14 +422,14 @@ function Confirm(props: {
   );
 }
 
-function takeOverProblem(e: unknown): string {
+function takeOverProblem(e: unknown, trash: boolean): string {
   if (!(e instanceof ApiError)) return "通信に失敗しました。もう一度確かめてください。";
   if (e.status !== 409) return `サーバーからエラーが返りました（HTTP ${e.status}）。`;
   switch (e.message) {
     case "scan running":
       return "走査中です。終わってから、もう一度押してください。";
     case "library tags changed":
-      return "確かめている間に、置き場の状態が変わりました。「やめる」を押して、もう一度確かめてください。";
+      return `確かめている間に、置き場${trash ? "か漫画のゴミ箱" : ""}の状態が変わりました。「やめる」を押して、もう一度確かめてください。`;
     default:
       return e.message; // the server says what to do
   }

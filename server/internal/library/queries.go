@@ -18,6 +18,7 @@ import (
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
+	"github.com/tqer39/media-mix-viewer/server/internal/moverclient"
 )
 
 // The JSON shapes below follow api/openapi.yaml.
@@ -130,6 +131,8 @@ type Store struct {
 	DBPath string
 	// OwnerLog takes what CheckOwner and later comparisons find. Nil drops it.
 	OwnerLog *slog.Logger
+	// Mover keeps the trash for books of the read-only library. Nil: there is none.
+	Mover *moverclient.Client
 
 	owner  ownership
 	editMu sync.Mutex

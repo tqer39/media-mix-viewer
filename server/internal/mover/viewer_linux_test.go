@@ -34,8 +34,8 @@ type server struct {
 const serverToken = "lab-admin-0123456789"
 
 // view starts the viewer in the program that the variable names. state keeps the
-// database between two of them.
-func (p *place) view(variable, state string) *server {
+// database between two of them. env are more settings.
+func (p *place) view(variable, state string, env ...string) *server {
 	p.Helper()
 	program := os.Getenv(variable)
 	if program == "" {
@@ -49,8 +49,9 @@ func (p *place) view(variable, state string) *server {
 	s.c = exec.Command(program)
 	s.c.Env = []string{"MMV_LIBRARY_DIR=" + p.lib, "MMV_DB_PATH=" + filepath.Join(state, "library.db"), "MMV_CACHE_DIR=" + filepath.Join(state, "cache"),
 		"MMV_API_TOKEN=lab-reader-0123456789", "MMV_ADMIN_TOKEN=" + serverToken, "MMV_LISTEN=" + addr}
+	s.c.Env = append(s.c.Env, env...)
 	s.c.Dir = "/"
-	s.c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: viewerUID, Gid: viewerUID, Groups: []uint32{shelfGID}}}
+	s.c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: viewerUID, Gid: viewerUID, Groups: []uint32{shelfGID, socketGID}}}
 	s.c.Stdout, s.c.Stderr = s.log, s.log
 	ck(p, s.c.Start())
 	go func() { _ = s.c.Wait(); close(s.over) }()
