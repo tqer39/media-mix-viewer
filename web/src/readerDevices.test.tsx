@@ -6,7 +6,7 @@ import { settleAddress } from "./address";
 import { MockClient } from "./api/mock";
 import { RoutedViews } from "./main";
 import type { LocalProgress } from "./progress";
-import { clientFor, contentKey, DEFAULT_SERVER, endpointTag, saveServers } from "./servers";
+import { clientFor, contentKey, DEFAULT_SERVER, pageTag, saveServers } from "./servers";
 
 vi.mock("./views/Dock", () => ({ Dock: () => null }));
 vi.mock("./images", () => ({
@@ -20,7 +20,7 @@ vi.mock("./images", () => ({
   },
 }));
 
-const AT = `at=${endpointTag(DEFAULT_SERVER)}`;
+const AT = `at=${pageTag(DEFAULT_SERVER)}`;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let root: HTMLElement;
 let mock: MockClient;
@@ -97,6 +97,7 @@ async function load(hash: string, state: unknown = null) {
 
 // Mock series s1: b1 (24 pages, 10 and 18 wide), b2 (21), b6 (5), b5 (6).
 const KEY = `mmv.progress.v2.${contentKey(DEFAULT_SERVER, "b1")}`;
+const HERE = "この位置はこの端末だけにあります。保存する";
 /** What this device has kept. */
 const kept = (copy: Partial<LocalProgress>) =>
   localStorage.setItem(
@@ -183,7 +184,8 @@ it.each([
     await wait(50);
     expect(await record("b1")).toEqual([8, false]);
     // A slow clock hides that this device read further: the button leads there.
-    expect(further()?.textContent).toBe(page === "9" ? "続きは16ページ" : undefined);
+    // Otherwise only this device is known to have the page on screen.
+    expect(further()?.textContent).toBe(page === "9" ? "続きは16ページ" : HERE);
     press("ArrowLeft");
     await recorded("b1", at + 1);
   },
@@ -305,7 +307,7 @@ it.each(["a turn", "the button"])(
     await wait(20);
     await elsewhere(1); // behind this one
     dispatchEvent(new Event("online"));
-    const text = "この位置はこの端末だけにあります。保存する";
+    const text = HERE;
     await vi.waitFor(() => expect(further()?.textContent).toBe(text));
     expect(root.querySelector(".menu")).toBeNull();
     further()?.click(); // still cut off: it stays
@@ -352,6 +354,157 @@ it("finished elsewhere while this reader was cut off: no button undoes it, reope
   await vi.waitFor(() => expect(further()?.textContent).toBe("続きは5ページ"));
   await wait(400);
   expect(await record("b1")).toEqual([23, true]);
+});
+
+it("a copy of an older version, read on without connection: told, and saved by the button", async () => {
+  await elsewhere(2);
+  kept({ page: 10 });
+  await load("#/s/self/read/b1");
+  await see("11");
+  await wait(400);
+  expect(further()?.textContent).toBe(HERE);
+  expect(await record("b1")).toEqual([2, false]);
+  further()?.click();
+  await recorded("b1", 10);
+  await vi.waitFor(() => expect(further()).toBeNull());
+  await teardown();
+  await load("#/s/self/read/b1");
+  await see("11");
+  await wait(400);
+  expect(further()).toBeNull();
+});
+
+it.each([
+  ["finished elsewhere", 23, true, 10],
+  ["at the same page", 10, false, 10],
+])("a copy of an older version, and the server has it %s: no button", async (_, page, done, at) => {
+  await elsewhere(page, done);
+  kept({ page: at });
+  await load("#/s/self/read/b1");
+  await see("11");
+  await wait(400);
+  expect(further()).toBeNull();
+  expect(await record("b1")).toEqual([page, done]);
+});
+
+it("finished elsewhere after the button came up: pressing it looks first, and keeps that", async () => {
+  await elsewhere(2);
+  kept({ page: 10 });
+  await load("#/s/self/read/b1");
+  await see("11");
+  await vi.waitFor(() => expect(further()?.textContent).toBe(HERE));
+  await elsewhere(23, true);
+  put.mockClear();
+  // No answer: nothing is saved, and it can be pressed again.
+  vi.spyOn(mock, "getBook").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  further()?.click();
+  await wait(50);
+  expect(further()?.textContent).toBe(HERE);
+  further()?.click();
+  await vi.waitFor(() => expect(further()).toBeNull());
+  expect(root.querySelector(".reader-notice")?.textContent).toBe(
+    "別の端末で読了になっているため、保存しませんでした",
+  );
+  await wait(50);
+  expect(put).not.toHaveBeenCalled();
+  expect(await record("b1")).toEqual([23, true]);
+  press("ArrowLeft"); // reading on is still saved
+  await see("12");
+  await recorded("b1", 11);
+  expect(root.querySelector(".reader-notice")?.textContent).toBe("");
+});
+
+it("a page turned while the button looks is not replaced by the one before", async () => {
+  await elsewhere(2);
+  kept({ page: 10 });
+  await load("#/s/self/read/b1");
+  await see("11");
+  await vi.waitFor(() => expect(further()?.textContent).toBe(HERE));
+  const get = mock.getBook.bind(mock);
+  let answer = () => {};
+  const wanted = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  vi.spyOn(mock, "getBook").mockImplementationOnce(async (id) => {
+    await wanted;
+    return get(id);
+  });
+  further()?.click();
+  press("ArrowLeft");
+  await recorded("b1", 11);
+  answer();
+  await wait(50);
+  expect(put.mock.calls.map(([, p]) => p.page)).toEqual([11]);
+});
+
+/** The button is up at page 11, and the answer to its look at the record waits. */
+async function slowLook() {
+  await elsewhere(2);
+  kept({ page: 10 });
+  await load("#/s/self/read/b1");
+  await see("11");
+  await vi.waitFor(() => expect(further()?.textContent).toBe(HERE));
+  const get = mock.getBook.bind(mock);
+  let answer = () => {};
+  const wanted = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  vi.spyOn(mock, "getBook").mockImplementationOnce(async (id) => {
+    const book = await get(id); // as it was when asked
+    await wanted;
+    return book;
+  });
+  further()?.click();
+  await teardown();
+  return answer;
+}
+
+it.each([
+  ["read on", "14", 14, false],
+  ["finished", "24", 23, true],
+])(
+  "a late look of a closed reader does not undo what was %s since",
+  async (_, from, page, done) => {
+    const answer = await slowLook();
+    await load(`#/s/self/read/b1?p=${from}`);
+    await see(from);
+    press("ArrowLeft");
+    await recorded("b1", page, done);
+    await wait(20);
+    answer();
+    await wait(50);
+    expect(await record("b1")).toEqual([page, done]);
+  },
+);
+
+it("pressed and closed at once: still saved when the answer comes", async () => {
+  const answer = await slowLook();
+  expect(await record("b1")).toEqual([2, false]);
+  answer();
+  await recorded("b1", 10);
+});
+
+it("read further elsewhere after the button came up: pressing it offers that page", async () => {
+  await elsewhere(2);
+  kept({ page: 10 });
+  await load("#/s/self/read/b1");
+  await see("11");
+  await vi.waitFor(() => expect(further()?.textContent).toBe(HERE));
+  await elsewhere(15);
+  put.mockClear();
+  further()?.click();
+  await vi.waitFor(() => expect(further()?.textContent).toBe("続きは16ページ"));
+  await wait(50);
+  expect(put).not.toHaveBeenCalled();
+  expect(await record("b1")).toEqual([15, false]);
+  press("ArrowLeft"); // here all the same
+  await recorded("b1", 11);
+  press(" ");
+  await vi.waitFor(() => expect(root.querySelector(".menu .reader-further")).toBeTruthy());
+  further()?.click();
+  await see("16");
+  await recorded("b1", 15);
+  expect(further()).toBeNull();
 });
 
 const guide = () => vi.waitFor(() => expect(root.querySelector(".volume-guide")).toBeTruthy());

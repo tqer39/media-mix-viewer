@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { ApiClient, BookDetail, BookSettingsInput } from "../api/types";
+import type { ApiClient, BookDetail, BookSettingsInput, Progress } from "../api/types";
 import { pageCache } from "../images";
 import { type Action, swipeAction, tapAction } from "../input";
 import { listHref } from "../listing";
@@ -12,6 +12,7 @@ import {
   newestProgress,
   type ReadElsewhere,
   readElsewhere,
+  recordNow,
   resendProgress,
   saveProgress,
   startPage,
@@ -19,7 +20,14 @@ import {
 import { href } from "../router";
 import { useActiveScreen } from "../screen";
 import { nextSegment, pageRangeLabel, previousSegment, segmentForSpread } from "../segments";
-import { clientFor, contentKey, type Endpoint, endpointTag, findServer } from "../servers";
+import {
+  clientFor,
+  contentKey,
+  type Endpoint,
+  findServer,
+  pageTag,
+  type ServerConfig,
+} from "../servers";
 import { characterKeys, openShortcutHelp, useShortcut } from "../shortcuts";
 import { buildSpreads, differsFrom, neighbourPages, spreadIndexOf } from "../spread";
 import {
@@ -245,6 +253,8 @@ export interface CurrentPage {
   revisit?: boolean;
   /** Opened at its end from the volume after it: only turning a page there is reading. */
   back?: boolean;
+  /** pageTag() of the pages `current` counts, when known. For others it says nothing. */
+  tag?: string;
 }
 
 /** A save without an answer for this long is no longer repeated when the reader closes. */
@@ -254,13 +264,13 @@ const LATE_MS = 5000;
 type Held = { page: number; last: boolean } | "nothing";
 
 function ReaderBody(props: {
-  server: Endpoint;
+  server: ServerConfig;
   client: ApiClient;
   book: BookDetail;
   startAt?: number;
   list?: string;
   currentPage: CurrentPage;
-  writePage?: (page: number) => boolean;
+  writePage?: (page: number, at: string) => boolean;
 }) {
   const { server, client, book, list } = props;
   const serverId = server.id;
@@ -294,10 +304,13 @@ function ReaderBody(props: {
     server: book.progress,
     copy: localProgress(server, book.id, book.pageRevision),
   }));
-  const [{ saved, unsent, both, pages: read, finished }] = useState(() => choose(known));
+  const [{ saved, unsent, both, untold, pages: read, finished }] = useState(() => choose(known));
   // Found while the reader is open: read on elsewhere, after what was read here.
   // `kept` until what was read here is on the server: it is not sent by itself any more.
-  const [found, setFound] = useState<{ page?: number; kept: boolean; seen?: boolean }>();
+  // So is a copy of an older version, from the start.
+  const [found, setFound] = useState<{ page?: number; kept: boolean; seen?: boolean } | undefined>(
+    () => (untold ? { kept: true } : undefined),
+  );
   useEffect(() => {
     const key = contentKey(server, book.id);
     const look = (e: Event) => {
@@ -332,6 +345,8 @@ function ReaderBody(props: {
   const opened = useRef(held === "nothing");
   props.currentPage.current = page;
   props.currentPage.revisit = true; // when it is built again
+  const tag = pageTag(server, book.pageRevision);
+  props.currentPage.tag = tag;
   useEffect(() => {
     if (unsent) void resendProgress();
   }, [unsent]);
@@ -458,7 +473,7 @@ function ReaderBody(props: {
           serverId,
           bookId: target.id,
           ...(list ? { list } : {}),
-          ...(back ? { page, at: endpointTag(server) } : {}),
+          ...(back ? { page, at: pageTag(server, target.pageRevision) } : {}),
         }),
       );
       return null;
@@ -506,6 +521,25 @@ function ReaderBody(props: {
       if (ok) setFound((f) => f && { ...f, kept: false });
     });
   };
+  // The button may have been there for long: finished or read further elsewhere meanwhile,
+  // the book stays so. The answer may take long as well, and this reader be closed since.
+  const keep = async (p: Exclude<Held, "nothing">) => {
+    const now = () => JSON.stringify([latest.current, localProgress(server, book.id)]);
+    const before = now();
+    let record: Progress | null;
+    try {
+      record = await recordNow(server, book.id);
+    } catch {
+      return; // the button stays
+    }
+    if (now() !== before) return; // what was read since is saved by itself
+    const { page = 0, completed = false } = record ?? {};
+    if (!completed && page > (current[current.length - 1] ?? 0) && page < book.pageCount)
+      return setFound((f) => ({ ...f, page, kept: true }));
+    if (!completed || p.last) return send(p);
+    setFound((f) => f && { ...f, kept: false });
+    setNotice({ text: "別の端末で読了になっているため、保存しませんでした" });
+  };
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     if (!shown.current || !save) return;
@@ -544,7 +578,7 @@ function ReaderBody(props: {
   const address = useRef((): boolean => true);
   address.current = () => {
     const before = location.hash;
-    const written = props.writePage?.(save?.page ?? page) ?? true;
+    const written = props.writePage?.(save?.page ?? page, tag) ?? true;
     // It may have been right already.
     if (!written || location.hash !== before) addressAt = performance.now();
     return written;
@@ -795,7 +829,7 @@ function ReaderBody(props: {
           "読了にする",
         )}
       {further === undefined && finished === undefined && stays && found?.kept && (
-        <button type="button" class="reader-further" onClick={() => send(stays)}>
+        <button type="button" class="reader-further" onClick={() => void keep(stays)}>
           <span>この位置はこの端末だけにあります。</span>
           <span>保存する</span>
         </button>
@@ -1038,19 +1072,28 @@ export function Reader(props: {
   list?: string;
   currentPage: CurrentPage;
   /** Puts the page into the address; false when the browser refused. */
-  writePage?: (page: number) => boolean;
+  writePage?: (page: number, at: string) => boolean;
 }) {
   // One object for the life of the reader (it is remounted when the endpoint changes), so
   // re-rendering it, for example under settings, does not trigger another save.
   const server = useMemo(() => findServer(props.serverId), [props.serverId]);
-  // The start page as of opening; currentPage changes with every page turn.
-  const [startAt] = useState(props.startAt);
   const client = server ? clientFor(server) : null;
   const state = useAsync(
     () =>
       client ? client.getBook(props.bookId) : Promise.reject(new Error("接続先が見つかりません")),
     [props.serverId, props.bookId],
   );
+  // The start page as of opening; currentPage changes with every page turn. One chosen on
+  // another endpoint, or before pages were deleted or restored, says nothing here: the book
+  // then opens where it was read to, like an address without a page.
+  const startAt = useMemo(() => {
+    const { currentPage, startAt } = props;
+    const { tag } = currentPage;
+    if (!server || !state.data || tag === undefined) return startAt;
+    if (tag === pageTag(server, state.data.pageRevision)) return startAt;
+    Object.assign(currentPage, { current: undefined, revisit: false, back: false });
+    return undefined;
+  }, [server, state.data]);
   if (state.error !== undefined) {
     return (
       <main class="page">

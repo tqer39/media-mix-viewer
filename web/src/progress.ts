@@ -108,6 +108,8 @@ export interface Choice {
   unsent: boolean;
   /** Read here and elsewhere: nothing is saved before the reader moves. */
   both: boolean;
+  /** `saved` is a copy of an older version: nothing tells that the server ever had it. */
+  untold?: true;
   /** Pages the book was read to, here or elsewhere. */
   pages: number[];
   /** The page it was finished at on this device, which the server does not know. */
@@ -127,6 +129,8 @@ export function choose({ server, copy }: Known): Choice {
     unsent,
     both,
     pages,
+    // Saving it over a book finished since would undo that.
+    ...(both && saved === copy && !server.completed ? { untold: true } : {}),
     ...(both && copy.completed ? { finished: copy.page } : {}),
   };
 }
@@ -206,6 +210,10 @@ async function ask(server: ServerConfig, bookId: string) {
   const stop = () => "dispose" in client && (client.dispose as () => void)();
   return { client, book: await inTime(client.getBook(bookId), stop) };
 }
+
+/** The server's record as it is now. */
+export const recordNow = async (server: ServerConfig, bookId: string) =>
+  (await ask(server, bookId)).book.progress;
 
 const awayFrom = (err: unknown) => !(err instanceof ApiError) || err.status >= 500;
 

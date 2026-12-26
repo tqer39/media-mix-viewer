@@ -38,7 +38,10 @@ export type Route =
       bookId: string;
       page?: number;
       list?: string;
-      /** endpointTag() of the server the page was chosen on; the page applies only there. */
+      /**
+       * endpointTag() of the server the page was chosen on, or pageTag() once the reader
+       * wrote it; the page applies only there, and to that edition of the pages.
+       */
       at?: string;
     };
 

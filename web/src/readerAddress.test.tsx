@@ -6,7 +6,8 @@ import { settleAddress } from "./address";
 import { MockClient } from "./api/mock";
 import { RoutedViews } from "./main";
 import { closeMedia, currentMedia, openMedia } from "./media";
-import { clientFor, DEFAULT_SERVER, endpointTag, saveServers } from "./servers";
+import { clientFor, DEFAULT_SERVER, endpointTag, pageTag, saveServers } from "./servers";
+import { screenRetry } from "./views/common";
 
 vi.mock("./views/Dock", () => ({ Dock: () => null }));
 vi.mock("./images", () => ({
@@ -20,7 +21,7 @@ vi.mock("./images", () => ({
   },
 }));
 
-const AT = `at=${endpointTag(DEFAULT_SERVER)}`;
+const AT = `at=${pageTag(DEFAULT_SERVER)}`;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let root: HTMLElement;
 let mock: MockClient;
@@ -138,6 +139,75 @@ it("follows the reader without adding to the history, and opens there after a re
   press("ArrowLeft");
   await see("9");
   await recorded("b1", 8); // reading on is saved as usual
+});
+
+/** The pages of b1 were edited: the server moves the record along with its page. */
+async function edited(revision: string, page: number) {
+  const get = MockClient.prototype.getBook.bind(mock);
+  vi.spyOn(mock, "getBook").mockImplementation(async (id) => ({
+    ...(await get(id)),
+    ...(id === "b1" ? { pageRevision: revision } : {}),
+  }));
+  await mock.putProgress("b1", { page, completed: false });
+}
+const leave = async () => {
+  location.hash = "#/more";
+  await vi.waitFor(() => expect(root.querySelector(".reader")).toBeNull());
+};
+it.each([
+  ["deleted", "Back", "", 7, 5],
+  ["deleted", "a reload", "", 7, 5],
+  ["deleted again", "Back", "e1", 7, 5],
+  ["restored", "Back", "e1", 5, 7],
+  ["restored", "a reload", "e1", 5, 7],
+])("pages were %s: %s goes on from the record, not from the old page", async (...given) => {
+  const [, how, revision, before, after] = given;
+  if (revision) await edited(revision, before);
+  else await mock.putProgress("b1", { page: before, completed: false });
+  await load("#/s/self/read/b1");
+  await see(`${before + 1}`);
+  await vi.waitFor(() => expect(location.hash).toContain(`p=${before + 1}&`), { timeout: 3000 });
+  await wait(400);
+  if (how === "Back") await leave();
+  await edited("e2", after);
+  if (how === "Back") history.back();
+  else await reload();
+  await see(`${after + 1}`);
+  await vi.waitFor(() => expect(location.hash).toContain(`p=${after + 1}&`), { timeout: 3000 });
+  expect(further()).toBeNull();
+  press("ArrowLeft");
+  await recorded("b1", after + 1);
+});
+
+it("the pages were edited while the reader was open: built again, it goes on from the record", async () => {
+  await mock.putProgress("b1", { page: 7, completed: false });
+  await load("#/s/self/read/b1");
+  await see("8");
+  await wait(400);
+  await edited("e1", 5);
+  dispatchEvent(new Event(screenRetry));
+  await see("6");
+  await recorded("b1", 5);
+});
+
+it("an edited book opens at the page of its address while it is the same edition", async () => {
+  await edited("e1", 20);
+  await load("#/s/self/read/b1?p=8");
+  await see("8");
+  await vi.waitFor(() => expect(location.hash).toContain("p=8&at="), { timeout: 3000 });
+  const address = location.hash;
+  await reload();
+  await see("8");
+  await leave();
+  history.back();
+  await see("8");
+  expect(location.hash).toBe(address);
+  expect(further()?.textContent).toBe("続きは21ページ");
+  expect(await record("b1")).toEqual([20, false]);
+  await leave();
+  // From a list, or from before the address named the edition: as chosen.
+  location.hash = `#/s/self/read/b1?p=4&at=${endpointTag(DEFAULT_SERVER)}`;
+  await see("4");
 });
 
 it("names the first page of two, like the record", async () => {
