@@ -623,6 +623,7 @@ func ask[R any](m *running, path string, body any) (r R, ok bool) {
 	ck(m, err)
 	code, raw, err := send(m.viewer(), "POST", path, raw)
 	if err != nil {
+		_, _ = fmt.Fprintf(m.log, "(the test: %s: %v)\n", path, err)
 		return r, false
 	}
 	var a struct {

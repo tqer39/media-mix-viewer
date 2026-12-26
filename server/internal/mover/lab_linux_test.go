@@ -1238,7 +1238,7 @@ func TestLabFinishedFileLost(t *testing.T) {
 		t.Fatal(code, out)
 	}
 	p.onlyAt(b, b.rel)
-	ck(t, os.Rename(filepath.Join(p.lib, trashFolder, stateFile), filepath.Join(p.dir, stateFile)))
+	ck(t, os.Rename(filepath.Join(p.lib, trashFolder, stateFile), filepath.Join(p.lib, "state aside")))
 	m = p.start()
 	m.is(m.lookup(n), stateRestored, "")
 	m.restored(m.trashed(b), b)
@@ -1280,7 +1280,7 @@ func TestLabCopiedLibrary(t *testing.T) {
 		} else if at := p.where(b); len(at) != 1 || at[0] != b.rel {
 			t.Fatalf("%q: %s", at, out)
 		}
-		ck(t, os.Rename(filepath.Join(trash, string(n)+recordSuffix), filepath.Join(p.dir, string(n)+recordSuffix)))
+		ck(t, os.Rename(filepath.Join(trash, string(n)+recordSuffix), filepath.Join(p.lib, "aside "+string(n))))
 	}
 	if code, out := p.command("return-all"); code != 0 {
 		t.Fatal(code, out)

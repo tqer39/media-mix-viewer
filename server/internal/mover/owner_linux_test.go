@@ -304,12 +304,49 @@ func TestOwnA6ReadyAgain(t *testing.T) {
 	m.claimed(theOwner)
 }
 
+// duringTrash asks for something else while the owner's book is on its way. The answer
+// must not come before the book is there.
+func duringTrash[R any](m *running, n number, b book, path string, body any) (R, result) {
+	m.Helper()
+	half, goOn := make(chan struct{}), make(chan struct{})
+	m.at(func(s string) bool {
+		if s == "recorded" {
+			m.at(nil)
+			close(half)
+			<-goOn
+		}
+		return true
+	})
+	first, second := make(chan result, 1), make(chan R, 1)
+	go func() { r, _ := ask[result](m, "/v1/trash", request(n, b)); first <- r }()
+	<-half
+	go func() { r, _ := ask[R](m, path, body); second <- r }()
+	select {
+	case r := <-second:
+		m.Errorf("%s did not wait: %+v", path, r)
+		close(goOn)
+		return r, <-first
+	case <-time.After(500 * time.Millisecond):
+	}
+	close(goOn)
+	return <-second, <-first
+}
+
 func TestOwnA7ChangeWhileTrashing(t *testing.T) {
 	onEach(t, func(t *testing.T, fs string) {
 		p := newPlace(t, fs, 320)
 		m := p.start("MMV_TEST_QUIET=0", "MMV_MOVER_DAY_LIMIT=10000")
+		b, next := p.add("half/b.cbz"), p.add("half/next.cbz")
+		n := newNumber()
+		c, r := duringTrash[claimed](m, n, b, "/v1/owner", map[string]any{"owner": aCopy, "seen": m.shown(aCopy)})
+		m.is(r, stateTrashed, "")
+		if c.Reason != "" || c.Relation != relOwn {
+			t.Fatalf("%+v", c)
+		}
+		m.is(m.trash(newNumber(), next), stateNone, reasonOwnerOther)
+		m.onlyAt(b, inTrash(n))
 		moved := 0
-		for round := range 5 {
+		for round := range 10 {
 			p.setOwner(ownedBy(theOwner))
 			var books []book
 			for i := range 20 {
@@ -322,7 +359,7 @@ func TestOwnA7ChangeWhileTrashing(t *testing.T) {
 			over.Add(1)
 			go func() {
 				defer over.Done()
-				time.Sleep(time.Duration(round*8) * time.Millisecond)
+				time.Sleep(time.Duration(round*5) * time.Millisecond)
 				if r := m.claim(aCopy, seen); r.Reason != "" {
 					t.Errorf("%+v", r)
 				}
@@ -684,6 +721,12 @@ func TestOwnA15AtTheSameTime(t *testing.T) {
 	onEach(t, func(t *testing.T, fs string) {
 		p := newPlace(t, fs, 320)
 		m := p.start("MMV_MOVER_DAY_LIMIT=10000")
+		half := p.add("half/b.cbz")
+		n := newNumber()
+		back, there := duringTrash[result](m, n, half, "/v1/restore", map[string]any{"number": n})
+		m.is(there, stateTrashed, "")
+		m.is(back, stateRestored, "")
+		p.onlyAt(half, half.rel)
 		var books []book
 		for i := range 4 {
 			books = append(books, p.add(fmt.Sprintf("s/%d.cbz", i)))

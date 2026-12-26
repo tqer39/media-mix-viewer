@@ -125,7 +125,7 @@ def run(out: pathlib.Path, number: int, mutant: tuple) -> str:
     if "--- SKIP" in ran.stdout:
         return f"SKIPPED {name}: {test} cannot run here"
     if not edits:
-        return "" if ran.returncode == 0 and "--- PASS: " in ran.stdout else f"BROKEN {test} fails for the mover as it is\n{ran.stdout[-3000:]}{ran.stderr[-1000:]}"
+        return "" if ran.returncode == 0 and "--- PASS: " in ran.stdout else f"BROKEN {test} fails for the mover as it is\n{ran.stdout[:3000]}\n...\n{ran.stdout[-3000:]}{ran.stderr[-1000:]}"
     if ran.returncode == 0:
         return f"MISSED {name}: {test} passes"
     if "--- FAIL: " + test.split("/")[0] not in ran.stdout:
