@@ -190,6 +190,8 @@ it("runs once however often it is pressed", async () => {
   await ready();
   let answer = (_: Response) => {};
   onHide = () => new Promise((resolve) => (answer = resolve));
+  // Before the first is drawn.
+  press({});
   press({});
   await vi.waitFor(() => expect(asked("/hidden").length).toBe(1));
   press({});
