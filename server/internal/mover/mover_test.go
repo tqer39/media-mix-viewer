@@ -242,7 +242,7 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 				t.Errorf("%s imports %s", path, name)
 			}
 		}
-		called := map[ast.Expr]bool{}
+		called, named := map[ast.Expr]bool{}, map[ast.Expr]bool{}
 		for _, d := range file.Decls {
 			in := ""
 			if f, ok := d.(*ast.FuncDecl); ok {
@@ -273,7 +273,13 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 					if s, ok := n.X.(*ast.SelectorExpr); ok && n.Op == token.AND && (s.Sel.Name == "name" || s.Sel.Name == "Flags") {
 						t.Errorf("%s: %s takes %s", path, in, text(n))
 					}
+				case *ast.StructType:
+					// Such a value could become an ownName without saying so.
+					if f := n.Fields.List; len(f) == 1 && len(f[0].Names) == 1 && f[0].Names[0].Name == "name" && !named[n] {
+						t.Errorf("%s: %s has a struct like ownName without a type of its own", path, in)
+					}
 				case *ast.TypeSpec:
+					named[n.Type] = true
 					if text(n.Type) == "ownName" {
 						t.Errorf("%s: %s is another name for ownName", path, n.Name.Name)
 					}

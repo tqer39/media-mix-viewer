@@ -67,6 +67,8 @@ MUTANTS = [
     ("a book is unlinked", "TestLabNoCallRemovesABook", (MOVER, 'step("moved for good")\n	if lookAt', '_ = unix.Unlinkat(fd(m.trash), "x"+bookSuffix, 0)\n	if lookAt')),
     ("a book is unlinked on the way back", "TestLabNoCallRemovesABook", (MOVER, '	step("put back")\n', '	step("put back")\n	_ = unix.Unlinkat(fd(m.trash), "x"+bookSuffix, 0)\n')),
     ("a name of its own is changed later", "TestOnlyOwnFilesAreRemoved", (MOVER, "	m.saveState()\n	for", "	own := ownRecord(m.cfg.Marker)\n	own.name = m.cfg.Marker.book()\n	_ = removeOwn(m.trash, own)\n	for")),
+    ("a name of its own comes from a struct without a type", "TestOnlyOwnFilesAreRemoved", (MOVER, "	m.saveState()\n	for", "	var own ownName = struct{ name string }{m.cfg.Marker.book()}\n	_ = removeOwn(m.trash, own)\n	for")),
+    ("the last look at a name is gone", "TestBooksAreNotOwnFiles", (CHANGE, "if strings.HasSuffix(o.name, bookSuffix) {", 'if strings.HasSuffix(o.name, "/") {')),
     ("a function that removes is kept in a variable", "TestOnlyOwnFilesAreRemoved", (CHANGE, "	err := first.Sync()\n", "	remove := unix.Unlinkat\n	_ = remove(fd(first), \"x\", 0)\n	err := first.Sync()\n")),
     ("a file is opened for writing by a number", "TestOnlyOwnFilesAreRemoved", (LOOK, "openInside(trash, name.name, unix.O_RDONLY|unix.O_NONBLOCK)", "openInside(trash, name.name, 2)")),
     ("the owner is not compared", "TestOwnA2EveryRelation/ext4", (MOVER, "relationTo(*q.Owner).refusal(); why != \"\"", "relationTo(*q.Owner).refusal(); why == reasonOwnerActive")),
