@@ -35,6 +35,13 @@ linters:
           disabled: true
         - name: package-comments
           disabled: true
+  exclusions:
+    rules:
+      # The lab for the mover runs as root on a machine that is thrown away: it
+      # mounts, changes owners and starts programs with names it made up itself.
+      - path: internal[/\\]mover[/\\].*_linux_test\.go
+        linters:
+          - gosec
 formatters:
   enable:
     - gofmt

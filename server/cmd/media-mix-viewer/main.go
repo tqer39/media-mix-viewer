@@ -19,6 +19,7 @@ import (
 	"github.com/tqer39/media-mix-viewer/server/internal/httpapi"
 	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
+	"github.com/tqer39/media-mix-viewer/server/internal/mover"
 	"github.com/tqer39/media-mix-viewer/server/internal/webui"
 )
 
@@ -50,6 +51,18 @@ func main() {
 				os.Exit(exitCode(err))
 			}
 			return
+		case "mover":
+			if err := runMover(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(exitCode(err))
+			}
+			return
+		case "mover-health":
+			if err := moverHealth(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		case "version":
 			fmt.Println(version)
 			return
@@ -65,8 +78,11 @@ func main() {
 }
 
 func exitCode(err error) int {
-	if errors.Is(err, dblock.ErrBusy) {
+	if errors.Is(err, dblock.ErrBusy) || errors.Is(err, mover.ErrBusy) {
 		return exitBusy
+	}
+	if errors.Is(err, mover.ErrLeft) {
+		return exitLeft
 	}
 	return 1
 }

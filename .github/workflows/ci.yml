@@ -27,6 +27,7 @@ jobs:
       web: ${{ github.event_name == 'push' || steps.filter.outputs.web == 'true' }}
       docker: ${{ github.event_name == 'push' || steps.filter.outputs.docker == 'true' }}
       actions: ${{ github.event_name == 'push' || steps.filter.outputs.actions == 'true' }}
+      mover: ${{ steps.mover.outputs.mover }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,6 +57,21 @@ jobs:
             actions:
               - '.github/**'
               - 'mise.toml'
+      # ディスクイメージを使う重い試験なので、main への push でも、関係する変更があるときだけ動かす。
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: mover
+        with:
+          filters: |
+            mover:
+              - 'server/internal/mover/**'
+              - 'server/cmd/media-mix-viewer/main.go'
+              - 'server/cmd/media-mix-viewer/mover.go'
+              - 'server/internal/library/db.go'
+              - 'server/internal/library/scan.go'
+              - 'server/go.mod'
+              - 'Dockerfile'
+              - 'scripts/ci/mover-*'
+              - '.github/workflows/ci.yml'
 
   server:
     needs: changes
@@ -113,6 +129,44 @@ jobs:
         run: mise exec -- go test -tags nodynamic -run '^TestVersionsKeep' -count=1 -v ./cmd/media-mix-viewer
         env:
           MMV_TEST_VERSIONS: "1"
+
+  # 移動係を、使い捨ての機械のディスクイメージと、本番に近いコンテナで動かす（docs/mover.md の L1 から L22）。
+  # mutants は、わざと壊した移動係で、同じ試験が落ちることを確かめる。
+  mover:
+    needs: changes
+    if: needs.changes.outputs.mover == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [lab, mutants]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # 移動係を知らない版を取り出す
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: go
+      - name: Go module cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-mover-${{ runner.os }}-${{ hashFiles('server/go.sum') }}
+          restore-keys: go-${{ runner.os }}-
+      - name: Install file system tools
+        run: bash scripts/ci/mover-tools.sh
+      - name: L1 to L22
+        if: matrix.part == 'lab'
+        run: |
+          mise exec -- bash scripts/ci/mover-build.sh "$RUNNER_TEMP/mover"
+          bash scripts/ci/mover-lab.sh "$RUNNER_TEMP/mover"
+      - name: Break it on purpose
+        if: matrix.part == 'mutants'
+        run: mise exec -- python3 scripts/ci/mover-mutants.py "$RUNNER_TEMP/mover"
 
   web:
     needs: changes
@@ -205,6 +259,7 @@ jobs:
       - changes
       - server
       - versions
+      - mover
       - web
       - docker
       - actions
