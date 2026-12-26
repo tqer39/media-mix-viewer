@@ -1,11 +1,14 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { type ApiClient, ApiError, type Mount, type ScanStatus } from "../api/types";
 import { secureConnection } from "../connection";
 import { type AdminFocus, href } from "../router";
+import { findServer } from "../servers";
 import { ComicInfoPanel } from "./ComicInfoPanel";
 import { ErrorNote, useAsync } from "./common";
 import { ViewerNote } from "./Empty";
+import { OwnerPanel } from "./OwnerPanel";
 import { Upload } from "./Upload";
 
 export function formatDuration(ms: number | null): string {
@@ -36,6 +39,9 @@ export function ScanPanel(props: {
   const [error, setError] = useState<unknown>(undefined);
   const [scanError, setScanError] = useState<unknown>();
   const [tick, setTick] = useState(0);
+  const [explained, setExplained] = useState(true); // until OwnerPanel knows better
+  const [registered, setRegistered] = useState(0);
+  const finished = useRef<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -66,6 +72,11 @@ export function ScanPanel(props: {
     setTick((n) => n + 1);
   };
 
+  // The reasons shown may be older than what OwnerPanel just saw.
+  useEffect(() => {
+    if (!explained) setTick((n) => n + 1);
+  }, [explained]);
+
   const scanHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (props.focus === "scan" && status?.admin) {
@@ -82,7 +93,26 @@ export function ScanPanel(props: {
     );
   if (error !== undefined) return <ErrorNote error={error} />;
   if (!status) return <p class="muted">走査の状態を読み込み中…</p>;
+  if (!status.running) finished.current = status.finishedAt;
   const section = status.admin ? (props.focus ?? "mounts") : "scan";
+  const issues = status.pageEditIssues ?? [];
+  // OwnerPanel explains the books of places that are stopped as a whole, if it can.
+  const unfinished =
+    explained && client instanceof HttpClient
+      ? issues.filter((issue) => !["owner", "replaced", "tag"].includes(issue.kind))
+      : issues;
+  // Below the heading that opening a part scrolls to, or a small screen would hide it.
+  const owner = status.admin && client instanceof HttpClient && (
+    <OwnerPanel
+      client={client}
+      server={`${findServer(props.serverId)?.name ?? props.serverId}（${new URL(baseUrl || "/", document.baseURI).host}）`}
+      detail={section === "mounts"}
+      revision={`${finished.current} ${registered}`}
+      held={issues.length - unfinished.length}
+      onExplain={setExplained}
+      onChange={() => setTick((n) => n + 1)}
+    />
+  );
   return (
     <div class="scan">
       <p>
@@ -110,17 +140,17 @@ export function ScanPanel(props: {
           task={`${status.canScan === false ? "走査・" : ""}置き場の登録・漫画の取り込み`}
         />
       )}
-      {!!status.pageEditIssues?.length && (
+      {unfinished.length > 0 && (
         <div class="notice" role="alert">
           <p>
-            ページ編集の片付けが終わっていない本があります（{status.pageEditIssues.length}
+            ページ編集の片付けが終わっていない本があります（{unfinished.length}
             冊）。その本のページ編集だけを止めています。残っているファイル（*.old
             など）は、消したり、上書きしたり、名前を変えたりしないでください。原因を直して viewer
             を再起動すると、自動でやり直します。それでも直らないときは、手順書（docs/page-edit.md
             の「片付けが終わらない本を直す」）に従ってください。
           </p>
           <ul>
-            {status.pageEditIssues.map((issue) => (
+            {unfinished.map((issue) => (
               <li key={issue.bookId}>
                 {issue.title || "一覧にない本"}
                 {issue.mount && `（${issue.mount}）`}: {issue.reason}
@@ -134,6 +164,7 @@ export function ScanPanel(props: {
         <h3 ref={scanHeading} tabIndex={-1}>
           走査・進捗
         </h3>
+        {section === "scan" && owner}
         <dl class="scan-stats">
           <dt>見た冊数</dt>
           <dd>{status.seen}</dd>
@@ -183,6 +214,8 @@ export function ScanPanel(props: {
           running={status.running}
           scan={rescan}
           focus={props.focus}
+          owner={section === "scan" ? null : owner}
+          onRegister={() => setRegistered((n) => n + 1)}
         />
       )}
     </div>
@@ -191,6 +224,8 @@ export function ScanPanel(props: {
 
 function Mounts({
   focus,
+  owner,
+  onRegister,
   secure,
   serverId,
   client,
@@ -198,6 +233,8 @@ function Mounts({
   scan,
 }: {
   focus?: AdminFocus;
+  owner: ComponentChildren;
+  onRegister: () => void;
   secure: boolean;
   serverId: string;
   client: ApiClient;
@@ -234,6 +271,7 @@ function Mounts({
       setError(err);
     } finally {
       refresh((n) => n + 1);
+      onRegister();
       setBusy(false);
     }
   };
@@ -244,6 +282,7 @@ function Mounts({
           置き場の管理
         </h3>
         <p class="muted">登録後に走査すると作品が並びます。登録を解除しても読書記録は残ります。</p>
+        {focus !== "upload" && owner}
       </div>
       {state.error instanceof ApiError && state.error.status === 426 ? (
         <p>置き場の管理と取り込みには、接続先の HTTPS が必要です。</p>
@@ -257,6 +296,7 @@ function Mounts({
         tabIndex={-1}
         aria-label="漫画の取り込み"
       >
+        {focus === "upload" && owner}
         {blocked && <h3>漫画の取り込み</h3>}
         {problem && <p class="notice">{problem}</p>}
         {client.uploads && !blocked && (

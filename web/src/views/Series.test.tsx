@@ -318,6 +318,7 @@ it.each([0, 1, 10])("opens the available page controls for edit count %i", async
 it.each([
   ["unfinished", "理由A", "片付けが終わっていない"],
   ["unfinished", undefined, "片付けが終わっていない"],
+  ["owner", "理由C", "止めています: 理由C。置き場の管理で確かめられます"],
   ["later", "理由B", "使えません: 理由B"],
 ])("says why page edits of a book are off (%s, %s)", async (kind, reason, text) => {
   serve(() => ({

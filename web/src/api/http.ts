@@ -10,6 +10,7 @@ import {
   type GroupSelection,
   type GroupSelectionEdit,
   type GroupSelectionResult,
+  type LibraryOwner,
   type ListFilter,
   type ListWindow,
   type Mount,
@@ -702,6 +703,27 @@ export class HttpClient implements ApiClient {
   }
   listMounts() {
     return this.json<Mount[]>("/api/v1/admin/mounts");
+  }
+  libraryOwner() {
+    return this.json<LibraryOwner>("/api/v1/admin/library-owner");
+  }
+  /** The message of a 409 is the server's own, which says why or what to do. */
+  async takeOverLibrary(token: string) {
+    const response = await this.request(
+      "/api/v1/admin/library-owner",
+      {},
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      },
+      "",
+      409,
+    );
+    if (response.status === 409) {
+      const body = await response.json().catch(() => undefined);
+      throw new ApiError(409, typeof body?.error === "string" ? body.error : "conflict");
+    }
   }
   async registerMount(mountId: string, enabled: boolean) {
     await this.request(

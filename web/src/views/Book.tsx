@@ -121,8 +121,19 @@ function BookDetail(props: BookProps) {
                 <p class="notice">
                   {book.pageEditBlocked === "unfinished"
                     ? "前回のページ編集の片付けが終わっていないため、この本のページ編集を止めています"
-                    : "この本のページ編集は使えません"}
+                    : book.pageEditBlocked === "owner"
+                      ? "この本のページ編集を止めています"
+                      : "この本のページ編集は使えません"}
                   {book.pageEditReason && `: ${book.pageEditReason}`}
+                  {book.pageEditBlocked === "owner" && (
+                    <>
+                      。
+                      <a href={href({ name: "admin", server: props.serverId, focus: "mounts" })}>
+                        置き場の管理
+                      </a>
+                      で確かめられます。
+                    </>
+                  )}
                 </p>
               )}
               <p class="muted">

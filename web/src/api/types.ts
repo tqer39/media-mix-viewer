@@ -25,6 +25,7 @@ export interface UploadApi {
   cancel(mountId: string, uploadId: string): Promise<string | undefined>;
 }
 export type Mount = S["Mount"];
+export type LibraryOwner = S["LibraryOwner"];
 export type ScanStatus = S["ScanStatus"];
 export type Segment = S["Segment"];
 export type SegmentSplit = S["SegmentSplit"];
