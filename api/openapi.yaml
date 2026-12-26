@@ -1909,7 +1909,8 @@ paths:
       summary: Make the database in use the one that changes the books from now on (administrator only)
       description: >-
         Rewrites the tags that name another database or are broken, and finishes interrupted edits and imports of
-        this database. The other server can change no book after that.
+        this database. The other server can change no book after that. If there is a mover, it is then asked for its
+        trash. If tags were rewritten but the mover refuses, this is still a success: read the state again.
       requestBody:
         required: true
         content:
@@ -1932,7 +1933,9 @@ paths:
         "403":
           description: Administrator token required
         "409":
-          description: A scan or edit is running, the state is no longer the one shown, or the database file was replaced
+          description: >-
+            A scan or edit is running, the state is no longer the one shown, the database file was replaced, or only
+            the trash was to be taken over and the mover refused
   /api/v1/admin/mounts/{mountId}:
     put:
       operationId: registerMount
@@ -3141,6 +3144,33 @@ components:
         unfinished:
           type: integer
           description: Books whose interrupted edit is finished by taking over
+        trash:
+          type: object
+          additionalProperties: false
+          required: [state]
+          description: >-
+            The trash for books of the read-only library, which the mover keeps. Missing if this server has no mover.
+            It belongs to one database, and taking over asks for it after the tags are done.
+          properties:
+            state:
+              type: string
+              description: >-
+                own; unset (nobody has it yet), other or broken, which taking over ends; unsure (this disk cannot tell
+                copies apart); newer (a later version of the mover wrote who has it); unknown (the mover is not ready,
+                or was not asked); stopped (the mover does not answer); version (the mover is of another version).
+                Treat others as unknown.
+            since:
+              type: string
+              format: date-time
+              description: When the database that has it began to use it
+            lastContact:
+              type: integer
+              description: Seconds since that database was last heard of. Missing if it was not since the mover became ready.
+            wait:
+              type: integer
+              description: >-
+                Seconds until another database can have it. Zero if now, missing if waiting does not help. While it is
+                more than zero, taking over changes the tags only.
     Mount:
       type: object
       additionalProperties: false

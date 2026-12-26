@@ -64,6 +64,8 @@ type Settings struct {
 	CORSOrigins    []string
 	ScanOnStartup  bool
 	Listen         string
+	// MoverSocket is where the mover listens, or empty if there is none.
+	MoverSocket string
 	// FolderLayouts gives folder levels a meaning for automatic metadata.
 	FolderLayouts metadata.Layouts
 }
@@ -106,6 +108,11 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 		CacheDir:   get("MMV_CACHE_DIR", "/var/cache/media-mix-viewer"),
 		StaticDir:  get("MMV_STATIC_DIR", ""),
 		Listen:     get("MMV_LISTEN", ":8080"),
+
+		MoverSocket: get("MMV_MOVER_SOCKET", ""),
+	}
+	if s.MoverSocket != "" && !filepath.IsAbs(s.MoverSocket) {
+		errs = append(errs, errors.New("MMV_MOVER_SOCKET must be an absolute path"))
 	}
 
 	s.ImageFormat = ImageFormat(strings.ToLower(get("MMV_IMAGE_FORMAT", string(FormatWebP))))
