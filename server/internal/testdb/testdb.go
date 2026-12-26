@@ -11,8 +11,9 @@ import (
 	"testing"
 )
 
-// dsn has the settings of library.Open. TestCopiedDatabase in library compares the two.
-const dsn = "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)&_pragma=temp_store(MEMORY)"
+// settings are what Open sets for its connection rather than in the file. A copy gets
+// what Open gave the template; TestCopiedDatabase in library compares more of them.
+var settings = []string{"foreign_keys", "journal_mode", "synchronous", "busy_timeout", "temp_store"}
 
 // Template is an empty database made by Open, once for a test program.
 type Template struct {
@@ -21,9 +22,11 @@ type Template struct {
 	// times: preparing them is most of their time.
 	Reuse bool
 
-	once sync.Once
-	raw  []byte
-	err  error
+	once  sync.Once
+	raw   []byte
+	dsn   string
+	conns int
+	err   error
 }
 
 func (m *Template) make() {
@@ -35,7 +38,8 @@ func (m *Template) make() {
 	path := filepath.Join(dir, "empty.db")
 	db, err := m.Open(path)
 	if err == nil {
-		err = db.Close() // moves all of the log into the file
+		err = m.look(db)
+		err = errors.Join(err, db.Close()) // moves all of the log into the file
 	}
 	if err == nil {
 		if _, e := os.Stat(path + "-wal"); !errors.Is(e, os.ErrNotExist) {
@@ -46,6 +50,20 @@ func (m *Template) make() {
 		m.raw, err = os.ReadFile(path) //nolint:gosec // G304: made above
 	}
 	m.err = errors.Join(err, os.RemoveAll(dir))
+}
+
+func (m *Template) look(db *sql.DB) error {
+	m.conns = db.Stats().MaxOpenConnections
+	sep := "?"
+	for _, name := range settings {
+		var value string
+		if err := db.QueryRow("PRAGMA " + name).Scan(&value); err != nil {
+			return err
+		}
+		m.dsn += sep + "_pragma=" + name + "(" + value + ")"
+		sep = "&"
+	}
+	return nil
 }
 
 // New makes an empty database at path, as Open does for a file that is not there, and
@@ -72,11 +90,11 @@ func (m *Template) New(t testing.TB, path string) *sql.DB {
 			t.Fatal(registerReusing())
 		}
 	}
-	db, err := sql.Open(name, "file:"+filepath.ToSlash(path)+dsn)
+	db, err := sql.Open(name, "file:"+filepath.ToSlash(path)+m.dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.SetMaxOpenConns(1)
+	db.SetMaxOpenConns(m.conns)
 	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
