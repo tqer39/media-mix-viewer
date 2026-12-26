@@ -192,3 +192,33 @@ it("shows a viewer nothing of it", async () => {
   expect(lists()).toEqual([]);
   expect(root.querySelector(".hidden-works")).toBeNull();
 });
+
+it("goes back to a page that the search before it does not have", async () => {
+  onList = undefined;
+  const real = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.includes("/admin/hidden?")) total = url.includes("q=") ? 36 : 83;
+    return real(url, init);
+  });
+  open(`${HIDDEN}&page=2`);
+  await says("2 / 2 ページ");
+  location.hash = HIDDEN;
+  await says("1 / 2 ページ");
+  const field = root.querySelector<HTMLInputElement>(".hidden-works input[type=search]");
+  if (!field) throw new Error("no search");
+  field.value = "巻";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(root.querySelector(".pager")).toBeNull());
+  history.back();
+  await says("2 / 2 ページ");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(location.hash).toBe(`${HIDDEN}&page=2`);
+  expect(lists().at(-1)).toContain("offset=50");
+  // Forward to the search, then to an address with another page.
+  history.forward();
+  await vi.waitFor(() => expect(root.querySelector(".pager")).toBeNull());
+  location.hash = `${HIDDEN}&page=2`;
+  await says("2 / 2 ページ");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(location.hash).toBe(`${HIDDEN}&page=2`);
+});

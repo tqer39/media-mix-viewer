@@ -4,17 +4,28 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { ApiError, type HidePreview } from "../api/types";
 import { booksChanged } from "../groupChanges";
+import { currentMedia } from "../media";
 import { useRange } from "../range";
 import type { Route } from "../router";
-import { type ChosenWorks, clearSelection, dropFromSelection } from "../selection";
-import { clientFor } from "../servers";
+import {
+  type ChosenWorks,
+  chosenByServer,
+  clearSelection,
+  currentSelection,
+  dropFromSelection,
+} from "../selection";
+import { clientFor, findServer, type ServerConfig } from "../servers";
 import { useShortcut } from "../shortcuts";
-import type { Note } from "./BulkGroups";
+import { type Note, same } from "./BulkGroups";
 
 /** From this many volumes on, or for books without a folder, a question comes first. */
 const ASK_FROM = 20;
 /** The screens that list works. The bar is on others too, for a choice made here. */
 const LISTS: Route["name"][] = ["home", "manga", "series"];
+
+/** Said of this attempt only: an earlier one, whose answer was lost, may have hidden them. */
+const NOTHING = "今回は何も隠していません。";
+const stays = (server: ServerConfig) => same(server, findServer(server.id));
 
 const volumes = (n: number) => `${n.toLocaleString()} 冊`;
 const editing = (n?: number) =>
@@ -34,31 +45,60 @@ export function refused(error: unknown): string | undefined {
 }
 
 interface Question {
+  /** The choice this is about. */
+  keys: ReadonlySet<string>;
   works: ChosenWorks;
   preview: HidePreview;
 }
 
 export function useHide(props: {
-  chosen: ChosenWorks[];
-  /** Those of `chosen` whose server takes changes from this device. */
+  /** The chosen works whose server takes changes from this device. */
   admins: ChosenWorks[];
   route: Route | undefined;
   busy: boolean;
   say: (note: Note | undefined) => void;
   /** Called before the focused button may go away. */
-  holdFocus: () => void;
+  holdFocus: (next?: string) => void;
 }) {
-  const { chosen, admins, route, busy, say, holdFocus } = props;
+  const { admins, route, busy, say, holdFocus } = props;
   const [question, setQuestion] = useState<Question>();
   // Set at once, unlike the state: a second press can come before the next drawing.
   const running = useRef(false);
   const range = useRange();
-  const available = !!route && LISTS.includes(route.name) && admins.length > 0;
+  const listed = !!route && LISTS.includes(route.name);
+  const available = listed && admins.length > 0;
+  // For what goes on after an answer.
+  const onList = useRef(listed);
+  onList.current = listed;
   useLayoutEffect(() => {
     if (!available) setQuestion(undefined);
   }, [available]);
 
+  /**
+   * False, with the reason told, if what was asked about is no longer what is on screen.
+   * Nobody would expect works to be hidden that they have just unchosen.
+   */
+  function still({ keys, works: { server } }: Omit<Question, "preview">) {
+    const now = currentSelection();
+    const changed = now.size !== keys.size || [...now].some((key) => !keys.has(key));
+    if (stays(server) && !changed && onList.current) return true;
+    setQuestion(undefined);
+    say(
+      stays(server)
+        ? {
+            server,
+            state: "failed",
+            text: `${changed ? "選択" : "画面"}が変わったため、${NOTHING}`,
+            untilNext: true,
+          }
+        : undefined,
+    );
+    return false;
+  }
+
   async function start() {
+    const keys = currentSelection();
+    const chosen = chosenByServer(keys);
     const works = chosen[0];
     const client = works && clientFor(works.server);
     if (!works || busy || running.current) return;
@@ -72,6 +112,7 @@ export function useHide(props: {
     say({ server, state: "busy", text: "確かめています…" });
     try {
       const preview = await client.previewHide(works.items);
+      if (!still({ keys, works })) return;
       if (preview.missing.length > 0) {
         holdFocus();
         dropFromSelection({ server, items: preview.missing });
@@ -79,39 +120,44 @@ export function useHide(props: {
         say({
           server,
           state: "failed",
-          text: `選んだ作品のうち ${count} 件は、もう見られないため選択から外しました。まだ何も隠していません。`,
+          text: `選んだ作品のうち ${count} 件は、もう一覧にないため選択から外しました。前の操作で隠れたのなら、管理の「隠した作品」から戻せます。${NOTHING}`,
+          untilNext: true,
         });
         booksChanged();
       } else if (preview.editing > 0)
         say({ server, state: "failed", text: editing(preview.editing) });
       else if (preview.books >= ASK_FROM || preview.folderless) {
         say(undefined);
-        setQuestion({ works, preview });
-      } else await hide({ works, preview });
+        setQuestion({ keys, works, preview });
+      } else await hide({ keys, works, preview });
     } catch (e) {
+      if (!still({ keys, works })) return;
       const why = refused(e) ?? "確かめられませんでした。通信状態を確認してください。";
-      say({ server, state: "failed", text: `${why}何も隠していません。` });
+      say({ server, state: "failed", text: `${why}${NOTHING}` });
     } finally {
       running.current = false;
     }
   }
 
-  async function hide({ works, preview }: Question) {
+  async function hide(asked: Question) {
+    const { works, preview } = asked;
     const { server, items } = works;
+    if (!still(asked)) return;
     const client = clientFor(server);
     if (!(client instanceof HttpClient)) return;
     setQuestion(undefined);
     say({ server, state: "busy", text: "隠しています…" });
     try {
       const { batch, books } = await client.hideBooks(items, preview.revision);
-      holdFocus();
+      // On the text: Enter pressed once more must neither close the news nor undo.
+      holdFocus(".selection-note > span");
       dropFromSelection(works);
       say({
         server,
         state: "done",
         text: `${volumes(books)}を隠しました。`,
         untilNext: true,
-        undo: () => void restore(works, batch),
+        undo: stays(server) ? () => void restore(works, batch) : undefined,
       });
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -124,7 +170,7 @@ export function useHide(props: {
         say({
           server,
           state: "failed",
-          text: "一覧が変わりました。もう一度選んでください。何も隠していません。",
+          text: "一覧が変わりました。もう一度選んでください。今回は何も隠していません。",
           untilNext: true,
         });
       } else {
@@ -133,7 +179,7 @@ export function useHide(props: {
           server,
           state: "failed",
           text: why
-            ? `${why}何も隠していません。`
+            ? `${why}${NOTHING}`
             : "隠せたか分かりません。一覧から消えていれば、管理の「隠した作品」から戻せます。",
         });
       }
@@ -144,7 +190,8 @@ export function useHide(props: {
   async function restore(works: ChosenWorks, batch: string) {
     const { server } = works;
     const client = clientFor(server);
-    if (!(client instanceof HttpClient)) return;
+    // The number of the operation means nothing to another server, or worse on a copy.
+    if (!(client instanceof HttpClient) || !stays(server)) return;
     const again = () => void restore(works, batch);
     // The button stays, so that it keeps the focus.
     say({ server, state: "busy", text: "元に戻しています…", undo: again });
@@ -158,13 +205,15 @@ export function useHide(props: {
         untilNext: true,
       };
     } catch (e) {
+      const moved = !stays(server);
       next = {
         server,
         state: "failed",
-        text:
-          refused(e) ??
-          "元に戻せたか分かりません。通信状態を確認して、もう一度「元に戻す」を押してください。",
-        undo: again,
+        text: moved
+          ? "接続先が変わったため、元に戻せたか分かりません。前の接続先の「隠した作品」で確かめてください。"
+          : (refused(e) ??
+            "元に戻せたか分かりません。通信状態を確認して、もう一度「元に戻す」を押してください。"),
+        undo: moved ? undefined : again,
       };
     }
     holdFocus();
@@ -177,6 +226,8 @@ export function useHide(props: {
     (e) => {
       // A key held since before there was a choice.
       if (e.repeat) return false;
+      // The list of audio and video is in front: Esc closes that first, too.
+      if (currentMedia()) return false;
       void start();
     },
     { enabled: available && !range.picking },

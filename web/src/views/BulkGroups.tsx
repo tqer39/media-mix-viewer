@@ -36,7 +36,7 @@ export interface Note {
 }
 
 const volumes = (n: number) => `${n.toLocaleString()} 冊`;
-const same = (a: ServerConfig, b: ServerConfig | undefined) =>
+export const same = (a: ServerConfig, b: ServerConfig | undefined) =>
   a.baseUrl === b?.baseUrl && a.token === b.token;
 /** Compares names like the server (metadata.Clean), so that a name in use is not offered as new. */
 const plain = (name: string) =>
@@ -102,6 +102,8 @@ async function lookAgain(client: HttpClient, chosen: ChosenWorks, target: Target
   }
 }
 
+const CLOSE = ".selection-note .close";
+
 /** The bar of chosen works with what can be done to them. */
 export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route }) {
   const selected = useSelection();
@@ -112,14 +114,15 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
   const [note, setNote] = useState<Note>();
   const busy = note?.state === "busy";
   const line = useRef<HTMLDivElement>(null);
-  const keepFocus = useRef(false);
+  /** What gets the focus, or false. */
+  const keepFocus = useRef<string | false>(false);
   const visible = selected.size > 0 && !hidden;
   /** Before the focused button in the bar goes away: see the last effect. */
-  const holdFocus = () => {
+  const holdFocus = (next = CLOSE) => {
     const bar = line.current?.closest(".selection-bar");
-    keepFocus.current = !!bar?.contains(document.activeElement);
+    keepFocus.current = !!bar?.contains(document.activeElement) && next;
   };
-  const hide = useHide({ chosen, admins, route, busy, say: setNote, holdFocus });
+  const hide = useHide({ admins, route, busy, say: setNote, holdFocus });
   const some = selected.size > 0;
   useEffect(() => {
     if (some) setNote((n) => (n?.untilNext ? undefined : n));
@@ -141,11 +144,12 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
   }, [note]);
   useLayoutEffect(() => {
     // The button that was pressed went away with its note.
-    if (!keepFocus.current) return;
+    const first = keepFocus.current;
+    if (!first) return;
     keepFocus.current = false;
     if (document.activeElement && document.activeElement !== document.body) return;
     const bar = line.current?.closest(".selection-bar") ?? document.querySelector(".selection-bar");
-    for (const next of [".selection-note .close", ".selection-actions button", "button"]) {
+    for (const next of [first, CLOSE, ".selection-actions button", "button"]) {
       const button = bar?.querySelector<HTMLElement>(next);
       if (button) {
         button.focus();
@@ -250,12 +254,12 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
         undo: refused[status] ? undefined : again,
       };
     }
-    keepFocus.current = !!line.current?.contains(document.activeElement);
+    keepFocus.current = !!line.current?.contains(document.activeElement) && CLOSE;
     setNote(next);
     groupsChanged();
   }
   function closeNote() {
-    keepFocus.current = !!line.current?.contains(document.activeElement);
+    keepFocus.current = !!line.current?.contains(document.activeElement) && CLOSE;
     setNote(undefined);
   }
 
@@ -266,7 +270,9 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
         onCloseNote={note && !busy ? closeNote : undefined}
         note={
           <div ref={line} class={note && !hidden ? `selection-note ${note.state}` : undefined}>
-            <span role="status">{!hidden && note?.text}</span>
+            <span role="status" tabIndex={-1}>
+              {!hidden && note?.text}
+            </span>
             {!hidden && note?.undo && (
               <button
                 type="button"

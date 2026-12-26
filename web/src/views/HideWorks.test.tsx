@@ -1,7 +1,8 @@
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useBookChanges } from "../groupChanges";
-import type { Route } from "../router";
+import { closeMedia, openMedia } from "../media";
+import { href, type Route } from "../router";
 import { clearSelection, selectionKey, selectRange, toggleSelection } from "../selection";
 import { DEFAULT_SERVER, saveServers } from "../servers";
 import { BulkGroups } from "./BulkGroups";
@@ -49,6 +50,7 @@ afterEach(() => {
   clearSelection();
   vi.unstubAllGlobals();
   localStorage.clear();
+  history.replaceState(null, "", "#/");
 });
 function List() {
   reloads = useBookChanges();
@@ -59,7 +61,7 @@ const show = (route: Route = { name: "home" }) =>
     <>
       <List />
       <button type="button">表紙</button>
-      <BulkGroups route={route} />
+      <BulkGroups route={route} hidden={route.name === "reader"} />
       <ShortcutHelp />
     </>,
     root,
@@ -290,7 +292,7 @@ it("takes works that are gone out of the choice", async () => {
   preview.missing = [{ kind: "book", id: "b" }];
   await ready();
   press({});
-  await says("選んだ作品のうち 1 件は、もう見られないため選択から外しました。");
+  await says("選んだ作品のうち 1 件は、もう一覧にないため選択から外しました。");
   await says("1 件を選択中");
   expect(asked("/hidden").length).toBe(0);
   expect(reloads).toBe(1);
@@ -340,4 +342,121 @@ it("puts the news away when the next choice begins", async () => {
   await says("1 件を選択中");
   await vi.waitFor(() => expect(root.textContent).not.toContain("隠しました"));
   expect(named("元に戻す")).toBeUndefined();
+});
+
+/** Holds the answer to the preview back until the test gives it. */
+function slowPreview() {
+  let answer = () => {};
+  onPreview = () =>
+    new Promise((resolve) => {
+      answer = () => resolve(Response.json(preview));
+    });
+  return async (meanwhile: () => void) => {
+    press({});
+    await vi.waitFor(() => expect(asked("/hidden/preview").length).toBe(1));
+    meanwhile();
+    await wait();
+    answer();
+    await wait();
+  };
+}
+const esc = () => press({ key: "Escape" });
+const without = () => choose("book", "b");
+const more = () => choose("book", "c");
+const go = (route: Route) => () => {
+  history.replaceState(null, "", href(route));
+  show(route);
+};
+it.each<[string, number, () => void, string]>([
+  ["the choice was emptied", 4, esc, "選択が変わった"],
+  ["a work was taken out", 4, without, "選択が変わった"],
+  ["a work was added", 4, more, "選択が変わった"],
+  ["the reader was opened", 25, go({ name: "reader", serverId: "self", bookId: "b" }), ""],
+  ["the reader was opened", 4, go({ name: "reader", serverId: "self", bookId: "b" }), ""],
+  ["settings were opened", 25, go({ name: "settings" }), "画面が変わった"],
+  ["the choice was emptied", 25, esc, "選択が変わった"],
+])("hides nothing if, before the answer, %s (%i volumes)", async (_, books, meanwhile, text) => {
+  preview.books = books;
+  await ready();
+  await slowPreview()(meanwhile);
+  expect(asked("/hidden").length).toBe(0);
+  expect(root.querySelector("dialog")).toBeNull();
+  expect(root.textContent).not.toContain("確かめています");
+  if (text) await says(`${text}ため、今回は何も隠していません。`);
+});
+
+it("goes on when the same works were chosen again, in another order", async () => {
+  await ready();
+  await slowPreview()(() => {
+    esc();
+    choose("book", "b");
+    choose("series", "s");
+  });
+  await says("隠しました");
+});
+
+it("does not claim that nothing was hidden after a lost answer", async () => {
+  onHide = () => {
+    preview.missing = [
+      { kind: "series", id: "s" },
+      { kind: "book", id: "b" },
+    ];
+    throw new TypeError("network");
+  };
+  await ready();
+  press({});
+  await says("隠せたか分かりません");
+  press({});
+  await says("選んだ作品のうち 2 件は、もう一覧にないため選択から外しました。");
+  await says(
+    "前の操作で隠れたのなら、管理の「隠した作品」から戻せます。今回は何も隠していません。",
+  );
+  expect(root.textContent).not.toContain("まだ何も");
+});
+
+it("never sends an undo to a connection that has changed", async () => {
+  await ready();
+  press({});
+  await says("12 冊を隠しました。");
+  onRestore = () => {
+    saveServers([{ ...DEFAULT_SERVER, baseUrl: "https://moved.example" }]);
+    return new Response(null, { status: 503 });
+  };
+  await click("元に戻す");
+  await says("接続先が変わったため、元に戻せたか分かりません。");
+  expect(named("元に戻す")).toBeUndefined();
+  expect(asked("/hidden/restore").length).toBe(1);
+  expect(calls.filter((c) => c.url.includes("moved.example/api/v1/admin"))).toEqual([]);
+});
+
+it("offers no undo for works hidden on a connection that has changed", async () => {
+  await ready();
+  onHide = () => {
+    saveServers([{ ...DEFAULT_SERVER, baseUrl: "https://moved.example" }]);
+    return Response.json({ batch: "b1", books: 12 });
+  };
+  press({});
+  await vi.waitFor(() => expect(asked("/hidden").length).toBe(1));
+  await wait();
+  expect(named("元に戻す")).toBeUndefined();
+});
+
+it("leaves H alone while the list of audio and video is open", async () => {
+  await ready();
+  openMedia("list");
+  expect(press({}).defaultPrevented).toBe(false);
+  await wait();
+  expect(asked("/hidden/preview").length).toBe(0);
+  closeMedia();
+  await vi.waitFor(() => expect(location.hash).not.toContain("media"));
+  press({});
+  await says("隠しました");
+});
+
+it("puts the focus on the news, where another Enter does nothing", async () => {
+  await ready();
+  named(HIDE)?.focus();
+  await click(HIDE);
+  await says("12 冊を隠しました。");
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("12 冊を隠しました。"));
 });

@@ -23,14 +23,26 @@ export function HiddenWorks(props: {
   const { client, serverId, find, page } = props;
   const [attempt, retry] = useState(0);
   const changes = useBookChanges();
-  // Typing changes the address at once, but asks the server only after a pause.
-  const [asked, ask] = useState(find);
+  // Typing changes the address at once, but asks the server only after a pause. An address
+  // reached in another way, such as with Back, is asked for at once.
+  const typed = useRef<string | undefined>(undefined);
+  const [paused, pause] = useState(find);
+  const asked = typed.current === find ? paused : find;
   useEffect(() => {
-    const timer = setTimeout(() => ask(find), 200);
+    if (typed.current !== find) {
+      typed.current = undefined;
+      pause(find);
+      return;
+    }
+    const timer = setTimeout(() => pause(find), 200);
     return () => clearTimeout(timer);
   }, [find]);
   const state = useAsync(
-    () => client.listHidden(asked.trim(), { offset: (page - 1) * SIZE, limit: SIZE }),
+    async () => ({
+      ...(await client.listHidden(asked.trim(), { offset: (page - 1) * SIZE, limit: SIZE })),
+      find: asked,
+      page,
+    }),
     [client, asked, page, attempt, changes],
     true,
   );
@@ -60,9 +72,10 @@ export function HiddenWorks(props: {
   }
   const total = state.data?.total ?? 0;
   useEffect(() => {
-    if (state.data && !state.loading && page > pageCount(total, SIZE))
-      change({ page: pageCount(total, SIZE) });
-  }, [state.data, state.loading]);
+    // Only by the answer to this very address: the last search may have had fewer pages.
+    if (state.data?.find !== find || state.data.page !== page) return;
+    if (page > pageCount(total, SIZE)) change({ page: pageCount(total, SIZE) });
+  }, [state.data]);
 
   async function restore(which: { batch: string } | { books: string[] }) {
     if (busy) return;
@@ -118,7 +131,10 @@ export function HiddenWorks(props: {
         aria-label="隠した作品を検索"
         placeholder="題名・シリーズ名で検索"
         value={find}
-        onInput={(e) => change({ find: e.currentTarget.value, page: 1 })}
+        onInput={(e) => {
+          typed.current = e.currentTarget.value;
+          change({ find: e.currentTarget.value, page: 1 });
+        }}
       />
       <p ref={news} role="status" tabIndex={-1} class={note?.failed ? "error" : undefined}>
         {note?.text}
