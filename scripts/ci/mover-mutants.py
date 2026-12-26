@@ -47,6 +47,7 @@ MUTANTS = [
         (CHANGE, "unix.Fchmod(fd(dir), want.Mode&0o7777)", "unix.Fchmod(fd(dir), 0o700)"),
         (CHANGE, " || got.Mode&0o7777 != want.Mode&0o7777", ""),
     ),
+    ("a missing journal will do", "TestL10FileSystem/ext4 without a journal", (LOOK, '== "<none>"', '== "none"')),
     ("Btrfs will do", "TestL10FileSystem/btrfs", (LOOK, "case unix.EXT4_SUPER_MAGIC,", "case unix.BTRFS_SUPER_MAGIC, unix.EXT4_SUPER_MAGIC,")),
     ("a file is put back and the rest forgotten", "TestL8SwapAndKill/ext4", (MOVER, "return m.putBack(e, parent, name)", "return m.failed(e, reasonChanged, nil)")),
     ("return-all trusts the records", "TestLabReturnAllRecounts", (MOVER, "ok := strings.CutSuffix(name, bookSuffix); ok && !left[n]", "ok := strings.CutSuffix(name, bookSuffix); ok && n == \"\"")),

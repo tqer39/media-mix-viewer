@@ -372,17 +372,19 @@ func TestL10FileSystem(t *testing.T) {
 			sh(t, "mount", "-t", "tmpfs", "-o", fmt.Sprintf("uid=%d,gid=%d", moverUID, moverUID), "tmpfs", dir)
 		})
 	})
-	// It would work, but a power cut can leave a book under both names.
-	t.Run("btrfs", func(t *testing.T) {
-		refused(t, func(dir string) {
-			img := filepath.Join(filepath.Dir(dir), "image")
-			ck(t, os.WriteFile(img, nil, 0o600))
-			ck(t, os.Truncate(img, 320<<20))
-			sh(t, "mkfs.btrfs", img)
-			sh(t, "mount", "-o", "loop", img, dir)
-			ck(t, os.Chown(dir, moverUID, moverUID))
+	// These would work, but a power cut can leave a book under both names.
+	for name, mkfs := range map[string][]string{"btrfs": {"mkfs.btrfs"}, "ext4 without a journal": {"mkfs.ext4", "-O", "^has_journal"}, "ext2": {"mkfs.ext2"}} {
+		t.Run(name, func(t *testing.T) {
+			refused(t, func(dir string) {
+				img := filepath.Join(filepath.Dir(dir), "image")
+				ck(t, os.WriteFile(img, nil, 0o600))
+				ck(t, os.Truncate(img, 320<<20))
+				sh(t, mkfs[0], append(mkfs[1:], img)...)
+				sh(t, "mount", "-o", "loop", img, dir)
+				ck(t, os.Chown(dir, moverUID, moverUID))
+			})
 		})
-	})
+	}
 	t.Run("exfat", func(t *testing.T) {
 		if _, err := exec.LookPath("mkfs.exfat"); err != nil {
 			t.Skip("NOT TRIED: no mkfs.exfat")

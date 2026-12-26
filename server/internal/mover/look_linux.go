@@ -57,6 +57,32 @@ func openLibrary(name string) (*os.File, error) {
 	return nil, fmt.Errorf("漫画の置き場のファイルシステム(%#x)には対応していません。ext4 と XFS だけで動きます", uint32(st.Type)) //nolint:gosec // as above
 }
 
+// journal finds out whether a power cut can leave a book under both names here, as on
+// Btrfs. ext2, and ext4 made without a journal, have the same number as ext4. known is
+// false if the system does not say; before Linux 5.1 it cannot.
+func journal(library *os.File) (known bool, err error) {
+	var fs unix.Statfs_t
+	var st unix.Stat_t
+	if err := errors.Join(unix.Fstatfs(fd(library), &fs), unix.Fstat(fd(library), &st)); err != nil {
+		return false, err
+	}
+	if fs.Type != unix.EXT4_SUPER_MAGIC {
+		return true, nil // XFS always has one
+	}
+	disk, err := os.Readlink(fmt.Sprintf("/sys/dev/block/%d:%d", unix.Major(st.Dev), unix.Minor(st.Dev)))
+	if err != nil {
+		return false, nil //nolint:nilerr // not known
+	}
+	raw, err := os.ReadFile(path.Join("/sys/fs/ext4", path.Base(disk), "journal_task"))
+	if err != nil {
+		return false, nil //nolint:nilerr // not known
+	}
+	if strings.TrimSpace(string(raw)) == "<none>" {
+		return true, errors.New("漫画の置き場のファイルシステムに journal がありません。電源が切れると本が2か所に残ることがあるので、動かしません")
+	}
+	return true, nil
+}
+
 // openTrash refuses a trash that is a link, another mount or someone else's.
 func openTrash(library *os.File) (*os.File, error) {
 	f, err := openFolder(library, trashFolder)

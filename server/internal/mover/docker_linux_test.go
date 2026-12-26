@@ -219,6 +219,24 @@ func TestL3L4L6Containers(t *testing.T) {
 			t.Fatal(outside)
 		}
 	})
+	t.Run("L10", func(t *testing.T) {
+		// A container sees the journal as well: it neither wonders here nor starts there.
+		if log := sh(t, "docker", "logs", c.id()); strings.Contains(log, "journal") {
+			t.Fatal(log)
+		}
+		q := bare(t, "ext4", 64)
+		sh(t, "umount", q.disk)
+		sh(t, "mkfs.ext4", "-F", "-O", "^has_journal", q.dev)
+		sh(t, "mount", q.dev, q.lib)
+		ck(t, os.Chown(q.lib, moverUID, moverUID))
+		before := q.tree()
+		out, err := exec.Command("docker", "run", "--rm", "--network", "none", "--user", pair(moverUID), "-e", "MMV_MOVER_ALLOW_UID="+fmt.Sprint(viewerUID),
+			"--mount", "type=bind,source="+q.lib+",target=/library", image(t), "mover", "init").CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "journal がありません") {
+			t.Fatal(err, string(out))
+		}
+		q.same("no journal", before)
+	})
 	t.Run("L4 wrong marker", func(t *testing.T) {
 		q := newPlace(t, "ext4", 128)
 		up(q, strings.Repeat("1", 32)).health("unhealthy")

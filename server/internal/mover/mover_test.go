@@ -188,7 +188,8 @@ func TestLoad(t *testing.T) {
 // change_linux.go. None of it changes a file. Constants are fine, except those that
 // open a file for writing.
 var onlyLooking = strings.Fields(`unix.Fstat unix.Fstatat unix.Stat unix.Lstat unix.Fstatfs unix.Open unix.Openat2 unix.Flock unix.Umask
- unix.GetsockoptUcred unix.Stat_t unix.Statfs_t unix.OpenHow unix.Ucred os.File os.NewFile os.Geteuid`)
+ unix.GetsockoptUcred unix.Stat_t unix.Statfs_t unix.OpenHow unix.Ucred os.File os.NewFile os.Geteuid
+ unix.Major unix.Minor os.Readlink os.ReadFile`)
 
 // changes are all the places in change_linux.go that change something, as written.
 var changes = map[string][]string{

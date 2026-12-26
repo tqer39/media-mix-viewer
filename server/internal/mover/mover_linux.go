@@ -65,6 +65,13 @@ func open(cfg Config, log *slog.Logger) (_ *Mover, err error) {
 	if m.library, err = openLibrary(cfg.Library); err != nil {
 		return nil, err
 	}
+	known, err := journal(m.library)
+	if err != nil {
+		return nil, err
+	}
+	if !known {
+		log.Warn("漫画の置き場の ext4 に journal があるかを確かめられません。docs/mover.md の方法で確かめてください")
+	}
 	if m.trash, err = openTrash(m.library); err != nil {
 		return nil, err
 	}
@@ -817,6 +824,9 @@ func Init(cfg Config, marker string, out io.Writer) error {
 		return err
 	}
 	defer lib.Close()
+	if _, err := journal(lib); err != nil {
+		return err
+	}
 	var st unix.Stat_t
 	err = unix.Fstatat(fd(lib), trashFolder, &st, unix.AT_SYMLINK_NOFOLLOW)
 	if err == nil {
