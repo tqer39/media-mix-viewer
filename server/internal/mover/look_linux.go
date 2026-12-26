@@ -35,6 +35,9 @@ func openFolder(dir *os.File, rel string) (*os.File, error) {
 	return openInside(dir, rel, unix.O_RDONLY|unix.O_DIRECTORY)
 }
 
+// openLibrary takes only file systems on which a rename is one thing for the disk.
+// Btrfs is not: a power cut after one of the two folders is synced leaves the book
+// under both names.
 func openLibrary(name string) (*os.File, error) {
 	h, err := unix.Open(name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -47,18 +50,18 @@ func openLibrary(name string) (*os.File, error) {
 		return nil, err
 	}
 	switch uint32(st.Type) { //nolint:gosec // magic numbers have 32 bits
-	case unix.EXT4_SUPER_MAGIC, unix.XFS_SUPER_MAGIC, unix.BTRFS_SUPER_MAGIC:
+	case unix.EXT4_SUPER_MAGIC, unix.XFS_SUPER_MAGIC:
 		return f, nil
 	}
 	_ = f.Close()
-	return nil, fmt.Errorf("漫画の置き場のファイルシステム(%#x)には対応していません。ext4、XFS、Btrfs だけで動きます", uint32(st.Type)) //nolint:gosec // as above
+	return nil, fmt.Errorf("漫画の置き場のファイルシステム(%#x)には対応していません。ext4 と XFS だけで動きます", uint32(st.Type)) //nolint:gosec // as above
 }
 
 // openTrash refuses a trash that is a link, another mount or someone else's.
 func openTrash(library *os.File) (*os.File, error) {
 	f, err := openFolder(library, trashFolder)
 	if err != nil {
-		return nil, fmt.Errorf("%s を開けません。最初の1回だけ mover init で作ります。別につないだフォルダーやリンクは使えません: %w", trashFolder, err)
+		return nil, fmt.Errorf("%s を開けません。先に、漫画のディスクがつながっているか確かめてください。別につないだフォルダーやリンクは使えません。まだ一度も作っていないときだけ、mover init で作ります: %w", trashFolder, err)
 	}
 	var st unix.Stat_t
 	if err = unix.Fstat(fd(f), &st); err == nil && (int(st.Uid) != os.Geteuid() || st.Mode&0o777 != 0o700) {
@@ -113,6 +116,9 @@ func readOwn(trash *os.File, name ownName) ([]byte, error) {
 type savedState struct {
 	Version int   `json:"v"`
 	Elapsed int64 `json:"elapsed"`
+	// Finished is how many lines finished.jsonl had. It never gets shorter, so fewer
+	// lines mean that someone put an old one in its place.
+	Finished int `json:"finished"`
 }
 
 type savedMarker struct {

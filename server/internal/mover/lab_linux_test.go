@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -1245,25 +1246,30 @@ func TestLabAnswersNotRead(t *testing.T) {
 	p := newPlace(t, "ext4", 64)
 	b := p.add("b.cbz")
 	m := p.start("MMV_TEST_WRITE=3000")
-	numbers := make([]number, maxBatch)
-	for i := range numbers {
-		numbers[i] = newNumber()
-	}
-	body, err := json.Marshal(map[string]any{"numbers": numbers})
-	ck(t, err)
-	c, err := m.viewer()(t.Context())
-	ck(t, err)
-	defer c.Close()
 	const asked = 400 // far more than the socket holds
-	go func() {
-		one := fmt.Sprintf("POST /v1/lookup HTTP/1.1\r\nHost: mover\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
-		for range asked {
-			if _, err := c.Write([]byte(one)); err != nil {
-				return
-			}
+	var idle []net.Conn
+	// Where an answer gets stuck depends on its length, so there are several.
+	for size := maxBatch; size > maxBatch-40; size -= 5 {
+		numbers := make([]number, size)
+		for i := range numbers {
+			numbers[i] = newNumber()
 		}
-	}()
-	time.Sleep(time.Second) // by now an answer is stuck
+		body, err := json.Marshal(map[string]any{"numbers": numbers})
+		ck(t, err)
+		c, err := m.viewer()(t.Context())
+		ck(t, err)
+		defer func() { _ = c.Close() }()
+		idle = append(idle, c)
+		go func() {
+			one := fmt.Sprintf("POST /v1/lookup HTTP/1.1\r\nHost: mover\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+			for range asked {
+				if _, err := c.Write([]byte(one)); err != nil {
+					return
+				}
+			}
+		}()
+	}
+	time.Sleep(time.Second) // by now the answers are stuck
 	begin := time.Now()
 	n := m.trashed(b)
 	if took := time.Since(begin); took > time.Second {
@@ -1271,11 +1277,13 @@ func TestLabAnswersNotRead(t *testing.T) {
 	}
 	m.restored(n, b)
 	time.Sleep(4 * time.Second)
-	ck(t, c.SetReadDeadline(time.Now().Add(10*time.Second)))
-	raw, err := io.ReadAll(c)
-	got := strings.Count(string(raw), "HTTP/1.1 200 OK")
-	if errors.Is(err, os.ErrDeadlineExceeded) || got == 0 || got >= asked {
-		t.Errorf("not let go: %d answers, %v", got, err)
+	for _, c := range idle {
+		ck(t, c.SetReadDeadline(time.Now().Add(5*time.Second)))
+		raw, err := io.ReadAll(c)
+		got := strings.Count(string(raw), "HTTP/1.1 200 OK")
+		if errors.Is(err, os.ErrDeadlineExceeded) || got == 0 || got >= asked {
+			t.Fatalf("not let go: %d answers, %v", got, err)
+		}
 	}
 }
 

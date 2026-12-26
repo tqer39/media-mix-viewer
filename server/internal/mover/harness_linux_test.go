@@ -44,7 +44,7 @@ const (
 	markerHex = "00112233445566778899aabbccddeeff"
 )
 
-var fileSystems = []string{"ext4", "xfs", "btrfs"}
+var fileSystems = []string{"ext4", "xfs"}
 
 func TestMain(m *testing.M) {
 	switch os.Getenv("MMV_TEST_ROLE") {

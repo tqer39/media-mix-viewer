@@ -19,13 +19,14 @@ import (
 
 const (
 	maxBatch  = 100
-	bodyLimit = 1 << 20 // 100 paths of 4096 bytes in base64 fit
+	bodyLimit = 1 << 20 // 100 paths of 4095 bytes in base64 fit
 	saveEvery = 10 * time.Minute
 	stopLimit = 10 * time.Second
 )
 
 // tick is how often a mover that is not ready tries again, and one that is looks
-// whether it still is.
+// whether it still is. daily is how often everything is read again. writeLimit is for
+// a client that does not take its answer.
 var (
 	tick       = 30 * time.Second
 	daily      = day
@@ -49,7 +50,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	}
 	hs := &http.Server{
 		Handler:           m.handler(),
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 5 * time.Minute,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: writeLimit, IdleTimeout: 5 * time.Minute,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			return context.WithValue(ctx, peerKey{}, c.(peerConn).uid)
 		},
@@ -101,13 +102,19 @@ func (m *Mover) watch() {
 	}
 }
 
+// tidy reads everything again, so that a record that a person has mended counts.
 func (m *Mover) tidy() {
 	m.op.Lock()
 	defer m.op.Unlock()
-	if m.ready() == "" && m.confirm() == nil {
-		m.reconcileAll()
-		m.pack()
+	if m.ready() != "" || m.confirm() != nil {
+		return
 	}
+	if err := m.load(true); err != nil {
+		m.setNotReady(err.Error())
+		return
+	}
+	m.reconcileAll()
+	m.pack()
 }
 
 // listen makes the socket for the group of its folder, and for nobody else.
@@ -276,8 +283,14 @@ func command[Q any](m *Mover, mux *http.ServeMux, pattern string, do func(Q) (an
 	})
 }
 
-// serial does one thing at a time, and only while the marker is the right one.
+// serial answers after it has let go: a client that does not read must hold up nobody.
 func (m *Mover) serial(w http.ResponseWriter, do func() (answer, bool)) {
+	code, a := m.inTurn(do)
+	reply(w, code, a)
+}
+
+// inTurn does one thing at a time, and only while the marker is the right one.
+func (m *Mover) inTurn(do func() (answer, bool)) (int, answer) {
 	m.op.Lock()
 	defer m.op.Unlock()
 	if m.ready() == "" {
@@ -286,16 +299,14 @@ func (m *Mover) serial(w http.ResponseWriter, do func() (answer, bool)) {
 		}
 	}
 	if m.ready() != "" {
-		reply(w, http.StatusServiceUnavailable, answer{Marker: m.cfg.Marker, Reason: "not_ready"})
-		return
+		return http.StatusServiceUnavailable, answer{Marker: m.cfg.Marker, Reason: "not_ready"}
 	}
 	a, ok := do()
-	a.Marker = m.cfg.Marker
 	if !ok {
-		reply(w, http.StatusBadRequest, answer{Marker: m.cfg.Marker, Reason: "bad_request"})
-		return
+		return http.StatusBadRequest, answer{Marker: m.cfg.Marker, Reason: "bad_request"}
 	}
-	reply(w, http.StatusOK, a)
+	a.Marker = m.cfg.Marker
+	return http.StatusOK, a
 }
 
 func reply(w http.ResponseWriter, code int, body any) {

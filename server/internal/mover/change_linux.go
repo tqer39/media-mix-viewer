@@ -189,22 +189,24 @@ func removeSocket(path string) error {
 	return missingIsFine(unix.Unlink(path))
 }
 
-// syncBoth is for the two folders of a rename.
+// syncBoth is for the two folders of a rename. Btrfs may have both names of the book
+// after the first one, so openLibrary refuses it.
 func syncBoth(first, second *os.File) error {
 	err := first.Sync()
 	step("one folder synced")
 	return errors.Join(err, second.Sync())
 }
 
-// makeTrash is for init alone. The trash gets its name when it is complete.
-func makeTrash(library *os.File, marker number) error {
+// makeTrash is for init alone. The trash gets its name when it is complete. made
+// tells that it is there, also if the disk could not confirm it.
+func makeTrash(library *os.File, marker number) (made bool, err error) {
 	temp := folderPrefix + string(marker)
 	if err := unix.Mkdirat(fd(library), temp, 0o700); err != nil {
-		return err
+		return false, err
 	}
 	trash, err := openFolder(library, temp)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer trash.Close()
 	files := []struct {
@@ -227,10 +229,10 @@ func makeTrash(library *os.File, marker number) error {
 		for _, f := range files {
 			err = errors.Join(err, removeOwn(trash, f.name))
 		}
-		return errors.Join(err, removeFolder(library, marker))
+		return false, errors.Join(err, removeFolder(library, marker))
 	}
 	step("trash named")
-	return library.Sync()
+	return true, library.Sync()
 }
 
 func missingIsFine(err error) error {

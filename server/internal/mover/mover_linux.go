@@ -43,8 +43,9 @@ type Mover struct {
 	notReady   string
 	entries    map[number]*entry
 	unreadable map[number]bool // records
-	unrecorded int             // books in the trash without a record
+	stray      map[number]bool // books in the trash without a record that is still open
 	finished   []byte          // finished.jsonl as it is on the disk
+	lines      int             // in it
 }
 
 // open takes hold of the trash and nothing else. Until it has the lock, it has
@@ -155,10 +156,22 @@ func (m *Mover) setNotReady(why string) {
 // finished.jsonl is no reason to stop: no book in the trash depends on it.
 func (m *Mover) load(needFinished bool) error {
 	entries, unreadable := map[number]*entry{}, map[number]bool{}
+	raw2, stateErr := readOwn(m.trash, ownState)
+	var saved savedState
+	if stateErr == nil {
+		stateErr = strict(raw2, &saved)
+	}
+	if stateErr != nil || saved.Version != recordVersion || saved.Elapsed < 0 {
+		m.log.Warn("saved time lost, going on from the records", "err", stateErr)
+		saved = savedState{}
+	}
 	raw, err := readOwn(m.trash, ownFinished)
 	var lines []summary
 	if err == nil {
 		lines, err = decodeFinished(raw)
+	}
+	if err == nil && len(lines) < saved.Finished {
+		err = fmt.Errorf("%d 行のはずが %d 行です。古い物に替わっています", saved.Finished, len(lines))
 	}
 	if err != nil {
 		if needFinished {
@@ -179,13 +192,9 @@ func (m *Mover) load(needFinished bool) error {
 		entries[s.Number] = &entry{record: record{summary: s}, packed: true}
 	}
 
-	again, err := openFolder(m.trash, ".") // a listing of its own
+	names, err := m.listTrash()
 	if err != nil {
 		return err
-	}
-	names, err := again.Readdirnames(-1)
-	if err = errors.Join(err, again.Close()); err != nil {
-		return fmt.Errorf("ゴミ箱の一覧を読めません: %w", err)
 	}
 	books := map[number]bool{}
 	for _, name := range names {
@@ -231,28 +240,30 @@ func (m *Mover) load(needFinished bool) error {
 		note(r.summary)
 		entries[n] = &entry{record: r, recorded: true}
 	}
-	unrecorded := 0
+	stray := map[number]bool{}
 	for n := range books {
-		if entries[n] == nil && !unreadable[n] {
-			unrecorded++
-			m.log.Warn("book without a record in the trash", "number", n)
+		if e := entries[n]; !unreadable[n] && (e == nil || e.State.final()) {
+			stray[n] = true
+			m.log.Warn("a book in the trash has no open record", "number", n)
 		}
-	}
-
-	raw2, err := readOwn(m.trash, ownState)
-	var saved savedState
-	if err == nil {
-		err = strict(raw2, &saved)
-	}
-	if err != nil || saved.Version != recordVersion || saved.Elapsed < 0 {
-		m.log.Warn("saved time lost, going on from the records", "err", err)
-		saved.Elapsed = 0
 	}
 	m.contact.resume(max(elapsed, saved.Elapsed))
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.entries, m.unreadable, m.unrecorded, m.finished = entries, unreadable, unrecorded, raw
+	m.entries, m.unreadable, m.stray, m.finished, m.lines = entries, unreadable, stray, raw, len(lines)
 	return nil
+}
+
+func (m *Mover) listTrash() ([]string, error) {
+	again, err := openFolder(m.trash, ".") // a listing of its own
+	if err != nil {
+		return nil, err
+	}
+	names, err := again.Readdirnames(-1)
+	if err = errors.Join(err, again.Close()); err != nil {
+		return nil, fmt.Errorf("ゴミ箱の一覧を読めません: %w", err)
+	}
+	return names, nil
 }
 
 func (m *Mover) stamp() stamp { return stamp{m.now().Unix(), m.contact.elapsed()} }
@@ -344,7 +355,7 @@ func (m *Mover) counts() (inTrash, lastDay, check int) {
 	now := m.stamp()
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	inTrash = m.unrecorded + len(m.unreadable)
+	inTrash = len(m.stray) + len(m.unreadable)
 	check = inTrash
 	for _, e := range m.entries {
 		if e.Moved.within(day, now) {
@@ -372,6 +383,9 @@ func (m *Mover) resultOf(e *entry, why reason) result {
 	if why == "" {
 		why = e.check
 	}
+	if why == "" && m.stray[e.Number] {
+		why = checkStray
+	}
 	return result{e.Number, e.ID, e.State, why}
 }
 
@@ -389,7 +403,11 @@ func (m *Mover) lookup(n number) result {
 		return *bad
 	}
 	if e == nil {
-		return result{Number: n, State: stateNone}
+		r := result{Number: n, State: stateNone}
+		if m.stray[n] {
+			r.Reason = checkStray
+		}
+		return r
 	}
 	if err := m.reconcile(e); err != nil {
 		return m.resultOf(e, reasonOf(err))
@@ -595,7 +613,7 @@ func (m *Mover) pack() {
 	now := m.stamp()
 	var old []*entry
 	lines := slices.Clone(m.finished)
-	added := false
+	count := m.lines
 	for _, e := range m.entries {
 		if !e.recorded || !e.State.final() || (!e.packed && e.Ended.within(packAfter, now)) {
 			continue
@@ -603,26 +621,27 @@ func (m *Mover) pack() {
 		old = append(old, e)
 		if !e.packed { // or its line is there from the last time
 			lines = append(lines, encode(e.summary)...)
-			added = true
+			count++
 		}
 	}
 	if len(old) == 0 {
 		return
 	}
 	step("pack")
-	if added {
+	if count > m.lines {
 		if err := writeOwn(m.trash, ownFinished, lines); err != nil {
 			m.log.Warn("finished moves not packed, trying again later", "err", err)
 			return
 		}
 	}
 	m.mu.Lock()
-	m.finished = lines
+	m.finished, m.lines = lines, count
 	for _, e := range old {
 		e.packed = true
 	}
 	m.mu.Unlock()
 	step("packed")
+	m.saveState()
 	for _, e := range old {
 		if err := removeOwn(m.trash, ownRecord(e.Number)); err != nil {
 			m.log.Warn("packed record stays", "number", e.Number, "err", err)
@@ -645,7 +664,11 @@ func (m *Mover) saveTime() {
 	if err := m.confirm(); err != nil {
 		return
 	}
-	if err := writeOwn(m.trash, ownState, encode(savedState{recordVersion, m.contact.elapsed()})); err != nil {
+	m.saveState()
+}
+
+func (m *Mover) saveState() {
+	if err := writeOwn(m.trash, ownState, encode(savedState{recordVersion, m.contact.elapsed(), m.lines})); err != nil {
 		m.log.Warn("time in touch not saved, trying again later", "err", err)
 	}
 }
@@ -679,11 +702,15 @@ func Init(cfg Config, marker string, out io.Writer) error {
 	if !errors.Is(err, unix.ENOENT) {
 		return err
 	}
-	if err := makeTrash(lib, n); err != nil {
+	made, err := makeTrash(lib, n)
+	if !made {
 		return fmt.Errorf("%s を作れません: %w", trashFolder, err)
 	}
-	_, err = fmt.Fprintf(out, "MMV_MOVER_MARKER=%s\n", n)
-	return err
+	if err != nil {
+		err = fmt.Errorf("%s はできましたが、ディスクに届いたか確かめられません。ディスクを調べ、残っていれば上の番号で使えます: %w", trashFolder, err)
+	}
+	_, e := fmt.Fprintf(out, "MMV_MOVER_MARKER=%s\n", n)
+	return errors.Join(err, e)
 }
 
 // ReturnAll puts every book back, before going back to a version without a trash.
@@ -700,20 +727,36 @@ func ReturnAll(cfg Config, log *slog.Logger, out io.Writer) error {
 	if err := m.load(false); err != nil {
 		return err
 	}
-	back, left := 0, m.unrecorded+len(m.unreadable)
-	if left > 0 {
-		_, _ = fmt.Fprintf(out, "控えがないか読めない本: %d 冊\n", left)
+	back := 0
+	left := map[string]bool{} // by number, whatever says that there may be a book
+	for n := range m.unreadable {
+		left[string(n)] = true
+		_, _ = fmt.Fprintf(out, "%s: %s\n", n, reasonTexts[checkRecord])
 	}
 	for _, e := range m.unfinished() {
 		if r := m.restore(e.Number); r.State == stateRestored {
 			back++
 		} else {
-			left++
+			left[string(e.Number)] = true
 			_, _ = fmt.Fprintf(out, "%s: %s\n", r.Number, reasonTexts[r.Reason])
 		}
 	}
-	_, _ = fmt.Fprintf(out, "戻した本: %d 冊、残った本: %d 冊\n", back, left)
-	if left > 0 {
+	// The records may be wrong. What counts is whether a book is still there.
+	names, err := m.listTrash()
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if n, ok := strings.CutSuffix(name, bookSuffix); ok && !left[n] {
+			left[n] = true
+			if _, err := parseNumber(n); err != nil {
+				n = "番号でない名前" // not ours, and perhaps the name of a book
+			}
+			_, _ = fmt.Fprintf(out, "%s: %s\n", n, reasonTexts[checkStray])
+		}
+	}
+	_, _ = fmt.Fprintf(out, "戻した本: %d 冊、残った本: %d 冊\n", back, len(left))
+	if len(left) > 0 {
 		return ErrLeft
 	}
 	return nil
