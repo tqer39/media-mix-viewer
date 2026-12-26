@@ -14,6 +14,7 @@ import (
 
 // All names are invented.
 func TestSuggestionsAPI(t *testing.T) {
+	t.Parallel()
 	audio := t.TempDir()
 	for _, f := range []string{"[架空サークル (山田花子)] 朗読集A", "[架空サークル (山田花子)] 朗読集B"} {
 		if err := os.MkdirAll(filepath.Join(audio, f), 0o755); err != nil {

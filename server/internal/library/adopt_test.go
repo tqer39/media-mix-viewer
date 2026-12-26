@@ -10,6 +10,7 @@ import (
 )
 
 func TestAdoptBook(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s, root := setup(t)
 	scan(t, s)

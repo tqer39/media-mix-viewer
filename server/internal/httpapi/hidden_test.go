@@ -46,7 +46,7 @@ func newHiddenLab(t *testing.T, logTo io.Writer) *hiddenLab {
 	l := &hiddenLab{viewer: token, admin: "admin-fixture-0123456789"}
 	info := `<ComicInfo><Title>秘密題</Title><Writer>秘密作者</Writer><Teams>秘密サークル</Teams><Publisher>秘密出版</Publisher><Imprint>秘密レーベル</Imprint>` +
 		`<Genre>秘密ジャンル</Genre><Characters>秘密人物</Characters><OriginalWork>秘密原作</OriginalWork><Tags>秘密タグ</Tags></ComicInfo>`
-	l.harness = newHarnessWithLog(t, func(s *config.Settings) {
+	l.harness = newHarnessOn(t, &often, func(s *config.Settings) {
 		s.AdminToken = l.admin
 		s.Mounts = []config.Mount{{ID: "voice", Kind: "audio", Name: "Voice", Path: voice}}
 	}, logTo, func(root string) {
@@ -61,10 +61,11 @@ func newHiddenLab(t *testing.T, logTo io.Writer) *hiddenLab {
 		t.Fatal(err)
 	}
 	l.srv.Scan(ctx)
-	var err error
-	if l.doc, err = openapi3.NewLoader().LoadFromFile(filepath.Join("..", "..", "..", "api", "openapi.yaml")); err != nil {
+	api, err := contract()
+	if err != nil {
 		t.Fatal(err)
 	}
+	l.doc = api.doc
 	id := func(kind, path string) string { return library.ID(kind, library.RootLibrary, path) }
 	l.books = []string{id("book", "series-a/秘密の巻.cbz"), id("book", "秘密の棚/秘密の巻.cbz")}
 	l.series, l.lonely = id("series", "series-a"), id("series", "秘密の棚")
@@ -202,6 +203,7 @@ func shown(reads map[string]*httptest.ResponseRecorder, what string) (urls []str
 // No read answers a viewer with anything of a hidden book, and none answers an
 // administrator with the book, except the list of hidden ones.
 func TestNothingShowsHiddenBooks(t *testing.T) {
+	t.Parallel()
 	l := newHiddenLab(t, io.Discard)
 	everything := append(slices.Clone(secrets), l.books...)
 	before := l.reads()
@@ -221,16 +223,23 @@ func TestNothingShowsHiddenBooks(t *testing.T) {
 			t.Errorf("%s is still shown by %d reads: %v", s, len(urls), urls[:min(len(urls), 5)])
 		}
 	}
-	// A hidden work cannot be told from one that never was.
+	// A hidden work cannot be told from one that never was. Reads that differ only in
+	// the ID have the same unknown one, which is asked once.
+	unknowns := map[string]*httptest.ResponseRecorder{}
 	for u, rec := range after {
 		for _, id := range append(slices.Clone(l.books), l.lonely, l.tag, l.list) {
 			if !strings.Contains(u, "/"+id) {
 				continue
 			}
-			req := httptest.NewRequest("GET", strings.ReplaceAll(u, "/"+id, "/0123456789abcdef"), nil)
-			req.Header.Set("Authorization", "Bearer "+l.auth)
-			unknown := httptest.NewRecorder()
-			l.h.ServeHTTP(unknown, req)
+			never := strings.ReplaceAll(u, "/"+id, "/0123456789abcdef")
+			unknown := unknowns[never]
+			if unknown == nil {
+				req := httptest.NewRequest("GET", never, nil)
+				req.Header.Set("Authorization", "Bearer "+l.auth)
+				unknown = httptest.NewRecorder()
+				l.h.ServeHTTP(unknown, req)
+				unknowns[never] = unknown
+			}
 			if rec.Code != unknown.Code || rec.Body.String() != unknown.Body.String() {
 				t.Errorf("%s: %d %s, but %d %s for an unknown one", u, rec.Code, rec.Body, unknown.Code, unknown.Body)
 			}
@@ -275,6 +284,7 @@ func TestNothingShowsHiddenBooks(t *testing.T) {
 }
 
 func TestHiddenAPI(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	l := newHiddenLab(t, &logs)
 	items := []library.SelectedWork{{Kind: "book", ID: l.books[0]}}
@@ -350,6 +360,7 @@ func TestHiddenAPI(t *testing.T) {
 // A volume that cannot be recomputed, here for unreadable stored metadata, does
 // not turn a change that is stored into an error.
 func TestHideSucceedsWithoutTheRefresh(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	l := newHiddenLab(t, &logs)
 	if _, err := l.srv.Store.DB.Exec(`UPDATE work_meta SET comicinfo='{"series":' WHERE work_id=?`, library.ID("book", library.RootLibrary, "series-a/vol 1.cbz")); err != nil {
@@ -367,6 +378,7 @@ func TestHideSucceedsWithoutTheRefresh(t *testing.T) {
 // Otherwise the scan's numbers less those of the lists would be the number of
 // hidden books. A viewer gets the same answers as if the books were gone.
 func TestViewersCannotCountHiddenBooks(t *testing.T) {
+	t.Parallel()
 	l := newHiddenLab(t, io.Discard)
 	counts := func(auth string) map[string]any {
 		t.Helper()
@@ -428,6 +440,7 @@ func TestViewersCannotCountHiddenBooks(t *testing.T) {
 // Without an administrator the user who scans keeps the numbers, until some
 // book was hidden while there was one.
 func TestScanCountsWithoutAnAdministrator(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	if st := h.do("GET", "/api/v1/scan", nil).Body.String(); !strings.Contains(st, `"seen":2`) {
 		t.Fatal(st)
@@ -444,6 +457,7 @@ func TestScanCountsWithoutAnAdministrator(t *testing.T) {
 // A write to a hidden book whose pages were edited is answered as one to a book
 // that never was, whatever revision and body it has.
 func TestWritesDoNotTellEditedHiddenBooks(t *testing.T) {
+	t.Parallel()
 	l := newHiddenLab(t, io.Discard)
 	id := l.books[0]
 	if _, err := l.srv.Store.DB.Exec(`INSERT INTO page_revisions(book,revision) VALUES (?,'edited')`, id); err != nil {
@@ -496,6 +510,7 @@ func (h held) Write(p []byte) (int, error) {
 // The other works may take long to recompute. Hiding does not wait for all of
 // them, as nothing of the hidden book is left by then.
 func TestHideDoesNotWaitForEveryWork(t *testing.T) {
+	t.Parallel()
 	log := held{make(chan struct{}), make(chan struct{})}
 	l := newHiddenLab(t, log)
 	l.auth = l.admin
@@ -515,7 +530,7 @@ func TestHideDoesNotWaitForEveryWork(t *testing.T) {
 		if rec.Code != 200 {
 			t.Error(rec.Code, rec.Body)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(hang):
 		t.Error("still waiting")
 		defer func() { <-done }()
 	}
@@ -525,6 +540,7 @@ func TestHideDoesNotWaitForEveryWork(t *testing.T) {
 // What viewers see between the answer and the end of the recomputing, with
 // every work waiting for it.
 func TestHiddenBooksBeforeTheRefresh(t *testing.T) {
+	t.Parallel()
 	l := newHiddenLab(t, io.Discard)
 	before := l.reads()
 	if _, err := l.srv.Store.DB.Exec(`UPDATE work_meta SET version=''`); err != nil {

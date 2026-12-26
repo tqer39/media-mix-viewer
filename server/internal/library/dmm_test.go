@@ -8,6 +8,7 @@ import (
 )
 
 func TestDMMProposals(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/dmm.json")
 	if err != nil {
 		t.Fatal(err)

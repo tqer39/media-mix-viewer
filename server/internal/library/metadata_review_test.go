@@ -34,6 +34,7 @@ func refresh(t *testing.T, s *Store) {
 
 // Dropping a published folder level hides its values before the refresh.
 func TestLayoutChangeHidesOldValuesAtOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := metaSetup(t)
 	ctx := context.Background()
 	if p, _ := s.People(ctx, "author", "山田花子"); len(p) != 1 || p[0].Books != 3 {
@@ -72,6 +73,7 @@ func groupID(t *testing.T, s *Store, name string) string {
 
 // Renaming or deleting an automatic tag survives a rescan of a changed file.
 func TestRenamedAndDeletedTagsStay(t *testing.T) {
+	t.Parallel()
 	s, root := metaSetup(t)
 	ctx := context.Background()
 	id := ID("book", RootLibrary, doujin)
@@ -103,6 +105,7 @@ func TestRenamedAndDeletedTagsStay(t *testing.T) {
 // different file with the same size and time, does not take them over, and a
 // file renamed back finds its own again.
 func TestRenamedFileDoesNotTakeOverCorrections(t *testing.T) {
+	t.Parallel()
 	s, root := metaSetup(t)
 	ctx := context.Background()
 	old := ID("book", RootLibrary, doujin)
@@ -150,6 +153,7 @@ func keys(m map[string]bool) []string {
 
 // Authors set by hand on a series lead to its books.
 func TestSeriesCorrectionsReachBooks(t *testing.T) {
+	t.Parallel()
 	s, _ := metaSetup(t)
 	ctx := context.Background()
 	series := ID("series", RootLibrary, "商業/山田花子/星の庭")
@@ -173,6 +177,7 @@ func TestSeriesCorrectionsReachBooks(t *testing.T) {
 
 // Every key follows the direction and ties end with the ID.
 func TestSortDirectionAndTies(t *testing.T) {
+	t.Parallel()
 	s, root := metaSetup(t)
 	ctx := context.Background()
 	testcbz.Write(t, filepath.Join(root, "a", "同名.cbz"), testcbz.Mixed()[:1])
@@ -198,6 +203,7 @@ func TestSortDirectionAndTies(t *testing.T) {
 
 // Opening a database whose earlier migration stopped half way completes it.
 func TestInterruptedMetaMigration(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "old.db")
 	old, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
 	if err != nil {
@@ -224,6 +230,7 @@ CREATE TABLE group_members (group_id TEXT NOT NULL, book_id TEXT NOT NULL, segme
 
 // Edits during a refresh and a scan are neither lost nor block each other.
 func TestConcurrentEditsAndRefresh(t *testing.T) {
+	t.Parallel()
 	s, _ := metaSetup(t)
 	ctx := context.Background()
 	id := ID("book", RootLibrary, doujin)
@@ -256,6 +263,7 @@ func TestConcurrentEditsAndRefresh(t *testing.T) {
 
 // A read error leaves the book pending; a missing file does not.
 func TestComicInfoReadErrorsStayPending(t *testing.T) {
+	t.Parallel()
 	s, root := metaSetup(t)
 	ctx := context.Background()
 	if _, err := s.DB.Exec(`UPDATE work_meta SET comic_stamp='' WHERE kind='book'`); err != nil {
@@ -291,6 +299,7 @@ func TestComicInfoReadErrorsStayPending(t *testing.T) {
 
 // Emptying every book's authors by hand does not bring back folder names.
 func TestSeriesWithoutPeopleHasNoFolderFallback(t *testing.T) {
+	t.Parallel()
 	s, _ := metaSetup(t)
 	ctx := context.Background()
 	empty := []string{}
@@ -307,6 +316,7 @@ func TestSeriesWithoutPeopleHasNoFolderFallback(t *testing.T) {
 
 // Tags of a book stay readable while its mount's last scan failed.
 func TestMembershipsOfUnavailableRoot(t *testing.T) {
+	t.Parallel()
 	s, _ := metaSetup(t)
 	ctx := context.Background()
 	if err := s.setLinkAvailability(ctx, RootLibrary, false); err != nil {
@@ -319,6 +329,7 @@ func TestMembershipsOfUnavailableRoot(t *testing.T) {
 
 // Book results match the series title shown on Home.
 func TestBooksMatchSeriesTitle(t *testing.T) {
+	t.Parallel()
 	s, _ := metaSetup(t)
 	books, err := s.searchBooksAll(context.Background(), Filter{Q: "星の庭"})
 	if err != nil || len(books) != 2 {
@@ -329,6 +340,7 @@ func TestBooksMatchSeriesTitle(t *testing.T) {
 // Tags list their books by public names; the scan order (private parent
 // folders) does not show. All names are invented.
 func TestTagOrderIgnoresParentFolders(t *testing.T) {
+	t.Parallel()
 	for _, parents := range [][2]string{{"AAA", "ZZZ"}, {"ZZZ", "AAA"}} {
 		s, root := metaSetup(t)
 		testcbz.Write(t, filepath.Join(root, parents[0], "Zulu", "Zulu [Common].cbz"), testcbz.Mixed()[:1])
@@ -346,6 +358,7 @@ func TestTagOrderIgnoresParentFolders(t *testing.T) {
 // narrowed list swaps with the neighbour in the full order, never with a
 // book chosen by a filter the server does not know about.
 func TestCollectionMovesUseTheWholeOrder(t *testing.T) {
+	t.Parallel()
 	s, _ := metaSetup(t)
 	ctx := context.Background()
 	col, err := s.SaveGroup(ctx, Group{Kind: "collection", Name: "棚"})

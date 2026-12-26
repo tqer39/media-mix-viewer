@@ -12,6 +12,7 @@ import (
 )
 
 func TestPlaybackPositionMigration(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "old.db")
 	old, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
 	if err != nil {
@@ -39,6 +40,7 @@ func TestPlaybackPositionMigration(t *testing.T) {
 }
 
 func TestSinglePages(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := context.Background()
 	scan(t, s)
@@ -75,6 +77,7 @@ func TestSinglePages(t *testing.T) {
 
 // A database created before single pages and page modes gains the columns and keeps its data.
 func TestMigrateAddsSettings(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "old.db")
 	old, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
 	if err != nil {
@@ -115,6 +118,7 @@ func modes(t *testing.T, s *Store, id string) [2]PageMode {
 // Each part of the settings is saved on its own, so a choice made on one device never
 // undoes what another device changed meanwhile.
 func TestPageModesAreKeptPerBookAndShape(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := context.Background()
 	scan(t, s)
@@ -159,6 +163,7 @@ func TestPageModesAreKeptPerBookAndShape(t *testing.T) {
 
 // Like the shift: kept while a book is away, and not carried to another path.
 func TestPageModesFollowTheShift(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	ctx := context.Background()
 	scan(t, s)
@@ -190,6 +195,7 @@ func TestPageModesFollowTheShift(t *testing.T) {
 
 // The version before writes and starts on the same database without losing the choice.
 func TestPageModesSurviveTheVersionBefore(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	ctx := context.Background()
 	scan(t, s)

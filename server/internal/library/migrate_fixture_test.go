@@ -15,6 +15,7 @@ import (
 // those builds with invented data) open with this build, keep what people
 // decided, and keep new decisions through recalculation.
 func TestMigrateFromEarlierBuilds(t *testing.T) {
+	t.Parallel()
 	const (
 		first  = "同人/[架空サークル (山田花子)] 夜の庭 (架空原作) [DL版].cbz"
 		second = "同人/[架空サークル (山田花子)] 星の庭 (架空原作).cbz"

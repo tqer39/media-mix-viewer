@@ -3,6 +3,8 @@ package library
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -16,6 +18,10 @@ func reopenFieldDB(t *testing.T, s *Store, file string) {
 	if s.DB != nil {
 		s.DB.Close()
 	}
+	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+		s.DB = empty.New(t, file)
+		return
+	}
 	db, err := Open(file)
 	if err != nil {
 		t.Fatal(err)
@@ -25,6 +31,7 @@ func reopenFieldDB(t *testing.T, s *Store, file string) {
 }
 
 func TestWithdrawTagWithoutMetadata(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	file := filepath.Join(t.TempDir(), "dummy.db")
 	s := &Store{}
@@ -68,6 +75,7 @@ func TestWithdrawTagWithoutMetadata(t *testing.T) {
 }
 
 func TestTagFieldsRespectNewComicInfo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "dummy.db")

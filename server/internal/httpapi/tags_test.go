@@ -15,6 +15,7 @@ import (
 
 // All names are invented.
 func TestTagKindsAPI(t *testing.T) {
+	t.Parallel()
 	audio := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(audio, "朗読集"), 0o755); err != nil {
 		t.Fatal(err)
@@ -101,6 +102,7 @@ func TestTagKindsAPI(t *testing.T) {
 // the same query, on /books?tag= and on the tag's own list. All names are
 // invented.
 func TestKindTagWithSearchSortAndPaging(t *testing.T) {
+	t.Parallel()
 	h := newHarnessWithLog(t, nil, io.Discard, func(root string) {
 		for _, name := range []string{"[作者A] 本1 (架空原作)", "[作者B] 本2 (架空原作)", "[作者A] 本3 (架空原作)", "[作者A] 本4"} {
 			testcbz.Write(t, filepath.Join(root, "棚", name+".cbz"), testcbz.Mixed()[:1])
