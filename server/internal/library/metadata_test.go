@@ -37,11 +37,7 @@ func metaSetup(t *testing.T) (*Store, string) {
 	testcbz.Write(t, filepath.Join(root, filepath.FromSlash(doujin)), testcbz.Mixed()[:1])
 	comicInfoCBZ(t, filepath.Join(root, "同人", "info.cbz"),
 		`<ComicInfo><Title>架空の本</Title><Series>架空シリーズ</Series><Writer>佐藤次郎</Writer><Tags>日常</Tags><LanguageISO>ja</LanguageISO></ComicInfo>`)
-	db, err := Open(filepath.Join(dir, "state", "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := empty.New(t, filepath.Join(dir, "state", "test.db"))
 	layouts, err := metadata.ParseLayouts("-/author/title")
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +90,7 @@ func tagsOf(t *testing.T, s *Store, id string) map[string]bool {
 }
 
 func TestAutomaticMetadata(t *testing.T) {
+	t.Parallel()
 	s, _ := metaSetup(t)
 	ctx := context.Background()
 
@@ -172,6 +169,7 @@ func TestAutomaticMetadata(t *testing.T) {
 }
 
 func TestManualMetadataSurvivesRescan(t *testing.T) {
+	t.Parallel()
 	s, root := metaSetup(t)
 	ctx := context.Background()
 	id := ID("book", RootLibrary, doujin)
@@ -244,6 +242,7 @@ func TestManualMetadataSurvivesRescan(t *testing.T) {
 }
 
 func TestComicInfoBackfill(t *testing.T) {
+	t.Parallel()
 	s, _ := metaSetup(t)
 	ctx := context.Background()
 	// A database from before this feature: nothing read yet.
@@ -290,6 +289,7 @@ func TestComicInfoBackfill(t *testing.T) {
 
 // Databases from earlier builds gain the origin column; existing tags stay manual.
 func TestMetaMigration(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "old.db")
 	old, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
 	if err != nil {
@@ -317,6 +317,7 @@ INSERT INTO group_members VALUES ('g','b','',1);`)
 }
 
 func TestPlaybackMetadataAndTags(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db, err := Open(filepath.Join(dir, "test.db"))
 	if err != nil {

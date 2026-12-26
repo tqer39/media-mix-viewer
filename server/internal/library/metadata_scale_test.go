@@ -19,6 +19,7 @@ import (
 //
 //	MMV_META_SCALE=7500 go test -tags nodynamic -run MetadataScale -v ./internal/library/
 func TestMetadataScale(t *testing.T) {
+	t.Parallel()
 	n, _ := strconv.Atoi(os.Getenv("MMV_META_SCALE"))
 	if n <= 0 {
 		t.Skip("set MMV_META_SCALE to run")

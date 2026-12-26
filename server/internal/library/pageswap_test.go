@@ -14,6 +14,7 @@ import (
 )
 
 func TestPageSwapFailures(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := t.Context()
 	root := t.TempDir()

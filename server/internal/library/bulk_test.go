@@ -170,6 +170,7 @@ func undoSome(t *testing.T, s *Store, r BulkResult, left int) {
 }
 
 func TestBulkSeriesStandsForItsVolumes(t *testing.T) {
+	t.Parallel()
 	s, _ := bulkSetup(t)
 	exec(t, s, `INSERT INTO group_members(group_id,book_id,position,origin) VALUES ('tag','v2',1,'auto')`)
 	before := tables(t, s)
@@ -200,6 +201,7 @@ func TestBulkSeriesStandsForItsVolumes(t *testing.T) {
 }
 
 func TestBulkCollectionOrder(t *testing.T) {
+	t.Parallel()
 	s, _ := bulkSetup(t)
 	add := func(items ...SelectedWork) BulkResult {
 		t.Helper()
@@ -224,6 +226,7 @@ func TestBulkCollectionOrder(t *testing.T) {
 }
 
 func TestBulkAllOrNothing(t *testing.T) {
+	t.Parallel()
 	s, _ := bulkSetup(t)
 	ctx := context.Background()
 	before := tables(t, s)
@@ -275,6 +278,7 @@ func TestBulkAllOrNothing(t *testing.T) {
 }
 
 func TestBulkNewGroup(t *testing.T) {
+	t.Parallel()
 	s, _ := bulkSetup(t)
 	exec(t, s, `INSERT INTO deleted_tags VALUES ('content','Fresh')`)
 	before := tables(t, s)
@@ -312,6 +316,7 @@ func TestBulkNewGroup(t *testing.T) {
 }
 
 func TestBulkRemoveHeldAndUndo(t *testing.T) {
+	t.Parallel()
 	s, _ := bulkSetup(t)
 	exec(t, s, `INSERT INTO segments(id,book_id,title,start_page,end_page,created_at,updated_at) VALUES ('ch','v10','Part',0,0,'t','t');
  INSERT INTO group_members(group_id,book_id,segment_id,position,origin) VALUES
@@ -552,6 +557,7 @@ func TestBulkUndoKeepsLaterDecisions(t *testing.T) {
 
 // A created group stays when someone made it theirs.
 func TestBulkUndoKeepsUsedGroup(t *testing.T) {
+	t.Parallel()
 	mine := "Mine"
 	ctx := context.Background()
 	for name, c := range map[string]struct {
@@ -594,6 +600,7 @@ func TestBulkUndoKeepsUsedGroup(t *testing.T) {
 // A cancelled request ends the connection to the database. That is no change
 // to any tag, and changes made on the next connection are still noticed.
 func TestBulkUndoOutlastsTheConnection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	// A temporary table lives exactly as long as the connection.
 	mark := func(t *testing.T, s *Store) { t.Helper(); exec(t, s, `CREATE TEMP TABLE same_connection(x)`) }
@@ -673,6 +680,7 @@ func TestBulkUndoOutlastsTheConnection(t *testing.T) {
 }
 
 func TestBulkUndoAfterRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, file := bulkSetup(t)
 	in := BulkEdit{Items: []SelectedWork{series("s")}, Action: "add", GroupID: "tag"}
@@ -699,6 +707,7 @@ func TestBulkUndoAfterRestart(t *testing.T) {
 // Without the record of later changes there is no telling what a person
 // decided, so nothing is restored and the reason is not "changed since".
 func TestBulkUndoWithoutItsRecord(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, lose := range map[string]string{"all": `DELETE FROM bulk_watch`, "part": `DELETE FROM bulk_watch WHERE book_id='v1'`} {
 		s, _ := bulkSetup(t)
@@ -715,6 +724,7 @@ func TestBulkUndoWithoutItsRecord(t *testing.T) {
 }
 
 func TestBulkUndoRemembersTwentyEdits(t *testing.T) {
+	t.Parallel()
 	s, _ := bulkSetup(t)
 	var all []BulkResult
 	for i := range maxBulkUndo + 1 {
@@ -732,6 +742,7 @@ func TestBulkUndoRemembersTwentyEdits(t *testing.T) {
 // Tags on chapters are neither counted as the volume's nor touched, and a
 // record of a tag kept off goes and comes back with the tag.
 func TestBulkChaptersAndKeptOff(t *testing.T) {
+	t.Parallel()
 	s, _ := bulkSetup(t)
 	exec(t, s, `INSERT INTO segments(id,book_id,title,start_page,end_page,created_at,updated_at) VALUES ('ch','v1','Part',0,0,'t','t'),('c2','v1','Next',0,0,'t','t');
  INSERT INTO group_members(group_id,book_id,segment_id,position,origin) VALUES ('tag','v1','ch',1,'auto'),('tag','v1','c2',2,'manual'),('tag','v1','',3,'manual');
@@ -755,6 +766,7 @@ func TestBulkChaptersAndKeptOff(t *testing.T) {
 // Adding by hand must outlast whatever the automatic side does later, and
 // must not take a held tag away or into another field.
 func TestBulkAddedTagOutlastsAutomatic(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	with, held := ID("book", RootLibrary, withCIx), ID("book", RootLibrary, parody)
 	tag := kindTag{"original", "架空原作"}
@@ -793,6 +805,7 @@ func TestBulkAddedTagOutlastsAutomatic(t *testing.T) {
 
 // A tag taken off stays off after a rescan and a restart; putting it back lifts that.
 func TestBulkRemovedTagStaysOff(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	id := ID("book", RootLibrary, parody)
 	tag := kindTag{"original", "架空原作"}

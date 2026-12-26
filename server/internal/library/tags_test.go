@@ -69,6 +69,7 @@ func tagByName(t *testing.T, s *Store, kind, name string) Group {
 }
 
 func TestTagKindsFromNamesAndComicInfo(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	tags := kindsOf(t, s, ID("book", RootLibrary, parody))
@@ -102,6 +103,7 @@ func TestTagKindsFromNamesAndComicInfo(t *testing.T) {
 }
 
 func TestSameNameInTwoKinds(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	content, err := s.SaveGroup(ctx, Group{Kind: "tag", Name: "架空原作"})
@@ -120,6 +122,7 @@ func TestSameNameInTwoKinds(t *testing.T) {
 }
 
 func TestAliasesRenameMergeAndDelete(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	orig := tagByName(t, s, "original", "架空原作")
@@ -222,6 +225,7 @@ func manualHero(t *testing.T, s *Store) Group {
 }
 
 func TestCharacterOriginals(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	hero := manualHero(t, s)
@@ -242,6 +246,7 @@ func TestCharacterOriginals(t *testing.T) {
 }
 
 func TestNaturalOrder(t *testing.T) {
+	t.Parallel()
 	s, root := metaSetup(t)
 	ctx := context.Background()
 	for _, name := range []string{"巻10", "巻2", "巻1"} {
@@ -265,6 +270,7 @@ func TestNaturalOrder(t *testing.T) {
 // A database from before tag kinds keeps its tags as content, including
 // memberships, automatic marks and suppressions keyed by name.
 func TestTagKindMigration(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "old.db")
 	old, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
 	if err != nil {
@@ -319,6 +325,7 @@ func recompute(t *testing.T, s *Store) {
 // Merging into a tag of another kind keeps its works there after
 // recalculation, keeps every alias and drops links that no longer fit.
 func TestCrossKindMergeStays(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	orig := tagByName(t, s, "original", "架空原作")
@@ -351,6 +358,7 @@ func TestCrossKindMergeStays(t *testing.T) {
 
 // Originals set by hand, even none, are not linked again by collection.
 func TestCharacterOriginalsSetByHandStay(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	hero := manualHero(t, s)
@@ -373,6 +381,7 @@ func TestCharacterOriginalsSetByHandStay(t *testing.T) {
 
 // Viewers only see links to originals they can see, in every list.
 func TestViewersSeeOnlyVisibleOriginals(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	hero := manualHero(t, s)
@@ -409,6 +418,7 @@ func TestViewersSeeOnlyVisibleOriginals(t *testing.T) {
 // A kind change whose alias is another tag's name or alias in the new kind
 // is refused, so the screen and collection never pick different tags.
 func TestKindChangeRefusesAliasCollision(t *testing.T) {
+	t.Parallel()
 	s := tagSetup(t)
 	ctx := context.Background()
 	first, _ := s.SaveGroup(ctx, Group{Kind: "tag", TagKind: "original", Name: "A-first"})

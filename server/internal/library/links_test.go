@@ -11,6 +11,7 @@ import (
 )
 
 func TestLinkCandidates(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	scan(t, s)
 	ctx := t.Context()
@@ -40,6 +41,7 @@ func TestLinkCandidates(t *testing.T) {
 }
 
 func TestLinkVisibility(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	scan(t, s)
 	ctx := t.Context()
@@ -123,6 +125,7 @@ func TestLinkVisibility(t *testing.T) {
 }
 
 func TestReconnectedRootWithBrokenArchive(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	ctx := t.Context()
 	refresh := func() error { _, err := s.ScanRoots(ctx, RootLibrary, quiet, nil, false); return err }
@@ -160,6 +163,7 @@ func TestReconnectedRootWithBrokenArchive(t *testing.T) {
 }
 
 func TestIncompleteScanKeepsLinks(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	scan(t, s)
 	ctx := t.Context()
@@ -179,6 +183,7 @@ func TestIncompleteScanKeepsLinks(t *testing.T) {
 }
 
 func TestPlaybackWalkFailure(t *testing.T) {
+	t.Parallel()
 	for _, disconnect := range []bool{false, true} {
 		t.Run(fmt.Sprint(disconnect), func(t *testing.T) {
 			s, _ := setup(t)
@@ -217,6 +222,7 @@ func TestPlaybackWalkFailure(t *testing.T) {
 }
 
 func TestCandidateKinds(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	scan(t, s)
 	root := t.TempDir()
@@ -256,6 +262,7 @@ func TestCandidateKinds(t *testing.T) {
 }
 
 func TestCandidateLimitAfterRanking(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	scan(t, s)
 	ctx := t.Context()
@@ -285,6 +292,7 @@ func TestCandidateLimitAfterRanking(t *testing.T) {
 }
 
 func TestPlaybackPartialRecovery(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	scan(t, s)
 	root := t.TempDir()
@@ -336,6 +344,7 @@ func TestPlaybackPartialRecovery(t *testing.T) {
 }
 
 func TestRetainLinksAcrossScans(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"manga", "audio", "video"} {
 		t.Run(kind, func(t *testing.T) {
 			s, root := setup(t)
@@ -407,6 +416,7 @@ func TestRetainLinksAcrossScans(t *testing.T) {
 }
 
 func TestRetireLinkTriggers(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "links.db")
 	for pass := 0; pass < 3; pass++ {
 		db, err := Open(file)
@@ -438,6 +448,7 @@ func TestRetireLinkTriggers(t *testing.T) {
 }
 
 func TestSourceMigration(t *testing.T) {
+	t.Parallel()
 	s, root := setup(t)
 	scan(t, s)
 	ctx := t.Context()

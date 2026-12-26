@@ -14,6 +14,7 @@ import (
 )
 
 func TestPageEditPermissionsAndVersion(t *testing.T) {
+	t.Parallel()
 	const admin = "admin-dummy-0123456789"
 	root := t.TempDir()
 	testcbz.Write(t, filepath.Join(root, "dummy.cbz"), testcbz.Mixed())
@@ -129,6 +130,7 @@ func TestPageEditPermissionsAndVersion(t *testing.T) {
 }
 
 func TestUnfinishedPageEditIsExplained(t *testing.T) {
+	t.Parallel()
 	const admin = "admin-dummy-0123456789"
 	root := t.TempDir()
 	testcbz.Write(t, filepath.Join(root, "dummy.cbz"), testcbz.Mixed())
@@ -168,6 +170,7 @@ func TestUnfinishedPageEditIsExplained(t *testing.T) {
 }
 
 func TestReadOnlyPlaceIsExplained(t *testing.T) {
+	t.Parallel()
 	const admin = "admin-dummy-0123456789"
 	places := map[string]config.Mount{}
 	for _, m := range []config.Mount{

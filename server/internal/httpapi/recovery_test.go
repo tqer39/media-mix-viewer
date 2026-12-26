@@ -66,6 +66,7 @@ func (f *recoveryFixture) put(id string, data []byte, status int) uploadResult {
 	return decodeJSON[uploadResult](f.t, w)
 }
 func TestMissingBookPathReserved(t *testing.T) {
+	t.Parallel()
 	f := newRecoveryFixture(t)
 	archive := func(width int) []byte {
 		p := filepath.Join(t.TempDir(), "test.zip")
@@ -110,6 +111,7 @@ func TestMissingBookPathReserved(t *testing.T) {
 	f.put(u.ID, next, 200)
 }
 func TestExpiredBeforeTimer(t *testing.T) {
+	t.Parallel()
 	f := newRecoveryFixture(t)
 	data := []byte("test")
 	expire := func() {
@@ -132,6 +134,7 @@ func TestExpiredBeforeTimer(t *testing.T) {
 	}
 }
 func TestLockedStageRetry(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows open handles prevent removal")
 	}
@@ -182,7 +185,7 @@ func TestLockedStageRetry(t *testing.T) {
 				a.mu.Lock()
 				a.schedule(a.active, time.Millisecond)
 				a.mu.Unlock()
-				deadline := time.Now().Add(time.Second * 3)
+				deadline := time.Now().Add(hang)
 				for {
 					a.mu.Lock()
 					removed := a.active == nil
@@ -207,6 +210,7 @@ func TestLockedStageRetry(t *testing.T) {
 }
 
 func TestPendingRollback(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"resume", "cancel", "replacement", "locked"} {
 		t.Run(mode, func(t *testing.T) {
 			if mode == "locked" && runtime.GOOS != "windows" {
@@ -274,6 +278,7 @@ func TestPendingRollback(t *testing.T) {
 }
 
 func TestPublishedUploadCannotBeCancelled(t *testing.T) {
+	t.Parallel()
 	for _, locked := range []bool{false, true} {
 		t.Run(fmt.Sprintf("locked=%v", locked), func(t *testing.T) {
 			if locked && runtime.GOOS != "windows" {
@@ -345,6 +350,7 @@ func TestPublishedUploadCannotBeCancelled(t *testing.T) {
 }
 
 func TestCaseAndStaleReceipt(t *testing.T) {
+	t.Parallel()
 	for _, op := range []string{"post", "delete", "case"} {
 		t.Run(op, func(t *testing.T) {
 			f := newRecoveryFixture(t)
@@ -397,6 +403,7 @@ func TestCaseAndStaleReceipt(t *testing.T) {
 }
 
 func TestRecoverBeforeCapacityCheck(t *testing.T) {
+	t.Parallel()
 	f := newRecoveryFixture(t)
 	db := f.srv.Store.DB
 	// Simulate a crash after unlinking both names but before clearing intent.
@@ -416,6 +423,7 @@ func TestRecoverBeforeCapacityCheck(t *testing.T) {
 }
 
 func TestScanWorkerRetainsPublicationSlot(t *testing.T) {
+	t.Parallel()
 	for _, final := range []bool{false, true} {
 		t.Run(fmt.Sprintf("final=%v", final), func(t *testing.T) {
 			f := newRecoveryFixture(t)

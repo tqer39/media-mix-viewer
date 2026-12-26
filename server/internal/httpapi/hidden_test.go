@@ -202,6 +202,7 @@ func shown(reads map[string]*httptest.ResponseRecorder, what string) (urls []str
 // No read answers a viewer with anything of a hidden book, and none answers an
 // administrator with the book, except the list of hidden ones.
 func TestNothingShowsHiddenBooks(t *testing.T) {
+	t.Parallel()
 	l := newHiddenLab(t, io.Discard)
 	everything := append(slices.Clone(secrets), l.books...)
 	before := l.reads()
@@ -275,6 +276,7 @@ func TestNothingShowsHiddenBooks(t *testing.T) {
 }
 
 func TestHiddenAPI(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	l := newHiddenLab(t, &logs)
 	items := []library.SelectedWork{{Kind: "book", ID: l.books[0]}}
@@ -350,6 +352,7 @@ func TestHiddenAPI(t *testing.T) {
 // A volume that cannot be recomputed, here for unreadable stored metadata, does
 // not turn a change that is stored into an error.
 func TestHideSucceedsWithoutTheRefresh(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	l := newHiddenLab(t, &logs)
 	if _, err := l.srv.Store.DB.Exec(`UPDATE work_meta SET comicinfo='{"series":' WHERE work_id=?`, library.ID("book", library.RootLibrary, "series-a/vol 1.cbz")); err != nil {
@@ -367,6 +370,7 @@ func TestHideSucceedsWithoutTheRefresh(t *testing.T) {
 // Otherwise the scan's numbers less those of the lists would be the number of
 // hidden books. A viewer gets the same answers as if the books were gone.
 func TestViewersCannotCountHiddenBooks(t *testing.T) {
+	t.Parallel()
 	l := newHiddenLab(t, io.Discard)
 	counts := func(auth string) map[string]any {
 		t.Helper()
@@ -428,6 +432,7 @@ func TestViewersCannotCountHiddenBooks(t *testing.T) {
 // Without an administrator the user who scans keeps the numbers, until some
 // book was hidden while there was one.
 func TestScanCountsWithoutAnAdministrator(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	if st := h.do("GET", "/api/v1/scan", nil).Body.String(); !strings.Contains(st, `"seen":2`) {
 		t.Fatal(st)
@@ -444,6 +449,7 @@ func TestScanCountsWithoutAnAdministrator(t *testing.T) {
 // A write to a hidden book whose pages were edited is answered as one to a book
 // that never was, whatever revision and body it has.
 func TestWritesDoNotTellEditedHiddenBooks(t *testing.T) {
+	t.Parallel()
 	l := newHiddenLab(t, io.Discard)
 	id := l.books[0]
 	if _, err := l.srv.Store.DB.Exec(`INSERT INTO page_revisions(book,revision) VALUES (?,'edited')`, id); err != nil {
@@ -496,6 +502,7 @@ func (h held) Write(p []byte) (int, error) {
 // The other works may take long to recompute. Hiding does not wait for all of
 // them, as nothing of the hidden book is left by then.
 func TestHideDoesNotWaitForEveryWork(t *testing.T) {
+	t.Parallel()
 	log := held{make(chan struct{}), make(chan struct{})}
 	l := newHiddenLab(t, log)
 	l.auth = l.admin
@@ -525,6 +532,7 @@ func TestHideDoesNotWaitForEveryWork(t *testing.T) {
 // What viewers see between the answer and the end of the recomputing, with
 // every work waiting for it.
 func TestHiddenBooksBeforeTheRefresh(t *testing.T) {
+	t.Parallel()
 	l := newHiddenLab(t, io.Discard)
 	before := l.reads()
 	if _, err := l.srv.Store.DB.Exec(`UPDATE work_meta SET version=''`); err != nil {

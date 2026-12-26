@@ -18,6 +18,7 @@ import (
 
 // Run explicitly to measure a cold cache, a warm cache and cancellation.
 func TestChapterLoad(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("MMV_TEST_CHAPTER_LOAD") != "1" {
 		t.Skip("opt-in full-size fixture")
 	}

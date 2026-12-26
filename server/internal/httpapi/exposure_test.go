@@ -16,6 +16,7 @@ import (
 // name, a parent folder or a tag that only works in a disabled mount carry.
 // All names are invented.
 func TestViewersSeeOnlyPublicNames(t *testing.T) {
+	t.Parallel()
 	extra := t.TempDir()
 	testcbz.Write(t, filepath.Join(extra, "Category", "PrivateParent", "Series", "Title [TagExample].cbz"), testcbz.Mixed()[:1])
 	admin := strings.Repeat("a", 24)

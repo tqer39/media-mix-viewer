@@ -18,6 +18,7 @@ import (
 )
 
 func TestPageSignals(t *testing.T) {
+	t.Parallel()
 	page := func(c color.RGBA) signal {
 		im := image.NewRGBA(image.Rect(0, 0, 32, 48))
 		for y := range 48 {
@@ -46,6 +47,7 @@ func TestPageSignals(t *testing.T) {
 }
 
 func TestChapterGrant(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(c *config.Settings) { c.AdminToken = "fixture-admin" })
 	var id string
 	if err := h.srv.Store.DB.QueryRow("SELECT id FROM visible_books LIMIT 1").Scan(&id); err != nil {
@@ -97,6 +99,7 @@ func TestChapterGrant(t *testing.T) {
 }
 
 func TestRenderedChapterSuggestion(t *testing.T) {
+	t.Parallel()
 	h := newHarnessWithLog(t, func(c *config.Settings) { c.AdminToken = "fixture-admin" }, io.Discard, func(root string) {
 		var entries []testcbz.Entry
 		for i := range 9 {

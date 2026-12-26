@@ -12,6 +12,7 @@ import (
 )
 
 func TestProposalPersistence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "test.db")
 	open := func() *Store {
@@ -109,6 +110,7 @@ func TestProposalPersistence(t *testing.T) {
 }
 
 func TestProposalEvidence(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"http://example.org", "https://www.example.org/作品", "https://example.org/", "https://example.org/%25"} {
 		if !validEvidence(raw) {
 			t.Errorf("rejected %q", raw)

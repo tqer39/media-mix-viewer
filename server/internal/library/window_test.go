@@ -7,6 +7,7 @@ import (
 )
 
 func TestSlice(t *testing.T) {
+	t.Parallel()
 	list := []int{1, 2, 3, 4, 5}
 	for _, c := range []struct {
 		w    Window
@@ -26,6 +27,7 @@ func TestSlice(t *testing.T) {
 // A database from before paging gains the list indexes on the next start, and
 // opening it again changes nothing.
 func TestListIndexesMigrateExistingDatabase(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "old.db")
 	db, err := Open(path)
 	if err != nil {

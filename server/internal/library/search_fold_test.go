@@ -10,6 +10,7 @@ import (
 
 // The search finds the same spellings as the suggestions. All names are invented.
 func TestSearchIgnoresSpelling(t *testing.T) {
+	t.Parallel()
 	s, root := searchSuggestSetup(t)
 	ctx := context.Background()
 	if err := s.SetAliases(ctx, groupID(t, s, "ゴハン"), []string{"ショクジ"}); err != nil {
@@ -76,6 +77,7 @@ func TestSearchIgnoresSpelling(t *testing.T) {
 
 // Everything offered as a name is found by searching for that name.
 func TestSuggestionsAreFoundBySearch(t *testing.T) {
+	t.Parallel()
 	s, _ := searchSuggestSetup(t)
 	for _, v := range suggested(t, s, "ご", "", suggestNow) {
 		books, err := s.searchBooksAll(context.Background(), Filter{Q: foldName(v.Name)})
