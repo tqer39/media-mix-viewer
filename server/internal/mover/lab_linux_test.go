@@ -1002,8 +1002,8 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	opening := regexp.MustCompile(`O_WRONLY|O_RDWR|O_TRUNC|O_CREAT|creat\(`)
 	ownFile := regexp.MustCompile(`openat\(\d+, "(` + hex32 + `\.json\.tmp|state\.json\.tmp|finished\.jsonl\.tmp|probe)"`)
 	seen := map[string]int{}
-	for line := range strings.Lines(string(raw)) {
-		if !strings.Contains(line, "(") || strings.Contains(line, "resumed>") {
+	for _, line := range wholeCalls(string(raw)) {
+		if !strings.Contains(line, "(") {
 			continue
 		}
 		call := regexp.MustCompile(`[a-z0-9_]+\(`).FindString(line)
@@ -1021,6 +1021,36 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	t.Log(seen)
 	if seen["unlinkat("] < 5 || seen["renameat2("] < 5 || seen["renameat("] < 5 {
 		t.Fatalf("strace saw too little: %v", seen)
+	}
+}
+
+// wholeCalls joins what strace cuts in two when another thread comes between.
+func wholeCalls(log string) (calls []string) {
+	open := map[string]string{}
+	for line := range strings.Lines(log) {
+		line = strings.TrimSpace(line)
+		pid, _, _ := strings.Cut(line, " ")
+		if begin, ok := strings.CutSuffix(line, " <unfinished ...>"); ok {
+			open[pid] = begin
+			continue
+		}
+		if _, end, ok := strings.Cut(line, " resumed>"); ok {
+			line = open[pid] + end
+			delete(open, pid)
+		}
+		calls = append(calls, line)
+	}
+	for _, begin := range open { // the process ended first
+		calls = append(calls, begin+")")
+	}
+	return calls
+}
+
+func TestWholeCalls(t *testing.T) {
+	got := wholeCalls("7  rename(\"a\", \"b\" <unfinished ...>\n8 close(1) = 0\n7  <... rename resumed>) = 0\n9 unlink(\"c\" <unfinished ...>\n")
+	want := []string{"8 close(1) = 0", `7  rename("a", "b") = 0`, `9 unlink("c")`}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
 	}
 }
 
