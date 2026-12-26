@@ -261,11 +261,7 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		if _, err := tx.ExecContext(ctx, `DELETE FROM books WHERE id = ?`, e.id); err != nil {
 			return res, err
 		}
-		if err := forgetPlainPages(ctx, tx, e.id); err != nil {
-			return res, err
-		}
-		// The series lists its books' people.
-		if err := markStale(ctx, tx, ID("series", id, seriesPath(rel)), "series"); err != nil {
+		if err := afterRemoval(ctx, tx, e.id, ID("series", id, seriesPath(rel))); err != nil {
 			return res, err
 		}
 		final.Removed++
@@ -283,6 +279,14 @@ func scanRoot(ctx context.Context, db *sql.DB, id, root string, log *slog.Logger
 		return res, err
 	}
 	return final, nil
+}
+
+// afterRemoval follows the removal of the row of a book.
+func afterRemoval(ctx context.Context, tx *sql.Tx, book, series string) error {
+	if err := forgetPlainPages(ctx, tx, book); err != nil {
+		return err
+	}
+	return markStale(ctx, tx, series, "series") // it lists its books' people
 }
 
 type pageRow struct {

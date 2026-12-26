@@ -560,6 +560,9 @@ type OwnerReport struct {
 	Unfinished int `json:"unfinished"`
 	// Trash is the one for books of the read-only library, if there is a mover.
 	Trash *OwnerTrash `json:"trash,omitempty"`
+	// UnknownBooks counts the books in it that this database has no record of. It is
+	// there if the person can take over and the mover told.
+	UnknownBooks *int `json:"unknownBooks,omitempty"`
 }
 
 // OwnerReport compares again.
@@ -597,6 +600,9 @@ func (s *Store) OwnerReport(ctx context.Context) (OwnerReport, error) {
 	}
 	if canTakeOver(v) || canClaim(v, r.Trash) {
 		r.Token = v.token(self, r.Trash)
+		if r.Trash != nil && r.Trash.State != TrashStopped && r.Trash.State != TrashVersion && r.Trash.State != TrashUnknown {
+			r.UnknownBooks = s.unknownBooks(ctx)
+		}
 	}
 	return r, nil
 }

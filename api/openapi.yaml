@@ -996,6 +996,141 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { description: Administrator token required }
+  /api/v1/admin/trash:
+    get:
+      operationId: listTrash
+      summary: Books in the trash, the latest first (administrator only)
+      description: |
+        Only with a mover connected; otherwise 404, like all addresses below this one. While
+        the trash belongs to another database, everything in it is listed.
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: q
+          in: query
+          description: Part of the title or of the series title
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrashList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { description: No mover is connected }
+    post:
+      operationId: trashBooks
+      summary: Move the files of the chosen volumes to the trash, one by one (administrator only)
+      description: |
+        Progress, tags, collections and links stay and come back when a book is put back.
+        Nothing is ever removed for good. The answer comes when all is done or after two
+        seconds; then the operation goes on, and getTrashOperation tells how far it is. The
+        same batch sent again moves nothing and tells the same.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items, revision, batch]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items: { $ref: "#/components/schemas/SelectedWork" }
+                revision: { type: string, description: From previewTrash }
+                batch: { type: string, description: From previewTrash }
+      responses:
+        "200":
+          description: The operation as it is now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrashOperation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { description: No mover is connected }
+        "409":
+          description: |
+            Nothing was begun. With a code (busy, scan, blocked, limit, elsewhere or gone) error is
+            a text to show; without one the volumes are not those of revision.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/admin/trash/preview:
+    post:
+      operationId: previewTrash
+      summary: What deleting the chosen works would do (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GroupSelectionInput" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrashPreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { description: No mover is connected }
+  /api/v1/admin/trash/restore:
+    post:
+      operationId: restoreTrash
+      summary: Put the books of one operation, or the given ones, back (administrator only)
+      description: Works like trashBooks. A book counts as done once it is in the catalogue again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Exactly one of the two
+              properties:
+                batch: { type: string }
+                numbers: { type: array, minItems: 1, maxItems: 100, items: { type: string } }
+      responses:
+        "200":
+          description: The operation as it is now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrashOperation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { description: No mover is connected }
+        "409":
+          description: |
+            Nothing was begun. With a code (busy, scan, blocked, limit, elsewhere or gone) error is
+            a text to show; without one the volumes are not those of revision.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/admin/trash/operations/{batchId}:
+    get:
+      operationId: getTrashOperation
+      summary: How far a deletion or restoration is (administrator only)
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrashOperation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { description: Nothing is known of it; it moved no book that is in the trash }
   /api/v1/books/{bookId}/groups:
     parameters:
     - name: bookId
@@ -2849,6 +2984,79 @@ components:
         hiddenAt: { type: string, format: date-time }
         batch: { type: string, description: The operation that hid the book }
         batchBooks: { type: integer, description: Listed books that the same operation hid }
+    TrashPreview:
+      type: object
+      additionalProperties: false
+      required: [batch, revision, books, series, missing, folderless, size, titles, reading, elsewhere, limit, left, inTrash, totalLimit, blocked]
+      properties:
+        batch: { type: string, description: Names the operation; send it back }
+        revision: { type: string, description: Names the exact volumes and their files; send it back }
+        books: { type: integer, description: Volumes the works stand for }
+        series: { type: integer, description: Series these volumes belong to }
+        missing:
+          description: Works that are gone or hidden already
+          type: array
+          items: { $ref: "#/components/schemas/SelectedWork" }
+        folderless: { type: boolean, description: The choice has the series that gathers the books without a folder }
+        size: { type: integer, format: int64, description: Bytes of all files }
+        titles: { type: array, maxItems: 12, items: { type: string }, description: The first volumes }
+        reading: { type: integer, description: Volumes that are begun and not finished }
+        elsewhere: { type: integer, description: Volumes of places that have no trash; nothing can be deleted while there are any }
+        limit: { type: integer, description: Most volumes of one operation }
+        left: { type: integer, description: Volumes that the trash takes now }
+        inTrash: { type: integer }
+        totalLimit: { type: integer }
+        blocked: { type: string, description: "Why nothing can be deleted now, as a text to show, or empty" }
+    TrashOperation:
+      type: object
+      additionalProperties: false
+      required: [batch, restore, running, total, done, failed, stopped]
+      properties:
+        batch: { type: string }
+        restore: { type: boolean, description: Puts books back rather than away }
+        running: { type: boolean }
+        total: { type: integer, description: Volumes asked for; 0 if the server was started anew since }
+        done: { type: integer }
+        failed:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, reason]
+            properties:
+              title: { type: string }
+              reason: { type: string, description: Text to show }
+        stopped: { type: string, description: "Why the rest was not tried, as a text to show, or empty" }
+    TrashList:
+      type: object
+      additionalProperties: false
+      required: [state, blocked, canRestore, checkedAt, inTrash, totalLimit, total, items]
+      properties:
+        state:
+          type: string
+          description: own, other, unset, broken, unsure, newer, unknown, stopped, version or replaced. More may be added; treat others as unknown.
+        blocked: { type: string, description: "Why nothing can be deleted now, as a text to show, or empty" }
+        canRestore: { type: boolean, description: "False while the mover does not answer; the list is that of checkedAt then" }
+        checkedAt: { type: string, description: "When the list was last compared with the trash, or empty" }
+        inTrash: { type: integer, description: "Books in the trash, whoever put them there" }
+        totalLimit: { type: integer }
+        total: { type: integer, description: "Books that match, of which items is one page" }
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [number, id, title, seriesTitle, size, movedAt, batch, batchBooks, reason]
+            properties:
+              number: { type: string, description: Names this move; restores the book }
+              id: { type: string }
+              title: { type: string }
+              seriesTitle: { type: string }
+              size: { type: integer, format: int64 }
+              movedAt: { type: string, format: date-time }
+              batch: { type: string, description: The operation that deleted the book }
+              batchBooks: { type: integer, description: Listed books of the same operation }
+              reason: { type: string, description: "Why a person has to look, as a text to show, or empty" }
     GroupSelectionInput:
       type: object
       additionalProperties: false
@@ -3015,7 +3223,7 @@ components:
       type: object
       description: >-
         seen, added, updated, unchanged, removed and failed also count hidden books, so they are left out,
-        all together, for viewers. Without an administrator token they are there as long as no book is hidden.
+        all together, for viewers. Without an administrator token they are there as long as no book is hidden or in the trash.
       additionalProperties: false
       required: [running, startedAt, finishedAt, durationMs, error]
       properties:
@@ -3051,6 +3259,9 @@ components:
         error:
           type: [string, "null"]
           description: Why the last scan stopped, when it failed as a whole
+        canDelete:
+          type: boolean
+          description: There for administrators if a mover is connected, so that books can be put in the trash
         pageEditIssues:
           type: array
           description: Books whose page edit was interrupted and could not be cleaned up (administrators only)
@@ -3144,6 +3355,9 @@ components:
         unfinished:
           type: integer
           description: Books whose interrupted edit is finished by taking over
+        unknownBooks:
+          type: integer
+          description: Books in the trash that this database has no record of. There if it can take over and the mover told.
         trash:
           type: object
           additionalProperties: false

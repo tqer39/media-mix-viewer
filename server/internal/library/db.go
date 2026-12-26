@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS mounts (
   enabled INTEGER NOT NULL
 );
 INSERT OR IGNORE INTO mounts VALUES ('library',1,1);
-` + hiddenSchema + `
+` + hiddenSchema + trashSchema + `
 CREATE VIEW IF NOT EXISTS visible_series AS
  SELECT * FROM series WHERE root IN (SELECT id FROM mounts WHERE configured AND enabled);
 CREATE TABLE IF NOT EXISTS series (

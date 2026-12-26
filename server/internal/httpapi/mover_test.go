@@ -88,6 +88,10 @@ func (m *fakeMover) standing(who moverID) map[string]any {
 }
 
 func (m *fakeMover) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/v1/items" { // what is in it is the matter of trash_test.go
+		_, _ = w.Write([]byte(`{"marker":"m","items":[]}`))
+		return
+	}
 	var q struct {
 		Owner moverID `json:"owner"`
 		Count bool    `json:"count"`
