@@ -19,7 +19,7 @@ tell() { # name, line of one result
   echo "REPEAT $1: pass $(grep -c -- "--- PASS: $2" $out/sum.txt), fail $(grep -c -- "--- FAIL: $2" $out/sum.txt), port in use $(grep -c 'address already in use' $out/sum.txt)"
   grep '_test.go:' $out/sum.txt | sed 's/[0-9]\{4,\}/N/g' | cut -c1-200 | sort | uniq -c | sort -rn | head -6
 }
-kill14() { run $1 '^TestL14Kill$' $3 $2-a & run $1 '^TestL14Kill$' $3 $2-b & wait; tell $2 'TestL14Kill/'; }
+kill14() { local a b; run $1 '^TestL14Kill$' $3 $2-a & a=$!; run $1 '^TestL14Kill$' $3 $2-b & b=$!; wait $a $b; tell $2 'TestL14Kill/'; }
 held() { run $1 '^TestL10DiskStillHeld$' $3 $2; tell $2 'TestL10DiskStillHeld'; }
 held slow held-old-late-exec 20; held slownew held-new-late-exec 20
 held old held-old 100; held new held-new 100
