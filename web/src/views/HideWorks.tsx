@@ -14,9 +14,9 @@ import {
   currentSelection,
   dropFromSelection,
 } from "../selection";
-import { clientFor, findServer, type ServerConfig } from "../servers";
+import { clientFor } from "../servers";
 import { useShortcut } from "../shortcuts";
-import { type Note, same } from "./BulkGroups";
+import { type Note, stays } from "./BulkGroups";
 
 /** From this many volumes on, or for books without a folder, a question comes first. */
 const ASK_FROM = 20;
@@ -25,7 +25,6 @@ const LISTS: Route["name"][] = ["home", "manga", "series"];
 
 /** Said of this attempt only: an earlier one, whose answer was lost, may have hidden them. */
 const NOTHING = "今回は何も隠していません。";
-const stays = (server: ServerConfig) => same(server, findServer(server.id));
 
 const volumes = (n: number) => `${n.toLocaleString()} 冊`;
 const editing = (n?: number) =>
@@ -83,16 +82,13 @@ export function useHide(props: {
     const changed = now.size !== keys.size || [...now].some((key) => !keys.has(key));
     if (stays(server) && !changed && onList.current) return true;
     setQuestion(undefined);
-    say(
-      stays(server)
-        ? {
-            server,
-            state: "failed",
-            text: `${changed ? "選択" : "画面"}が変わったため、${NOTHING}`,
-            untilNext: true,
-          }
-        : undefined,
-    );
+    const what = !stays(server) ? "接続先" : changed ? "選択" : "画面";
+    say({
+      server,
+      state: "failed",
+      text: `${what}が変わったため、${NOTHING}`,
+      untilNext: true,
+    });
     return false;
   }
 
@@ -180,7 +176,9 @@ export function useHide(props: {
           state: "failed",
           text: why
             ? `${why}${NOTHING}`
-            : "隠せたか分かりません。一覧から消えていれば、管理の「隠した作品」から戻せます。",
+            : !stays(server)
+              ? "接続先が変わったため、隠せたか分かりません。前の接続先の「隠した作品」で確かめてください。"
+              : "隠せたか分かりません。一覧から消えていれば、管理の「隠した作品」から戻せます。",
         });
       }
     }

@@ -460,3 +460,27 @@ it("puts the focus on the news, where another Enter does nothing", async () => {
   await says("12 冊を隠しました。");
   await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("12 冊を隠しました。"));
 });
+
+it("tells that nothing was hidden when the connection changed while checking", async () => {
+  await ready();
+  onPreview = () => {
+    saveServers([{ ...DEFAULT_SERVER, baseUrl: "https://moved.example" }]);
+    return Response.json(preview);
+  };
+  press({});
+  await says("接続先が変わったため、今回は何も隠していません。");
+  expect(asked("/hidden")).toEqual([]);
+});
+
+it("names the connection to look at when it changed before hiding was answered", async () => {
+  await ready();
+  onHide = () => {
+    saveServers([{ ...DEFAULT_SERVER, baseUrl: "https://moved.example" }]);
+    throw new TypeError("network");
+  };
+  press({});
+  await says(
+    "接続先が変わったため、隠せたか分かりません。前の接続先の「隠した作品」で確かめてください。",
+  );
+  expect(root.textContent).not.toContain("一覧から消えていれば");
+});
