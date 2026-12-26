@@ -785,6 +785,12 @@ export class HttpClient implements ApiClient {
   listMounts() {
     return this.json<Mount[]>("/api/v1/admin/mounts");
   }
+  /** The same status, on a request of its own that can be given up. */
+  async askStatus(signal: AbortSignal): Promise<ScanStatus> {
+    // Chrome holds a request back while another for the same address, which it may keep, is open.
+    const init: RequestInit = { signal, cache: "no-store" };
+    return (await this.request("/api/v1/scan", {}, init)).json();
+  }
   libraryOwner() {
     return this.json<LibraryOwner>("/api/v1/admin/library-owner");
   }
