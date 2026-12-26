@@ -12,6 +12,7 @@ import { useAsync } from "./common";
 import { useHide } from "./HideWorks";
 import { filterFromParams, narrows } from "./Search";
 import { SelectionBar } from "./SelectionBar";
+import { useStatuses } from "./statuses";
 import "./bulk.css";
 
 type Kind = "tag" | "collection";
@@ -49,26 +50,10 @@ const plain = (name: string) =>
     .trim()
     .toLowerCase();
 
-/** The chosen works' servers that take changes from this device. */
+/** The chosen works whose server takes changes from this device. */
 function useAdmins(chosen: ChosenWorks[]): ChosenWorks[] {
-  const known = useRef(new WeakMap<object, boolean>());
-  const [, update] = useState(0);
-  const clients = chosen.map((c) => clientFor(c.server));
-  useEffect(() => {
-    for (const client of clients) {
-      if (!(client instanceof HttpClient) || known.current.has(client)) continue;
-      known.current.set(client, false);
-      client.getScanStatus().then(
-        (status) => {
-          known.current.set(client, status.admin === true);
-          update((n) => n + 1);
-        },
-        // Asked again with the next choice.
-        () => known.current.delete(client),
-      );
-    }
-  }, [chosen]);
-  return chosen.filter((_, i) => known.current.get(clients[i] as object));
+  const statuses = useStatuses(chosen);
+  return chosen.filter((_, i) => statuses[i]?.admin === true);
 }
 
 /** Whether what is known about a server still goes for the connection in use. */

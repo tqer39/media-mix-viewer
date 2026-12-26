@@ -743,8 +743,10 @@ export class HttpClient implements ApiClient {
     const res = await this.request("/api/v1/admin/hidden", {}, {}, `?${query}`);
     return pageOf(await res.json(), res.headers.get("X-Total-Count"), window);
   }
-  getScanStatus() {
-    return this.json<ScanStatus>("/api/v1/scan");
+  async getScanStatus(signal?: AbortSignal): Promise<ScanStatus> {
+    // Chrome holds a request back while another for the same address, which it may keep, is open.
+    const init: RequestInit = { signal, cache: "no-store" };
+    return (await this.request("/api/v1/scan", {}, init)).json();
   }
   listMounts() {
     return this.json<Mount[]>("/api/v1/admin/mounts");
