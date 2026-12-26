@@ -35,7 +35,7 @@ var (
 // Run serves until ctx ends. It touches no record and no socket before it has the
 // lock, and answers status from then on.
 func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
-	m, err := open(cfg, log)
+	m, err := open(cfg, log, false)
 	if err != nil {
 		return err
 	}

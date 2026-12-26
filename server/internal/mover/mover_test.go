@@ -21,6 +21,19 @@ const testNumber = number("0123456789abcdef0123456789abcdef")
 func bookID(rel string) string { return library.ID("book", library.RootLibrary, rel) }
 
 // Every combination of the table in docs/mover.md.
+func TestMountKind(t *testing.T) {
+	const mounts = `22 27 0:20 / /sys rw,nosuid shared:7 - sysfs sysfs rw
+41 27 8:17 /books /library rw,relatime shared:1 master:2 - ext2 /dev/sdb1 rw
+42 27 8:1 / /my\040-\040ext2 rw - ext4 /dev/sda1 rw
+43 27 8:2 / /cut
+`
+	for dev, want := range map[string]string{"8:17": "ext2", "8:1": "ext4", "0:20": "sysfs", "8:2": "", "8:7": "", "27": ""} {
+		if got := mountKind(mounts, dev); got != want {
+			t.Errorf("%s: %q, want %q", dev, got, want)
+		}
+	}
+}
+
 func TestDecide(t *testing.T) {
 	all := []seen{seenAbsent, seenSame, seenOther, seenUnclear}
 	for _, s := range []state{stateMoving, stateTrashed, stateRestoring, statePurging} {
@@ -280,7 +293,7 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 						t.Errorf("%s: %s has a struct like ownName without a type of its own", path, in)
 					}
 				case *ast.TypeSpec:
-					named[n.Type] = true
+					named[n.Type] = !n.Assign.IsValid() // an alias is no type of its own
 					if text(n.Type) == "ownName" {
 						t.Errorf("%s: %s is another name for ownName", path, n.Name.Name)
 					}

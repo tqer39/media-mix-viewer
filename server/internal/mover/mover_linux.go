@@ -47,11 +47,13 @@ type Mover struct {
 	finished   []byte          // finished.jsonl as it is on the disk
 	lines      int             // in it
 	holder     holder          // as owner.json was when last read
+	noJournal  bool            // only return-all goes on then
 }
 
 // open takes hold of the trash and nothing else. Until it has the lock, it has
-// changed nothing.
-func open(cfg Config, log *slog.Logger) (_ *Mover, err error) {
+// changed nothing. leaving is for return-all, which a missing journal does not stop:
+// books that cannot get out would be worse off.
+func open(cfg Config, log *slog.Logger, leaving bool) (_ *Mover, err error) {
 	if uid := os.Geteuid(); uid == 0 || uint32(uid) == cfg.ViewerUID { //nolint:gosec // user IDs have 32 bits
 		return nil, errors.New("移動係は、root でも viewer でもない、漫画のファイルの持ち主で動かします")
 	}
@@ -66,6 +68,10 @@ func open(cfg Config, log *slog.Logger) (_ *Mover, err error) {
 		return nil, err
 	}
 	known, err := journal(m.library)
+	if leaving && errors.Is(err, errNoJournal) {
+		m.noJournal, err = true, nil
+		log.Warn("漫画の置き場のファイルシステムに journal がありません。本を戻しますが、終わるまで電源を切らないでください。途中で切れると、本が2か所に残ったり、どちらにも見えなくなったりすることがあります")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -849,7 +855,7 @@ func Init(cfg Config, marker string, out io.Writer) error {
 // ReturnAll puts every book back, before going back to a version without a trash.
 // It prints numbers and reasons, never names.
 func ReturnAll(cfg Config, log *slog.Logger, out io.Writer) error {
-	m, err := open(cfg, log)
+	m, err := open(cfg, log, true)
 	if err != nil {
 		return err
 	}
@@ -889,6 +895,9 @@ func ReturnAll(cfg Config, log *slog.Logger, out io.Writer) error {
 		}
 	}
 	_, _ = fmt.Fprintf(out, "戻した本: %d 冊、残った本: %d 冊\n", back, len(left))
+	if m.noJournal {
+		_, _ = fmt.Fprintln(out, "journal がないので、2か所に残った本がないか、docs/mover.md の「journal のないディスクに、本が残っている」の順で確かめてください")
+	}
 	if len(left) > 0 {
 		return ErrLeft
 	}

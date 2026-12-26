@@ -48,6 +48,12 @@ MUTANTS = [
         (CHANGE, " || got.Mode&0o7777 != want.Mode&0o7777", ""),
     ),
     ("a missing journal will do", "TestL10FileSystem/ext4 without a journal", (LOOK, '== "<none>"', '== "none"')),
+    ("return-all needs a journal", "TestL10ReturnAllWithoutJournal/ext4", (MOVER, "if leaving && errors.Is(err, errNoJournal) {", "if false {")),
+    ("the mover starts without a journal", "TestL10ReturnAllWithoutJournal/ext4", (MOVER, "if leaving && errors.Is(err, errNoJournal) {", "if errors.Is(err, errNoJournal) {")),
+    ("nobody hears that the journal is missing", "TestL10ReturnAllWithoutJournal/ext3", (MOVER, "	if m.noJournal {\n", "	if false {\n")),
+    ("ext2 will do if /sys is hidden", "TestL10HiddenSys/ext2", (LOOK, 'mountKind(string(mounts), dev) == "ext2"', 'mountKind(string(mounts), dev) == "ext3"')),
+    ("another owner has to wait two seconds only", "TestOwnA6Quiet", (CLOCK, "var ownerQuiet = 2 * time.Minute", "var ownerQuiet = 2 * time.Second")),
+    ("a name of its own comes from an alias of a struct", "TestOnlyOwnFilesAreRemoved", (MOVER, "	m.saveState()\n	for", "	type plain = struct{ name string }\n	var own ownName = plain{m.cfg.Marker.book()}\n	_ = removeOwn(m.trash, own)\n	for")),
     ("Btrfs will do", "TestL10FileSystem/btrfs", (LOOK, "case unix.EXT4_SUPER_MAGIC,", "case unix.BTRFS_SUPER_MAGIC, unix.EXT4_SUPER_MAGIC,")),
     ("a file is put back and the rest forgotten", "TestL8SwapAndKill/ext4", (MOVER, "return m.putBack(e, parent, name)", "return m.failed(e, reasonChanged, nil)")),
     ("return-all trusts the records", "TestLabReturnAllRecounts", (MOVER, "ok := strings.CutSuffix(name, bookSuffix); ok && !left[n]", "ok := strings.CutSuffix(name, bookSuffix); ok && n == \"\"")),
@@ -119,7 +125,7 @@ def run(out: pathlib.Path, number: int, mutant: tuple) -> str:
     lab.mkdir()
     pattern = "/".join(f"^{part}$" for part in test.split("/"))
     ran = subprocess.run(
-        ["sudo", "env", "MMV_LAB=1", f"MMV_LAB_DIR={lab}", f"MMV_LAB_VIEWER={out / 'viewer'}", program, "-test.v", "-test.timeout", "4m", "-test.run", pattern],
+        ["sudo", "env", "MMV_LAB=1", f"MMV_LAB_DIR={lab}", f"MMV_LAB_VIEWER={out / 'viewer'}", f"MMV_LAB_DOC={ROOT / 'docs' / 'mover.md'}", program, "-test.v", "-test.timeout", "4m", "-test.run", pattern],
         cwd=copy / "internal" / "mover", capture_output=True, text=True, errors="replace",
     )
     if "--- SKIP" in ran.stdout:
