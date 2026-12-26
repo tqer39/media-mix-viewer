@@ -16,7 +16,7 @@ import {
 } from "../selection";
 import { clientFor } from "../servers";
 import { useShortcut } from "../shortcuts";
-import { type Note, stays } from "./BulkGroups";
+import { type Note, stays, useCloseOnMove } from "./BulkGroups";
 
 /** From this many volumes on, or for books without a folder, a question comes first. */
 const ASK_FROM = 20;
@@ -72,6 +72,7 @@ export function useHide(props: {
   useLayoutEffect(() => {
     if (!available) setQuestion(undefined);
   }, [available]);
+  useCloseOnMove(!!question, () => setQuestion(undefined));
 
   /**
    * False, with the reason told, if what was asked about is no longer what is on screen.

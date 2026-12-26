@@ -484,3 +484,26 @@ it("names the connection to look at when it changed before hiding was answered",
   );
   expect(root.textContent).not.toContain("一覧から消えていれば");
 });
+
+it("closes the question when the browser goes back, and does not ask again by itself", async () => {
+  preview.books = 25;
+  await ready({ name: "manga" });
+  press({});
+  await click("やめる");
+  press({});
+  await says("25 冊を隠しますか？");
+  // Both screens list works, so the bar and its button stay.
+  show({ name: "home" });
+  dispatchEvent(new PopStateEvent("popstate"));
+  await vi.waitFor(() => expect(root.querySelector("dialog")).toBeNull());
+  await says("2 件を選択中");
+  show({ name: "manga" });
+  dispatchEvent(new PopStateEvent("popstate"));
+  await wait();
+  expect(root.querySelector("dialog")).toBeNull();
+  expect(asked("/hidden")).toEqual([]);
+  // It can be asked for again.
+  press({});
+  await click("25 冊を隠す");
+  await says("25 冊を隠しました。");
+});

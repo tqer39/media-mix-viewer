@@ -74,6 +74,18 @@ function useAdmins(chosen: ChosenWorks[]): ChosenWorks[] {
 /** Whether what is known about a server still goes for the connection in use. */
 export const stays = (server: ServerConfig) => same(server, findServer(server.id));
 
+/**
+ * Closes a dialog with the browser's Back and Forward, which leave the screen it was opened
+ * on. The app itself moves nowhere while one is in front.
+ */
+export function useCloseOnMove(open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    addEventListener("popstate", close);
+    return () => removeEventListener("popstate", close);
+  }, [open]);
+}
+
 const NOTHING = "何も変えていません。";
 /** After an answer was lost, what was asked for before may be why it is refused now. */
 const NOTHING_NOW = `今回は${NOTHING}返事が途切れた前の操作で、もう変わっているかもしれません。`;
@@ -148,14 +160,7 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
   useEffect(() => {
     if (!visible) setOpen(undefined);
   }, [visible]);
-  useEffect(() => {
-    // Back and Forward leave the screen it was opened on; the app itself moves nowhere
-    // while it is in front.
-    if (!open) return;
-    const close = () => setOpen(undefined);
-    addEventListener("popstate", close);
-    return () => removeEventListener("popstate", close);
-  }, [open]);
+  useCloseOnMove(!!open, () => setOpen(undefined));
   useEffect(() => {
     // What the note is about may be gone, and must not be taken back somewhere else.
     const changed = () => setNote((n) => (n && !stays(n.server) ? undefined : n));
