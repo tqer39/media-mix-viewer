@@ -437,6 +437,76 @@ it("a page turned while the button looks is not replaced by the one before", asy
   expect(put.mock.calls.map(([, p]) => p.page)).toEqual([11]);
 });
 
+/** The button is up at page 11, and the answer to its look at the record waits. */
+async function slowLook() {
+  await elsewhere(2);
+  kept({ page: 10 });
+  await load("#/s/self/read/b1");
+  await see("11");
+  await vi.waitFor(() => expect(further()?.textContent).toBe(HERE));
+  const get = mock.getBook.bind(mock);
+  let answer = () => {};
+  const wanted = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  vi.spyOn(mock, "getBook").mockImplementationOnce(async (id) => {
+    const book = await get(id); // as it was when asked
+    await wanted;
+    return book;
+  });
+  further()?.click();
+  await teardown();
+  return answer;
+}
+
+it.each([
+  ["read on", "14", 14, false],
+  ["finished", "24", 23, true],
+])(
+  "a late look of a closed reader does not undo what was %s since",
+  async (_, from, page, done) => {
+    const answer = await slowLook();
+    await load(`#/s/self/read/b1?p=${from}`);
+    await see(from);
+    press("ArrowLeft");
+    await recorded("b1", page, done);
+    await wait(20);
+    answer();
+    await wait(50);
+    expect(await record("b1")).toEqual([page, done]);
+  },
+);
+
+it("pressed and closed at once: still saved when the answer comes", async () => {
+  const answer = await slowLook();
+  expect(await record("b1")).toEqual([2, false]);
+  answer();
+  await recorded("b1", 10);
+});
+
+it("read further elsewhere after the button came up: pressing it offers that page", async () => {
+  await elsewhere(2);
+  kept({ page: 10 });
+  await load("#/s/self/read/b1");
+  await see("11");
+  await vi.waitFor(() => expect(further()?.textContent).toBe(HERE));
+  await elsewhere(15);
+  put.mockClear();
+  further()?.click();
+  await vi.waitFor(() => expect(further()?.textContent).toBe("続きは16ページ"));
+  await wait(50);
+  expect(put).not.toHaveBeenCalled();
+  expect(await record("b1")).toEqual([15, false]);
+  press("ArrowLeft"); // here all the same
+  await recorded("b1", 11);
+  press(" ");
+  await vi.waitFor(() => expect(root.querySelector(".menu .reader-further")).toBeTruthy());
+  further()?.click();
+  await see("16");
+  await recorded("b1", 15);
+  expect(further()).toBeNull();
+});
+
 const guide = () => vi.waitFor(() => expect(root.querySelector(".volume-guide")).toBeTruthy());
 it("a look at the end of the volume before does not finish it, reading there does", async () => {
   await elsewhere(8);

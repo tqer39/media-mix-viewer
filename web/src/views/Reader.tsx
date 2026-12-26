@@ -521,17 +521,22 @@ function ReaderBody(props: {
       if (ok) setFound((f) => f && { ...f, kept: false });
     });
   };
-  // The button may have been there for long: finished elsewhere meanwhile, the book stays so.
+  // The button may have been there for long: finished or read further elsewhere meanwhile,
+  // the book stays so. The answer may take long as well, and this reader be closed since.
   const keep = async (p: Exclude<Held, "nothing">) => {
-    const before = JSON.stringify(latest.current);
+    const now = () => JSON.stringify([latest.current, localProgress(server, book.id)]);
+    const before = now();
     let record: Progress | null;
     try {
       record = await recordNow(server, book.id);
     } catch {
       return; // the button stays
     }
-    if (JSON.stringify(latest.current) !== before) return; // a page turned is saved by itself
-    if (!record?.completed || p.last) return send(p);
+    if (now() !== before) return; // what was read since is saved by itself
+    const { page = 0, completed = false } = record ?? {};
+    if (!completed && page > (current[current.length - 1] ?? 0) && page < book.pageCount)
+      return setFound((f) => ({ ...f, page, kept: true }));
+    if (!completed || p.last) return send(p);
     setFound((f) => f && { ...f, kept: false });
     setNotice({ text: "別の端末で読了になっているため、保存しませんでした" });
   };
