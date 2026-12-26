@@ -38,6 +38,8 @@ export interface Note {
 const volumes = (n: number) => `${n.toLocaleString()} 冊`;
 export const same = (a: ServerConfig, b: ServerConfig | undefined) =>
   a.baseUrl === b?.baseUrl && a.token === b.token;
+const lostKey = ({ server, kind, name }: Target) =>
+  JSON.stringify([server.baseUrl, kind, plain(name)]);
 /** Compares names like the server (metadata.Clean), so that a name in use is not offered as new. */
 const plain = (name: string) =>
   name
@@ -69,8 +71,32 @@ function useAdmins(chosen: ChosenWorks[]): ChosenWorks[] {
   return chosen.filter((_, i) => known.current.get(clients[i] as object));
 }
 
+/** Whether what is known about a server still goes for the connection in use. */
+export const stays = (server: ServerConfig) => same(server, findServer(server.id));
+
+/**
+ * Closes a dialog with the browser's Back and Forward, which leave the screen it was opened
+ * on. The app itself moves nowhere while one is in front.
+ */
+export function useCloseOnMove(open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    addEventListener("popstate", close);
+    return () => removeEventListener("popstate", close);
+  }, [open]);
+}
+
+const NOTHING = "何も変えていません。";
+/** After an answer was lost, what was asked for before may be why it is refused now. */
+const NOTHING_NOW = `今回は${NOTHING}返事が途切れた前の操作で、もう変わっているかもしれません。`;
+
 /** Why nothing was changed, or undefined when the answer does not tell. */
-function refusal(error: unknown, name: string, isNew: boolean): string | undefined {
+function refusal(
+  error: unknown,
+  name: string,
+  isNew: boolean,
+  nothing: string,
+): string | undefined {
   if (!(error instanceof ApiError) || error.status >= 500) return undefined;
   const why: Record<number, string> = {
     400: "この名前か、選んだ作品の数では変更できません。",
@@ -81,7 +107,7 @@ function refusal(error: unknown, name: string, isNew: boolean): string | undefin
       ? `「${name}」が名前か別名として既に使われているか、確かめた後に対象の巻が変わりました。`
       : `確かめた後に、対象の巻か「${name}」の付き方・名前・種類が変わりました。`,
   };
-  return `${why[error.status] ?? `サーバーが断りました（HTTP ${error.status}）。`}何も変えていません。もう一度開いて確かめてください。`;
+  return `${why[error.status] ?? `サーバーが断りました（HTTP ${error.status}）。`}${nothing}もう一度開いて確かめてください。`;
 }
 
 /** After a lost answer: how things are now. A change is never made in part. */
@@ -98,7 +124,9 @@ async function lookAgain(client: HttpClient, chosen: ChosenWorks, target: Target
     const now = state.groups.find((g) => g.groupId === found)?.attached ?? 0;
     return `${lost}今は、対象 ${volumes(state.books)}のうち ${volumes(now)}に「${target.name}」が付いています。`;
   } catch {
-    return `${lost}つながったら、もう一度開いて確かめてください。`;
+    return stays(target.server)
+      ? `${lost}つながったら、もう一度開いて確かめてください。`
+      : `${lost}接続先が変わったため、前の接続先で確かめてください。`;
   }
 }
 
@@ -113,6 +141,8 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
   const [open, setOpen] = useState<Kind>();
   const [note, setNote] = useState<Note>();
   const busy = note?.state === "busy";
+  /** Tags and collections with a change whose end is not known. */
+  const lost = useRef(new Set<string>());
   const line = useRef<HTMLDivElement>(null);
   /** What gets the focus, or false. */
   const keepFocus = useRef<string | false>(false);
@@ -130,10 +160,10 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
   useEffect(() => {
     if (!visible) setOpen(undefined);
   }, [visible]);
+  useCloseOnMove(!!open, () => setOpen(undefined));
   useEffect(() => {
     // What the note is about may be gone, and must not be taken back somewhere else.
-    const changed = () =>
-      setNote((n) => (n && !same(n.server, findServer(n.server.id)) ? undefined : n));
+    const changed = () => setNote((n) => (n && !stays(n.server) ? undefined : n));
     addEventListener(serversChanged, changed);
     return () => removeEventListener(serversChanged, changed);
   }, []);
@@ -201,6 +231,7 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
           );
       }
       const id = r.undo;
+      lost.current.delete(lostKey(target));
       setNote({
         server,
         state: "done",
@@ -208,9 +239,12 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
         undo: id ? () => void undo(target, id) : undefined,
       });
     } catch (e) {
-      const text =
-        refusal(e, name, !!edit.new) ??
-        (await lookAgain(client, works, target, edit.groupId || undefined));
+      const nothing = lost.current.has(lostKey(target)) ? NOTHING_NOW : NOTHING;
+      let text = refusal(e, name, !!edit.new, nothing);
+      if (!text) {
+        lost.current.add(lostKey(target));
+        text = await lookAgain(client, works, target, edit.groupId || undefined);
+      }
       setNote({ server, state: "failed", text });
     }
     groupsChanged();
@@ -219,7 +253,7 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
   async function undo(last: Target, id: string) {
     const { server } = last;
     const client = clientFor(server);
-    if (!(client instanceof HttpClient) || !same(server, findServer(server.id))) return;
+    if (!(client instanceof HttpClient) || !stays(server)) return;
     const again = () => void undo(last, id);
     // The button stays, so that it keeps the focus.
     setNote({ server, state: "busy", text: "元に戻しています…", undo: again });
@@ -236,22 +270,29 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
         .filter(Boolean)
         .join("");
       next = { server, state: "done", text };
+      lost.current.delete(lostKey(last));
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
+      const nothing = lost.current.has(lostKey(last)) ? NOTHING_NOW : NOTHING;
+      // With 409 and 410 a lost undo was not done either: the server forgets one that was.
       const refused: Record<number, string> = {
-        401: "元に戻すには管理者トークンが必要です。何も変えていません。",
-        403: "元に戻すには管理者トークンが必要です。何も変えていません。",
+        401: `元に戻すには管理者トークンが必要です。${nothing}`,
+        403: `元に戻すには管理者トークンが必要です。${nothing}`,
         404: "この操作はもう戻せません。既に戻したか、その後の変更が20回を超えたか、サーバーが再起動しました。",
-        409: `「${last.name}」の今の状態と合わないため、元に戻せません。何も変えていません。`,
-        410: "後から変更されたかを確かめる記録が失われたため、元に戻せません。何も変えていません。",
+        409: `「${last.name}」の今の状態と合わないため、元に戻せません。${NOTHING}`,
+        410: `後から変更されたかを確かめる記録が失われたため、元に戻せません。${NOTHING}`,
       };
+      if (!refused[status]) lost.current.add(lostKey(last));
+      const moved = !stays(server);
       next = {
         server,
         state: "failed",
         text:
           refused[status] ??
-          "元に戻せたか分かりません。通信状態を確認して、もう一度「元に戻す」を押してください。",
-        undo: refused[status] ? undefined : again,
+          (moved
+            ? "接続先が変わったため、元に戻せたか分かりません。前の接続先で確かめてください。"
+            : "元に戻せたか分かりません。通信状態を確認して、もう一度「元に戻す」を押してください。"),
+        undo: refused[status] || moved ? undefined : again,
       };
     }
     keepFocus.current = !!line.current?.contains(document.activeElement) && CLOSE;
