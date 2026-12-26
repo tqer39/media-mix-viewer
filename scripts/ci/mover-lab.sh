@@ -12,7 +12,7 @@ mkdir -p "$lab"
 chmod 755 "$out" "$lab" "$out/context"
 
 code=0
-sudo env MMV_LAB=1 MMV_LAB_DIR="$lab" MMV_LAB_IMAGE=media-mix-viewer:mover-lab \
+sudo env MMV_LAB=1 MMV_LAB_DIR="$lab" MMV_LAB_IMAGE=media-mix-viewer:mover-lab MMV_LAB_DOC="$here/../../docs/mover.md" \
   MMV_LAB_VIEWER="$out/context/media-mix-viewer" MMV_LAB_PREVIOUS="$out/previous-viewer" MMV_LAB_MOVER_BEFORE="$out/mover-before" \
   "$out/context/mover.test" -test.v -test.timeout 12m -test.parallel 4 -test.run "$pattern" >"$out/lab.log" 2>&1 || code=$?
 cat "$out/lab.log"

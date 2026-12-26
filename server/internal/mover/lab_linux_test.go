@@ -1220,6 +1220,76 @@ func TestLabOlderFinishedFile(t *testing.T) {
 	p.onlyAt(b, b.rel)
 }
 
+// The last way out that docs/mover.md has for a finished.jsonl that is lost.
+func TestLabFinishedFileLost(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext4", 64)
+	b := p.add("s/b.cbz")
+	p.put(stateFile, encode(savedState{Version: recordVersion, Elapsed: 1000000}))
+	p.old(b)
+	m := p.start()
+	n := m.trashed(b)
+	m.stop()
+	p.put(finishedFile, nil)
+	m = p.launch(nil)
+	m.wait(false)
+	m.stop()
+	if code, out := p.command("return-all"); code != 0 || !strings.Contains(out, "残った本: 0 冊") {
+		t.Fatal(code, out)
+	}
+	p.onlyAt(b, b.rel)
+	ck(t, os.Rename(filepath.Join(p.lib, trashFolder, stateFile), filepath.Join(p.dir, stateFile)))
+	m = p.start()
+	m.is(m.lookup(n), stateRestored, "")
+	m.restored(m.trashed(b), b)
+}
+
+// A library that was copied, and the commands of docs/mover.md that put its books back.
+func TestLabCopiedLibrary(t *testing.T) {
+	needLab(t)
+	raw, err := os.ReadFile(os.Getenv("MMV_LAB_DOC"))
+	ck(t, err)
+	_, script, ok := strings.Cut(string(raw), "  n=<番号>\n")
+	script, _, end := strings.Cut(script, "  ```")
+	if !ok || !end {
+		t.Fatal("docs/mover.md has no such commands")
+	}
+	p := newPlace(t, "ext4", 64)
+	fine, taken := p.add("本 1/$(x) 'b'\n.cbz"), p.add("s/taken.cbz")
+	m := p.start()
+	numbers := map[number]book{m.trashed(fine): fine, m.trashed(taken): taken}
+	m.stop()
+	ck(t, os.RemoveAll(filepath.Join(p.lib, "本 1")))
+	other := p.add(taken.rel)
+	trash := filepath.Join(p.lib, trashFolder)
+	sh(t, "cp", "-a", trash, trash+" copy")
+	ck(t, os.RemoveAll(trash))
+	ck(t, os.Rename(trash+" copy", trash))
+	if code, out := p.command("return-all"); code != 1 || !strings.Contains(out, "戻した本: 0 冊、残った本: 2 冊") || !strings.Contains(out, reasonTexts[checkDifferent]) {
+		t.Fatal(code, out)
+	}
+	for n, b := range numbers {
+		c := exec.Command("bash", "-c", "n="+string(n)+"\n"+script)
+		c.Dir = trash
+		c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: moverUID, Gid: moverUID}}
+		out, _ := c.CombinedOutput() // ls fails for the one that is not there
+		if b == taken {
+			p.onlyAt(b, inTrash(n))
+			p.onlyAt(other, b.rel)
+			ck(t, os.Remove(filepath.Join(p.lib, inTrash(n))))
+		} else if at := p.where(b); len(at) != 1 || at[0] != b.rel {
+			t.Fatalf("%q: %s", at, out)
+		}
+		ck(t, os.Rename(filepath.Join(trash, string(n)+recordSuffix), filepath.Join(p.dir, string(n)+recordSuffix)))
+	}
+	if code, out := p.command("return-all"); code != 0 {
+		t.Fatal(code, out)
+	}
+	b := p.known(fine.rel)
+	m = p.start()
+	m.restored(m.trashed(b), b)
+}
+
 // A record that cannot be read asks for a person, until it has been mended.
 func TestLabMendedRecord(t *testing.T) {
 	needLab(t)

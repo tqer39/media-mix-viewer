@@ -72,6 +72,7 @@ jobs:
               - 'server/go.mod'
               - 'Dockerfile'
               - 'scripts/ci/mover-*'
+              - 'docs/mover.md'
               - '.github/workflows/ci.yml'
 
   server:
