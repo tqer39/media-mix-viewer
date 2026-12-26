@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError } from "../api/types";
 import { enterVideoFullscreen, fullscreenElement } from "../fullscreen";
-import { closeMedia, currentMedia, openMedia, screenHash, useMedia } from "../media";
-import { href, navigate, useRoute } from "../router";
+import { closeMedia, currentMedia, openMedia, useMedia } from "../media";
+import { href, navigate, parseRoute, screenOf, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { focusKey, useShortcut } from "../shortcuts";
 import { LinkMark } from "./common";
@@ -396,14 +396,14 @@ export function Dock() {
       if (!(event instanceof OpenPair)) return;
       const { server: s, book, media: id } = event;
       fail("");
-      const origin = screenHash(location.hash);
+      const origin = screenOf(parseRoute(location.hash));
       const signal = connection(s)?.controller.signal;
       if (!signal) return;
       const request = ++sequence.current;
       try {
         const w = await clientFor(s).getPlayback(id, signal);
         if (signal.aborted || request !== sequence.current) return;
-        if (origin !== screenHash(location.hash)) return;
+        if (origin !== screenOf(parseRoute(location.hash))) return;
         if (!w.tracks.some((t) => t.mime)) {
           fail("再生できるファイルがありません");
           return;

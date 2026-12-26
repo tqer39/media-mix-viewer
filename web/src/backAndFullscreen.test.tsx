@@ -79,10 +79,9 @@ it("Backspace goes up like the screen's back link, never while typing; F toggles
     Reflect.deleteProperty(document, "fullscreenElement");
     press({ key: "Escape", repeat: true });
     await wait(50);
-    expect(location.hash).toBe("#/s/self/read/b6?page=2");
+    expect(location.hash).toMatch(/^#\/s\/self\/read\/b6\?p=[34]\b/);
     // A direct link has no trusted previous screen.
     await wait(400);
-    put.mockClear();
     press({ key: "Escape" });
     await vi.waitFor(() => expect(title()).toBe("Volume 3"));
     await vi.waitFor(() =>
@@ -97,13 +96,15 @@ it("Backspace goes up like the screen's back link, never while typing; F toggles
     history.forward();
     await vi.waitFor(() => expect(img()).toBe("ページ 4"));
     // Backspace from the reader: to the book page, saving the live page on the way out
-    // as the "← 戻る" link does.
+    // as the "← 戻る" link does. (Only after reading: coming back alone saves nothing.)
     await wait(400);
     put.mockClear();
+    press({ key: "ArrowRight" });
+    await vi.waitFor(() => expect(img()).toBe("ページ 3"));
     press({ key: "Backspace" });
     await vi.waitFor(() => expect(location.hash).toBe("#/s/self/book/b6"));
     await vi.waitFor(() =>
-      expect(put.mock.calls.at(-1)?.[1]).toEqual({ page: 3, completed: false }),
+      expect(put.mock.calls.at(-1)?.[1]).toEqual({ page: 2, completed: false }),
     );
     // Book → series → list.
     await vi.waitFor(() => expect(title()).toBe("Volume 3"));

@@ -34,6 +34,17 @@ describe("HttpClient", () => {
     expect(page).toEqual({ items: [{ id: "s" }], total: 120 });
   });
 
+  it("answers a save with its record, and with nothing where there is none", async () => {
+    const save = () => new HttpClient("", "").putProgress("b1", { page: 2, completed: false });
+    const record = { page: 2, completed: false, updatedAt: "2026-01-01T00:00:00Z" };
+    stubFetch(Response.json(record));
+    expect(await save()).toEqual(record);
+    stubFetch(new Response(null, { status: 204 })); // an older server
+    expect(await save()).toBeUndefined();
+    stubFetch(new Response('{"page":2,', { status: 200 })); // cut off after it was saved
+    expect(await save()).toBeUndefined();
+  });
+
   it("sends progress as JSON and raises on errors", async () => {
     const fetch = stubFetch(new Response(null, { status: 204 }));
     await new HttpClient("", "t").putProgress("b1", { page: 2, completed: false });

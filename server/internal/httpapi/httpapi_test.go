@@ -194,7 +194,7 @@ func TestAPIConformsToOpenAPI(t *testing.T) {
 		t.Fatalf("thumbnail: %d", thumb.Code)
 	}
 
-	if rec := h.do("PUT", "/api/v1/books/"+bookID+"/progress", map[string]any{"page": 3, "completed": false}); rec.Code != http.StatusNoContent {
+	if rec := h.do("PUT", "/api/v1/books/"+bookID+"/progress", map[string]any{"page": 3, "completed": false}); rec.Code != http.StatusOK {
 		t.Fatalf("progress: %d %s", rec.Code, rec.Body)
 	}
 	if rec := h.do("PUT", "/api/v1/books/"+bookID+"/progress", map[string]any{"page": 50, "completed": false}); rec.Code != http.StatusBadRequest {

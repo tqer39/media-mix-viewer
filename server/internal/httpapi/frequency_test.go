@@ -27,7 +27,7 @@ func TestFrequencyIsolation(t *testing.T) {
 	change("add")
 	save := func() {
 		t.Helper()
-		if r := h.do("PUT", "/api/v1/books/"+id+"/progress", map[string]any{"page": 0, "completed": false}); r.Code != 204 {
+		if r := h.do("PUT", "/api/v1/books/"+id+"/progress", map[string]any{"page": 0, "completed": false}); r.Code != 200 {
 			t.Fatal(r.Body.String())
 		}
 	}
@@ -45,7 +45,7 @@ func TestFrequencyIsolation(t *testing.T) {
 	}
 	checkSeries(1)
 	nextPath := "/api/v1/books/" + next
-	if r := h.do("PUT", nextPath+"/progress", map[string]any{"page": 0, "completed": false, "guide": true}); r.Code != 204 {
+	if r := h.do("PUT", nextPath+"/progress", map[string]any{"page": 0, "completed": false, "guide": true}); r.Code != 200 {
 		t.Fatal(r.Body.String())
 	}
 	for _, path := range []string{nextPath, nextPath + "/pages/0", nextPath + "/thumbnail", nextPath + "/pages/0/thumbnail", "/api/v1/continue"} {
@@ -54,7 +54,7 @@ func TestFrequencyIsolation(t *testing.T) {
 		}
 	}
 	checkSeries(1)
-	if r := h.do("PUT", nextPath+"/progress", map[string]any{"page": 0, "completed": false}); r.Code != 204 {
+	if r := h.do("PUT", nextPath+"/progress", map[string]any{"page": 0, "completed": false}); r.Code != 200 {
 		t.Fatal(r.Body.String())
 	}
 	checkSeries(2)
@@ -97,7 +97,7 @@ func TestFrequencyIsolation(t *testing.T) {
 	if groups()[0].Frequency != nil {
 		t.Fatal("flush restored value")
 	}
-	if r := h.do("PUT", "/api/v1/books/"+id+"/progress", map[string]any{"page": 1, "completed": false}); r.Code != 204 || groups()[0].Frequency == nil {
+	if r := h.do("PUT", "/api/v1/books/"+id+"/progress", map[string]any{"page": 1, "completed": false}); r.Code != 200 || groups()[0].Frequency == nil {
 		t.Fatal("new position missing")
 	}
 	h.auth = admin
@@ -135,7 +135,7 @@ func TestGuidePreservesSharedProgress(t *testing.T) {
 	guide := func() {
 		t.Helper()
 		h.auth = token
-		if r := h.do("PUT", path+"/progress", map[string]any{"page": 0, "completed": false, "guide": true}); r.Code != 204 {
+		if r := h.do("PUT", path+"/progress", map[string]any{"page": 0, "completed": false, "guide": true}); r.Code != 200 {
 			t.Fatal(r.Body.String())
 		}
 	}
@@ -145,7 +145,7 @@ func TestGuidePreservesSharedProgress(t *testing.T) {
 	}
 	for _, completed := range []bool{false, true} {
 		h.auth = admin
-		if r := h.do("PUT", path+"/progress", map[string]any{"page": 1, "completed": completed}); r.Code != 204 {
+		if r := h.do("PUT", path+"/progress", map[string]any{"page": 1, "completed": completed}); r.Code != 200 {
 			t.Fatal(r.Body.String())
 		}
 		before := read()
@@ -155,5 +155,43 @@ func TestGuidePreservesSharedProgress(t *testing.T) {
 		if got := read(); got != before {
 			t.Fatalf("guide changed shared progress from %+v to %+v", before, got)
 		}
+	}
+}
+
+// The answer to a save is the record every later read shows, so a device can tell a save
+// of another one from its own.
+func TestSaveAnswersWithTheRecord(t *testing.T) {
+	h := newHarness(t, nil)
+	series := decodeJSON[[]library.SeriesSummary](t, h.do("GET", "/api/v1/series", nil))
+	path := "/api/v1/books/" + series[0].CoverBookID
+	now := time.Date(2026, 1, 2, 3, 4, 5, 678, time.FixedZone("", 9*3600))
+	h.srv.Now = func() time.Time { return now }
+	save := func(in map[string]any) library.Progress {
+		t.Helper()
+		r := h.do("PUT", path+"/progress", in)
+		if r.Code != 200 || r.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal(r.Code, r.Header(), r.Body)
+		}
+		p := decodeJSON[library.Progress](t, r)
+		if read := decodeJSON[library.BookDetail](t, h.do("GET", path, nil)).Progress; read == nil || *read != p {
+			t.Fatalf("answered %+v, read %+v", p, read)
+		}
+		return p
+	}
+	guide := map[string]any{"page": 0, "completed": false, "guide": true}
+	if p := save(guide); p != (library.Progress{UpdatedAt: "2026-01-01T18:04:05Z"}) {
+		t.Fatalf("%+v", p)
+	}
+	now = now.Add(time.Minute)
+	last := save(map[string]any{"page": 1, "completed": true})
+	if last != (library.Progress{Page: 1, Completed: true, UpdatedAt: "2026-01-01T18:05:05Z"}) {
+		t.Fatalf("%+v", last)
+	}
+	now = now.Add(time.Minute)
+	if p := save(guide); p != last { // what was there stays, and is what is answered
+		t.Fatalf("%+v", p)
+	}
+	if p := save(map[string]any{"page": 1, "completed": true}); p.UpdatedAt != "2026-01-01T18:06:05Z" {
+		t.Fatalf("%+v", p)
 	}
 }
