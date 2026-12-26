@@ -734,7 +734,8 @@ func (s *Store) SettleTrash(ctx context.Context, retry bool, now time.Time) (cha
 			if err != nil {
 				return changed, false, err
 			}
-			all = all && (found[i].State != "moving" || needsPerson(found[i].Reason))
+			onItsWay := found[i].State == "moving" || found[i].State == "restoring"
+			all = all && (!onItsWay || needsPerson(found[i].Reason))
 		}
 	}
 	if v.owned() && v.status.InTrash > 0 {

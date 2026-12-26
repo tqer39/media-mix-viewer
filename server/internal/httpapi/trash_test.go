@@ -1002,8 +1002,10 @@ func TestTrashNotComparedYet(t *testing.T) {
 			}
 		})
 	}
-	state("moving")
-	settle("on its way", false)
+	for _, s := range []string{"moving", "restoring"} {
+		state(s)
+		settle(s, false)
+	}
 	state("trashed")
 	settle("well again", true)
 }
