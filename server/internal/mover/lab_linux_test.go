@@ -434,22 +434,26 @@ func (p *place) twice() string {
 func TestL10DiskStillHeld(t *testing.T) {
 	needLab(t)
 	p := newPlace(t, "ext3", 64)
-	holder := exec.Command("unshare", "-m", "--propagation", "private", "sh", "-c", "echo held; exec sleep 60")
+	holder := exec.Command("unshare", "-m", "--propagation", "private", "cat")
+	in, err := holder.StdinPipe()
+	ck(t, err)
 	out, err := holder.StdoutPipe()
 	ck(t, err)
 	ck(t, holder.Start())
 	t.Cleanup(func() { _ = holder.Process.Kill(); _ = holder.Wait() })
-	if _, err := io.ReadFull(out, make([]byte, len("held\n"))); err != nil {
-		t.Fatal(err)
-	}
+	// Only cat gives this back. By then it has taken the place of unshare, with the mounts.
+	_, err = io.WriteString(in, "held")
+	ck(t, err)
+	_, err = io.ReadFull(out, make([]byte, len("held")))
+	ck(t, err)
 	p.unmount()
 	for want, c := range map[string][]string{"needs_recovery flag is set": {"tune2fs", "-O", "^has_journal", p.dev}, "is in use": {"e2fsck", "-f", "-y", p.dev}} {
 		if out, err := exec.Command(c[0], c[1:]...).CombinedOutput(); err == nil || !strings.Contains(string(out), want) {
 			t.Fatal(c, err, string(out))
 		}
 	}
-	if by := holders(p.dev); len(by) != 1 || !strings.HasSuffix(by[0], " sleep") {
-		t.Fatalf("%q", by)
+	if by := holders(p.dev); !slices.Equal(by, []string{fmt.Sprint(holder.Process.Pid, " cat")}) {
+		t.Fatalf("%q, want %d", by, holder.Process.Pid)
 	}
 	time.AfterFunc(500*time.Millisecond, func() { _ = holder.Process.Kill() })
 	p.withoutJournal()

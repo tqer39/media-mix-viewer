@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -26,7 +26,7 @@ type server struct {
 	*place
 	c     *exec.Cmd
 	log   *lockedBuffer
-	base  string
+	base  string // empty until it listens
 	state string // the folder of the database
 	over  chan struct{}
 }
@@ -41,14 +41,10 @@ func (p *place) view(variable, state string, env ...string) *server {
 	if program == "" {
 		p.Fatalf("%s must name the program of a viewer", variable)
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	ck(p, err)
-	addr := ln.Addr().String()
-	ck(p, ln.Close())
-	s := &server{place: p, base: "http://" + addr + "/api/v1", state: state, log: &lockedBuffer{}, over: make(chan struct{})}
+	s := &server{place: p, state: state, log: &lockedBuffer{}, over: make(chan struct{})}
 	s.c = exec.Command(program)
 	s.c.Env = []string{"MMV_LIBRARY_DIR=" + p.lib, "MMV_DB_PATH=" + filepath.Join(state, "library.db"), "MMV_CACHE_DIR=" + filepath.Join(state, "cache"),
-		"MMV_API_TOKEN=lab-reader-0123456789", "MMV_ADMIN_TOKEN=" + serverToken, "MMV_LISTEN=" + addr}
+		"MMV_API_TOKEN=lab-reader-0123456789", "MMV_ADMIN_TOKEN=" + serverToken, "MMV_LISTEN=127.0.0.1:0"}
 	s.c.Env = append(s.c.Env, env...)
 	s.c.Dir = "/"
 	s.c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: viewerUID, Gid: viewerUID, Groups: []uint32{shelfGID, socketGID}}}
@@ -58,6 +54,36 @@ func (p *place) view(variable, state string, env ...string) *server {
 	p.Cleanup(func() { _ = s.c.Process.Kill(); <-s.over })
 	s.scanned()
 	return s
+}
+
+// listening is the address at which the viewer itself listens, or "". The viewer lets the
+// system choose the port: one that a test had chosen could go to another test before the
+// viewer is ready for it. It does not log the choice, so this looks at its sockets.
+func (s *server) listening() string {
+	s.Helper()
+	proc := fmt.Sprint("/proc/", s.c.Process.Pid)
+	table, err := os.ReadFile(proc + "/net/tcp")
+	if err != nil {
+		return "" // it ended, which scanned tells
+	}
+	own := map[string]bool{}
+	all, _ := filepath.Glob(proc + "/fd/*")
+	for _, name := range all {
+		if to, err := os.Readlink(name); err == nil {
+			own[to] = true
+		}
+	}
+	for _, line := range strings.Split(string(table), "\n") {
+		// The number, here, there, the state (0A listens), and the inode as the tenth.
+		f := strings.Fields(line)
+		if len(f) < 10 || f[3] != "0A" || !own["socket:["+f[9]+"]"] {
+			continue
+		}
+		port, err := strconv.ParseUint(strings.TrimPrefix(f[1], "0100007F:"), 16, 16)
+		ck(s, err)
+		return fmt.Sprint("127.0.0.1:", port)
+	}
+	return ""
 }
 
 func (s *server) call(method, path string, body, to any) error {
@@ -97,6 +123,13 @@ func (s *server) scanned() {
 		case <-s.over:
 			s.Fatal("the viewer ended:", s.log)
 		default:
+		}
+		if s.base == "" {
+			addr := s.listening()
+			if addr == "" {
+				continue
+			}
+			s.base = "http://" + addr + "/api/v1"
 		}
 		var scan struct {
 			Running    bool    `json:"running"`
