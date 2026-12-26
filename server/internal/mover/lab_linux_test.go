@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -271,6 +272,75 @@ func TestL8Swap(t *testing.T) {
 	})
 }
 
+// The mover ends while another file, which took the place of the book, goes through
+// the trash and back. Both files stay, and a person is asked.
+func TestL8SwapAndKill(t *testing.T) {
+	onEach(t, func(t *testing.T, fs string) {
+		p := newPlace(t, fs, 320)
+		swap := func(m *running, i int, after func(step string) bool) (b, other book, n number) {
+			t.Helper()
+			b, other, n = p.add(fmt.Sprintf("%d/b.cbz", i)), p.add(fmt.Sprintf("%d/other.cbz", i)), newNumber()
+			full := filepath.Join(p.lib, b.rel)
+			swapped := false
+			m.at(func(s string) bool {
+				if swapped {
+					return after(s)
+				}
+				if swapped = s == "recorded"; swapped {
+					ck(t, os.Rename(full, full+" aside"))
+					ck(t, os.Rename(filepath.Join(p.lib, other.rel), full))
+				}
+				return true
+			})
+			return b, other, n
+		}
+		var steps []string
+		m := p.start()
+		b, other, n := swap(m, 0, func(s string) bool { steps = append(steps, s); return true })
+		m.is(m.trash(n, b), stateRestored, reasonChanged)
+		p.onlyAt(other, b.rel)
+		t.Logf("%d steps: %s", len(steps), strings.Join(steps, ", "))
+		if !slices.Contains(steps, "put back") || len(steps) < 8 {
+			t.Fatal("steps are missing")
+		}
+		asked := 0
+		for i, at := range steps {
+			left := i
+			b, other, n := swap(m, i+1, func(string) bool { left--; return left >= 0 })
+			if _, ok := ask[result](m, "/v1/trash", request(n, b)); ok {
+				t.Fatalf("%s (%d) did not end the mover", at, i)
+			}
+			m.dead()
+			for range 2 {
+				m = p.start()
+				r := m.lookup(n)
+				where := p.where(other)
+				if len(where) != 1 || len(p.where(b)) != 1 {
+					t.Fatalf("%s (%d): the files are at %q and %q", at, i, where, p.where(b))
+				}
+				switch {
+				case where[0] == inTrash(n) && r.State == stateMoving && r.Reason == checkDifferent,
+					where[0] == b.rel && r.State == stateMoving && r.Reason == checkMissing:
+					asked++
+				case where[0] == b.rel && r.State == stateRestored && r.Reason == "":
+				default:
+					t.Fatalf("%s (%d): the other file is at %q, answer %+v", at, i, where, r)
+				}
+				before := p.tree()
+				if again := m.restore(n); again != r {
+					t.Fatalf("%s (%d): %+v, then %+v", at, i, r, again)
+				}
+				p.same("asked to put it back", before)
+				m.kill()
+			}
+			m = p.start()
+		}
+		if asked == 0 {
+			t.Fatal("no person was asked")
+		}
+	})
+}
+
 func addTo(t *testing.T, path string) {
 	t.Helper()
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
@@ -299,6 +369,17 @@ func TestL10FileSystem(t *testing.T) {
 	t.Run("tmpfs", func(t *testing.T) {
 		refused(t, func(dir string) {
 			sh(t, "mount", "-t", "tmpfs", "-o", fmt.Sprintf("uid=%d,gid=%d", moverUID, moverUID), "tmpfs", dir)
+		})
+	})
+	// It would work, but a power cut can leave a book under both names.
+	t.Run("btrfs", func(t *testing.T) {
+		refused(t, func(dir string) {
+			img := filepath.Join(filepath.Dir(dir), "image")
+			ck(t, os.WriteFile(img, nil, 0o600))
+			ck(t, os.Truncate(img, 320<<20))
+			sh(t, "mkfs.btrfs", img)
+			sh(t, "mount", "-o", "loop", img, dir)
+			ck(t, os.Chown(dir, moverUID, moverUID))
 		})
 	})
 	t.Run("exfat", func(t *testing.T) {
@@ -437,65 +518,103 @@ func (p *place) old(b book) number {
 	return n
 }
 
+// packing is a place with finished moves, for ending the mover while it packs them.
+type packing struct {
+	*place
+	b, kept book
+	k       number
+	packed  []number
+}
+
+func newPacking(p *place) *packing {
+	p.Helper()
+	q := &packing{place: p, b: p.add("series/b.cbz"), kept: p.add("kept.cbz")}
+	p.put(stateFile, encode(savedState{Version: recordVersion, Elapsed: 1000000}))
+	m := p.start()
+	q.k = m.trashed(q.kept)
+	m.stop()
+	q.more(1) // so that there is a file to replace
+	p.start().stop()
+	return q
+}
+
+func (q *packing) more(n int) {
+	for range n {
+		q.packed = append(q.packed, q.old(q.b))
+	}
+}
+
+func (q *packing) check(m *running, when string) {
+	q.Helper()
+	q.Log(when)
+	for _, n := range q.packed {
+		m.is(m.lookup(n), stateRestored, "")
+		// The number is used up, so the book stays.
+		m.is(m.trash(n, q.b), stateRestored, "")
+	}
+	m.is(m.lookup(q.k), stateTrashed, "")
+	m.onlyAt(q.b, q.b.rel)
+	m.onlyAt(q.kept, inTrash(q.k))
+	if s := m.wait(true); s.InTrash != 1 || s.LastDay != 1 || s.Check != 0 {
+		q.Fatalf("%+v", s)
+	}
+}
+
+// steps packs once without an end, and lists what a mover goes through.
+func (q *packing) steps() (steps []string) {
+	q.Helper()
+	q.more(2)
+	m := q.launch(func(s string) bool { steps = append(steps, s); return true })
+	m.wait(true)
+	q.check(m, "without an end")
+	m.stop()
+	q.Logf("%d steps: %s", len(steps), strings.Join(steps, ", "))
+	for len(steps) > 0 && steps[len(steps)-1] != "record removed" {
+		steps = steps[:len(steps)-1] // the time that is saved at the end
+	}
+	if len(steps) < 7 {
+		q.Fatal("steps are missing")
+	}
+	return steps
+}
+
+// settled starts twice after an end, and the second one must find nothing to do.
+func (q *packing) settled(when string) {
+	q.Helper()
+	m := q.start()
+	q.check(m, when)
+	m.stop()
+	before := q.tree()
+	m = q.start()
+	q.check(m, when+", second start")
+	m.kill()
+	q.same("a second start", before)
+}
+
+// lines is all that finished.jsonl has to have in the end.
+func (q *packing) lines() {
+	q.Helper()
+	raw, err := os.ReadFile(filepath.Join(q.lib, trashFolder, finishedFile))
+	ck(q, err)
+	lines, err := decodeFinished(raw)
+	if err != nil || len(lines) != len(q.packed) {
+		q.Fatalf("%d lines for %d moves: %v", len(lines), len(q.packed), err)
+	}
+	if strings.Contains(string(raw), base64.StdEncoding.EncodeToString([]byte(q.b.rel))) {
+		q.Fatal("a path was kept")
+	}
+}
+
 func TestL11KillWhilePacking(t *testing.T) {
 	onEach(t, func(t *testing.T, fs string) {
-		p := newPlace(t, fs, 320)
-		b, kept := p.add("series/b.cbz"), p.add("kept.cbz")
-		p.put(stateFile, encode(savedState{recordVersion, 1000000}))
-		m := p.start()
-		k := m.trashed(kept)
-		m.stop()
-		packed := []number{p.old(b)} // so that there is a file to replace
-		p.start().stop()
-		check := func(m *running, all []number) {
-			t.Helper()
-			for _, n := range all {
-				m.is(m.lookup(n), stateRestored, "")
-				// The number is used up, so the book stays.
-				m.is(m.trash(n, b), stateRestored, "")
-			}
-			m.is(m.lookup(k), stateTrashed, "")
-			m.onlyAt(b, b.rel)
-			m.onlyAt(kept, inTrash(k))
-			if s := m.wait(true); s.InTrash != 1 || s.LastDay != 1 || s.Check != 0 {
-				t.Fatalf("%+v", s)
-			}
-		}
-		var steps []string
-		packed = append(packed, p.old(b), p.old(b))
-		m = p.launch(func(s string) bool { steps = append(steps, s); return true })
-		m.wait(true)
-		check(m, packed)
-		m.stop()
-		t.Logf("%d steps: %s", len(steps), strings.Join(steps, ", "))
-		for len(steps) > 0 && steps[len(steps)-1] != "record removed" {
-			steps = steps[:len(steps)-1] // the time that is saved at the end
-		}
-		if len(steps) < 7 {
-			t.Fatal("steps are missing")
-		}
-		for i := range steps {
-			packed = append(packed, p.old(b), p.old(b))
+		q := newPacking(newPlace(t, fs, 320))
+		for i, at := range q.steps() {
+			q.more(2)
 			left := i
-			p.launch(func(string) bool { left--; return left >= 0 }).dead()
-			m = p.start()
-			check(m, packed)
-			m.stop()
-			before := p.tree()
-			m = p.start()
-			check(m, packed)
-			m.kill()
-			p.same("a second start", before)
+			q.launch(func(string) bool { left--; return left >= 0 }).dead()
+			q.settled(fmt.Sprintf("ended at step %d, %s", i, at))
 		}
-		raw, err := os.ReadFile(filepath.Join(p.lib, trashFolder, finishedFile))
-		ck(t, err)
-		lines, err := decodeFinished(raw)
-		if err != nil || len(lines) != len(packed) {
-			t.Fatalf("%d lines for %d moves: %v", len(lines), len(packed), err)
-		}
-		if strings.Contains(string(raw), base64.StdEncoding.EncodeToString([]byte(b.rel))) {
-			t.Fatal("a path was kept")
-		}
+		q.lines()
 	})
 }
 
@@ -512,8 +631,8 @@ func newFlakey(t *testing.T, fs string) *flakey {
 	}
 	p := newPlace(t, fs, 320)
 	p.unmount()
-	f := &flakey{place: p, name: "mmv-lab-" + fs, loop: p.dev, size: sh(t, "blockdev", "--getsz", p.dev)}
-	sh(t, "dmsetup", "create", f.name, "--table", f.table(false))
+	f := &flakey{place: p, name: "mmv-" + filepath.Base(p.dir), loop: p.dev, size: sh(t, "blockdev", "--getsz", p.dev)}
+	sh(t, "dmsetup", "create", f.name, "--table", f.table(works))
 	t.Cleanup(func() {
 		f.unmount()
 		sh(t, "dmsetup", "remove", "--retry", f.name)
@@ -522,17 +641,21 @@ func newFlakey(t *testing.T, fs string) *flakey {
 	return f
 }
 
-func (f *flakey) table(lose bool) string {
-	if lose {
-		return fmt.Sprintf("0 %s flakey %s 0 0 1000 1 drop_writes", f.size, f.loop)
-	}
-	return fmt.Sprintf("0 %s flakey %s 0 1000 0", f.size, f.loop)
+// What the device does with writes from now on.
+const (
+	works = "1000 0"
+	loses = "0 1000 1 drop_writes" // and says that all is well
+	fails = "0 1000 1 error_writes"
+)
+
+func (f *flakey) table(writes string) string {
+	return fmt.Sprintf("0 %s flakey %s 0 %s", f.size, f.loop, writes)
 }
 
-func (f *flakey) load(lose bool) {
+func (f *flakey) load(writes string) {
 	f.Helper()
 	sh(f, "dmsetup", "suspend", "--nolockfs", f.name) // or it would write everything out first
-	sh(f, "dmsetup", "load", f.name, "--table", f.table(lose))
+	sh(f, "dmsetup", "load", f.name, "--table", f.table(writes))
 	sh(f, "dmsetup", "resume", f.name)
 }
 
@@ -540,7 +663,7 @@ func (f *flakey) load(lose bool) {
 func (f *flakey) powerBack() {
 	f.Helper()
 	f.unmount()
-	f.load(false)
+	f.load(works)
 	f.mount("/dev/mapper/" + f.name)
 }
 
@@ -551,7 +674,7 @@ func TestL12PowerCut(t *testing.T) {
 		kept := f.add("kept.cbz")
 		sh(t, "sync", "-f", f.lib)
 		lost := f.add("lost.cbz")
-		f.load(true)
+		f.load(loses)
 		f.powerBack()
 		f.onlyAt(kept, kept.rel)
 		if at := f.where(lost); len(at) != 0 {
@@ -572,7 +695,7 @@ func TestL12PowerCut(t *testing.T) {
 				left := i
 				m.at(func(string) bool {
 					if left--; left < 0 {
-						f.load(true)
+						f.load(loses)
 						return false
 					}
 					return true
@@ -581,7 +704,7 @@ func TestL12PowerCut(t *testing.T) {
 					t.Fatal(move.name, i, m.log)
 				}
 				if i == n {
-					f.load(true)
+					f.load(loses)
 					m.kill()
 				}
 				m.dead()
@@ -602,6 +725,89 @@ func TestL12PowerCut(t *testing.T) {
 			m.stop()
 		}
 	})
+}
+
+// The numbers that are used up and the counts for the limits survive as well.
+func TestL12PowerCutWhilePacking(t *testing.T) {
+	onEach(t, func(t *testing.T, fs string) {
+		f := newFlakey(t, fs)
+		q := newPacking(f.place)
+		steps := append(q.steps(), "ready")
+		for i, at := range steps { // the last one is after the end of packing
+			q.more(2)
+			sh(t, "sync", "-f", f.lib)
+			left := i
+			m := q.launch(func(string) bool {
+				if left--; left < 0 {
+					f.load(loses)
+					return false
+				}
+				return true
+			})
+			if at == "ready" {
+				m.wait(true)
+				m.lookup(q.k) // waits for the end of packing
+				f.load(loses)
+				m.kill()
+			}
+			m.dead()
+			f.powerBack()
+			q.settled(fmt.Sprintf("power cut at step %d, %s", i, at))
+		}
+		q.lines()
+		t.Logf("packing: %d power cuts", len(steps))
+	})
+}
+
+// The disk takes the new name of a record, and then fails to confirm it. So the
+// mover does not know which of the two the disk has.
+func TestLabRecordNotConfirmed(t *testing.T) {
+	needLab(t)
+	f := newFlakey(t, "ext4")
+	b := f.add("s/b.cbz")
+	m := f.start()
+	sh(t, "sync", "-f", f.lib)
+	n := newNumber()
+	m.at(func(s string) bool {
+		if s == "named" {
+			m.at(nil)
+			f.load(fails)
+		}
+		return true
+	})
+	if r := m.trash(n, b); r.State != stateMoving || r.Reason == "" {
+		t.Fatalf("%+v\n%s", r, m.log)
+	}
+	f.onlyAt(b, b.rel)
+	m.kill()
+	f.powerBack()
+	m = f.start()
+	if got := m.consistent(b, n); got != stateRestored && got != stateNone {
+		t.Fatal(got)
+	}
+	m.restored(m.trashed(b), b)
+}
+
+// init made the trash, but the disk does not confirm it. The number must not get lost.
+func TestLabInitNotConfirmed(t *testing.T) {
+	needLab(t)
+	f := newFlakey(t, "ext4")
+	ck(t, os.RemoveAll(filepath.Join(f.lib, trashFolder)))
+	sh(t, "sync", "-f", f.lib)
+	m := f.follow(f.program([]string{"init"}, nil), func(s string) bool {
+		if s == "trash named" {
+			f.load(fails)
+		}
+		return true
+	})
+	m.dead()
+	if out := m.log.String(); m.c.ProcessState.ExitCode() != 1 || !strings.Contains(out, trashFolder+" はできました") || !strings.Contains(out, "MMV_MOVER_MARKER="+markerHex) {
+		t.Fatal(m.c.ProcessState, out)
+	}
+	if _, err := os.Stat(filepath.Join(f.lib, trashFolder, markerFile)); err != nil {
+		t.Fatal(err)
+	}
+	f.powerBack()
 }
 
 func TestL20FolderNotWritable(t *testing.T) {
@@ -731,13 +937,6 @@ func TestL22FullOrReadOnly(t *testing.T) {
 				t.Helper()
 				k := newNumber()
 				r := m.trash(k, c)
-				if fs == "btrfs" && why == reasonNoSpace && r.State == stateTrashed {
-					// Small files go where a full disk still has room, so this may work.
-					m.onlyAt(c, inTrash(k))
-					m.restored(k, c)
-					t.Log("btrfs had room for the record")
-					return
-				}
 				m.is(r, stateNone, why)
 				m.onlyAt(c, c.rel)
 				if r := p.recordOf(k); r != nil {
@@ -857,7 +1056,7 @@ func TestLabCommands(t *testing.T) {
 	if err != nil || strict(raw, &saved) != nil {
 		t.Fatal(string(raw), err)
 	}
-	p.put(stateFile, encode(savedState{recordVersion, 500}))
+	p.put(stateFile, encode(savedState{Version: recordVersion, Elapsed: 500}))
 	m = p.start()
 	if s := m.wait(true); s.Elapsed != 500 {
 		t.Fatalf("%+v", s)
@@ -946,6 +1145,154 @@ func TestLabReturnAll(t *testing.T) {
 	_ = na
 }
 
+// The records say that a move has ended, but the book is in the trash. That happens
+// when a backup from another time is put back. The mover and return-all must say so.
+func TestLabReturnAllRecounts(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext4", 64)
+	a, b := p.add("a.cbz"), p.add("b.cbz")
+	m := p.start()
+	na, nb := m.trashed(a), m.trashed(b)
+	m.stop()
+	now := time.Now().Unix()
+	for _, n := range []number{na, nb} {
+		r := p.recordOf(n)
+		r.State, r.Ended = stateRestored, &stamp{now, 0}
+		if n == na {
+			p.put(string(n)+recordSuffix, encode(r))
+			continue
+		}
+		p.put(finishedFile, encode(r.summary))
+		ck(t, os.Remove(filepath.Join(p.lib, trashFolder, string(n)+recordSuffix)))
+	}
+	before := p.tree()
+	code, out := p.command("return-all")
+	if code != 1 || !strings.Contains(out, "戻した本: 0 冊、残った本: 2 冊") || strings.Count(out, reasonTexts[checkStray]) != 2 {
+		t.Error(code, out)
+	}
+	p.same("return-all", before)
+	m = p.start()
+	if s := m.wait(true); s.InTrash != 2 || s.Check != 2 {
+		t.Errorf("%+v", s)
+	}
+	m.is(m.lookup(na), stateRestored, checkStray)
+	m.is(m.restore(nb), stateRestored, checkStray)
+	m.stop()
+
+	// A file that is not even called by a number may be a book too. Its name stays out.
+	p.put("some title"+bookSuffix, []byte("x"))
+	if code, out := p.command("return-all"); code != 1 || !strings.Contains(out, "残った本: 3 冊") || strings.Contains(out, "some title") {
+		t.Error(code, out)
+	}
+}
+
+// An older finished.jsonl would let numbers be used again.
+func TestLabOlderFinishedFile(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext4", 64)
+	b := p.add("b.cbz")
+	path := filepath.Join(p.lib, trashFolder, finishedFile)
+	p.put(stateFile, encode(savedState{Version: recordVersion, Elapsed: 1000000}))
+	p.old(b)
+	p.start().stop()
+	older, err := os.ReadFile(path)
+	ck(t, err)
+	n := p.old(b)
+	p.start().stop()
+	newer, err := os.ReadFile(path)
+	ck(t, err)
+	for name, raw := range map[string][]byte{"empty": nil, "older": older} {
+		p.put(finishedFile, raw)
+		before := p.tree()
+		m := p.launch(nil)
+		if s := m.wait(false); !strings.Contains(s.Reason, finishedFile) {
+			t.Fatal(name, s)
+		}
+		m.stop()
+		p.same(name, before)
+	}
+	p.put(finishedFile, newer)
+	m := p.start()
+	m.is(m.trash(n, b), stateRestored, "")
+	p.onlyAt(b, b.rel)
+}
+
+// A record that cannot be read asks for a person, until it has been mended.
+func TestLabMendedRecord(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext4", 64)
+	b := p.add("b.cbz")
+	m := p.start()
+	n := m.trashed(b)
+	m.stop()
+	good := encode(p.recordOf(n))
+	p.put(string(n)+recordSuffix, []byte("{"))
+	m = p.start("MMV_TEST_DAILY=200")
+	m.is(m.lookup(n), stateNone, checkRecord)
+	p.put("mended", good) // and then at once, so that no half of it is read
+	ck(t, os.Rename(filepath.Join(p.lib, trashFolder, "mended"), filepath.Join(p.lib, trashFolder, string(n)+recordSuffix)))
+	for end := time.Now().Add(10 * time.Second); m.lookup(n).Reason != ""; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%+v", m.lookup(n))
+		}
+	}
+	m.restored(n, b)
+}
+
+// A viewer that asks and does not read the answers holds up nobody, and is let go.
+func TestLabAnswersNotRead(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext4", 64)
+	b := p.add("b.cbz")
+	m := p.start("MMV_TEST_WRITE=3000")
+	numbers := make([]number, maxBatch)
+	for i := range numbers {
+		numbers[i] = newNumber()
+	}
+	body, err := json.Marshal(map[string]any{"numbers": numbers})
+	ck(t, err)
+	c, err := m.viewer()(t.Context())
+	ck(t, err)
+	defer c.Close()
+	const asked = 400 // far more than the socket holds
+	go func() {
+		one := fmt.Sprintf("POST /v1/lookup HTTP/1.1\r\nHost: mover\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+		for range asked {
+			if _, err := c.Write([]byte(one)); err != nil {
+				return
+			}
+		}
+	}()
+	time.Sleep(time.Second) // by now an answer is stuck
+	begin := time.Now()
+	n := m.trashed(b)
+	if took := time.Since(begin); took > time.Second {
+		t.Errorf("the others waited for %s", took)
+	}
+	m.restored(n, b)
+	time.Sleep(4 * time.Second)
+	ck(t, c.SetReadDeadline(time.Now().Add(10*time.Second)))
+	raw, err := io.ReadAll(c)
+	got := strings.Count(string(raw), "HTTP/1.1 200 OK")
+	if errors.Is(err, os.ErrDeadlineExceeded) || got == 0 || got >= asked {
+		t.Errorf("not let go: %d answers, %v", got, err)
+	}
+}
+
+// A disk that is not there looks like a library without a trash.
+func TestLabDiskNotThere(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext4", 64)
+	ck(t, os.RemoveAll(filepath.Join(p.lib, trashFolder)))
+	before := p.tree()
+	for _, name := range []string{"", "return-all"} {
+		if code, out := p.command(name); code != 1 || !strings.Contains(out, "つながっているか確かめてください") {
+			t.Error(name, code, out)
+		}
+	}
+	p.same("no trash", before)
+}
+
 // Whatever the mover does to a disk, the system sees it. This lets strace write
 // down every call that can remove or replace a file, and looks for one that is not
 // about the mover's own files.
@@ -954,7 +1301,7 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	p := newPlace(t, "ext4", 64)
 	b := p.add("s/b.cbz")
 	p.add("s/c.cbz")
-	p.put(stateFile, encode(savedState{recordVersion, 1000000}))
+	p.put(stateFile, encode(savedState{Version: recordVersion, Elapsed: 1000000}))
 	p.old(b)
 	log := filepath.Join(p.dir, "calls")
 	run := func(args ...string) *exec.Cmd {
@@ -968,11 +1315,8 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	_ = exec.Command("useradd", "--uid", fmt.Sprint(moverUID), "--user-group", "--no-create-home", "mmvmover").Run()
 	sh(t, "usermod", "-a", "-G", fmt.Sprint(groupFor(t, socketGID)), "mmvmover")
 	s := run()
-	m := &running{place: p, c: s, log: &lockedBuffer{}, over: make(chan struct{})}
-	s.Stdout, s.Stderr = m.log, m.log
 	s.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	ck(t, s.Start())
-	go func() { _ = s.Wait(); close(m.over) }()
+	m := p.follow(s, nil)
 	t.Cleanup(func() { _ = syscall.Kill(-s.Process.Pid, syscall.SIGKILL); <-m.over })
 	m.wait(true)
 	n := m.trashed(b)
@@ -984,6 +1328,18 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	other := p.add("s/c.cbz")
 	m.is(m.restore(k), stateTrashed, reasonOccupied)
 	ck(t, os.Remove(filepath.Join(p.lib, other.rel)))
+	// Another file takes the place of a book, goes through the trash, and comes back.
+	d, stranger := p.add("s/d.cbz"), p.add("s/stranger.cbz")
+	m.at(func(s string) bool {
+		if s == "recorded" {
+			m.at(nil)
+			ck(t, os.Rename(filepath.Join(p.lib, d.rel), filepath.Join(p.lib, "aside")))
+			ck(t, os.Rename(filepath.Join(p.lib, stranger.rel), filepath.Join(p.lib, d.rel)))
+		}
+		return true
+	})
+	m.is(m.trash(newNumber(), d), stateRestored, reasonChanged)
+	p.onlyAt(stranger, d.rel)
 	sh(t, "pkill", "-TERM", "-P", fmt.Sprint(s.Process.Pid)) // strace itself would only let go
 	m.dead()
 	if out, err := run("return-all").CombinedOutput(); err != nil {

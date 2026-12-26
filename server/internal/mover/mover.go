@@ -137,6 +137,7 @@ const (
 	checkMissing   reason = "check_missing"
 	checkUnclear   reason = "check_cannot_look"
 	checkRecord    reason = "check_record_unreadable"
+	checkStray     reason = "check_book_without_open_record"
 )
 
 var reasonTexts = map[reason]string{
@@ -161,4 +162,5 @@ var reasonTexts = map[reason]string{
 	checkMissing:     "要確認: ゴミ箱にも元の場所にもありません",
 	checkUnclear:     "要確認: ファイルを確かめられません",
 	checkRecord:      "要確認: 控えを読めません",
+	checkStray:       "要確認: ゴミ箱に本がありますが、控えがないか、もう終わっています",
 }

@@ -189,6 +189,13 @@ func removeSocket(path string) error {
 	return missingIsFine(unix.Unlink(path))
 }
 
+// syncBoth is for the two folders of a rename.
+func syncBoth(first, second *os.File) error {
+	err := first.Sync()
+	step("one folder synced")
+	return errors.Join(err, second.Sync())
+}
+
 // makeTrash is for init alone. The trash gets its name when it is complete.
 func makeTrash(library *os.File, marker number) error {
 	temp := folderPrefix + string(marker)
@@ -222,6 +229,7 @@ func makeTrash(library *os.File, marker number) error {
 		}
 		return errors.Join(err, removeFolder(library, marker))
 	}
+	step("trash named")
 	return library.Sync()
 }
 

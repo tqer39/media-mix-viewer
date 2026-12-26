@@ -459,7 +459,7 @@ func (m *Mover) putInTrash(q trashRequest) result {
 		return m.failed(e, reasonOf(err), err)
 	}
 	step("moved")
-	if err := errors.Join(m.trash.Sync(), parent.Sync()); err != nil {
+	if err := syncBoth(m.trash, parent); err != nil {
 		return m.failed(e, reasonOf(err), err)
 	}
 	step("moved for good")
@@ -513,7 +513,7 @@ func (m *Mover) putBack(e *entry, parent *os.File, name string) result {
 		return m.failed(e, reasonChanged, err) // stays in the trash, for a person
 	}
 	step("put back")
-	err := errors.Join(parent.Sync(), m.trash.Sync())
+	err := syncBoth(parent, m.trash)
 	if err == nil {
 		err = m.save(e, stateRestored) // nothing of ours is in the trash
 	}
@@ -556,7 +556,7 @@ func (m *Mover) restore(n number) result {
 		return m.failed(e, reasonOf(err), err)
 	}
 	step("moved")
-	if err := errors.Join(parent.Sync(), m.trash.Sync()); err != nil {
+	if err := syncBoth(parent, m.trash); err != nil {
 		return m.failed(e, reasonOf(err), err)
 	}
 	step("moved for good")

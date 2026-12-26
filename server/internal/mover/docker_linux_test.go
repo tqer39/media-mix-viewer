@@ -130,7 +130,8 @@ func TestL2TwoBinds(t *testing.T) {
 			"-e", "MMV_MOVER_ALLOW_UID="+fmt.Sprint(viewerUID), "-e", "MMV_MOVER_MARKER="+markerHex,
 			"--mount", "type=bind,source="+p.lib+",target=/library", "--mount", "type=bind,source="+apart+",target=/library/"+trashFolder,
 			"--mount", "type=bind,source="+p.run+",target=/run/mover", image(t), "mover").CombinedOutput()
-		if err == nil || !strings.Contains(string(out), trashFolder) {
+		// Only the mover says so. Docker itself would fail in other words.
+		if err == nil || !strings.Contains(string(out), trashFolder+" を開けません") {
 			t.Fatal(err, string(out))
 		}
 		p.same("two binds", before)

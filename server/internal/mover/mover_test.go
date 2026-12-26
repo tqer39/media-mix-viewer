@@ -57,13 +57,13 @@ func TestDecide(t *testing.T) {
 }
 
 func TestValidPath(t *testing.T) {
-	for _, rel := range []string{"a.cbz", "a/b.CBZ", "本/第1巻.cbz", "\x83\x65\x83\x58\x83\x67\n.cbz", "a b/c d.cbz"} {
+	for _, rel := range []string{"a.cbz", "a/b.CBZ", "本/第1巻.cbz", "\x83\x65\x83\x58\x83\x67\n.cbz", "a b/c d.cbz", strings.Repeat("a", 4091) + ".cbz"} {
 		if !validPath(rel, bookID(rel)) {
 			t.Errorf("refused %q", rel)
 		}
 	}
 	for _, rel := range []string{"", "/a.cbz", "../a.cbz", "a/../b.cbz", "a//b.cbz", "a/./b.cbz", ".a.cbz", ".cbz", "a/.b/c.cbz",
-		".mmv-trash/" + testNumber.book(), ".mmv-trash/a.cbz", ".mmv-owner", "a.cbz/", "a.zip", "a", "a\x00.cbz", strings.Repeat("a", 4093) + ".cbz"} {
+		".mmv-trash/" + testNumber.book(), ".mmv-trash/a.cbz", ".mmv-owner", "a.cbz/", "a.zip", "a", "a\x00.cbz", strings.Repeat("a", 4092) + ".cbz"} {
 		if validPath(rel, bookID(rel)) {
 			t.Errorf("accepted %q", rel)
 		}
@@ -242,6 +242,7 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 				t.Errorf("%s imports %s", path, name)
 			}
 		}
+		called := map[ast.Expr]bool{}
 		for _, d := range file.Decls {
 			in := ""
 			if f, ok := d.(*ast.FuncDecl); ok {
@@ -253,7 +254,53 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 					if n.Type != nil && text(n.Type) == "ownName" {
 						names = append(names, text(n))
 					}
+					if n.Type != nil && text(n.Type) == "unix.OpenHow" && !strings.Contains(text(n), "Flags:") {
+						t.Errorf("%s: %s opens with %s", path, in, text(n))
+					}
+				case *ast.AssignStmt:
+					for _, to := range n.Lhs {
+						if s, ok := to.(*ast.SelectorExpr); ok && (s.Sel.Name == "name" || s.Sel.Name == "Flags") {
+							t.Errorf("%s: %s sets %s", path, in, text(to))
+						}
+					}
+				case *ast.RangeStmt:
+					for _, to := range []ast.Expr{n.Key, n.Value} {
+						if _, ok := to.(*ast.SelectorExpr); ok {
+							t.Errorf("%s: %s sets %s", path, in, text(to))
+						}
+					}
+				case *ast.UnaryExpr:
+					if s, ok := n.X.(*ast.SelectorExpr); ok && n.Op == token.AND && (s.Sel.Name == "name" || s.Sel.Name == "Flags") {
+						t.Errorf("%s: %s takes %s", path, in, text(n))
+					}
+				case *ast.TypeSpec:
+					if text(n.Type) == "ownName" {
+						t.Errorf("%s: %s is another name for ownName", path, n.Name.Name)
+					}
+				case *ast.ArrayType:
+					if text(n.Elt) == "ownName" {
+						t.Errorf("%s: %s has a list of ownName, which could be written without saying so", path, in)
+					}
+				case *ast.MapType:
+					if text(n.Key) == "ownName" || text(n.Value) == "ownName" {
+						t.Errorf("%s: %s has a map of ownName, which could be written without saying so", path, in)
+					}
+				case *ast.KeyValueExpr:
+					if text(n.Key) == "Flags" && !readingFlags(n.Value, in, text) {
+						t.Errorf("%s: %s opens with %s", path, in, text(n.Value))
+					}
+				case *ast.Ident:
+					if n.Name == "openInside" && in != "openInside" && !called[n] {
+						t.Errorf("%s: %s uses openInside without calling it", path, in)
+					}
 				case *ast.CallExpr:
+					called[n.Fun] = true
+					if at, ok := map[string]int{"unix.Open": 1, "openInside": 2}[text(n.Fun)]; ok && !readingFlags(n.Args[at], in, text) {
+						t.Errorf("%s: %s opens with %s", path, in, text(n.Args[at]))
+					}
+					if text(n.Fun) == "ownName" {
+						t.Errorf("%s: %s makes an ownName by %s", path, in, text(n))
+					}
 					// A number becomes part of file names, so every one is checked first.
 					if text(n.Fun) == "number" && in != "parseNumber" {
 						t.Errorf("%s: %s makes a number without parseNumber", path, in)
@@ -264,6 +311,10 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 				case *ast.SelectorExpr:
 					s := text(n)
 					pkg, name, _ := strings.Cut(s, ".")
+					// In a variable, a function would be called by another name.
+					if !called[n] && strings.ToUpper(name) != name && !slices.Contains(types, s) && (pkg == "unix" || pkg == "os" || path == "change_linux.go" && changing(s)) {
+						t.Errorf("%s: %s uses %s without calling it", path, in, s)
+					}
 					switch {
 					case pkg == "library" && s != "library.ID" && s != "library.RootLibrary":
 						if id, ok := n.X.(*ast.Ident); ok && id.Obj == nil {
@@ -306,6 +357,25 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 			t.Errorf("%s could be a book", own)
 		}
 	}
+}
+
+// types are what the package uses of unix and os that is no function.
+var types = strings.Fields("unix.Stat_t unix.Statfs_t unix.OpenHow unix.Ucred os.File")
+
+// readingFlags is true for flags that are written out by name. The names are checked
+// where they are used. Only openInside passes on what it was given.
+func readingFlags(e ast.Expr, in string, text func(ast.Node) string) bool {
+	switch e := e.(type) {
+	case *ast.BinaryExpr:
+		return e.Op == token.OR && readingFlags(e.X, in, text) && readingFlags(e.Y, in, text)
+	case *ast.CallExpr:
+		return text(e.Fun) == "uint64" && readingFlags(e.Args[0], in, text)
+	case *ast.SelectorExpr:
+		return strings.HasPrefix(text(e), "unix.O_")
+	case *ast.Ident:
+		return in == "openInside" && e.Name == "flags"
+	}
+	return false
 }
 
 // changing is true for every call into unix or os that is not known to only look,

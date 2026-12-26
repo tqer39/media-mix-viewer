@@ -26,7 +26,11 @@ const (
 
 // tick is how often a mover that is not ready tries again, and one that is looks
 // whether it still is.
-var tick = 30 * time.Second
+var (
+	tick       = 30 * time.Second
+	daily      = day
+	writeLimit = 2 * time.Minute
+)
 
 // Run serves until ctx ends. It touches no record and no socket before it has the
 // lock, and answers status from then on.
@@ -55,10 +59,10 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	go func() { served <- hs.Serve(&peers{ln, m}) }()
 	m.prepare()
 
-	again, save, daily := time.NewTicker(tick), time.NewTicker(saveEvery), time.NewTicker(day)
+	again, save, tidy := time.NewTicker(tick), time.NewTicker(saveEvery), time.NewTicker(daily)
 	defer again.Stop()
 	defer save.Stop()
-	defer daily.Stop()
+	defer tidy.Stop()
 	for {
 		select {
 		case err := <-served:
@@ -69,7 +73,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 			m.op.Lock()
 			m.saveTime()
 			m.op.Unlock()
-		case <-daily.C:
+		case <-tidy.C:
 			m.tidy()
 		case <-ctx.Done():
 			// A move that has begun is finished first. The socket stays, and the

@@ -72,8 +72,10 @@ func moverRole() {
 			}
 		}
 	}
-	if ms, err := strconv.Atoi(os.Getenv("MMV_TEST_TICK")); err == nil {
-		tick = time.Duration(ms) * time.Millisecond
+	for name, d := range map[string]*time.Duration{"MMV_TEST_TICK": &tick, "MMV_TEST_DAILY": &daily, "MMV_TEST_WRITE": &writeLimit} {
+		if ms, err := strconv.Atoi(os.Getenv(name)); err == nil {
+			*d = time.Duration(ms) * time.Millisecond
+		}
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	command := ""
@@ -479,8 +481,14 @@ func (l *lockedBuffer) String() string {
 // launch starts a mover. hook sees every step from the start.
 func (p *place) launch(hook func(string) bool, env ...string) *running {
 	p.Helper()
-	m := &running{place: p, log: &lockedBuffer{}, over: make(chan struct{}), hook: hook}
-	m.c = p.program(nil, append(env, "MMV_TEST_STEPS=1"))
+	return p.follow(p.program(nil, env), hook)
+}
+
+// follow starts c, which is a mover or runs one, and holds it at every step.
+func (p *place) follow(c *exec.Cmd, hook func(string) bool) *running {
+	p.Helper()
+	m := &running{place: p, c: c, log: &lockedBuffer{}, over: make(chan struct{}), hook: hook}
+	m.c.Env = append(m.c.Env, "MMV_TEST_STEPS=1")
 	m.c.Stdout, m.c.Stderr = m.log, m.log
 	stepsOut, stepsIn, err := os.Pipe()
 	ck(p, err)

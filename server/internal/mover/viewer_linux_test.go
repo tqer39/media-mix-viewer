@@ -234,6 +234,13 @@ func TestL21ViewerReads(t *testing.T) {
 		m := p.start()
 		n1, n2 := m.trashed(one), m.trashed(two)
 		ck(t, os.RemoveAll(filepath.Join(top, "one")))
+		// The viewer has to forget the two. If their rows stayed, they would be there in
+		// the end also if it could not read the new folders.
+		s = p.view("MMV_LAB_VIEWER", s.state)
+		s.stop()
+		if now := s.rows("SELECT id FROM books"); len(now) != 1 {
+			t.Fatal(now)
+		}
 		m.restored(n2, two) // makes both folders
 		m.restored(n1, one)
 		s = p.view("MMV_LAB_VIEWER", s.state)
