@@ -166,6 +166,22 @@ it("explains rights per connection when one token may scan", async () => {
   render(null, el);
 });
 
+it("leaves out the numbers the server does not tell", async () => {
+  const { seen, added, updated, unchanged, removed, failed, ...told } = base;
+  const el = document.createElement("div");
+  const client = {
+    getScanStatus: async () => ({ ...told, running: false, admin: false, canScan: true }),
+  } as unknown as ApiClient;
+  render(<ScanPanel serverId="self" client={client} />, el);
+  await vi.waitFor(() => expect(el.querySelector(".scan-stats")).not.toBeNull());
+  expect([...el.querySelectorAll("dt")].map((x) => x.textContent)).toEqual([
+    "開始",
+    "終了",
+    "かかった時間",
+  ]);
+  render(null, el);
+});
+
 it("moves focus to the import form it was opened for", async () => {
   const el = document.createElement("div");
   document.body.append(el);

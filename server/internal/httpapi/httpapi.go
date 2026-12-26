@@ -146,6 +146,20 @@ func (s *Server) Handler() http.Handler {
 				s.fail(w, err)
 				return
 			}
+		} else {
+			// Less the visible books, the numbers would tell how many are hidden.
+			// Without an administrator the user who scans needs them.
+			hidden := true
+			if st.CanScan {
+				var err error
+				if hidden, err = s.Store.AnyHidden(r.Context()); err != nil {
+					s.fail(w, err)
+					return
+				}
+			}
+			if hidden {
+				st.ScanCounts = nil
+			}
 		}
 		writeJSON(w, st)
 	})

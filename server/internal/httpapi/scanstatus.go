@@ -15,15 +15,21 @@ type ScanStatus struct {
 	StartedAt  *string `json:"startedAt"`
 	FinishedAt *string `json:"finishedAt"`
 	DurationMs *int64  `json:"durationMs"`
-	Seen       int     `json:"seen"`
-	Added      int     `json:"added"`
-	Updated    int     `json:"updated"`
-	Unchanged  int     `json:"unchanged"`
-	Removed    int     `json:"removed"`
-	Failed     int     `json:"failed"`
-	Error      *string `json:"error"`
+	// ScanCounts include hidden books; nil leaves them out of the answer.
+	*ScanCounts
+	Error *string `json:"error"`
 	// PageEditIssues is for administrators only.
 	PageEditIssues []library.UnfinishedEdit `json:"pageEditIssues,omitempty"`
+}
+
+// ScanCounts are the numbers of archives a scan looked at.
+type ScanCounts struct {
+	Seen      int `json:"seen"`
+	Added     int `json:"added"`
+	Updated   int `json:"updated"`
+	Unchanged int `json:"unchanged"`
+	Removed   int `json:"removed"`
+	Failed    int `json:"failed"`
 }
 
 // scanState tracks the current or last scan.
@@ -79,8 +85,11 @@ func (s *scanState) snapshot(now time.Time) ScanStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := ScanStatus{
-		Running: s.running, Seen: s.res.Seen(), Added: s.res.Added, Updated: s.res.Updated,
-		Unchanged: s.res.Unchanged, Removed: s.res.Removed, Failed: s.res.Failed,
+		Running: s.running,
+		ScanCounts: &ScanCounts{
+			Seen: s.res.Seen(), Added: s.res.Added, Updated: s.res.Updated,
+			Unchanged: s.res.Unchanged, Removed: s.res.Removed, Failed: s.res.Failed,
+		},
 	}
 	if s.started.IsZero() {
 		return st

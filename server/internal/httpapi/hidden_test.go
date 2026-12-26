@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 
@@ -360,5 +361,197 @@ func TestHideSucceedsWithoutTheRefresh(t *testing.T) {
 	}
 	if body := l.do("GET", "/api/v1/series/"+l.series, nil).Body.String(); strings.Contains(body, "秘密") {
 		t.Fatal(body)
+	}
+}
+
+// Otherwise the scan's numbers less those of the lists would be the number of
+// hidden books. A viewer gets the same answers as if the books were gone.
+func TestViewersCannotCountHiddenBooks(t *testing.T) {
+	l := newHiddenLab(t, io.Discard)
+	counts := func(auth string) map[string]any {
+		t.Helper()
+		l.auth = auth
+		out := decodeJSON[map[string]any](t, l.do("GET", "/api/v1/scan", nil))
+		for _, k := range []string{"admin", "canScan", "running", "startedAt", "finishedAt", "durationMs", "error"} {
+			if _, ok := out[k]; !ok {
+				t.Error("no", k)
+			}
+			delete(out, k)
+		}
+		return out
+	}
+	l.hide(library.SelectedWork{Kind: "book", ID: l.books[0]}, library.SelectedWork{Kind: "series", ID: l.lonely})
+	l.srv.Scan(t.Context())
+	if got := counts(l.viewer); len(got) > 0 {
+		t.Error("after a scan", got)
+	}
+	if got := counts(l.admin); got["seen"] != 5.0 || got["unchanged"] != 5.0 {
+		t.Error("administrator", got)
+	}
+	l.auth = l.viewer
+	hidden := l.reads()
+	l.srv.scan.begin(l.srv.Now())
+	l.srv.scan.progress(library.ScanResult{Added: 1, Updated: 2, Unchanged: 3, Removed: 4, Failed: 5})
+	if got := counts(l.viewer); len(got) > 0 {
+		t.Error("during a scan", got)
+	}
+	if got := counts(l.admin); got["seen"] == nil || got["removed"] != 4.0 {
+		t.Error("administrator", got)
+	}
+	l.srv.scan.end(l.srv.Now(), library.ScanResult{}, nil)
+
+	// The same library without the books, and without what is only theirs.
+	for _, name := range []string{"series-a/秘密の巻.cbz", "秘密の棚/秘密の巻.cbz"} {
+		if err := os.Remove(filepath.Join(l.srv.Store.Root, filepath.FromSlash(name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{`DELETE FROM hidden_books`, `DELETE FROM library_groups WHERE name LIKE '秘密%'`} {
+		if _, err := l.srv.Store.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.srv.Scan(t.Context())
+	if got := counts(l.admin); got["removed"] != 2.0 {
+		t.Fatal("not removed", got)
+	}
+	l.auth = l.viewer
+	gone := l.reads()
+	for u, rec := range hidden {
+		if got := gone[u]; got.Code != rec.Code || got.Body.String() != rec.Body.String() || got.Header().Get("X-Total-Count") != rec.Header().Get("X-Total-Count") {
+			t.Errorf("%s tells hidden books from none:\n%s %s\n%s %s", u,
+				rec.Header().Get("X-Total-Count"), rec.Body, got.Header().Get("X-Total-Count"), got.Body)
+		}
+	}
+}
+
+// Without an administrator the user who scans keeps the numbers, until some
+// book was hidden while there was one.
+func TestScanCountsWithoutAnAdministrator(t *testing.T) {
+	h := newHarness(t, nil)
+	if st := h.do("GET", "/api/v1/scan", nil).Body.String(); !strings.Contains(st, `"seen":2`) {
+		t.Fatal(st)
+	}
+	if _, err := h.srv.Store.DB.Exec(`INSERT INTO hidden_books VALUES (?,'b','2026-01-02T03:04:05Z')`, library.ID("book", library.RootLibrary, "series-a/vol 1.cbz")); err != nil {
+		t.Fatal(err)
+	}
+	h.srv.Scan(t.Context())
+	if st := h.do("GET", "/api/v1/scan", nil).Body.String(); strings.Contains(st, "seen") || strings.Contains(st, "unchanged") || !strings.Contains(st, `"canScan":true`) {
+		t.Fatal(st)
+	}
+}
+
+// A write to a hidden book whose pages were edited is answered as one to a book
+// that never was, whatever revision and body it has.
+func TestWritesDoNotTellEditedHiddenBooks(t *testing.T) {
+	l := newHiddenLab(t, io.Discard)
+	id := l.books[0]
+	if _, err := l.srv.Store.DB.Exec(`INSERT INTO page_revisions(book,revision) VALUES (?,'edited')`, id); err != nil {
+		t.Fatal(err)
+	}
+	send := func(method, book, path, revision, body string) string {
+		req := httptest.NewRequest(method, "/api/v1/books/"+book+path+"?pageRevision="+revision, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+l.viewer)
+		rec := httptest.NewRecorder()
+		l.h.ServeHTTP(rec, req)
+		return fmt.Sprint(rec.Code, rec.Body)
+	}
+	if got := send("PUT", id, "/progress", "", `{"page":0,"completed":true}`); !strings.HasPrefix(got, "409") {
+		t.Fatal("a visible edited book", got)
+	}
+	l.hide(library.SelectedWork{Kind: "book", ID: id})
+	for _, w := range []struct{ method, path, body string }{
+		{"PUT", "/progress", `{"page":0,"completed":true}`},
+		{"PUT", "/settings", `{"shift":true}`},
+		{"POST", "/segments", `{"title":"x","startPage":0,"endPage":0}`},
+		{"PUT", "/segments/x", `{"title":"x","startPage":0,"endPage":0}`},
+		{"POST", "/segments/x/split", `{"title":"x","splitPage":1,"expected":{"title":"x","startPage":0,"endPage":1}}`},
+		{"DELETE", "/segments/x", ""},
+	} {
+		for _, revision := range []string{"", "old", "edited"} {
+			for _, body := range []string{w.body, "{"} {
+				got, want := send(w.method, id, w.path, revision, body), send(w.method, "0123456789abcdef", w.path, revision, body)
+				if got != want || body == w.body && !strings.HasPrefix(got, "404") {
+					t.Errorf("%s %s?%s %s: %s, but %s for an unknown book", w.method, w.path, revision, body, got, want)
+				}
+			}
+		}
+	}
+}
+
+// held stops whoever logs the end of a refresh until it is released.
+type held struct{ reached, release chan struct{} }
+
+func (h held) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("metadata refreshed")) {
+		select {
+		case h.reached <- struct{}{}:
+			<-h.release
+		default: // the scans before the test
+		}
+	}
+	return len(p), nil
+}
+
+// The other works may take long to recompute. Hiding does not wait for all of
+// them, as nothing of the hidden book is left by then.
+func TestHideDoesNotWaitForEveryWork(t *testing.T) {
+	log := held{make(chan struct{}), make(chan struct{})}
+	l := newHiddenLab(t, log)
+	l.auth = l.admin
+	items := []library.SelectedWork{{Kind: "book", ID: l.books[0]}, {Kind: "series", ID: l.lonely}}
+	p := decodeJSON[library.HidePreview](t, l.do("POST", hiddenURL+"/preview", map[string]any{"items": items}))
+	done := make(chan *httptest.ResponseRecorder)
+	go func() {
+		req := httptest.NewRequest("POST", hiddenURL, strings.NewReader(fmt.Sprintf(`{"items":[{"kind":"book","id":%q},{"kind":"series","id":%q}],"revision":%q}`, l.books[0], l.lonely, p.Revision)))
+		req.Header.Set("Authorization", "Bearer "+l.admin)
+		rec := httptest.NewRecorder()
+		l.h.ServeHTTP(rec, req)
+		done <- rec
+	}()
+	<-log.reached
+	select {
+	case rec := <-done:
+		if rec.Code != 200 {
+			t.Error(rec.Code, rec.Body)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("still waiting")
+		defer func() { <-done }()
+	}
+	close(log.release)
+}
+
+// What viewers see between the answer and the end of the recomputing, with
+// every work waiting for it.
+func TestHiddenBooksBeforeTheRefresh(t *testing.T) {
+	l := newHiddenLab(t, io.Discard)
+	before := l.reads()
+	if _, err := l.srv.Store.DB.Exec(`UPDATE work_meta SET version=''`); err != nil {
+		t.Fatal(err)
+	}
+	items := []library.SelectedWork{{Kind: "book", ID: l.books[0]}, {Kind: "series", ID: l.lonely}}
+	p, err := l.srv.Store.PreviewHide(t.Context(), items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := l.srv.Store.Hide(t.Context(), items, p.Revision, l.srv.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden := l.reads()
+	for _, s := range append(slices.Clone(secrets), append(l.books, l.lonely)...) {
+		if urls := shown(hidden, s); len(urls) > 0 {
+			t.Errorf("%s is still shown: %v", s, urls)
+		}
+	}
+	if _, err := l.srv.Store.RestoreHidden(t.Context(), r.Batch, nil); err != nil {
+		t.Fatal(err)
+	}
+	restored := l.reads()
+	for u, rec := range before {
+		if got := restored[u]; got.Code != rec.Code || got.Body.String() != rec.Body.String() {
+			t.Errorf("%s is not as before:\n%s\n%s", u, rec.Body, got.Body)
+		}
 	}
 }

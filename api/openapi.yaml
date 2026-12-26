@@ -3010,8 +3010,11 @@ components:
           minimum: 0
     ScanStatus:
       type: object
+      description: >-
+        seen, added, updated, unchanged, removed and failed also count hidden books, so they are left out,
+        all together, for viewers. Without an administrator token they are there as long as no book is hidden.
       additionalProperties: false
-      required: [running, startedAt, finishedAt, durationMs, seen, added, updated, unchanged, removed, failed, error]
+      required: [running, startedAt, finishedAt, durationMs, error]
       properties:
         admin:
           type: boolean

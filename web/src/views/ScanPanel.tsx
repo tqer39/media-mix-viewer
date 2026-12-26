@@ -166,16 +166,20 @@ export function ScanPanel(props: {
         </h3>
         {section === "scan" && owner}
         <dl class="scan-stats">
-          <dt>見た冊数</dt>
-          <dd>{status.seen}</dd>
-          <dt>追加</dt>
-          <dd>{status.added}</dd>
-          <dt>更新</dt>
-          <dd>{status.updated}</dd>
-          <dt>削除</dt>
-          <dd>{status.removed}</dd>
-          <dt>失敗</dt>
-          <dd>{status.failed}</dd>
+          {status.seen !== undefined && (
+            <>
+              <dt>見た冊数</dt>
+              <dd>{status.seen}</dd>
+              <dt>追加</dt>
+              <dd>{status.added}</dd>
+              <dt>更新</dt>
+              <dd>{status.updated}</dd>
+              <dt>削除</dt>
+              <dd>{status.removed}</dd>
+              <dt>失敗</dt>
+              <dd>{status.failed}</dd>
+            </>
+          )}
           <dt>開始</dt>
           <dd>{formatTime(status.startedAt)}</dd>
           <dt>終了</dt>
