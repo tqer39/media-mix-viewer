@@ -45,7 +45,7 @@ MUTANTS = [
         (MOVER, "if err := m.save(e, stateMoving); err != nil {", "if err := m.save(e, stateMoving); err != nil && errors.Is(err, unix.EIO) {"),
     ),
     ("root may connect", "TestLabPeers", (SERVE, "(who.Uid == p.m.cfg.ViewerUID ||", "(who.Uid == 0 || who.Uid == p.m.cfg.ViewerUID ||")),
-    ("the mover's user may do everything", "TestLabPeers", (SERVE, "if r.Method != http.MethodGet ||", "if false && r.Method != http.MethodGet ||")),
+    ("the mover's user may do everything", "TestLabPeers", (SERVE, 'if r.Method != http.MethodGet || r.URL.Path != "/v1/status" {', "if false {")),
     ("two may hold the trash", "TestLabReturnAll", (LOOK, "err = ErrBusy", "err = nil")),
     ("a book is unlinked", "TestLabNoCallRemovesABook", (MOVER, 'step("moved for good")\n	if lookAt', '_ = unix.Unlinkat(fd(m.trash), "x"+bookSuffix, 0)\n	if lookAt')),
     ("a way to unlink is added", "TestOnlyOwnFilesAreRemoved", (SERVE, "func (m *Mover) tidy() {", "func (m *Mover) tidy() {\n	_ = os.Remove(m.cfg.Library)")),

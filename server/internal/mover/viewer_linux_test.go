@@ -161,7 +161,8 @@ func (p *place) comic(rel string) book {
 	p.Helper()
 	p.folders(filepath.Dir(rel))
 	full := filepath.Join(p.lib, rel)
-	testcbz.Write(p, full, testcbz.Mixed())
+	p.made++ // so that no two have the same bytes
+	testcbz.Write(p, full, append(testcbz.Mixed(), testcbz.Page{Name: "11.png", Width: 20 + p.made, Height: 90}))
 	ck(p, os.Chown(full, moverUID, shelfGID))
 	ck(p, os.Chmod(full, 0o640))
 	return p.known(rel)

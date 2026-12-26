@@ -254,6 +254,10 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 						names = append(names, text(n))
 					}
 				case *ast.CallExpr:
+					// A number becomes part of file names, so every one is checked first.
+					if text(n.Fun) == "number" && in != "parseNumber" {
+						t.Errorf("%s: %s makes a number without parseNumber", path, in)
+					}
 					if path == "change_linux.go" && changing(text(n.Fun)) {
 						found[in] = append(found[in], text(n))
 					}

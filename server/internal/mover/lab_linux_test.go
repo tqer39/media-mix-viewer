@@ -205,7 +205,7 @@ func TestL8Swap(t *testing.T) {
 		p := newPlace(t, fs, 320)
 		m := p.start()
 		full := func(b book) string { return filepath.Join(p.lib, b.rel) }
-		aside := func(b book) string { return filepath.Join(p.lib, "aside "+filepath.Base(b.rel)) }
+		aside := func(b book) string { return filepath.Join(p.lib, "aside "+b.hash) }
 		for _, at := range []string{"checked", "recorded", "moved"} {
 			for name, do := range map[string]func(b, other book){
 				"another file":   func(b, other book) { ck(t, os.Rename(full(b), aside(b))); ck(t, os.Rename(full(other), full(b))) },
@@ -468,6 +468,9 @@ func TestL11KillWhilePacking(t *testing.T) {
 		check(m, packed)
 		m.stop()
 		t.Logf("%d steps: %s", len(steps), strings.Join(steps, ", "))
+		for len(steps) > 0 && steps[len(steps)-1] != "record removed" {
+			steps = steps[:len(steps)-1] // the time that is saved at the end
+		}
 		if len(steps) < 7 {
 			t.Fatal("steps are missing")
 		}
