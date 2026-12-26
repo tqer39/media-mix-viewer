@@ -239,7 +239,7 @@ func pickSuggestions(entries []suggestEntry, q, kana, target string, limit int) 
 }
 
 // suggestEntries returns the current list. If anything was written since, it is
-// built again once it is old, or at once if a mount or a book went away.
+// built again once it is old, or at once if a mount or a book went away or was hidden.
 func (s *Store) suggestEntries(ctx context.Context, now time.Time) ([]suggestEntry, error) {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
@@ -299,7 +299,7 @@ func (s *Store) suggestEntries(ctx context.Context, now time.Time) ([]suggestEnt
 func suggestState(ctx context.Context, tx *sql.Tx, maxRow int64) (string, error) {
 	var state string
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE(group_concat(id),'') FROM (
- SELECT id FROM books WHERE rowid<=? AND root IN (SELECT id FROM mounts WHERE configured AND enabled)
+ SELECT id FROM books b WHERE rowid<=? AND root IN (SELECT id FROM mounts WHERE configured AND enabled)`+notHidden+`
  AND root NOT IN (SELECT root FROM unavailable_roots) ORDER BY rowid)`, maxRow).Scan(&state)
 	return state, err
 }

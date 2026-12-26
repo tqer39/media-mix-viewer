@@ -109,6 +109,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/v1/books/{bookId}/settings", s.pageWrite(s.putSettings))
 	s.groupRoutes(api)
 	s.bulkRoutes(api)
+	s.hiddenRoutes(api)
 	s.shelfRoutes(api)
 	s.metadataRoutes(api)
 	s.proposalRoutes(api, mux)
@@ -144,6 +145,20 @@ func (s *Server) Handler() http.Handler {
 			if st.PageEditIssues, err = s.unfinishedEdits(r); err != nil {
 				s.fail(w, err)
 				return
+			}
+		} else {
+			// Less the visible books, the numbers would tell how many are hidden.
+			// Without an administrator the user who scans needs them.
+			hidden := true
+			if st.CanScan {
+				var err error
+				if hidden, err = s.Store.AnyHidden(r.Context()); err != nil {
+					s.fail(w, err)
+					return
+				}
+			}
+			if hidden {
+				st.ScanCounts = nil
 			}
 		}
 		writeJSON(w, st)

@@ -285,6 +285,7 @@ func TestSuggestionMembershipTransitions(t *testing.T) {
 }
 
 func TestSuggestionMergeOrigins(t *testing.T) {
+	t.Parallel()
 	for _, other := range []string{"absent", "manual", "auto", "suggestion", "auto-refresh"} {
 		for _, reverse := range []bool{false, true} {
 			name := other + "-into-accepted"

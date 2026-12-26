@@ -168,7 +168,8 @@ func scanBookSummary(sc interface{ Scan(...any) error }) (BookSummary, error) {
 
 func (s *Store) GetSeries(ctx context.Context, id string) (SeriesDetail, error) {
 	d := SeriesDetail{Books: []BookSummary{}}
-	err := s.DB.QueryRowContext(ctx, `SELECT id, public_name(title) FROM visible_series WHERE id = ?`, id).Scan(&d.ID, &d.Title)
+	err := s.DB.QueryRowContext(ctx, `SELECT id, public_name(title) FROM visible_series WHERE id=?1
+ AND EXISTS(SELECT 1 FROM visible_books WHERE series_id=?1)`, id).Scan(&d.ID, &d.Title)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	} else if err != nil {

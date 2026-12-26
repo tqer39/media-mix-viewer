@@ -662,6 +662,69 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/hidden": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Hidden books, the latest operation first (administrator only)
+     * @description Books of mounts that are turned off are left out.
+     */
+    get: operations["listHiddenBooks"];
+    put?: never;
+    /**
+     * Hide every chosen volume from all lists and screens, or none (administrator only)
+     * @description Files are not touched. Progress, tags, collections and links stay and come back
+     *     when the books are restored. A series stands for the volumes it has now. The
+     *     answer comes once titles and people of the series left behind are recomputed.
+     */
+    post: operations["hideBooks"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/hidden/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** What hiding the chosen works would do (administrator only) */
+    post: operations["previewHide"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/hidden/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Show the books of one operation, or the given ones, again (administrator only)
+     * @description Books that are not hidden are skipped, so repeating a request changes nothing.
+     */
+    post: operations["restoreHidden"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/books/{bookId}/groups": {
     parameters: {
       query?: never;
@@ -1708,6 +1771,8 @@ export interface components {
       originals?: string[];
       /** @description Visible works with the group */
       count: number;
+      /** @description Hidden books with the group, if any; administrators only. Deleting the group takes it from them too. */
+      hiddenCount?: number;
     };
     GroupInput: {
       name: string;
@@ -1783,6 +1848,32 @@ export interface components {
       /** @enum {string} */
       kind: "series" | "book";
       id: string;
+    };
+    HidePreview: {
+      /** @description Names the exact volumes; send it back to hide them */
+      revision: string;
+      /** @description Volumes the works stand for */
+      books: number;
+      /** @description Series these volumes belong to */
+      series: number;
+      /** @description Works that are gone or hidden already */
+      missing: components["schemas"]["SelectedWork"][];
+      /** @description The choice has the series that gathers the books without a folder */
+      folderless: boolean;
+      /** @description Volumes with an unfinished page edit; nothing can be hidden while there are any */
+      editing: number;
+    };
+    HiddenBook: {
+      id: string;
+      title: string;
+      seriesTitle: string;
+      mountName: string;
+      /** Format: date-time */
+      hiddenAt: string;
+      /** @description The operation that hid the book */
+      batch: string;
+      /** @description Listed books that the same operation hid */
+      batchBooks: number;
     };
     GroupSelectionInput: {
       /** @description At most 1000 works standing for at most 5000 volumes */
@@ -1865,6 +1956,8 @@ export interface components {
     };
     Error: {
       error: string;
+      /** @description Names the reason where a client has to tell it from others */
+      code?: string;
     };
     /**
      * @description A named page range inside a book, such as a chapter or one story of an
@@ -1888,6 +1981,7 @@ export interface components {
       startPage: number;
       endPage: number;
     };
+    /** @description seen, added, updated, unchanged, removed and failed also count hidden books, so they are left out, all together, for viewers. Without an administrator token they are there as long as no book is hidden. */
     ScanStatus: {
       admin?: boolean;
       canScan?: boolean;
@@ -1902,12 +1996,12 @@ export interface components {
       /** @description Time taken so far (running) or in total (finished) */
       durationMs: number | null;
       /** @description Archives looked at so far */
-      seen: number;
-      added: number;
-      updated: number;
-      unchanged: number;
-      removed: number;
-      failed: number;
+      seen?: number;
+      added?: number;
+      updated?: number;
+      unchanged?: number;
+      removed?: number;
+      failed?: number;
       /** @description Why the last scan stopped, when it failed as a whole */
       error: string | null;
       /** @description Books whose page edit was interrupted and could not be cleaned up (administrators only) */
@@ -4050,6 +4144,172 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["Error"];
         };
+      };
+    };
+  };
+  listHiddenBooks: {
+    parameters: {
+      query?: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        /**
+         * @description Page size, at most 500. Without it the whole list is returned, as for
+         *     clients from before paging; new clients should always send it.
+         */
+        limit?: components["parameters"]["Limit"];
+        /** @description Part of the title or of the series title */
+        q?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          "X-Total-Count": components["headers"]["TotalCount"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HiddenBook"][];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  hideBooks: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description At most 1000 works standing for at most 5000 volumes */
+          items: components["schemas"]["SelectedWork"][];
+          /** @description From previewHide */
+          revision: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Names this operation; restores all of it */
+            batch: string;
+            books: number;
+          };
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /**
+       * @description A work is gone or hidden already, the volumes are not those of revision, or one
+       *     of them has an unfinished page edit (code "editing"); nothing changed
+       */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  previewHide: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GroupSelectionInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HidePreview"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  restoreHidden: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          batch?: string;
+          books?: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Books shown again */
+            restored: number;
+          };
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

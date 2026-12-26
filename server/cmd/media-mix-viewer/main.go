@@ -196,6 +196,8 @@ func run(log *slog.Logger) error {
 	if err := srv.Store.PrepareMetadata(context.Background()); err != nil {
 		return fmt.Errorf("prepare metadata: %w", err)
 	}
+	// An earlier version may have shown hidden books in their series again.
+	srv.SettleHidden(context.Background())
 	// A start without the port fails here, before it takes what a running server
 	// needs to undo: earlier versions do not lock. Requests wait until Serve.
 	ln, err := net.Listen("tcp", settings.Listen)

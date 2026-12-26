@@ -877,6 +877,125 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/admin/hidden:
+    get:
+      operationId: listHiddenBooks
+      summary: Hidden books, the latest operation first (administrator only)
+      description: Books of mounts that are turned off are left out.
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: q
+          in: query
+          description: Part of the title or of the series title
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Success
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/TotalCount"
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/HiddenBook" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+    post:
+      operationId: hideBooks
+      summary: Hide every chosen volume from all lists and screens, or none (administrator only)
+      description: |
+        Files are not touched. Progress, tags, collections and links stay and come back
+        when the books are restored. A series stands for the volumes it has now. The
+        answer comes once titles and people of the series left behind are recomputed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items, revision]
+              properties:
+                items:
+                  description: At most 1000 works standing for at most 5000 volumes
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items: { $ref: "#/components/schemas/SelectedWork" }
+                revision: { type: string, description: From previewHide }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [batch, books]
+                properties:
+                  batch: { type: string, description: Names this operation; restores all of it }
+                  books: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "409":
+          description: |
+            A work is gone or hidden already, the volumes are not those of revision, or one
+            of them has an unfinished page edit (code "editing"); nothing changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/admin/hidden/preview:
+    post:
+      operationId: previewHide
+      summary: What hiding the chosen works would do (administrator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GroupSelectionInput" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HidePreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+  /api/v1/admin/hidden/restore:
+    post:
+      operationId: restoreHidden
+      summary: Show the books of one operation, or the given ones, again (administrator only)
+      description: Books that are not hidden are skipped, so repeating a request changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Exactly one of the two
+              properties:
+                batch: { type: string }
+                books: { type: array, minItems: 1, maxItems: 5000, items: { type: string } }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [restored]
+                properties:
+                  restored: { type: integer, description: Books shown again }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
   /api/v1/books/{bookId}/groups:
     parameters:
     - name: bookId
@@ -2562,6 +2681,9 @@ components:
         count:
           type: integer
           description: Visible works with the group
+        hiddenCount:
+          type: integer
+          description: Hidden books with the group, if any; administrators only. Deleting the group takes it from them too.
     GroupInput:
       type: object
       required:
@@ -2692,6 +2814,38 @@ components:
       properties:
         kind: { type: string, enum: [series, book] }
         id: { type: string }
+    HidePreview:
+      type: object
+      additionalProperties: false
+      required: [revision, books, series, missing, folderless, editing]
+      properties:
+        revision:
+          type: string
+          description: Names the exact volumes; send it back to hide them
+        books: { type: integer, description: Volumes the works stand for }
+        series: { type: integer, description: Series these volumes belong to }
+        missing:
+          description: Works that are gone or hidden already
+          type: array
+          items: { $ref: "#/components/schemas/SelectedWork" }
+        folderless:
+          type: boolean
+          description: The choice has the series that gathers the books without a folder
+        editing:
+          type: integer
+          description: Volumes with an unfinished page edit; nothing can be hidden while there are any
+    HiddenBook:
+      type: object
+      additionalProperties: false
+      required: [id, title, seriesTitle, mountName, hiddenAt, batch, batchBooks]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        seriesTitle: { type: string }
+        mountName: { type: string }
+        hiddenAt: { type: string, format: date-time }
+        batch: { type: string, description: The operation that hid the book }
+        batchBooks: { type: integer, description: Listed books that the same operation hid }
     GroupSelectionInput:
       type: object
       additionalProperties: false
@@ -2800,6 +2954,9 @@ components:
       properties:
         error:
           type: string
+        code:
+          type: string
+          description: Names the reason where a client has to tell it from others
     Segment:
       type: object
       additionalProperties: false
@@ -2853,8 +3010,11 @@ components:
           minimum: 0
     ScanStatus:
       type: object
+      description: >-
+        seen, added, updated, unchanged, removed and failed also count hidden books, so they are left out,
+        all together, for viewers. Without an administrator token they are there as long as no book is hidden.
       additionalProperties: false
-      required: [running, startedAt, finishedAt, durationMs, seen, added, updated, unchanged, removed, failed, error]
+      required: [running, startedAt, finishedAt, durationMs, error]
       properties:
         admin:
           type: boolean

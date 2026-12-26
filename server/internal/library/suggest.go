@@ -279,7 +279,7 @@ func (s *Store) suggestFromCooccurrence(ctx context.Context, c *suggestCtx, _ st
 	totals := map[string]int{}
 	//nolint:gosec // G202: in holds only placeholders
 	rows, err := s.DB.QueryContext(ctx, `SELECT group_id, COUNT(DISTINCT book_id) FROM group_members
- WHERE segment_id='' AND group_id IN (`+in+`) GROUP BY group_id`, args...)
+ WHERE segment_id='' AND group_id IN (`+in+`) AND book_id NOT IN (SELECT book_id FROM hidden_books) GROUP BY group_id`, args...)
 	if err != nil {
 		return err
 	}
@@ -299,7 +299,7 @@ func (s *Store) suggestFromCooccurrence(ctx context.Context, c *suggestCtx, _ st
 	//nolint:gosec // G202: in holds only placeholders
 	rows, err = s.DB.QueryContext(ctx, `SELECT a.group_id, b.group_id, COUNT(DISTINCT a.book_id) AS n
  FROM group_members a JOIN group_members b ON b.book_id=a.book_id AND b.segment_id='' AND b.group_id<>a.group_id
- WHERE a.segment_id='' AND a.group_id IN (`+in+`) GROUP BY a.group_id, b.group_id HAVING n>=2`, args...)
+ WHERE a.segment_id='' AND a.group_id IN (`+in+`) AND a.book_id NOT IN (SELECT book_id FROM hidden_books) GROUP BY a.group_id, b.group_id HAVING n>=2`, args...)
 	if err != nil {
 		return err
 	}

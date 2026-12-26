@@ -39,7 +39,7 @@ up $base
 auth=(-H "Authorization: Bearer $token")
 scan=
 for _ in $(seq 1 30); do
-  scan=$(curl -fsS "${auth[@]}" "$base/api/v1/scan")
+  scan=$(curl -fsS -H "Authorization: Bearer $admin" "$base/api/v1/scan")
   if grep -q '"running":false' <<<"$scan" && grep -q '"added":1' <<<"$scan"; then
     break
   fi
