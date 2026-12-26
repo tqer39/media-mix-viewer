@@ -846,7 +846,8 @@ paths:
         Restores how each tag was attached, its review state and its place in a
         collection. Volumes whose membership someone changed since, even back to the
         same, and volumes or groups that are gone are left alone and counted in
-        unchanged. The server remembers the last 20 edits until it restarts.
+        unchanged. Hidden volumes and those in the trash are restored like the others.
+        The server remembers the last 20 edits until it restarts.
       requestBody:
         required: true
         content:
@@ -2991,7 +2992,7 @@ components:
     TrashPreview:
       type: object
       additionalProperties: false
-      required: [batch, revision, books, series, missing, folderless, size, titles, reading, elsewhere, limit, left, inTrash, totalLimit, blocked]
+      required: [batch, revision, books, series, missing, folderless, hidden, size, titles, reading, elsewhere, limit, left, inTrash, totalLimit, blocked]
       properties:
         batch: { type: string, description: Names the operation; send it back }
         revision: { type: string, description: Names the exact volumes and their files; send it back }
@@ -3002,6 +3003,7 @@ components:
           type: array
           items: { $ref: "#/components/schemas/SelectedWork" }
         folderless: { type: boolean, description: The choice has the series that gathers the books without a folder }
+        hidden: { type: integer, description: Hidden volumes of the chosen series; they stay where they are }
         size: { type: integer, format: int64, description: Bytes of all files }
         titles: { type: array, maxItems: 12, items: { type: string }, description: The first volumes }
         reading: { type: integer, description: Volumes that are begun and not finished }

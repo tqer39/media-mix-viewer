@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import type { ApiClient, BookDetail, BookSettingsInput, Progress } from "../api/types";
+import {
+  type ApiClient,
+  ApiError,
+  type BookDetail,
+  type BookSettingsInput,
+  type Progress,
+} from "../api/types";
 import { pageCache } from "../images";
 import { type Action, swipeAction, tapAction } from "../input";
 import { listHref } from "../listing";
@@ -25,6 +31,7 @@ import {
   contentKey,
   type Endpoint,
   findServer,
+  freshClient,
   pageTag,
   type ServerConfig,
 } from "../servers";
@@ -88,8 +95,19 @@ function useShape(onChange: (next: Shape, before: Shape) => void): Shape {
   return shape;
 }
 
-function PageImage(props: { client: ApiClient; serverId: string; bookId: string; index: number }) {
+const isMissing = (err: unknown) => err instanceof ApiError && err.status === 404;
+
+function PageImage(props: {
+  client: ApiClient;
+  serverId: string;
+  bookId: string;
+  index: number;
+  /** The server has no such page, or no such book any more. */
+  onMissing: () => void;
+}) {
   const { client, serverId, bookId, index } = props;
+  const onMissing = useRef(props.onMissing);
+  onMissing.current = props.onMissing;
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -98,7 +116,11 @@ function PageImage(props: { client: ApiClient; serverId: string; bookId: string;
     const lease = pageCache.acquire(client, serverId, bookId, "page", index);
     lease.url.then(
       (url) => live && setSrc(url),
-      () => live && setFailed(true),
+      (err: unknown) => {
+        if (!live) return;
+        setFailed(true);
+        if (isMissing(err)) onMissing.current();
+      },
     );
     return () => {
       live = false;
@@ -375,6 +397,30 @@ function ReaderBody(props: {
   const current = spreads[at] ?? [];
   const last = at >= spreads.length - 1;
   const first = at === 0;
+
+  // A page may be missing because the book was hidden or deleted meanwhile. Asked once for
+  // each spread shown, and for both of its pages together.
+  const [gone, setGone] = useState(false);
+  const asked = useRef<object>(undefined);
+  useLayoutEffect(
+    () => () => {
+      asked.current = undefined;
+      setGone(false); // the next one is tried: the book may be back
+    },
+    [at],
+  );
+  const askIfGone = () => {
+    if (asked.current) return;
+    const mine = {};
+    asked.current = mine;
+    // Not with the client of the reader: it would take the pages on screen for the newest.
+    freshClient(server)
+      .getBook(book.id)
+      .catch((err: unknown) => {
+        if (asked.current === mine && isMissing(err)) setGone(true);
+      });
+  };
+
   // Only another spread is reading on. Choosing the one on screen (the slider, a chapter)
   // leaves the saved position alone, like every other action that moves nothing.
   const setPage = useCallback(
@@ -888,10 +934,24 @@ function ReaderBody(props: {
             open={open}
             unfocus={unfocus}
           />
+        ) : gone ? (
+          // Never says which: a hidden book must look like one that was deleted.
+          <div class="spread one">
+            <div class="page-missing" role="status">
+              この本は今は見られません。元に戻されると、また読めます。
+            </div>
+          </div>
         ) : (
           <div class={`spread ${current.length > 1 ? "two" : "one"}`}>
             {current.map((i) => (
-              <PageImage key={i} client={client} serverId={serverId} bookId={book.id} index={i} />
+              <PageImage
+                key={i}
+                client={client}
+                serverId={serverId}
+                bookId={book.id}
+                index={i}
+                onMissing={askIfGone}
+              />
             ))}
           </div>
         )}

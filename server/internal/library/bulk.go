@@ -691,7 +691,8 @@ func acceptedRows(ctx context.Context, tx *sql.Tx, work, group string) ([]sugges
 
 // UndoBulk takes back a recent edit where nothing happened to it since. What
 // a person decided later stays, as do volumes and groups that are gone;
-// Unchanged counts them.
+// Unchanged counts them. Books in the trash are not gone: like hidden ones they
+// keep what belongs to them, and have it when they are back.
 func (s *Store) UndoBulk(ctx context.Context, token string) (BulkResult, error) {
 	s.bulk.one.Lock()
 	defer s.bulk.one.Unlock()
@@ -709,7 +710,7 @@ func (s *Store) UndoBulk(ctx context.Context, token string) (BulkResult, error) 
 			return ErrBulkUnwatched
 		}
 		still, err := column(ctx, tx, `SELECT w.book_id FROM bulk_watch w JOIN library_groups g ON g.id=w.group_id
- JOIN books b ON b.id=w.book_id WHERE w.token=? AND w.changed=0`, token)
+ WHERE w.token=? AND w.changed=0 AND (w.book_id IN (SELECT id FROM books) OR w.book_id IN (SELECT book_id FROM trash_items))`, token)
 		if err != nil {
 			return err
 		}

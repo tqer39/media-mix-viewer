@@ -653,7 +653,8 @@ export interface paths {
      * @description Restores how each tag was attached, its review state and its place in a
      *     collection. Volumes whose membership someone changed since, even back to the
      *     same, and volumes or groups that are gone are left alone and counted in
-     *     unchanged. The server remembers the last 20 edits until it restarts.
+     *     unchanged. Hidden volumes and those in the trash are restored like the others.
+     *     The server remembers the last 20 edits until it restarts.
      */
     post: operations["undoGroupSelection"];
     delete?: never;
@@ -1973,6 +1974,8 @@ export interface components {
       missing: components["schemas"]["SelectedWork"][];
       /** @description The choice has the series that gathers the books without a folder */
       folderless: boolean;
+      /** @description Hidden volumes of the chosen series; they stay where they are */
+      hidden: number;
       /**
        * Format: int64
        * @description Bytes of all files

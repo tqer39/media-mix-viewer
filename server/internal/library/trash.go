@@ -206,7 +206,9 @@ type TrashPreview struct {
 	Series     int            `json:"series"`
 	Missing    []SelectedWork `json:"missing"`
 	Folderless bool           `json:"folderless"`
-	Size       int64          `json:"size"`
+	// Hidden counts the hidden volumes of the chosen series, which stay.
+	Hidden int   `json:"hidden"`
+	Size   int64 `json:"size"`
 	// Titles has the first few only.
 	Titles []string `json:"titles"`
 	// Reading counts the books that are begun and not finished.
@@ -284,7 +286,15 @@ func (s *Store) chooseTrash(ctx context.Context, items []SelectedWork) (trashCho
 			c.books = append(c.books, b)
 		}
 		p.Books, p.Series, p.Missing, p.Revision = len(c.books), len(series), missing, bulkRevision(names)
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		chosen, err := json.Marshal(items)
+		if err != nil {
+			return err
+		}
+		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hidden_books h JOIN books b ON b.id=h.book_id
+ WHERE b.series_id IN (SELECT value->>'id' FROM json_each(?) WHERE value->>'kind'='series')`, string(chosen)).Scan(&p.Hidden)
 	})
 	return c, err
 }
