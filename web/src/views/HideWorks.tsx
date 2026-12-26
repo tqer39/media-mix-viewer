@@ -14,14 +14,14 @@ import {
   currentSelection,
   dropFromSelection,
 } from "../selection";
-import { clientFor } from "../servers";
+import { clientFor, type ServerConfig } from "../servers";
 import { useShortcut } from "../shortcuts";
 import { type Note, stays, useCloseOnMove } from "./BulkGroups";
 
 /** From this many volumes on, or for books without a folder, a question comes first. */
 const ASK_FROM = 20;
 /** The screens that list works. The bar is on others too, for a choice made here. */
-const LISTS: Route["name"][] = ["home", "manga", "series"];
+export const LISTS: Route["name"][] = ["home", "manga", "series"];
 
 /** Said of this attempt only: an earlier one, whose answer was lost, may have hidden them. */
 const NOTHING = "今回は何も隠していません。";
@@ -41,6 +41,14 @@ export function refused(error: unknown): string | undefined {
     426: "作品を隠す・戻すには、接続先の HTTPS が必要です。",
   };
   return why[error.status] ?? `サーバーが断りました（HTTP ${error.status}）。`;
+}
+
+/** What is no longer as it was when a question about a choice was asked, if anything. */
+export function movedOn(keys: ReadonlySet<string>, server: ServerConfig, onList: boolean) {
+  const now = currentSelection();
+  if (!stays(server)) return "接続先";
+  if (now.size !== keys.size || [...now].some((key) => !keys.has(key))) return "選択";
+  return onList ? undefined : "画面";
 }
 
 interface Question {
@@ -79,11 +87,9 @@ export function useHide(props: {
    * Nobody would expect works to be hidden that they have just unchosen.
    */
   function still({ keys, works: { server } }: Omit<Question, "preview">) {
-    const now = currentSelection();
-    const changed = now.size !== keys.size || [...now].some((key) => !keys.has(key));
-    if (stays(server) && !changed && onList.current) return true;
+    const what = movedOn(keys, server, onList.current);
+    if (!what) return true;
     setQuestion(undefined);
-    const what = !stays(server) ? "接続先" : changed ? "選択" : "画面";
     say({
       server,
       state: "failed",

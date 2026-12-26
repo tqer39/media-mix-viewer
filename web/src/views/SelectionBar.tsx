@@ -36,11 +36,13 @@ export function SelectionBar(props: {
   noted?: boolean;
   onCloseNote?: () => void;
   hidden?: boolean;
+  /** Not for this screen: the choice is kept but not shown. A note is. */
+  aside?: boolean;
 }) {
-  const { children, noted, hidden } = props;
+  const { children, noted, hidden, aside } = props;
   const { size } = useSelection();
   const bar = useRef<HTMLDivElement>(null);
-  const some = size > 0 && !hidden;
+  const some = size > 0 && !hidden && !aside;
   const shown = !hidden && (some || !!noted);
   const range = useRange();
   const picking = some && range.picking;
@@ -99,8 +101,8 @@ export function SelectionBar(props: {
   return (
     <div ref={bar} class={shown ? "selection-bar" : undefined}>
       <span role="status">
-        {!hidden && !picking && <RangeNews left={some} />}
-        {!hidden && range.held && <span class="visually-hidden">{range.held}</span>}
+        {!hidden && !aside && !picking && <RangeNews left={some} />}
+        {!hidden && !aside && range.held && <span class="visually-hidden">{range.held}</span>}
         {picking ? "終わりの表紙をタップ" : some && `${size.toLocaleString()} 件を選択中`}
       </span>
       {picking && range.label && (

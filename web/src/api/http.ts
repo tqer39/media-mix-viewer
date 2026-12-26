@@ -33,6 +33,9 @@ import {
   type SeriesSummary,
   type Shelf,
   type ShelfInput,
+  type TrashList,
+  type TrashOperation,
+  type TrashPreview,
   type UploadApi,
   type WorkMeta,
   type WorkMetaEdit,
@@ -700,8 +703,14 @@ export class HttpClient implements ApiClient {
   undoGroupSelection(undo: string) {
     return this.selectionRequest<GroupSelectionResult>("/api/v1/group-selection/undo", { undo });
   }
-  private async hiddenRequest<T>(
-    path: "/api/v1/admin/hidden" | "/api/v1/admin/hidden/preview" | "/api/v1/admin/hidden/restore",
+  private async worksRequest<T>(
+    path:
+      | "/api/v1/admin/hidden"
+      | "/api/v1/admin/hidden/preview"
+      | "/api/v1/admin/hidden/restore"
+      | "/api/v1/admin/trash"
+      | "/api/v1/admin/trash/preview"
+      | "/api/v1/admin/trash/restore",
     body: unknown,
   ): Promise<T> {
     const res = await this.request(
@@ -717,14 +726,15 @@ export class HttpClient implements ApiClient {
     );
     if (res.status !== 409) return res.json();
     const answer = await res.json().catch(() => undefined);
-    throw new ApiError(409, "conflict", answer?.code);
+    const text = typeof answer?.error === "string" ? answer.error : "conflict";
+    throw new ApiError(409, text, answer?.code);
   }
   previewHide(items: SelectedWork[]) {
-    return this.hiddenRequest<HidePreview>("/api/v1/admin/hidden/preview", { items });
+    return this.worksRequest<HidePreview>("/api/v1/admin/hidden/preview", { items });
   }
   /** All of the volumes `revision` stands for, or none. The code of a 409 may be "editing". */
   hideBooks(items: SelectedWork[], revision: string) {
-    return this.hiddenRequest<{ batch: string; books: number }>("/api/v1/admin/hidden", {
+    return this.worksRequest<{ batch: string; books: number }>("/api/v1/admin/hidden", {
       items,
       revision,
     });
@@ -732,7 +742,7 @@ export class HttpClient implements ApiClient {
   /** How many are back; those that were not hidden do not count. */
   async restoreHidden(which: { batch: string } | { books: string[] }) {
     const path = "/api/v1/admin/hidden/restore";
-    return (await this.hiddenRequest<{ restored: number }>(path, which)).restored;
+    return (await this.worksRequest<{ restored: number }>(path, which)).restored;
   }
   async listHidden(q: string, window: ListWindow): Promise<Paged<HiddenBook>> {
     const query = new URLSearchParams({
@@ -742,6 +752,32 @@ export class HttpClient implements ApiClient {
     });
     const res = await this.request("/api/v1/admin/hidden", {}, {}, `?${query}`);
     return pageOf(await res.json(), res.headers.get("X-Total-Count"), window);
+  }
+  previewTrash(items: SelectedWork[]) {
+    return this.worksRequest<TrashPreview>("/api/v1/admin/trash/preview", { items });
+  }
+  /**
+   * Moves files. `batch` is from the preview: sent twice, it moves nothing twice. A 409 with a
+   * code has a message to show; without one the choice has changed.
+   */
+  trashBooks(items: SelectedWork[], revision: string, batch: string) {
+    const body = { items, revision, batch };
+    return this.worksRequest<TrashOperation>("/api/v1/admin/trash", body);
+  }
+  restoreTrash(which: { batch: string } | { numbers: string[] }) {
+    return this.worksRequest<TrashOperation>("/api/v1/admin/trash/restore", which);
+  }
+  async trashOperation(batchId: string): Promise<TrashOperation> {
+    const res = await this.request("/api/v1/admin/trash/operations/{batchId}", { batchId });
+    return res.json();
+  }
+  async listTrash(q: string, window: ListWindow): Promise<TrashList> {
+    const query = new URLSearchParams({
+      ...(q && { q }),
+      offset: String(window.offset),
+      limit: String(window.limit),
+    });
+    return (await this.request("/api/v1/admin/trash", {}, {}, `?${query}`)).json();
   }
   getScanStatus() {
     return this.json<ScanStatus>("/api/v1/scan");
