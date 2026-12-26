@@ -449,9 +449,11 @@ func TestMountPermissionsAndBrowsing(t *testing.T) {
 			t.Fatal(r.Body)
 		}
 		if !st.Running {
-			if st.Added != 1 || st.Seen != 1 {
-				t.Fatal(st)
+			h.auth = admin
+			if all := decodeJSON[ScanStatus](t, h.do("GET", "/api/v1/scan", nil)); st.ScanCounts != nil || all.Added != 1 || all.Seen != 1 {
+				t.Fatal(st, all)
 			}
+			h.auth = token
 			break
 		}
 		if time.Now().After(deadline) {

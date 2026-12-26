@@ -23,6 +23,14 @@ func (s *Server) guardPageEdit(next http.Handler) http.Handler {
 // An unedited book has no revision and remains compatible with old clients.
 func (s *Server) pageWrite(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		visible, err := s.Store.Visible(r.Context(), r.PathValue("bookId"))
+		if err == nil && !visible {
+			// No revision, or a conflict would tell a hidden book from an unknown
+			// one. No ID either, in case the book is shown again just now.
+			r.SetPathValue("bookId", "")
+			next(w, r)
+			return
+		}
 		revision, err := s.Store.PageRevision(r.Context(), r.PathValue("bookId"))
 		if err != nil || revision != r.URL.Query().Get("pageRevision") {
 			writeError(w, 409, "page revision changed")

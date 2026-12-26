@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
 )
@@ -47,12 +48,26 @@ func (s *Server) hiddenRoutes(api *http.ServeMux) {
 	}))
 }
 
+// refreshWait is how long hiding and restoring wait for the recomputing, which
+// is mostly done at once.
+const refreshWait = 2 * time.Second
+
 // hiddenChanged ends a change that is already stored: a failure here is
 // logged and does not undo it. The log has numbers only, never a title or path.
+// The series of the books are settled with the change, so when many other works
+// are stale too, the rest goes on after the answer.
 func (s *Server) hiddenChanged(ctx context.Context, books, unsettled int) {
 	s.Log.Info("hidden books changed", "books", books)
 	s.reportUnsettled(unsettled)
-	s.RefreshMetadata(context.WithoutCancel(ctx))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.RefreshMetadata(context.WithoutCancel(ctx))
+	}()
+	select {
+	case <-done:
+	case <-time.After(refreshWait):
+	}
 }
 
 func (s *Server) reportUnsettled(series int) {

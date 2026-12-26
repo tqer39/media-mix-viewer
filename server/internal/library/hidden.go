@@ -165,6 +165,19 @@ func (s *Store) RestoreHidden(ctx context.Context, batch string, books []string)
 	return n, nil
 }
 
+// AnyHidden reports whether any book is hidden, also one that is gone since.
+func (s *Store) AnyHidden(ctx context.Context) (hidden bool, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM hidden_books)`).Scan(&hidden)
+	return hidden, err
+}
+
+// Visible reports whether the book can be read: it is neither unknown nor
+// hidden, and its mount is in use.
+func (s *Store) Visible(ctx context.Context, id string) (visible bool, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM visible_books WHERE id=?)`, id).Scan(&visible)
+	return visible, err
+}
+
 // HiddenBooks lists the hidden books of the mounts in use, the latest operation
 // first, and their number.
 func (s *Store) HiddenBooks(ctx context.Context, q string, w Window) ([]HiddenBook, int, error) {

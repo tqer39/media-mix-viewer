@@ -1981,6 +1981,7 @@ export interface components {
       startPage: number;
       endPage: number;
     };
+    /** @description seen, added, updated, unchanged, removed and failed also count hidden books, so they are left out, all together, for viewers. Without an administrator token they are there as long as no book is hidden. */
     ScanStatus: {
       admin?: boolean;
       canScan?: boolean;
@@ -1995,12 +1996,12 @@ export interface components {
       /** @description Time taken so far (running) or in total (finished) */
       durationMs: number | null;
       /** @description Archives looked at so far */
-      seen: number;
-      added: number;
-      updated: number;
-      unchanged: number;
-      removed: number;
-      failed: number;
+      seen?: number;
+      added?: number;
+      updated?: number;
+      unchanged?: number;
+      removed?: number;
+      failed?: number;
       /** @description Why the last scan stopped, when it failed as a whole */
       error: string | null;
       /** @description Books whose page edit was interrupted and could not be cleaned up (administrators only) */
