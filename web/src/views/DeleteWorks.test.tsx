@@ -53,6 +53,7 @@ beforeEach(() => {
     series: 2,
     missing: [],
     folderless: false,
+    hidden: 0,
     size: 1_234_000_000,
     titles: ["架空の巻 1", "架空の巻 2"],
     reading: 1,
@@ -150,7 +151,7 @@ it("asks, moves the choice, reloads the lists and puts it back", async () => {
   ])
     expect(root.textContent).toContain(text);
   // Nothing about a date on which books go away, nor about the room while there is a lot.
-  expect(root.querySelector("dialog")?.textContent).not.toMatch(/30|残り|ほか/);
+  expect(root.querySelector("dialog")?.textContent).not.toMatch(/30|残り|ほか|隠した/);
   expect(document.activeElement?.textContent).toBe("やめる");
   expect(asked("/trash").length).toBe(0);
   await click(YES);
@@ -319,6 +320,14 @@ it.each([
   expect(yes.disabled).toBe(true);
   type(String(books).replace(/\d/g, (d) => String.fromCharCode(d.charCodeAt(0) + 0xfee0)));
   await vi.waitFor(() => expect(yes.disabled).toBe(false));
+});
+
+it("tells how many hidden volumes stay", async () => {
+  preview.hidden = 3;
+  await ready();
+  press("Delete");
+  await says("隠した巻が 3 冊あり、移しません。");
+  expect(root.querySelector("#delete-what")?.textContent).toContain("隠した巻");
 });
 
 it("tells how much room is left when there is little", async () => {

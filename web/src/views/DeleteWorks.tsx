@@ -334,7 +334,8 @@ function useSettled() {
 }
 
 function Ask(props: { preview: TrashPreview; onClose: () => void; onDelete: () => void }) {
-  const { books, series, folderless, size, titles, reading, inTrash, totalLimit } = props.preview;
+  const { books, series, folderless, hidden, size, titles, reading, inTrash, totalLimit } =
+    props.preview;
   const dialog = useRef<HTMLDialogElement>(null);
   const no = useRef<HTMLButtonElement>(null);
   const [typed, setTyped] = useState("");
@@ -391,6 +392,7 @@ function Ask(props: { preview: TrashPreview; onClose: () => void; onDelete: () =
             フォルダーに入っていない本を集めたシリーズを選んでいます。関係のない作品も、一緒に移ります。
           </p>
         )}
+        {hidden > 0 && <p>隠した巻が {volumes(hidden)}あり、移しません。</p>}
         <p>
           {series.toLocaleString()} シリーズ、合計 {fileSize(size)}
           {reading > 0 && `。読みかけの本が ${volumes(reading)}あります`}

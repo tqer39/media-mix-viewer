@@ -501,3 +501,69 @@ func TestTrashReplacedWhileComparing(t *testing.T) {
 	}
 	l.sameRows("another trash", rows)
 }
+
+func TestTrashPreviewCountsHiddenVolumes(t *testing.T) {
+	t.Parallel()
+	l := newTrashLab(t, io.Discard)
+	series := []library.SelectedWork{{Kind: "series", ID: l.series}}
+	seen := book(library.ID("book", library.RootLibrary, "series-a/vol 1.cbz"))
+	if p := l.preview(series); p.Hidden != 0 || p.Books != 3 {
+		t.Fatalf("%+v", p)
+	}
+	l.hide(book(l.books...)...) // the other one is of a series that is not chosen
+	if p := l.preview(append(series, series...)); p.Hidden != 1 || p.Books != 2 {
+		t.Errorf("%+v", p)
+	}
+	if p := l.preview(seen); p.Hidden != 0 || p.Books != 1 {
+		t.Errorf("only one volume of the series: %+v", p)
+	}
+	l.trashed(series...)
+	if !l.known(l.books[0]) {
+		t.Error("the hidden volume was moved")
+	}
+}
+
+// Books in the trash keep their tags like hidden ones, so an undo is for them as well.
+func TestUndoBulkOfTrashedBooks(t *testing.T) {
+	t.Parallel()
+	const url = "/api/v1/group-selection"
+	l := newTrashLab(t, io.Discard)
+	seen := library.ID("book", library.RootLibrary, "series-a/vol 1.cbz")
+	items := book(append(slices.Clone(l.books), seen)...)
+	groups := decodeJSON[[]library.Group](t, l.do("GET", "/api/v1/groups", nil))
+	auto := groups[slices.IndexFunc(groups, func(g library.Group) bool { return g.Name == "秘密タグ" })].ID
+	for name, change := range map[string]map[string]any{
+		"new tag":            {"action": "add", "new": map[string]string{"kind": "tag", "name": "架空"}},
+		"new collection":     {"action": "add", "new": map[string]string{"kind": "collection", "name": "架空"}},
+		"tag kept by hand":   {"action": "add", "groupId": auto},
+		"tag off":            {"action": "remove", "groupId": l.tag},
+		"automatic tag off":  {"action": "remove", "groupId": auto, "includeHeld": true},
+		"out of collections": {"action": "remove", "groupId": l.hiddenLab.list},
+	} {
+		before := l.kept()
+		state := decodeJSON[library.BulkState](t, l.do("POST", url, map[string]any{"items": items}))
+		change["items"], change["revision"] = items, state.Revision
+		for _, g := range state.Groups {
+			if g.GroupID == change["groupId"] {
+				of := groups[slices.IndexFunc(groups, func(o library.Group) bool { return o.ID == g.GroupID })]
+				change["seen"] = library.BulkSeen{Name: of.Name, TagKind: of.TagKind, Revision: g.Revision}
+			}
+		}
+		rec := l.do("POST", url+"/edit", change)
+		if rec.Code != 200 {
+			t.Fatal(name, rec.Code, rec.Body)
+		}
+		edit := decodeJSON[library.BulkResult](t, rec)
+		op := l.trashed(book(l.books[0])...)
+		rec = l.do("POST", url+"/undo", map[string]string{"undo": edit.Undo})
+		if rec.Code != 200 {
+			t.Fatal(name, rec.Code, rec.Body)
+		}
+		if r := decodeJSON[library.BulkResult](t, rec); r.Unchanged != 0 || r.Changed != edit.Changed+edit.Confirmed {
+			t.Errorf("%s: %+v after %+v", name, r, edit)
+		}
+		l.sameRows(name+", in the trash", before)
+		l.restore(map[string]any{"batch": op.Batch})
+		l.sameRows(name+", put back", before)
+	}
+}
