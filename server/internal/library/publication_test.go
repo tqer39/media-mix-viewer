@@ -92,6 +92,7 @@ func TestPublicationCollection(t *testing.T) {
 }
 
 func TestAmbiguousPublicationTagsStayAttached(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ file, kind, name string }{
 		{"【総集編】Story", "content", "総集編"},
 		{"[Writer] 【特装版】 Story", "content", "特装版"},

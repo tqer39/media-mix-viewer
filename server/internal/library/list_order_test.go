@@ -63,6 +63,7 @@ func orderStore(t *testing.T, seed int64) *Store {
 }
 
 func TestListPagesJoinToTheWholeList(t *testing.T) {
+	t.Parallel()
 	s := orderStore(t, 1)
 	ctx := context.Background()
 	for _, f := range []Filter{{}, {Sort: "author"}, {Sort: "circle"}, {Sort: "path"}, {Q: "巻"}, {Group: "g"}} {
@@ -205,6 +206,7 @@ func TestPlaybackAndLinkOrder(t *testing.T) {
 // Lists do not depend on the order in which books were registered, and the
 // series screen, bulk choices and the cover agree on the first volume.
 func TestVolumeOrder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	var first []string
 	for seed := range int64(5) {

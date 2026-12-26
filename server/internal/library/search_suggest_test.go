@@ -150,6 +150,7 @@ func TestSearchSuggestionsAgreeWithFacets(t *testing.T) {
 }
 
 func TestSearchSuggestionTags(t *testing.T) {
+	t.Parallel()
 	s, _ := searchSuggestSetup(t)
 	ctx := context.Background()
 	tag := groupID(t, s, "ゴハン")

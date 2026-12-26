@@ -352,6 +352,7 @@ func TestBulkRemoveHeldAndUndo(t *testing.T) {
 
 // The edit does what the confirmation showed, or nothing.
 func TestBulkConfirmedStateMustHold(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	member := func(action, id string) func(*Store) error {
 		return func(s *Store) error { return s.EditMember(ctx, "tag", MemberEdit{Action: action, BookID: id}) }
@@ -435,6 +436,7 @@ func TestBulkConfirmedStateMustHold(t *testing.T) {
 
 // Undo takes back only what nobody touched since, even if it looks the same.
 func TestBulkUndoKeepsLaterDecisions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	three := []SelectedWork{volume("v1"), volume("v2"), volume("v10")}
 	person := func(t *testing.T, s *Store, actions ...string) {
@@ -824,6 +826,7 @@ func TestBulkRemovedTagStaysOff(t *testing.T) {
 }
 
 func TestBulkFullSize(t *testing.T) {
+	t.Parallel()
 	s, _ := bulkSetup(t)
 	exec(t, s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4990)
  INSERT INTO books SELECT 'x'||i,'o','library','O/x'||i,'x'||i,1,1,1 FROM n`)
