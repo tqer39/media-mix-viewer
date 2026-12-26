@@ -40,7 +40,7 @@ function App(props: {
   route: Route;
   page: CurrentPage;
   opened: number;
-  writePage: (page: number) => boolean;
+  writePage: (page: number, at: string) => boolean;
 }) {
   const { route, page } = props;
   switch (route.name) {
@@ -115,17 +115,17 @@ export function RoutedViews() {
     const server = findServer(shown.serverId);
     const start = takeStart(server ? contentKey(server, shown.bookId) : null);
     // A page in the URL applies only on the endpoint it was chosen on (see endpointTag).
-    const foreign = shown.at !== undefined && shown.at !== endpointTagOf(shown.serverId);
-    if (start) return { current: start.page, revisit: start.back, back: start.back };
-    if (foreign) return { current: undefined };
-    return { current: shown.page, revisit: shown.page !== undefined };
+    // Any other tag may name the edition of the pages as well: the reader looks at it.
+    const tag = shown.at === endpointTagOf(shown.serverId) ? undefined : shown.at;
+    if (start) return { current: start.page, revisit: start.back, back: start.back, tag };
+    return { current: shown.page, revisit: shown.page !== undefined, tag };
   }, [shown]);
   // False when the browser did not take it (it limits how often an address may change).
-  const writePage = useCallback((n: number) => {
+  const writePage = useCallback((n: number, at: string) => {
     const route = parseRoute(location.hash);
     // Settings, or another screen that is about to be drawn, has its own address.
     if (route.name !== "reader" || href(route) !== address.current) return true;
-    const to = href({ ...route, page: n, at: endpointTagOf(route.serverId) });
+    const to = href({ ...route, page: n, at });
     if (to === address.current) return true;
     // Before it is announced: this is still the same reader.
     address.current = to;
@@ -216,6 +216,7 @@ export function RoutedViews() {
           if (!previousKey || !next || previousKey !== contentKey(next, shown.bookId)) {
             page.current = undefined;
             page.revisit = false;
+            page.tag = undefined;
           }
         }
         active = next;

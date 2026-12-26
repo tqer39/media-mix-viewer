@@ -9,6 +9,7 @@ import {
   DEFAULT_SERVER,
   endpointTag,
   endpointTagOf,
+  pageTag,
   saveServers,
 } from "./servers";
 
@@ -29,6 +30,12 @@ it("tags an endpoint by server and API URL, not by token", () => {
   expect(endpointTag({ ...DEFAULT_SERVER, baseUrl: "/moved" })).not.toBe(a);
   expect(endpointTag({ ...DEFAULT_SERVER, id: "other" })).not.toBe(a);
   expect(endpointTag(DEFAULT_SERVER)).toBe(a);
+  // With the edition of the pages: never the tag without one, and not longer.
+  const tags = [undefined, "e1", "e2"].map((edition) => pageTag(DEFAULT_SERVER, edition));
+  expect(new Set([a, ...tags]).size).toBe(4);
+  expect(pageTag(DEFAULT_SERVER, "")).toBe(tags[0]);
+  expect(pageTag({ ...DEFAULT_SERVER, baseUrl: "/moved" })).not.toBe(tags[0]);
+  for (const tag of tags) expect(tag.length).toBeLessThanOrEqual(7);
 });
 
 it("applies a page from the URL only on the endpoint it was chosen on", async () => {
@@ -88,7 +95,7 @@ it("applies a page from the URL only on the endpoint it was chosen on", async ()
       serverId: "self",
       bookId: "b1",
       page: 1,
-      at: endpointTagOf("self"),
+      at: pageTag(moved),
     });
     await vi.waitFor(() => expect(location.hash).toBe(here), { timeout: 3000 });
     await vi.waitFor(() => expect(savedPages()).toContain(1));

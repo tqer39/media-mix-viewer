@@ -4,7 +4,7 @@ import { MockClient } from "./api/mock";
 import type { ApiClient } from "./api/types";
 import { pageCache } from "./images";
 import { href } from "./router";
-import { clientFor, DEFAULT_SERVER, endpointTag, saveServers } from "./servers";
+import { clientFor, DEFAULT_SERVER, endpointTag, pageTag, saveServers } from "./servers";
 
 vi.mock("./views/Dock", () => ({ Dock: () => null }));
 vi.mock("./images", () => ({
@@ -144,7 +144,7 @@ it("preserves the current reader page across unrelated and necessary updates", a
     press({ key: "Escape" });
     await until(() => expect(title()).toBeUndefined());
     await until(() =>
-      expect(location.hash).toBe(`#/s/self/read/b2?p=8&at=${endpointTag(DEFAULT_SERVER)}`),
+      expect(location.hash).toBe(`#/s/self/read/b2?p=8&at=${pageTag(DEFAULT_SERVER)}`),
     );
     expect(img()).toBe("ページ 8");
     await wait(400);
