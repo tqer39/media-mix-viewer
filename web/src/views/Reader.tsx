@@ -399,7 +399,9 @@ function ReaderBody(props: {
   const first = at === 0;
 
   // A page may be missing because the book was hidden or deleted meanwhile. Asked once for
-  // each spread shown, and for both of its pages together.
+  // each spread shown, and for both of its pages together. Not told apart by `at`: turning
+  // the screen can add a page to the same spread.
+  const pagesShown = current.join();
   const [gone, setGone] = useState(false);
   const asked = useRef<object>(undefined);
   useLayoutEffect(
@@ -407,7 +409,7 @@ function ReaderBody(props: {
       asked.current = undefined;
       setGone(false); // the next one is tried: the book may be back
     },
-    [at],
+    [pagesShown],
   );
   const askIfGone = () => {
     if (asked.current) return;

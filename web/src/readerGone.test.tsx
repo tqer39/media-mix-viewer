@@ -13,11 +13,15 @@ let opened: boolean;
 let looks: number;
 let saves: string[];
 let landscape: boolean;
+let resized: () => void;
 
 beforeEach(async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
+      constructor(measure: () => void) {
+        resized = measure;
+      }
       observe() {}
       disconnect() {}
     },
@@ -71,6 +75,11 @@ const image = () => root.querySelector(".page-img")?.getAttribute("alt");
 const wait = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
 const press = (key: string) =>
   act(() => void dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true })));
+const turn = (wide: boolean) =>
+  act(() => {
+    landscape = wide;
+    resized();
+  });
 const open = (startAt: number) =>
   act(() =>
     render(
@@ -153,4 +162,33 @@ it("does not say that the book is gone when that cannot be found out", async () 
   await vi.waitFor(() => expect(looks).toBe(1));
   await wait();
   expect(failures()).toEqual(["ページ 6 を表示できません"]);
+});
+
+// Page 2 alone and pages 2 and 3 are both the second spread.
+it("tries again when the same spread gets another page", async () => {
+  onPage = onBook = missing;
+  await open(1);
+  await vi.waitFor(() => expect(failures()).toEqual([GONE]));
+  onPage = () => new Response("image");
+  await turn(true);
+  await vi.waitFor(() => expect(root.querySelectorAll(".spread.two .page-img").length).toBe(2));
+  expect(failures()).toEqual([]);
+});
+
+it("takes no late answer about the pages shown before for the ones on screen", async () => {
+  onPage = missing;
+  let answer = () => {};
+  onBook = () =>
+    new Promise((resolve) => {
+      answer = () => resolve(missing());
+    });
+  await open(1);
+  await vi.waitFor(() => expect(looks).toBe(1));
+  onPage = () => new Response("image");
+  await turn(true);
+  await vi.waitFor(() => expect(image()).toBe("ページ 3"));
+  answer();
+  await wait();
+  expect(failures()).toEqual(["ページ 2 を表示できません"]);
+  expect(image()).toBe("ページ 3");
 });
