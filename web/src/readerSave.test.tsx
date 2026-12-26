@@ -24,7 +24,7 @@ it("keeps display, device and server in step when a save fails or is slow and th
   root.id = "app";
   document.body.append(root);
   saveServers([DEFAULT_SERVER]);
-  history.replaceState(null, "", "#/s/self/read/b2?page=0");
+  history.replaceState(null, "", "#/s/self/read/b2");
   vi.stubGlobal(
     "ResizeObserver",
     class {

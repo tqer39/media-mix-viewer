@@ -165,16 +165,33 @@ export function clientFor(server: ServerConfig): ApiClient {
   return c;
 }
 
+/** A client of its own, which does not change what the one of the screens knows of a book. */
+export function freshClient(server: ServerConfig): ApiClient {
+  return useMock ? clientFor(server) : new HttpClient(server.baseUrl, server.token);
+}
+
 /**
  * A short tag for the endpoint (server ID and API URL, not the token). A reader URL with a
  * page carries it, so the page is not applied to the same book ID on another endpoint
  * (an old URL in the history after the endpoint changed).
  */
 export function endpointTag(server: Endpoint): string {
-  const key =
-    contentKey(server, "") ??
-    `${server.id}
-${server.baseUrl}`;
+  return hashed(endpointOf(server));
+}
+
+/**
+ * The tag of a page the reader itself puts into its address. It also names the edition of
+ * the pages: after some were deleted or restored the same number is another page. That is
+ * so for a book never edited as well, as its first edit comes later.
+ */
+export function pageTag(server: Endpoint, pageRevision = ""): string {
+  return hashed(`${endpointOf(server)}\npages ${pageRevision}`);
+}
+
+const endpointOf = (server: Endpoint) =>
+  contentKey(server, "") ?? `${server.id}\n${server.baseUrl}`;
+
+function hashed(key: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(36);

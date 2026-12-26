@@ -4,40 +4,28 @@
 import { HttpClient } from "./api/http";
 import { type ApiClient, ApiError, type BookDetail, type BookSummary } from "./api/types";
 
-let pendingStart: { key: string; page: number } | undefined;
+interface Start {
+  key: string;
+  page: number;
+  /** Opened at its end from the volume after it, which is not reading it. */
+  back?: boolean;
+}
+let pendingStart: Start | undefined;
 
 /**
  * Sets the page the next reader screen opens at, for that endpoint and book (contentKey)
- * only. It stays in this tab's memory and is used once, so the URL never carries it and a
- * reload resumes from the saved position.
+ * only. It stays in this tab's memory and is used once: opened this way, and not from its
+ * address, a book without a record gets one.
  */
-export function rememberStart(start?: { key: string; page: number }): void {
+export function rememberStart(start?: Start): void {
   pendingStart = start;
 }
 
-/** Takes the page set by rememberStart: cleared either way, returned only for the same key. */
-export function takeStart(key: string | null): number | undefined {
+/** Takes the start set by rememberStart: cleared either way, returned only for the same key. */
+export function takeStart(key: string | null): Start | undefined {
   const s = pendingStart;
   pendingStart = undefined;
-  return s && key !== null && s.key === key ? s.page : undefined;
-}
-
-const KEPT = "mmvReaderPage";
-
-/**
- * Notes the page on screen in the reader's own history entry when a link leaves it, so Back
- * shows that page again: the saved position may be another one (a finished book starts over).
- */
-export function keepPage(key: string | null, page: number): void {
-  if (key !== null) history.replaceState({ ...history.state, [KEPT]: { key, page } }, "");
-}
-
-/** Takes the page noted by keepPage, once, so that a later reload resumes as usual. */
-export function takeKeptPage(key: string | null): number | undefined {
-  const { [KEPT]: kept, ...rest } = history.state ?? {};
-  if (!kept) return undefined;
-  history.replaceState(rest, "");
-  return key !== null && kept.key === key ? kept.page : undefined;
+  return s && key !== null && s.key === key ? s : undefined;
 }
 
 /** Read the next volume right away instead of showing the guide first. */

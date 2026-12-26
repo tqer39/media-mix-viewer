@@ -20,6 +20,20 @@
 .reader-over > .reader-info ~ .reader-notice {
   margin-top: 0.8rem;
 }
+.reader-further {
+  min-height: 44px;
+}
+.reader-further > span {
+  display: inline-block; /* a narrow screen breaks between the parts */
+}
+.reader-over > .reader-further {
+  flex: none;
+  align-self: center;
+  margin: 0 1rem 0.8rem;
+  padding: 0 1.2rem;
+  border-radius: 999px;
+  pointer-events: auto;
+}
 .reader-over > .menu {
   position: static;
   flex: none;

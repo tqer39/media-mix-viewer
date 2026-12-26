@@ -223,17 +223,17 @@ export class MockClient implements ApiClient {
       .map(([id, progress]) => ({ book: this.summary(this.book(id)), progress }));
   }
 
-  async putProgress(bookId: string, input: ProgressInput): Promise<void> {
+  async putProgress(bookId: string, input: ProgressInput): Promise<Progress> {
     await this.wait();
     const b = this.book(bookId);
     if (input.page < 0 || input.page >= b.pages.length)
       throw new ApiError(400, "page out of range");
-    if (input.guide && this.progress.has(bookId)) return;
-    this.progress.set(bookId, {
-      page: input.page,
-      completed: input.completed,
-      updatedAt: new Date().toISOString(),
-    });
+    const before = this.progress.get(bookId);
+    if (input.guide && before) return before;
+    const { page, completed } = input;
+    const record = { page, completed, updatedAt: new Date().toISOString() };
+    this.progress.set(bookId, record);
+    return record;
   }
 
   async putSettings(bookId: string, settings: BookSettingsInput): Promise<void> {

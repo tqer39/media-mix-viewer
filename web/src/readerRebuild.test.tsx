@@ -1,11 +1,10 @@
-// A page come back to from a list is not reading, however often the screen is built again.
+// A page opened from its address is not reading, however often the screen is built again.
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MockClient } from "./api/mock";
 import { ApiError } from "./api/types";
 import { RoutedViews } from "./main";
-import { clientFor, contentKey, DEFAULT_SERVER, saveServers } from "./servers";
-import { keepPage } from "./volumes";
+import { clientFor, DEFAULT_SERVER, saveServers } from "./servers";
 
 vi.mock("./views/Dock", () => ({ Dock: () => null }));
 vi.mock("./images", () => ({
@@ -49,12 +48,18 @@ beforeEach(async () => {
     return mock.getBook(String(id));
   });
   vi.spyOn(proto, "listGroups").mockResolvedValue([]);
-  vi.stubGlobal("fetch", async () => Response.json([]));
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+    Response.json(
+      /\/links\b/.test(input instanceof Request ? input.url : String(input))
+        ? { works: [], admin: false }
+        : [],
+    ),
+  );
   root = document.createElement("div");
   document.body.append(root);
   // Left at page 6 by a link; read to page 17 somewhere else since.
   await mock.putProgress("b1", { page: 16, completed: false });
-  history.replaceState(null, "", "#/s/self/read/b1");
+  history.replaceState(null, "", "#/s/self/read/b1?p=6");
 });
 afterEach(async () => {
   render(null, root);
@@ -76,7 +81,6 @@ const record = async () => (await mock.getBook("b1")).progress?.page;
 const failed = () =>
   vi.waitFor(() => expect(root.querySelector("main.page button, .connect input")).toBeTruthy());
 function goBack() {
-  keepPage(contentKey(DEFAULT_SERVER, "b1"), 5);
   render(<RoutedViews />, root);
 }
 async function retry() {
@@ -144,7 +148,7 @@ const PATHS: Record<string, () => Promise<void>> = {
     press(",", { ctrlKey: true });
     await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("設定"));
     press("Escape");
-    await vi.waitFor(() => expect(location.hash).toBe("#/s/self/read/b1"));
+    await vi.waitFor(() => expect(location.hash).toContain("#/s/self/read/b1?p=6"));
   },
   "another way of showing pages": async () => {
     goBack();
@@ -198,6 +202,37 @@ it("sends a page turned to while the token was refused, once there is a new one"
   await see(7);
   await vi.waitFor(() => expect(refused).toHaveBeenCalled());
   expect(await record()).toBe(16);
+  otherTab("example");
+  await vi.waitFor(async () => expect(await record()).toBe(6));
+  await see(7);
+});
+
+it("keeps what was read also when this device's clock is behind the server's", async () => {
+  const get = mock.getBook.bind(mock);
+  vi.spyOn(mock, "getBook").mockImplementation(async (id) => {
+    const book = await get(id);
+    const updatedAt = "2999-01-01T00:00:00Z"; // the copy on this device looks older
+    return { ...book, progress: book.progress && { ...book.progress, updatedAt } };
+  });
+  goBack();
+  await see(6);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const old = clientFor(DEFAULT_SERVER);
+  const refused = vi.fn();
+  vi.spyOn(Object.getPrototypeOf(old), "putProgress").mockImplementation(async function (
+    this: unknown,
+    id,
+    p,
+  ) {
+    if (this === old) {
+      refused();
+      throw new ApiError(401, "no");
+    }
+    await mock.putProgress(String(id), p as { page: number; completed: boolean });
+  });
+  press("ArrowLeft");
+  await see(7);
+  await vi.waitFor(() => expect(refused).toHaveBeenCalled());
   otherTab("example");
   await vi.waitFor(async () => expect(await record()).toBe(6));
   await see(7);

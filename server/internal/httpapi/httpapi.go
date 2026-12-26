@@ -405,21 +405,23 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 	}
 	// Queueing the next volume changes Continue, but is not a reading event.
 	id := r.PathValue("bookId")
+	var saved library.Progress
 	var err error
 	if in.Guide {
 		if *in.Page != 0 || *in.Completed {
 			writeError(w, http.StatusBadRequest, "guide requires the first unread page")
 			return
 		}
-		err = s.Store.QueueGuide(r.Context(), id, s.Now())
+		saved, err = s.Store.QueueGuide(r.Context(), id, s.Now())
 	} else {
-		err = s.Store.SaveReading(r.Context(), id, *in.Page, *in.Completed, s.Now(), s.reader(r))
+		saved, err = s.Store.SaveReading(r.Context(), id, *in.Page, *in.Completed, s.Now(), s.reader(r))
 	}
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	// Its time tells the device later on whether another one saved since.
+	writeJSON(w, saved)
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
