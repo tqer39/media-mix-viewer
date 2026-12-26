@@ -368,6 +368,9 @@ func TestOwnA7ChangeWhileTrashing(t *testing.T) {
 				taken = true
 			}()
 			refused := false
+			// Looked at when both are done: a file of the mover may go while the
+			// folders are read.
+			places := map[book]string{}
 			for _, b := range books {
 				mu.Lock()
 				late := taken
@@ -377,15 +380,18 @@ func TestOwnA7ChangeWhileTrashing(t *testing.T) {
 				switch {
 				case r.State == stateTrashed && !refused && !late:
 					moved++
-					p.onlyAt(b, inTrash(n))
+					places[b] = inTrash(n)
 				case r.State == stateNone && r.Reason == reasonOwnerOther:
 					refused = true
-					p.onlyAt(b, b.rel)
+					places[b] = b.rel
 				default:
-					t.Fatalf("%+v, refused before: %v, after the change: %v", r, refused, late)
+					t.Errorf("%+v, refused before: %v, after the change: %v", r, refused, late)
 				}
 			}
 			over.Wait()
+			for b, at := range places {
+				p.onlyAt(b, at)
+			}
 			m.is(m.trash(newNumber(), p.add(fmt.Sprintf("%d/last.cbz", round))), stateNone, reasonOwnerOther)
 		}
 		t.Log(moved, "books moved before the changes")
