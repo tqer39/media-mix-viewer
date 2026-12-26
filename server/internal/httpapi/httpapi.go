@@ -93,6 +93,7 @@ func (s *Server) scanMount(ctx context.Context, id string, rebaseline bool) {
 	}
 	s.Log.Info("scan finished", "books", res.Seen(), "added", res.Added, "updated", res.Updated, "unchanged", res.Unchanged,
 		"removed", res.Removed, "failed", res.Failed, "took", time.Since(start).Round(time.Millisecond))
+	s.trash.ask() // the library is there, and people may have put books back by hand
 }
 
 // Handler returns the root HTTP handler.

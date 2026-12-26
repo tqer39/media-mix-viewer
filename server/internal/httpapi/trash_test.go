@@ -42,6 +42,7 @@ type bin struct {
 	lose       map[string]bool             // paths whose answer gets lost after the work
 	silent     map[string]bool             // paths without any answer and any work
 	before     map[string]func(rel string) // runs before the work
+	after      map[string]func()           // runs after the work and before the answer
 	asked      []string
 }
 
@@ -160,6 +161,9 @@ func (b *bin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		b.t.Error("asked for", name)
 	}
+	if do := b.after[name]; do != nil {
+		do()
+	}
 	if b.lose[name] {
 		panic(http.ErrAbortHandler)
 	}
@@ -256,7 +260,7 @@ func withBin(h *hiddenLab) *trashLab {
 	t.Helper()
 	l := &trashLab{hiddenLab: h}
 	l.b = &bin{t: t, root: l.srv.Store.Root, away: t.TempDir(), marker: "m", relation: "own", day: 300, total: 1000, items: map[string]*binItem{},
-		refuse: map[string]string{}, lose: map[string]bool{}, silent: map[string]bool{}, before: map[string]func(string){}}
+		refuse: map[string]string{}, lose: map[string]bool{}, silent: map[string]bool{}, before: map[string]func(string){}, after: map[string]func(){}}
 	dir, err := os.MkdirTemp("", "m") // the name of a socket must be short
 	if err != nil {
 		t.Fatal(err)
@@ -387,8 +391,13 @@ func (l *trashLab) kept() map[string][]string {
 	l.t.Helper()
 	all := map[string][]string{}
 	for _, table := range []string{"progress", "book_settings", "group_members", "library_groups", "work_links", "segments", "shelves", "tag_suppressions",
-		"tag_aliases", "tag_links", "suggestions", "work_sources", "hidden_books", "reading_frequency", "page_revisions", "adopted_books", "book_page_order"} {
-		rows, err := l.srv.Store.DB.Query("SELECT * FROM " + table) //nolint:gosec // G202: the names are above
+		"tag_aliases", "tag_links", "suggestions", "work_sources", "hidden_books", "reading_frequency", "page_revisions", "adopted_books", "book_page_order",
+		"work_people WHERE manual", "work_meta WHERE manual_title IS NOT NULL OR manual_authors OR manual_circles"} {
+		what := "*"
+		if strings.HasPrefix(table, "work_meta") { // the rest is computed
+			what = "work_id,manual_title,manual_authors,manual_circles"
+		}
+		rows, err := l.srv.Store.DB.Query("SELECT " + what + " FROM " + table) //nolint:gosec // G202: the names are above
 		if err != nil {
 			l.t.Fatal(err)
 		}
@@ -828,6 +837,11 @@ func TestTrashOnlyWhatWasConfirmed(t *testing.T) {
 }
 
 // Whatever breaks off, the next start has the catalogue right and lost no row.
+// deafAfterInspect: once a book is about to move, the mover tells no states any more.
+func (l *trashLab) deafAfterInspect() {
+	l.b.before["inspect"] = func(string) { l.b.silent["lookup"] = true }
+}
+
 func TestTrashAfterACrash(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -835,11 +849,11 @@ func TestTrashAfterACrash(t *testing.T) {
 		away   bool // the book is in the trash in the end
 		after  func(l *trashLab)
 	}{
-		"before the mover hears": {func(l *trashLab) { l.b.silent["trash"], l.b.silent["lookup"] = true, true }, false, nil},
-		"after the move":         {func(l *trashLab) { l.b.lose["trash"], l.b.silent["lookup"] = true, true }, true, nil},
-		"after the move, with a scan first": {func(l *trashLab) { l.b.lose["trash"], l.b.silent["lookup"] = true, true }, true,
+		"before the mover hears": {func(l *trashLab) { l.b.silent["trash"] = true; l.deafAfterInspect() }, false, nil},
+		"after the move":         {func(l *trashLab) { l.b.lose["trash"] = true; l.deafAfterInspect() }, true, nil},
+		"after the move, with a scan first": {func(l *trashLab) { l.b.lose["trash"] = true; l.deafAfterInspect() }, true,
 			func(l *trashLab) { l.srv.Scan(l.t.Context()) }},
-		"after the move, put back by return-all": {func(l *trashLab) { l.b.lose["trash"], l.b.silent["lookup"] = true, true }, false,
+		"after the move, put back by return-all": {func(l *trashLab) { l.b.lose["trash"] = true; l.deafAfterInspect() }, false,
 			func(l *trashLab) {
 				for n := range l.b.items {
 					l.b.set(func() { l.b.restore(n) })
@@ -856,7 +870,7 @@ func TestTrashAfterACrash(t *testing.T) {
 				t.Fatalf("%+v", op)
 			}
 			l.sameRows("broken off", rows)
-			l.b.set(func() { clear(l.b.silent); clear(l.b.lose) })
+			l.b.set(func() { clear(l.b.silent); clear(l.b.lose); clear(l.b.before) })
 			if c.after != nil {
 				c.after(l)
 			}

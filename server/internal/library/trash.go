@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -59,6 +60,8 @@ const (
 	reasonRegister = "viewer_cannot_register"
 	reasonLost     = "viewer_record_lost"
 	reasonPurged   = "viewer_purged"
+	// reasonAway is never stored: the library is not there, so the next round has to look.
+	reasonAway = "viewer_library_away"
 )
 
 // TrashError is why nothing was begun. Its text is shown.
@@ -302,8 +305,17 @@ func (s *Store) PreviewTrash(ctx context.Context, items []SelectedWork, limit in
 	return p, nil
 }
 
+// trashNumber names the move of one book by one operation. It is always the same for the
+// two, and the mover, which keeps the numbers beside the trash, moves nothing twice for
+// one. So a request that arrives again cannot take a book that was put back meanwhile, not
+// even after this database was replaced by an earlier copy.
+func trashNumber(batch, book string) string {
+	sum := sha256.Sum256([]byte("trash\n" + batch + "\n" + book))
+	return hex.EncodeToString(sum[:16])
+}
+
 // PlanTrash checks a choice as a whole before the first book moves.
-func (s *Store) PlanTrash(ctx context.Context, items []SelectedWork, revision string, limit int) ([]TrashBook, error) {
+func (s *Store) PlanTrash(ctx context.Context, items []SelectedWork, revision, batch string, limit int) ([]TrashBook, error) {
 	c, err := s.chooseTrash(ctx, items)
 	if err != nil {
 		return nil, err
@@ -325,6 +337,21 @@ func (s *Store) PlanTrash(ctx context.Context, items []SelectedWork, revision st
 	case len(c.books) > v.left():
 		return nil, TrashError{"limit", "今、ゴミ箱に移せるのは、あと" + thousands(v.left()) + "冊です"}
 	}
+	if len(c.books) == 0 {
+		return nil, nil
+	}
+	// One number that was used means that all of this ran before.
+	numbers := make([]string, len(c.books))
+	for i, b := range c.books {
+		numbers[i] = trashNumber(batch, b.ID)
+	}
+	_, known, err := s.Mover.Lookup(ctx, numbers)
+	if err != nil {
+		return nil, TrashError{"blocked", trashBlocks[moverState(err)]}
+	}
+	if slices.ContainsFunc(known, func(r moverclient.Result) bool { return r.State != "none" || r.Reason != "" }) {
+		return nil, TrashError{"used", textUsed}
+	}
 	return c.books, nil
 }
 
@@ -345,7 +372,14 @@ func refusedFor(code string) TrashOutcome {
 
 const (
 	textUnknown = "移動係の返事が途切れました。つながったときに、自動で確かめ直します"
+	textHalf    = "途中で止まりました。自動で確かめ直します"
 	textAway    = "漫画の置き場がつながっていません。ディスクを確かめてください"
+	textScan    = "漫画の置き場の走査が最後まで終わっていません。走査の結果を確かめてください"
+	textLook    = "この本のファイルを確かめられません。フォルダーの権限を確かめてください"
+	textUsed    = "この削除の要求は、前に届いています。どこまで移したかは、ゴミ箱の画面で確かめてください。戻した本は移しません"
+	textWasBack = "この削除で移した後に、もう戻した本です。削除するには、もう一度選んでください"
+	textGoneOut = "ゴミ箱へ移しましたが、漫画の置き場を確かめられません。つながったときに、自動で一覧から外します"
+	textGoneIn  = "ファイルは戻しましたが、漫画の置き場を確かめられません。つながったときに、自動で一覧に入れます"
 	textMarker  = "別のゴミ箱がつながっています。移動係の設定を確かめてください"
 )
 
@@ -368,8 +402,13 @@ func (s *Store) TrashBook(ctx context.Context, b TrashBook, batch string, now ti
 		return TrashOutcome{Reason: "確認した後に、この本の情報が変わりました"}, nil
 	}
 	// The mover may hold on to a disk that this side has lost, or see another one.
-	if s.lookAtBook(ctx, b.rel) == bookAway {
+	switch s.lookAtBook(ctx, b.rel) {
+	case bookAway:
 		return TrashOutcome{Reason: textAway, Stop: true}, nil
+	case bookUnscanned:
+		return TrashOutcome{Reason: textScan, Stop: true}, nil
+	case bookUnclear:
+		return TrashOutcome{Reason: textLook}, nil
 	}
 	book := moverclient.Book{ID: b.ID, Path: b.rel}
 	marker, found, err := s.Mover.Inspect(ctx, []moverclient.Book{book})
@@ -383,8 +422,9 @@ func (s *Store) TrashBook(ctx context.Context, b TrashBook, batch string, now ti
 	case found[0].Size != b.size || found[0].Mtime != b.mtime:
 		return refusedFor("changed"), nil
 	}
-	it := trashRow{number: NewTrashNumber(), marker: marker, id: b.ID, rel: b.rel, state: itemRequested}
-	if _, err := s.DB.ExecContext(ctx, `INSERT INTO trash_items(number,marker,book_id,rel_path,title,series_title,size,batch,state,moved_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+	it := trashRow{number: trashNumber(batch, b.ID), marker: marker, id: b.ID, rel: b.rel, state: itemRequested}
+	// A record that is there is of the same book and the same operation.
+	if _, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO trash_items(number,marker,book_id,rel_path,title,series_title,size,batch,state,moved_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
 		it.number, marker, b.ID, b.rel, b.Title, b.series, b.size, batch, itemRequested, now.UTC().Format(time.RFC3339)); err != nil {
 		return TrashOutcome{}, err
 	}
@@ -407,7 +447,10 @@ func (s *Store) TrashBook(ctx context.Context, b TrashBook, batch string, now ti
 	if (r.State == "none" || r.State == "restored") && !needsPerson(r.Reason) {
 		// The file is where it was, and so is the row of the book.
 		out := refusedFor(r.Reason)
-		if r.Reason == "" {
+		switch {
+		case r.Reason == "" && r.State == "restored":
+			out.Reason = textWasBack
+		case r.Reason == "":
 			out.Reason = "移動係に頼めませんでした"
 		}
 		if r.Reason == "limit_total" || r.Reason == "limit_day" {
@@ -419,8 +462,11 @@ func (s *Store) TrashBook(ctx context.Context, b TrashBook, batch string, now ti
 	}
 	changed, reason, err := s.settleItem(ctx, it, r, true)
 	out := TrashOutcome{Reason: trashText(reason), Changed: changed}
-	if out.Reason == "" && r.State != "trashed" {
-		out.Reason = textUnknown
+	switch {
+	case reason == reasonAway:
+		out.Reason, out.Stop = textGoneOut, true
+	case out.Reason == "" && r.State != "trashed":
+		out.Reason = textHalf
 	}
 	return out, err
 }
@@ -458,7 +504,7 @@ func (s *Store) dropItem(ctx context.Context, db execer, number string) error {
 }
 
 // settleItem brings the catalogue in line with what the mover said about one number. The
-// reason is why a person has to look. Only with retry it reads again a book that could
+// reason is why a person has to look, or reasonAway. Only with retry it reads again a book that could
 // not be read the last time.
 func (s *Store) settleItem(ctx context.Context, it trashRow, r moverclient.Result, retry bool) (changed bool, reason string, err error) {
 	mark := func(state, reason string) error {
@@ -476,8 +522,8 @@ func (s *Store) settleItem(ctx context.Context, it trashRow, r moverclient.Resul
 		return false, reasonPurged, mark(it.state, reasonPurged)
 	case r.State == "trashed":
 		switch s.lookAtBook(ctx, it.rel) {
-		case bookAway:
-			return false, "", nil // the next round
+		case bookAway, bookUnscanned:
+			return false, reasonAway, nil // the next round
 		case bookUnclear:
 			return false, reasonLook, mark(itemTrashed, reasonLook)
 		case bookThere: // another one under the same name keeps its row
@@ -493,8 +539,8 @@ func (s *Store) settleItem(ctx context.Context, it trashRow, r moverclient.Resul
 		return changed && err == nil, "", err
 	case r.State == "restored":
 		switch s.lookAtBook(ctx, it.rel) {
-		case bookAway:
-			return false, "", nil
+		case bookAway, bookUnscanned:
+			return false, reasonAway, nil
 		case bookUnclear:
 			return false, reasonLook, mark(it.state, reasonLook)
 		case bookGone: // someone moved it since. A scan decides about a row, if there is one
@@ -549,10 +595,11 @@ func (s *Store) leaveCatalogue(ctx context.Context, tx *sql.Tx, id, rel string) 
 type bookSeen int
 
 const (
-	bookThere   bookSeen = iota
-	bookGone             // the system says that no such file exists
-	bookUnclear          // no permission or a read error, which says nothing
-	bookAway             // the library is not there, or another one is
+	bookThere     bookSeen = iota
+	bookGone               // the system says that no such file exists
+	bookUnclear            // no permission or a read error, which says nothing
+	bookAway               // the library is not there, or another one is
+	bookUnscanned          // no scan of the library ever ended, so that nobody knows which one it is
 )
 
 // openLibrary opens the library if it is the one that was scanned.
@@ -574,7 +621,10 @@ func (s *Store) openLibrary(ctx context.Context) (*os.Root, error) {
 func (s *Store) lookAtBook(ctx context.Context, rel string) bookSeen {
 	seen, err := fsid.Bounded(ctx, "trash-look:"+s.Root, lookLimit, nil, func(ctx context.Context, _ func(struct{})) (bookSeen, error) {
 		dir, err := s.openLibrary(ctx)
-		if err != nil {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return bookUnscanned, nil
+		case err != nil:
 			return bookAway, nil
 		}
 		defer func() { _ = dir.Close() }()
@@ -688,11 +738,13 @@ func (s *Store) RestoreBook(ctx context.Context, number string) (TrashOutcome, e
 	changed, reason, err := s.settleItem(ctx, it, r, true)
 	out := TrashOutcome{Reason: trashText(reason), Changed: changed}
 	switch {
+	case reason == reasonAway:
+		out.Reason, out.Stop = textGoneIn, true
 	case out.Reason != "" || changed: // only what is registered is back
 	case r.State == "restored":
 		out.Reason = textBack
 	default:
-		out.Reason = textUnknown
+		out.Reason = textHalf
 	}
 	return out, err
 }
@@ -729,9 +781,9 @@ func (s *Store) SettleTrash(ctx context.Context, retry bool, now time.Time) (cha
 			return changed, false, err
 		}
 		for i, it := range chunk {
-			c, _, err := s.settleItem(ctx, it, found[i], retry)
+			c, reason, err := s.settleItem(ctx, it, found[i], retry)
 			changed = changed || c
-			if err != nil {
+			if err != nil || reason == reasonAway { // so are the others
 				return changed, false, err
 			}
 			onItsWay := found[i].State == "moving" || found[i].State == "restoring"
@@ -739,9 +791,9 @@ func (s *Store) SettleTrash(ctx context.Context, retry bool, now time.Time) (cha
 		}
 	}
 	if v.owned() && v.status.InTrash > 0 {
-		c, err := s.adoptItems(ctx, v.status.Marker, known, retry)
+		c, away, err := s.adoptItems(ctx, v.status.Marker, known, retry)
 		changed = changed || c
-		if err != nil {
+		if err != nil || away {
 			return changed, false, err
 		}
 	}
@@ -768,10 +820,10 @@ func (s *Store) trashItems(ctx context.Context, marker string) ([]trashRow, erro
 
 // adoptItems makes records for books in the trash that this database, such as an older
 // copy that was put back, does not know.
-func (s *Store) adoptItems(ctx context.Context, marker string, known map[string]bool, retry bool) (changed bool, err error) {
+func (s *Store) adoptItems(ctx context.Context, marker string, known map[string]bool, retry bool) (changed, away bool, err error) {
 	now, all, err := s.Mover.Items(ctx)
 	if err != nil || now != marker {
-		return false, err
+		return false, false, err
 	}
 	for _, i := range all {
 		rel := string(i.Path)
@@ -780,20 +832,20 @@ func (s *Store) adoptItems(ctx context.Context, marker string, known map[string]
 		}
 		t, err := s.itemTitles(ctx, i)
 		if err != nil {
-			return changed, err
+			return changed, false, err
 		}
 		it := trashRow{number: i.Number, marker: marker, id: i.ID, rel: rel, state: itemTrashed}
 		if _, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO trash_items(number,marker,book_id,rel_path,title,series_title,size,batch,state,moved_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
 			it.number, marker, it.id, rel, t.Title, t.SeriesTitle, i.Size, i.Number, itemTrashed, t.MovedAt); err != nil {
-			return changed, err
+			return changed, false, err
 		}
-		c, _, err := s.settleItem(ctx, it, i.Result, retry)
+		c, reason, err := s.settleItem(ctx, it, i.Result, retry)
 		changed = changed || c
-		if err != nil {
-			return changed, err
+		if err != nil || reason == reasonAway {
+			return changed, true, err
 		}
 	}
-	return changed, nil
+	return changed, false, nil
 }
 
 // TrashItem is one row of the trash screen.
@@ -805,7 +857,8 @@ type TrashItem struct {
 	Size        int64  `json:"size"`
 	MovedAt     string `json:"movedAt"`
 	Batch       string `json:"batch"`
-	// BatchBooks counts the listed books of the same operation.
+	// BatchBooks counts the books of the same operation that are in the trash, also those
+	// that a search leaves out: it is what restoring the operation puts back.
 	BatchBooks int `json:"batchBooks"`
 	// Reason is why a person has to look, or empty.
 	Reason string `json:"reason"`
@@ -884,8 +937,6 @@ func (s *Store) TrashList(ctx context.Context, q string, w Window) (TrashList, e
 			}
 		}
 	}
-	key := nameMatchKey(q)
-	all = slices.DeleteFunc(all, func(t TrashItem) bool { return !nameMatch(t.Title, key) && !nameMatch(t.SeriesTitle, key) })
 	batches, latest := map[string]int{}, map[string]string{}
 	for _, t := range all {
 		batches[t.Batch]++
@@ -894,6 +945,8 @@ func (s *Store) TrashList(ctx context.Context, q string, w Window) (TrashList, e
 	for i := range all {
 		all[i].BatchBooks, all[i].Reason = batches[all[i].Batch], trashText(all[i].Reason)
 	}
+	key := nameMatchKey(q)
+	all = slices.DeleteFunc(all, func(t TrashItem) bool { return !nameMatch(t.Title, key) && !nameMatch(t.SeriesTitle, key) })
 	slices.SortStableFunc(all, func(a, b TrashItem) int {
 		return cmp.Or(strings.Compare(latest[b.Batch], latest[a.Batch]), strings.Compare(a.Batch, b.Batch),
 			archive.NaturalCompare(a.SeriesTitle, b.SeriesTitle), archive.NaturalCompare(a.Title, b.Title), strings.Compare(a.Number, b.Number))
@@ -972,7 +1025,7 @@ func (s *Store) unknownBooks(ctx context.Context) *int {
 	return &n
 }
 
-// NewTrashNumber names a move of one book, or an operation.
+// NewTrashNumber names an operation.
 func NewTrashNumber() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {

@@ -744,7 +744,8 @@ export interface paths {
      * @description Progress, tags, collections and links stay and come back when a book is put back.
      *     Nothing is ever removed for good. The answer comes when all is done or after two
      *     seconds; then the operation goes on, and getTrashOperation tells how far it is. The
-     *     same batch sent again moves nothing and tells the same.
+     *     same batch sent again moves nothing: it tells the same as long as the server remembers it
+     *     or some of its books are in the trash, and is refused with the code used after that.
      */
     post: operations["trashBooks"];
     delete?: never;
@@ -1855,6 +1856,8 @@ export interface components {
       count: number;
       /** @description Hidden books with the group, if any; administrators only. Deleting the group takes it from them too. */
       hiddenCount?: number;
+      /** @description The same for books in the trash */
+      trashCount?: number;
     };
     GroupInput: {
       name: string;
@@ -1995,7 +1998,7 @@ export interface components {
       /** @description Puts books back rather than away */
       restore: boolean;
       running: boolean;
-      /** @description Volumes asked for; 0 if the server was started anew since */
+      /** @description Volumes asked for; 0 if the server does not remember the operation any more */
       total: number;
       done: number;
       failed: {
@@ -2032,7 +2035,7 @@ export interface components {
         movedAt: string;
         /** @description The operation that deleted the book */
         batch: string;
-        /** @description Listed books of the same operation */
+        /** @description Books of the same operation that are in the trash, whatever q is: restoring the batch puts back these */
         batchBooks: number;
         /** @description Why a person has to look, as a text to show, or empty */
         reason: string;
@@ -4585,7 +4588,7 @@ export interface operations {
         content?: never;
       };
       /**
-       * @description Nothing was begun. With a code (busy, scan, blocked, limit, elsewhere or gone) error is
+       * @description Nothing was begun. With a code (busy, scan, blocked, limit, elsewhere, used or gone) error is
        *     a text to show; without one the volumes are not those of revision.
        */
       409: {

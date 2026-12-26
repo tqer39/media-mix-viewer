@@ -1027,7 +1027,8 @@ paths:
         Progress, tags, collections and links stay and come back when a book is put back.
         Nothing is ever removed for good. The answer comes when all is done or after two
         seconds; then the operation goes on, and getTrashOperation tells how far it is. The
-        same batch sent again moves nothing and tells the same.
+        same batch sent again moves nothing: it tells the same as long as the server remembers it
+        or some of its books are in the trash, and is refused with the code used after that.
       requestBody:
         required: true
         content:
@@ -1056,7 +1057,7 @@ paths:
         "404": { description: No mover is connected }
         "409":
           description: |
-            Nothing was begun. With a code (busy, scan, blocked, limit, elsewhere or gone) error is
+            Nothing was begun. With a code (busy, scan, blocked, limit, elsewhere, used or gone) error is
             a text to show; without one the volumes are not those of revision.
           content:
             application/json:
@@ -2822,6 +2823,9 @@ components:
         hiddenCount:
           type: integer
           description: Hidden books with the group, if any; administrators only. Deleting the group takes it from them too.
+        trashCount:
+          type: integer
+          description: The same for books in the trash
     GroupInput:
       type: object
       required:
@@ -3015,7 +3019,7 @@ components:
         batch: { type: string }
         restore: { type: boolean, description: Puts books back rather than away }
         running: { type: boolean }
-        total: { type: integer, description: Volumes asked for; 0 if the server was started anew since }
+        total: { type: integer, description: Volumes asked for; 0 if the server does not remember the operation any more }
         done: { type: integer }
         failed:
           type: array
@@ -3055,7 +3059,7 @@ components:
               size: { type: integer, format: int64 }
               movedAt: { type: string, format: date-time }
               batch: { type: string, description: The operation that deleted the book }
-              batchBooks: { type: integer, description: Listed books of the same operation }
+              batchBooks: { type: integer, description: "Books of the same operation that are in the trash, whatever q is: restoring the batch puts back these" }
               reason: { type: string, description: "Why a person has to look, as a text to show, or empty" }
     GroupSelectionInput:
       type: object

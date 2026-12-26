@@ -18,7 +18,7 @@ type TrashOperation struct {
 	Batch   string `json:"batch"`
 	Restore bool   `json:"restore"`
 	Running bool   `json:"running"`
-	// Total is 0 if a restart made the server forget it.
+	// Total is 0 if the server does not remember it any more.
 	Total  int             `json:"total"`
 	Done   int             `json:"done"`
 	Failed []TrashedFailed `json:"failed"`
@@ -33,8 +33,10 @@ type TrashedFailed struct {
 }
 
 type trashState struct {
-	mu   sync.Mutex
-	last *TrashOperation
+	mu sync.Mutex
+	// recent has the latest operations, the last one at the end. A browser may ask how one
+	// ended after another has begun.
+	recent []*TrashOperation
 	// work is held by an operation, or while the records are settled. Scans are kept
 	// away meanwhile.
 	work sync.Mutex
@@ -89,7 +91,7 @@ func (s *Server) trashRoutes(api *http.ServeMux) {
 			return TrashOperation{}, library.ErrGroup
 		}
 		return s.startTrash(ctx, TrashOperation{Batch: in.Batch}, func(ctx context.Context) ([]trashStep, error) {
-			books, err := s.Store.PlanTrash(ctx, in.Items, in.Revision, s.trashLimit())
+			books, err := s.Store.PlanTrash(ctx, in.Items, in.Revision, in.Batch, s.trashLimit())
 			steps := make([]trashStep, len(books))
 			for i, b := range books {
 				steps[i] = trashStep{b.Title, func(ctx context.Context) (library.TrashOutcome, error) {
@@ -144,7 +146,7 @@ type trashStep struct {
 
 // startTrash checks the whole of an operation, and goes on with it after the answer if it
 // takes long. The same batch sent twice, such as after a lost answer, tells how far the
-// first one is.
+// first one is, or is refused if that is forgotten.
 func (s *Server) startTrash(ctx context.Context, op TrashOperation, plan func(context.Context) ([]trashStep, error)) (TrashOperation, error) {
 	t := &s.trash
 	if known, err := s.findTrashOperation(ctx, op.Batch); err == nil {
@@ -174,7 +176,7 @@ func (s *Server) startTrash(ctx context.Context, op TrashOperation, plan func(co
 		return op, err
 	}
 	op.Running, op.Total, op.Failed = true, len(steps), []TrashedFailed{}
-	t.set(func() { t.last = &op })
+	t.set(func() { t.recent = append(t.recent[max(0, len(t.recent)-trashRecent+1):], &op) })
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -245,10 +247,12 @@ func (t *trashState) set(change func()) {
 func (t *trashState) snapshot(batch string) TrashOperation {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.last == nil || t.last.Batch != batch {
-		return TrashOperation{}
+	for _, op := range t.recent {
+		if op.Batch == batch {
+			return op.copied()
+		}
 	}
-	return t.last.copied()
+	return TrashOperation{}
 }
 
 func (op *TrashOperation) copied() TrashOperation {
@@ -265,7 +269,7 @@ func (s *Server) findTrashOperation(ctx context.Context, batch string) (TrashOpe
 	if err == nil && n == 0 {
 		err = library.ErrNotFound
 	}
-	return TrashOperation{Batch: batch, Done: n, Failed: []TrashedFailed{}, Stopped: "サーバーが途中で止まりました"}, err
+	return TrashOperation{Batch: batch, Done: n, Failed: []TrashedFailed{}, Stopped: "この操作の途中経過は残っていません。どこまで進んだかは、ゴミ箱の画面で確かめてください"}, err
 }
 
 func (s *Server) trashOperation(w http.ResponseWriter, r *http.Request) {
@@ -305,6 +309,9 @@ const (
 	settleEvery = 10 * time.Minute
 	settleAgain = 5 * time.Second
 	settleWait  = 10 * time.Second
+
+	// trashRecent is how many operations are remembered.
+	trashRecent = 20
 )
 
 // KeepTrash blocks until ctx ends. GreetMover wakes it when the mover answers again.

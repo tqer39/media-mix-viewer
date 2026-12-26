@@ -139,7 +139,7 @@ jobs:
         env:
           MMV_TEST_VERSIONS: "1"
 
-  # 移動係を、使い捨ての機械のディスクイメージと、本番に近いコンテナで動かす（docs/mover.md の L1 から L22、A1 から A18、B1 から B12、C1 から C7、K1）。
+  # 移動係を、使い捨ての機械のディスクイメージと、本番に近いコンテナで動かす（docs/mover.md の L1 から L22、A1 から A18、B1 から B12、C1 から C8、K1）。
   # mutants は、わざと壊した移動係で、同じ試験が落ちることを確かめる。
   mover:
     needs: changes
