@@ -57,6 +57,36 @@ func openLibrary(name string) (*os.File, error) {
 	return nil, fmt.Errorf("漫画の置き場のファイルシステム(%#x)には対応していません。ext4 と XFS だけで動きます", uint32(st.Type)) //nolint:gosec // as above
 }
 
+var errNoJournal = errors.New("漫画の置き場のファイルシステムに journal がありません。電源が切れると本が2か所に残ることがあるので、動かしません。ゴミ箱の本は mover return-all で戻せます")
+
+// journal finds out whether a power cut can leave a book under both names here, as on
+// Btrfs. ext2, and ext4 made without a journal, have the same number as ext4. known is
+// false if the system does not say; before Linux 5.1 it cannot. The driver that is for
+// ext2 alone says nothing there, but the mount has its name.
+func journal(library *os.File) (known bool, err error) {
+	var fs unix.Statfs_t
+	var st unix.Stat_t
+	if err := errors.Join(unix.Fstatfs(fd(library), &fs), unix.Fstat(fd(library), &st)); err != nil {
+		return false, err
+	}
+	if fs.Type != unix.EXT4_SUPER_MAGIC {
+		return true, nil // XFS always has one
+	}
+	dev := fmt.Sprintf("%d:%d", unix.Major(st.Dev), unix.Minor(st.Dev))
+	if disk, err := os.Readlink("/sys/dev/block/" + dev); err == nil {
+		if raw, err := os.ReadFile(path.Join("/sys/fs/ext4", path.Base(disk), "journal_task")); err == nil {
+			if strings.TrimSpace(string(raw)) == "<none>" {
+				return true, errNoJournal
+			}
+			return true, nil
+		}
+	}
+	if mounts, err := os.ReadFile("/proc/self/mountinfo"); err == nil && mountKind(string(mounts), dev) == "ext2" {
+		return true, errNoJournal
+	}
+	return false, nil
+}
+
 // openTrash refuses a trash that is a link, another mount or someone else's.
 func openTrash(library *os.File) (*os.File, error) {
 	f, err := openFolder(library, trashFolder)
@@ -139,6 +169,18 @@ func readMarker(trash *os.File) (number, error) {
 		return "", errors.New("not a marker of this version")
 	}
 	return m.Marker, nil
+}
+
+// readOwner never fails: whatever is wrong with the file has a state of its own.
+func readOwner(trash *os.File) holder {
+	raw, err := readOwn(trash, ownOwner)
+	switch {
+	case errors.Is(err, unix.ENOENT):
+		return noHolder
+	case err != nil:
+		return unreadableHolder
+	}
+	return decodeOwner(raw)
 }
 
 func identityOf(st *unix.Stat_t) identity {

@@ -372,17 +372,19 @@ func TestL10FileSystem(t *testing.T) {
 			sh(t, "mount", "-t", "tmpfs", "-o", fmt.Sprintf("uid=%d,gid=%d", moverUID, moverUID), "tmpfs", dir)
 		})
 	})
-	// It would work, but a power cut can leave a book under both names.
-	t.Run("btrfs", func(t *testing.T) {
-		refused(t, func(dir string) {
-			img := filepath.Join(filepath.Dir(dir), "image")
-			ck(t, os.WriteFile(img, nil, 0o600))
-			ck(t, os.Truncate(img, 320<<20))
-			sh(t, "mkfs.btrfs", img)
-			sh(t, "mount", "-o", "loop", img, dir)
-			ck(t, os.Chown(dir, moverUID, moverUID))
+	// These would work, but a power cut can leave a book under both names.
+	for name, mkfs := range map[string][]string{"btrfs": {"mkfs.btrfs"}, "ext4 without a journal": {"mkfs.ext4", "-O", "^has_journal"}, "ext2": {"mkfs.ext2"}} {
+		t.Run(name, func(t *testing.T) {
+			refused(t, func(dir string) {
+				img := filepath.Join(filepath.Dir(dir), "image")
+				ck(t, os.WriteFile(img, nil, 0o600))
+				ck(t, os.Truncate(img, 320<<20))
+				sh(t, mkfs[0], append(mkfs[1:], img)...)
+				sh(t, "mount", "-o", "loop", img, dir)
+				ck(t, os.Chown(dir, moverUID, moverUID))
+			})
 		})
-	})
+	}
 	t.Run("exfat", func(t *testing.T) {
 		if _, err := exec.LookPath("mkfs.exfat"); err != nil {
 			t.Skip("NOT TRIED: no mkfs.exfat")
@@ -398,6 +400,138 @@ func TestL10FileSystem(t *testing.T) {
 			sh(t, "mount", "-o", fmt.Sprintf("loop,uid=%d,gid=%d", moverUID, moverUID), img, dir)
 		})
 	})
+}
+
+// withoutJournal takes the journal away from a disk that has one, as a repair may do.
+// What was ext3 is ext2 then. more are for debugfs, which changes names and nothing else.
+func (p *place) withoutJournal(more ...string) {
+	p.Helper()
+	p.unmount()
+	sh(p, "tune2fs", "-O", "^has_journal", p.dev)
+	for _, c := range more {
+		if out := sh(p, "debugfs", "-w", "-R", c, p.dev); strings.Contains(out, "rror") || strings.Contains(out, "not found") {
+			p.Fatal(c, out)
+		}
+	}
+	p.mount(p.dev)
+}
+
+// twice runs the command of docs/mover.md that looks for files under two names.
+func (p *place) twice() string {
+	p.Helper()
+	raw, err := os.ReadFile(os.Getenv("MMV_LAB_DOC"))
+	ck(p, err)
+	_, script, ok := strings.Cut(string(raw), "cd <漫画の置き場>\n")
+	script, _, end := strings.Cut(script, "  ```")
+	if !ok || !end {
+		p.Fatal("docs/mover.md has no such command")
+	}
+	return sh(p, "bash", "-c", "cd "+p.lib+"\n"+script)
+}
+
+// The way out stays open on a disk that lost its journal; the way in does not.
+func TestL10ReturnAllWithoutJournal(t *testing.T) {
+	needLab(t)
+	for _, fs := range []string{"ext4", "ext3"} {
+		t.Run(fs, func(t *testing.T) {
+			p := newPlace(t, fs, 64)
+			b := p.add("s/b.cbz")
+			m := p.start()
+			n := m.trashed(b)
+			m.stop()
+			p.withoutJournal()
+			before := p.tree()
+			for _, name := range []string{"init", ""} {
+				if code, out := p.command(name); code != 1 || !strings.Contains(out, "journal がありません") {
+					t.Fatal(name, code, out)
+				}
+			}
+			p.same("no journal", before)
+			p.onlyAt(b, inTrash(n))
+			code, out := p.command("return-all")
+			if code != 0 || !strings.Contains(out, "残った本: 0 冊") || !strings.Contains(out, "level=WARN") || !strings.Contains(out, "journal がありません") || !strings.Contains(out, "docs/mover.md") {
+				t.Fatal(code, out)
+			}
+			p.onlyAt(b, b.rel)
+			if out := p.twice(); out != "" {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
+// What a power cut can leave on such a disk, and what docs/mover.md says to do then.
+func TestL10PowerCutWithoutJournal(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext4", 64)
+	both, gone := p.add("s/both.cbz"), p.add("s/gone.cbz")
+	m := p.start()
+	twice, lost := m.trashed(both), m.trashed(gone)
+	m.stop()
+	p.withoutJournal(fmt.Sprintf("ln <%d> /books/s/both.cbz", both.Inode), "unlink /books/"+inTrash(lost))
+	left := func() {
+		t.Helper()
+		before := p.tree()
+		code, out := p.command("return-all")
+		if code != 1 || !strings.Contains(out, string(twice)+": "+reasonTexts[checkBoth]) || !strings.Contains(out, string(lost)+": "+reasonTexts[checkMissing]) {
+			t.Fatal(code, out)
+		}
+		for name, text := range p.tree() {
+			if strings.HasSuffix(text, " "+both.hash) && before[name] != text {
+				t.Fatalf("%s was %q, is %q", name, before[name], text)
+			}
+		}
+		if out := p.twice(); out != fmt.Sprint(both.Inode) {
+			t.Fatalf("%q, want %d", out, both.Inode)
+		}
+	}
+	left()
+	p.unmount()
+	if out, err := exec.Command("e2fsck", "-f", "-y", p.dev).CombinedOutput(); err == nil || err.(*exec.ExitError).ExitCode() != 1 { //nolint:errorlint // 1 is "mended"
+		t.Fatal(err, string(out))
+	}
+	p.mount(p.dev)
+	left()
+	sh(t, "mv", filepath.Join(p.lib, inTrash(twice)), filepath.Join(p.lib, trashFolder, string(twice)+recordSuffix), p.dir)
+	sh(t, "mv", "--no-clobber", filepath.Join(p.disk, "lost+found", fmt.Sprintf("#%d", gone.Inode)), filepath.Join(p.disk, "books", gone.rel))
+	if code, out := p.command("return-all"); code != 0 {
+		t.Fatal(code, out)
+	}
+	p.onlyAt(both, both.rel)
+	p.onlyAt(gone, gone.rel)
+	if out := p.twice(); out != "" {
+		t.Fatal(out)
+	}
+}
+
+// Without /sys, only the kind of the mount tells ext2 from ext4. The driver that is for
+// ext2 alone never shows more than that either.
+func TestL10HiddenSys(t *testing.T) {
+	needLab(t)
+	for fs, want := range map[string]string{"ext2": "journal がありません", "ext4": "journal があるかを確かめられません"} {
+		t.Run(fs, func(t *testing.T) {
+			p := bare(t, fs, 64)
+			books := filepath.Join(p.disk, "books")
+			ck(t, os.Mkdir(books, 0o755))
+			ck(t, os.Chown(books, moverUID, moverUID))
+			sh(t, "mount", "--bind", books, p.lib)
+			said := ""
+			for _, name := range []string{"init", "return-all"} {
+				c := exec.Command("unshare", "-m", "sh", "-c", `mount -t tmpfs none /sys && exec setpriv --reuid "$0" --regid "$0" --clear-groups "$@"`,
+					fmt.Sprint(moverUID), os.Args[0], name)
+				c.Env = append(p.env(), "PATH="+os.Getenv("PATH"))
+				c.Dir = "/"
+				out, _ := c.CombinedOutput()
+				if name == "init" && (c.ProcessState.ExitCode() == 0) != (fs == "ext4") {
+					t.Fatal(c.ProcessState, string(out))
+				}
+				said += string(out)
+			}
+			if !strings.Contains(said, want) {
+				t.Fatal(said)
+			}
+		})
+	}
 }
 
 // moves are the changes that L11 and L12 interrupt. Each returns the number, and
@@ -482,7 +616,7 @@ func TestL11Kill(t *testing.T) {
 					t.Fatalf("%s, %s (%d): the book is at %q", move.name, steps[i], i, at)
 				}
 				// The next start is ended at its first step as well, if it has one.
-				again := p.launch(func(string) bool { return false }, limits)
+				again := p.launch(func(s string) bool { return s == "loading" }, limits)
 				select {
 				case <-again.over:
 				case <-time.After(200 * time.Millisecond):
@@ -1075,7 +1209,7 @@ func TestLabCommands(t *testing.T) {
 	before = p.tree()
 	m = p.launch(nil, "MMV_MOVER_MARKER="+strings.Repeat("1", 32))
 	m.wait(false)
-	for _, path := range []string{"trash", "restore", "lookup", "inspect"} {
+	for _, path := range []string{"trash", "restore", "lookup", "inspect", "owner"} {
 		if code, _, err := send(m.viewer(), "POST", "/v1/"+path, []byte("{}")); err != nil || code != http.StatusServiceUnavailable {
 			t.Fatal(path, code, err)
 		}
@@ -1218,6 +1352,76 @@ func TestLabOlderFinishedFile(t *testing.T) {
 	p.onlyAt(b, b.rel)
 }
 
+// The last way out that docs/mover.md has for a finished.jsonl that is lost.
+func TestLabFinishedFileLost(t *testing.T) {
+	needLab(t)
+	p := newPlace(t, "ext4", 64)
+	b := p.add("s/b.cbz")
+	p.put(stateFile, encode(savedState{Version: recordVersion, Elapsed: 1000000}))
+	p.old(b)
+	m := p.start()
+	n := m.trashed(b)
+	m.stop()
+	p.put(finishedFile, nil)
+	m = p.launch(nil)
+	m.wait(false)
+	m.stop()
+	if code, out := p.command("return-all"); code != 0 || !strings.Contains(out, "残った本: 0 冊") {
+		t.Fatal(code, out)
+	}
+	p.onlyAt(b, b.rel)
+	ck(t, os.Rename(filepath.Join(p.lib, trashFolder, stateFile), filepath.Join(p.lib, "state aside")))
+	m = p.start()
+	m.is(m.lookup(n), stateRestored, "")
+	m.restored(m.trashed(b), b)
+}
+
+// A library that was copied, and the commands of docs/mover.md that put its books back.
+func TestLabCopiedLibrary(t *testing.T) {
+	needLab(t)
+	raw, err := os.ReadFile(os.Getenv("MMV_LAB_DOC"))
+	ck(t, err)
+	_, script, ok := strings.Cut(string(raw), "  n=<番号>\n")
+	script, _, end := strings.Cut(script, "  ```")
+	if !ok || !end {
+		t.Fatal("docs/mover.md has no such commands")
+	}
+	p := newPlace(t, "ext4", 64)
+	fine, taken := p.add("本 1/$(x) 'b'\n.cbz"), p.add("s/taken.cbz")
+	m := p.start()
+	numbers := map[number]book{m.trashed(fine): fine, m.trashed(taken): taken}
+	m.stop()
+	ck(t, os.RemoveAll(filepath.Join(p.lib, "本 1")))
+	other := p.add(taken.rel)
+	trash := filepath.Join(p.lib, trashFolder)
+	sh(t, "cp", "-a", trash, trash+" copy")
+	ck(t, os.RemoveAll(trash))
+	ck(t, os.Rename(trash+" copy", trash))
+	if code, out := p.command("return-all"); code != 1 || !strings.Contains(out, "戻した本: 0 冊、残った本: 2 冊") || !strings.Contains(out, reasonTexts[checkDifferent]) {
+		t.Fatal(code, out)
+	}
+	for n, b := range numbers {
+		c := exec.Command("bash", "-c", "n="+string(n)+"\n"+script)
+		c.Dir = trash
+		c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: moverUID, Gid: moverUID}}
+		out, _ := c.CombinedOutput() // ls fails for the one that is not there
+		if b == taken {
+			p.onlyAt(b, inTrash(n))
+			p.onlyAt(other, b.rel)
+			ck(t, os.Remove(filepath.Join(p.lib, inTrash(n))))
+		} else if at := p.where(b); len(at) != 1 || at[0] != b.rel {
+			t.Fatalf("%q: %s", at, out)
+		}
+		ck(t, os.Rename(filepath.Join(trash, string(n)+recordSuffix), filepath.Join(p.lib, "aside "+string(n))))
+	}
+	if code, out := p.command("return-all"); code != 0 {
+		t.Fatal(code, out)
+	}
+	b := p.known(fine.rel)
+	m = p.start()
+	m.restored(m.trashed(b), b)
+}
+
 // A record that cannot be read asks for a person, until it has been mended.
 func TestLabMendedRecord(t *testing.T) {
 	needLab(t)
@@ -1323,6 +1527,7 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	_ = exec.Command("useradd", "--uid", fmt.Sprint(moverUID), "--user-group", "--no-create-home", "mmvmover").Run()
 	sh(t, "usermod", "-a", "-G", fmt.Sprint(groupFor(t, socketGID)), "mmvmover")
 	s := run()
+	s.Env = append(s.Env, "MMV_TEST_QUIET=0")
 	s.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	m := p.follow(s, nil)
 	t.Cleanup(func() { _ = syscall.Kill(-s.Process.Pid, syscall.SIGKILL); <-m.over })
@@ -1348,6 +1553,10 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	})
 	m.is(m.trash(newNumber(), d), stateRestored, reasonChanged)
 	p.onlyAt(stranger, d.rel)
+	// The trash gets its first owner, and another one.
+	ck(t, os.Remove(filepath.Join(p.lib, trashFolder, ownerFile)))
+	m.claimed(theOwner)
+	m.claimed(aCopy)
 	sh(t, "pkill", "-TERM", "-P", fmt.Sprint(s.Process.Pid)) // strace itself would only let go
 	m.dead()
 	if out, err := run("return-all").CombinedOutput(); err != nil {
@@ -1358,16 +1567,19 @@ func TestLabNoCallRemovesABook(t *testing.T) {
 	raw, err := os.ReadFile(log)
 	ck(t, err)
 	hex32 := `[0-9a-f]{32}`
-	fine := regexp.MustCompile(`unlinkat\(\d+, "(` + hex32 + `\.json(\.tmp)?|state\.json\.tmp|finished\.jsonl\.tmp|probe|\.mmv-probe)", 0\)` +
+	renamed := func(name string) string { return `|renameat\(\d+, "` + name + `\.tmp", \d+, "` + name + `"\)` }
+	fine := regexp.MustCompile(`unlinkat\(\d+, "(` + hex32 + `\.json(\.tmp)?|(state|owner)\.json\.tmp|finished\.jsonl\.tmp|probe|\.mmv-probe)", 0\)` +
 		`|unlinkat\(\d+, "\.mmv-new-` + hex32 + `", AT_REMOVEDIR\)` +
 		`|unlink(at)?\((AT_FDCWD, )?"[^"]*/mover\.sock"(, 0)?\)` +
-		`|renameat\(\d+, "(` + hex32 + `\.json|state\.json|finished\.jsonl)\.tmp", \d+, "(` + hex32 + `\.json|state\.json|finished\.jsonl)"\)` +
+		renamed(hex32+`\.json`) + renamed(`state\.json`) + renamed(`owner\.json`) + renamed(`finished\.jsonl`) +
 		`|renameat2\(\d+, "[^"]*", \d+, "[^"]*", RENAME_NOREPLACE\)`)
 	opening := regexp.MustCompile(`O_WRONLY|O_RDWR|O_TRUNC|O_CREAT|creat\(`)
-	ownFile := regexp.MustCompile(`openat\(\d+, "(` + hex32 + `\.json\.tmp|state\.json\.tmp|finished\.jsonl\.tmp|probe)"`)
+	ownFile := regexp.MustCompile(`openat\(\d+, "(` + hex32 + `\.json\.tmp|(state|owner)\.json\.tmp|finished\.jsonl\.tmp|probe)"`)
+	// The last line of a thread that ended before strace read which call it was in.
+	unread := regexp.MustCompile(`^\d+ +\?\?\?\( <detached \.\.\.>$`)
 	seen := map[string]int{}
 	for _, line := range wholeCalls(string(raw)) {
-		if !strings.Contains(line, "(") {
+		if !strings.Contains(line, "(") || unread.MatchString(strings.TrimSpace(line)) {
 			continue
 		}
 		call := regexp.MustCompile(`[a-z0-9_]+\(`).FindString(line)
@@ -1440,7 +1652,7 @@ func TestLabPeers(t *testing.T) {
 			t.Fatal(uid, code, string(raw), err)
 		}
 	}
-	for _, path := range []string{"trash", "restore", "lookup", "inspect"} {
+	for _, path := range []string{"trash", "restore", "lookup", "inspect", "hello", "owner"} {
 		if code, raw, err := send(p.as(moverUID, moverUID), "POST", "/v1/"+path, body); err != nil || code != http.StatusForbidden {
 			t.Fatal(path, code, string(raw), err)
 		}

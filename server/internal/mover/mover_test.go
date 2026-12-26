@@ -21,6 +21,19 @@ const testNumber = number("0123456789abcdef0123456789abcdef")
 func bookID(rel string) string { return library.ID("book", library.RootLibrary, rel) }
 
 // Every combination of the table in docs/mover.md.
+func TestMountKind(t *testing.T) {
+	const mounts = `22 27 0:20 / /sys rw,nosuid shared:7 - sysfs sysfs rw
+41 27 8:17 /books /library rw,relatime shared:1 master:2 - ext2 /dev/sdb1 rw
+42 27 8:1 / /my\040-\040ext2 rw - ext4 /dev/sda1 rw
+43 27 8:2 / /cut
+`
+	for dev, want := range map[string]string{"8:17": "ext2", "8:1": "ext4", "0:20": "sysfs", "8:2": "", "8:7": "", "27": ""} {
+		if got := mountKind(mounts, dev); got != want {
+			t.Errorf("%s: %q, want %q", dev, got, want)
+		}
+	}
+}
+
 func TestDecide(t *testing.T) {
 	all := []seen{seenAbsent, seenSame, seenOther, seenUnclear}
 	for _, s := range []state{stateMoving, stateTrashed, stateRestoring, statePurging} {
@@ -138,7 +151,7 @@ func TestContact(t *testing.T) {
 	hear := func(d time.Duration, want int64) {
 		t.Helper()
 		at = at.Add(d)
-		if c.heard(at); c.elapsed() != want {
+		if c.heard(at, true); c.elapsed() != want {
 			t.Fatal(c.elapsed(), want)
 		}
 	}
@@ -188,7 +201,8 @@ func TestLoad(t *testing.T) {
 // change_linux.go. None of it changes a file. Constants are fine, except those that
 // open a file for writing.
 var onlyLooking = strings.Fields(`unix.Fstat unix.Fstatat unix.Stat unix.Lstat unix.Fstatfs unix.Open unix.Openat2 unix.Flock unix.Umask
- unix.GetsockoptUcred unix.Stat_t unix.Statfs_t unix.OpenHow unix.Ucred os.File os.NewFile os.Geteuid`)
+ unix.GetsockoptUcred unix.Stat_t unix.Statfs_t unix.OpenHow unix.Ucred os.File os.NewFile os.Geteuid
+ unix.Major unix.Minor os.Readlink os.ReadFile`)
 
 // changes are all the places in change_linux.go that change something, as written.
 var changes = map[string][]string{
@@ -207,7 +221,7 @@ var changes = map[string][]string{
 }
 
 // ownNames are the only ways to get a name that removeOwn and writeOwn take.
-var ownNames = []string{"ownName{markerFile}", "ownName{lockFile}", "ownName{stateFile}", "ownName{finishedFile}",
+var ownNames = []string{"ownName{markerFile}", "ownName{lockFile}", "ownName{stateFile}", "ownName{finishedFile}", "ownName{ownerFile}",
 	"ownName{string(n) + recordSuffix}", "ownName{o.name + tempSuffix}"}
 
 // A book is deleted by unlinking it, by renaming something over it, or by writing
@@ -226,8 +240,8 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 		}
 		return b.String()
 	}
-	allowed := strings.Fields("context encoding/hex encoding/json errors fmt io log/slog net net/http os path path/filepath slices strconv strings sync time bytes " +
-		"golang.org/x/sys/unix github.com/tqer39/media-mix-viewer/server/internal/library")
+	allowed := strings.Fields("context crypto/sha256 encoding/hex encoding/json errors fmt io log/slog net net/http os path path/filepath slices strconv strings sync time bytes " +
+		"golang.org/x/sys/unix github.com/tqer39/media-mix-viewer/server/internal/library github.com/tqer39/media-mix-viewer/server/internal/owner")
 	found, names := map[string][]string{}, []string{}
 	for _, path := range paths {
 		if strings.HasSuffix(path, "_test.go") {
@@ -242,7 +256,7 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 				t.Errorf("%s imports %s", path, name)
 			}
 		}
-		called := map[ast.Expr]bool{}
+		called, named := map[ast.Expr]bool{}, map[ast.Expr]bool{}
 		for _, d := range file.Decls {
 			in := ""
 			if f, ok := d.(*ast.FuncDecl); ok {
@@ -273,7 +287,13 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 					if s, ok := n.X.(*ast.SelectorExpr); ok && n.Op == token.AND && (s.Sel.Name == "name" || s.Sel.Name == "Flags") {
 						t.Errorf("%s: %s takes %s", path, in, text(n))
 					}
+				case *ast.StructType:
+					// Such a value could become an ownName without saying so.
+					if f := n.Fields.List; len(f) == 1 && len(f[0].Names) == 1 && f[0].Names[0].Name == "name" && !named[n] {
+						t.Errorf("%s: %s has a struct like ownName without a type of its own", path, in)
+					}
 				case *ast.TypeSpec:
+					named[n.Type] = !n.Assign.IsValid() // an alias is no type of its own
 					if text(n.Type) == "ownName" {
 						t.Errorf("%s: %s is another name for ownName", path, n.Name.Name)
 					}
@@ -316,6 +336,8 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 						t.Errorf("%s: %s uses %s without calling it", path, in, s)
 					}
 					switch {
+					case pkg == "owner" && !slices.Contains(comparing, s): // the rest of it writes tags
+						t.Errorf("%s: %s uses %s", path, in, s)
 					case pkg == "library" && s != "library.ID" && s != "library.RootLibrary":
 						if id, ok := n.X.(*ast.Ident); ok && id.Obj == nil {
 							t.Errorf("%s: %s uses %s", path, in, s)
@@ -352,7 +374,7 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("own names are %q, known are %q", names, want)
 	}
-	for _, own := range []string{markerFile, lockFile, stateFile, finishedFile, recordSuffix, tempSuffix, probeFile, probeOutside} {
+	for _, own := range []string{markerFile, lockFile, stateFile, finishedFile, ownerFile, recordSuffix, tempSuffix, probeFile, probeOutside} {
 		if strings.HasSuffix(own, bookSuffix) || strings.HasSuffix(strings.ToLower(own), ".cbz") {
 			t.Errorf("%s could be a book", own)
 		}
@@ -361,6 +383,9 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 
 // types are what the package uses of unix and os that is no function.
 var types = strings.Fields("unix.Stat_t unix.Statfs_t unix.OpenHow unix.Ucred os.File")
+
+// comparing is what the package uses of owner. None of it changes a file.
+var comparing = strings.Fields("owner.ID owner.Compare owner.Own owner.Unsure")
 
 // readingFlags is true for flags that are written out by name. The names are checked
 // where they are used. Only openInside passes on what it was given.

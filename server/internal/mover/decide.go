@@ -1,5 +1,7 @@
 package mover
 
+import "strings"
+
 // seen is what was found at one of the two places of a book.
 type seen int
 
@@ -32,4 +34,17 @@ func decide(s state, inTrash, original seen) (state, reason) {
 	default:
 		return s, checkMissing
 	}
+}
+
+// mountKind finds the kind of a mounted disk in the text of /proc/self/mountinfo. dev is
+// "major:minor". Blanks in names are written as \040 there, so fields can be split.
+func mountKind(mounts, dev string) string {
+	for _, line := range strings.Split(mounts, "\n") {
+		before, after, ok := strings.Cut(line, " - ")
+		if f := strings.Fields(before); ok && len(f) > 2 && f[2] == dev {
+			kind, _, _ := strings.Cut(after, " ")
+			return kind
+		}
+	}
+	return ""
 }

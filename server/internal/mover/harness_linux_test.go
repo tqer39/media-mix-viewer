@@ -72,7 +72,7 @@ func moverRole() {
 			}
 		}
 	}
-	for name, d := range map[string]*time.Duration{"MMV_TEST_TICK": &tick, "MMV_TEST_DAILY": &daily, "MMV_TEST_WRITE": &writeLimit} {
+	for name, d := range map[string]*time.Duration{"MMV_TEST_TICK": &tick, "MMV_TEST_DAILY": &daily, "MMV_TEST_WRITE": &writeLimit, "MMV_TEST_QUIET": &ownerQuiet} {
 		if ms, err := strconv.Atoi(os.Getenv(name)); err == nil {
 			*d = time.Duration(ms) * time.Millisecond
 		}
@@ -179,6 +179,17 @@ func sh(t testing.TB, name string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// untidy reports a failed clean-up. After a real failure it is only a remark, so that
+// what caught a broken mover is not mistaken for this.
+func untidy(t testing.TB, format string, args ...any) {
+	t.Helper()
+	if t.Failed() {
+		t.Logf("after the failure: "+format, args...)
+		return
+	}
+	t.Errorf("only the clean-up failed: "+format, args...)
+}
+
 func labDir(t testing.TB) string {
 	t.Helper()
 	dir, err := os.MkdirTemp(os.Getenv("MMV_LAB_DIR"), "lab")
@@ -187,7 +198,7 @@ func labDir(t testing.TB) string {
 	t.Cleanup(func() {
 		// Never remove through a mount that could not be taken off.
 		if raw, _ := os.ReadFile("/proc/self/mounts"); strings.Contains(string(raw), dir+"/") {
-			t.Errorf("still mounted below %s", dir)
+			untidy(t, "still mounted below %s", dir)
 			return
 		}
 		_ = os.RemoveAll(dir)
@@ -248,7 +259,7 @@ func (p *place) unmount() {
 	for _, d := range []string{p.lib, p.disk} {
 		for exec.Command("mountpoint", "-q", d).Run() == nil {
 			if out, err := exec.Command("umount", d).CombinedOutput(); err != nil {
-				p.Errorf("umount %s: %s", d, out)
+				untidy(p, "umount %s: %s", d, out)
 				return
 			}
 		}
@@ -259,7 +270,7 @@ func (p *place) detach() {
 	p.unmount()
 	if p.dev != "" {
 		if out, err := exec.Command("losetup", "-d", p.dev).CombinedOutput(); err != nil {
-			p.Errorf("losetup -d: %s", out)
+			untidy(p, "losetup -d: %s", out)
 		}
 		p.dev = ""
 	}
@@ -274,6 +285,7 @@ func (p *place) library() {
 	if code, out := p.command("init"); code != 0 {
 		p.Fatal(code, out)
 	}
+	p.put(ownerFile, ownedBy(theOwner))
 }
 
 type book struct {
@@ -611,6 +623,7 @@ func ask[R any](m *running, path string, body any) (r R, ok bool) {
 	ck(m, err)
 	code, raw, err := send(m.viewer(), "POST", path, raw)
 	if err != nil {
+		_, _ = fmt.Fprintf(m.log, "(the test: %s: %v)\n", path, err)
 		return r, false
 	}
 	var a struct {
@@ -630,7 +643,11 @@ func ask[R any](m *running, path string, body any) (r R, ok bool) {
 	return r, true
 }
 
-func request(n number, b book) trashRequest { return trashRequest{n, b.id, []byte(b.rel), b.identity} }
+func request(n number, b book) trashRequest { return requestOf(theOwner, n, b) }
+
+func requestOf(who ownerID, n number, b book) trashRequest {
+	return trashRequest{n, b.id, []byte(b.rel), b.identity, &who}
+}
 
 func (m *running) trash(n number, b book) result {
 	m.Helper()

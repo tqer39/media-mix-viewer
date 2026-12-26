@@ -22,6 +22,7 @@ const (
 	lockFile     = "lock"
 	stateFile    = "state.json"
 	finishedFile = "finished.jsonl"
+	ownerFile    = "owner.json"
 	bookSuffix   = ".trashed"
 	recordSuffix = ".json"
 	tempSuffix   = ".tmp"
@@ -131,6 +132,15 @@ const (
 	reasonNumber     reason = "number_used"
 	reasonUnknown    reason = "unknown_number"
 
+	// About the database that may use the trash: see owner.go.
+	reasonOwnerUnset   reason = "owner_unset"
+	reasonOwnerBroken  reason = "owner_broken"
+	reasonOwnerNewer   reason = "owner_newer"
+	reasonOwnerUnsure  reason = "owner_unsure"
+	reasonOwnerOther   reason = "owner_other"
+	reasonOwnerChanged reason = "owner_changed"
+	reasonOwnerActive  reason = "owner_active"
+
 	// These need a person: see decide.
 	checkDifferent reason = "check_different_file"
 	checkBoth      reason = "check_in_both_places"
@@ -141,26 +151,33 @@ const (
 )
 
 var reasonTexts = map[reason]string{
-	reasonPath:       "この場所の本は扱えません",
-	reasonLimitDay:   "24時間に移せる冊数に達しています",
-	reasonLimitTotal: "ゴミ箱がいっぱいです",
-	reasonChanged:    "ファイルが変わっています",
-	reasonNotFile:    "普通のファイルではありません",
-	reasonLinked:     "ファイルに別の名前(ハードリンク)があります",
-	reasonNotFound:   "ファイルがありません",
-	reasonUnwritable: "このフォルダーの本は移せません",
-	reasonReadOnly:   "漫画の置き場に書き込めません",
-	reasonNoSpace:    "空き容量が足りません",
-	reasonOtherDisk:  "ゴミ箱と別のディスクにあります",
-	reasonOccupied:   "同じ場所に別の本があります",
-	reasonNoFolder:   "元のフォルダーを作れません",
-	reasonIO:         "読み書きに失敗しました",
-	reasonNumber:     "この番号は別の本に使われています",
-	reasonUnknown:    "この番号の控えがありません",
-	checkDifferent:   "要確認: ゴミ箱のファイルが控えと違います",
-	checkBoth:        "要確認: ゴミ箱と元の場所の両方にあります",
-	checkMissing:     "要確認: ゴミ箱にも元の場所にもありません",
-	checkUnclear:     "要確認: ファイルを確かめられません",
-	checkRecord:      "要確認: 控えを読めません",
-	checkStray:       "要確認: ゴミ箱に本がありますが、控えがないか、もう終わっています",
+	reasonPath:         "この場所の本は扱えません",
+	reasonLimitDay:     "24時間に移せる冊数に達しています",
+	reasonLimitTotal:   "ゴミ箱がいっぱいです",
+	reasonChanged:      "ファイルが変わっています",
+	reasonNotFile:      "普通のファイルではありません",
+	reasonLinked:       "ファイルに別の名前(ハードリンク)があります",
+	reasonNotFound:     "ファイルがありません",
+	reasonUnwritable:   "このフォルダーの本は移せません",
+	reasonReadOnly:     "漫画の置き場に書き込めません",
+	reasonNoSpace:      "空き容量が足りません",
+	reasonOtherDisk:    "ゴミ箱と別のディスクにあります",
+	reasonOccupied:     "同じ場所に別の本があります",
+	reasonNoFolder:     "元のフォルダーを作れません",
+	reasonIO:           "読み書きに失敗しました",
+	reasonNumber:       "この番号は別の本に使われています",
+	reasonUnknown:      "この番号の控えがありません",
+	reasonOwnerUnset:   "このゴミ箱を使う DB が、まだ決まっていません",
+	reasonOwnerBroken:  "このゴミ箱を使う DB の記録が壊れています",
+	reasonOwnerNewer:   "このゴミ箱を使う DB の記録は、新しい版が書いたものです",
+	reasonOwnerUnsure:  "この DB が、ゴミ箱を使う DB かどうかを見分けられません",
+	reasonOwnerOther:   "このゴミ箱は、別の DB が使っています",
+	reasonOwnerChanged: "このゴミ箱を使う DB の記録が、見た後に変わりました",
+	reasonOwnerActive:  "このゴミ箱を使っている別の DB から、少し前に連絡がありました。または、まだ確かめています",
+	checkDifferent:     "要確認: ゴミ箱のファイルが控えと違います",
+	checkBoth:          "要確認: ゴミ箱と元の場所の両方にあります",
+	checkMissing:       "要確認: ゴミ箱にも元の場所にもありません",
+	checkUnclear:       "要確認: ファイルを確かめられません",
+	checkRecord:        "要確認: 控えを読めません",
+	checkStray:         "要確認: ゴミ箱に本がありますが、控えがないか、もう終わっています",
 }

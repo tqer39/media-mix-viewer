@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -28,7 +29,17 @@ var (
 	ownLock     = ownName{lockFile}
 	ownState    = ownName{stateFile}
 	ownFinished = ownName{finishedFile}
+	ownOwner    = ownName{ownerFile}
 )
+
+// notABook is asked right before a file goes or is replaced, however its name came
+// about.
+func (o ownName) notABook() error {
+	if strings.HasSuffix(o.name, bookSuffix) {
+		return errors.New("本の名前なので、消しも書き換えもしません")
+	}
+	return nil
+}
 
 func ownRecord(n number) ownName { return ownName{string(n) + recordSuffix} }
 
@@ -45,6 +56,9 @@ func moveBook(from *os.File, name string, to *os.File, newName string) error {
 
 // writeOwn replaces a file of the mover as a whole, and returns once the disk has it.
 func writeOwn(trash *os.File, name ownName, data []byte) (err error) {
+	if err := name.notABook(); err != nil {
+		return err
+	}
 	temp := name.temp()
 	if err := removeOwn(trash, temp); err != nil { // left by an earlier end
 		return err
@@ -73,6 +87,9 @@ func writeOwn(trash *os.File, name ownName, data []byte) (err error) {
 
 // removeOwn is fine with a file that is not there.
 func removeOwn(trash *os.File, name ownName) error {
+	if err := name.notABook(); err != nil {
+		return err
+	}
 	return missingIsFine(unix.Unlinkat(fd(trash), name.name, 0))
 }
 

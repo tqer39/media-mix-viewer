@@ -46,11 +46,14 @@ type Mover struct {
 	stray      map[number]bool // books in the trash without a record that is still open
 	finished   []byte          // finished.jsonl as it is on the disk
 	lines      int             // in it
+	holder     holder          // as owner.json was when last read
+	noJournal  bool            // only return-all goes on then
 }
 
 // open takes hold of the trash and nothing else. Until it has the lock, it has
-// changed nothing.
-func open(cfg Config, log *slog.Logger) (_ *Mover, err error) {
+// changed nothing. leaving is for return-all, which a missing journal does not stop:
+// books that cannot get out would be worse off.
+func open(cfg Config, log *slog.Logger, leaving bool) (_ *Mover, err error) {
 	if uid := os.Geteuid(); uid == 0 || uint32(uid) == cfg.ViewerUID { //nolint:gosec // user IDs have 32 bits
 		return nil, errors.New("移動係は、root でも viewer でもない、漫画のファイルの持ち主で動かします")
 	}
@@ -63,6 +66,17 @@ func open(cfg Config, log *slog.Logger) (_ *Mover, err error) {
 	}()
 	if m.library, err = openLibrary(cfg.Library); err != nil {
 		return nil, err
+	}
+	known, err := journal(m.library)
+	if leaving && errors.Is(err, errNoJournal) {
+		m.noJournal, err = true, nil
+		log.Warn("漫画の置き場のファイルシステムに journal がありません。本を戻しますが、終わるまで電源を切らないでください。途中で切れると、本が2か所に残ったり、どちらにも見えなくなったりすることがあります")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !known {
+		log.Warn("漫画の置き場の ext4 に journal があるかを確かめられません。docs/mover.md の方法で確かめてください")
 	}
 	if m.trash, err = openTrash(m.library); err != nil {
 		return nil, err
@@ -127,12 +141,14 @@ func (m *Mover) prepare() {
 		}
 	}
 	if err == nil {
+		step("loading")
 		err = m.load(true)
 	}
 	if err != nil {
 		m.setNotReady(err.Error())
 		return
 	}
+	m.readHolder()
 	m.reconcileAll()
 	m.setNotReady("")
 	m.pack()
@@ -142,6 +158,9 @@ func (m *Mover) setNotReady(why string) {
 	m.mu.Lock()
 	before := m.notReady
 	m.notReady = why
+	if before != "" && why == "" {
+		m.contact.watch(m.now()) // greetings said nothing until now
+	}
 	m.mu.Unlock()
 	switch {
 	case before == why:
@@ -264,6 +283,119 @@ func (m *Mover) listTrash() ([]string, error) {
 		return nil, fmt.Errorf("ゴミ箱の一覧を読めません: %w", err)
 	}
 	return names, nil
+}
+
+// readHolder takes over what owner.json says now. Whoever decides by it reads it
+// first, and the greetings, which wait for nobody, go by what was read last.
+func (m *Mover) readHolder() holder {
+	h := readOwner(m.trash)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if h.seen != m.holder.seen {
+		m.log.Info("owner of the trash", "state", h.state)
+		m.contact.watch(m.now())
+		m.contact.resume(h.since.Elapsed)
+		m.holder = h
+	}
+	return h
+}
+
+// relation is about the one who asks, by what was read last. Hold mu.
+func (m *Mover) relation(asking ownerID) relation {
+	if m.notReady != "" {
+		return relUnknown
+	}
+	return m.holder.relationTo(asking)
+}
+
+func seconds(d *time.Duration) *int64 {
+	if d == nil {
+		return nil
+	}
+	s := int64((*d + time.Second - 1) / time.Second) // 0 only if nothing is left
+	return &s
+}
+
+// standing is what a database learns about itself and the trash.
+type standing struct {
+	Relation relation `json:"relation"`
+	// LastContact is how many seconds ago the owner was heard of, if it was since the
+	// mover became ready.
+	LastContact *int64 `json:"lastContact,omitempty"`
+	// Wait is how many seconds are left until this one can become the owner. Without
+	// it, waiting does not help.
+	Wait *int64 `json:"wait,omitempty"`
+	Seen string `json:"seen,omitempty"`
+}
+
+// stand needs mu.
+func (m *Mover) stand(asking ownerID) standing {
+	s := standing{Relation: m.relation(asking)}
+	if s.Relation == relUnknown {
+		return s
+	}
+	quiet, ago := m.contact.quiet(m.now())
+	s.Seen, s.Wait = m.holder.seen, seconds(s.Relation.wait(quiet))
+	if ago != nil && m.holder.state == holdSet {
+		whole := int64(*ago / time.Second)
+		s.LastContact = &whole
+	}
+	return s
+}
+
+// greet is the only thing that counts as being in touch, and only from the owner. It
+// does not wait for op, so that a long tidying does not make the owner look gone.
+func (m *Mover) greet(asking ownerID, counts bool) standing {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.relation(asking) == relOwn {
+		m.contact.heard(m.now(), counts)
+	}
+	return m.stand(asking)
+}
+
+type claimed struct {
+	standing
+	Since  *stamp `json:"since,omitempty"`
+	Reason reason `json:"reason,omitempty"`
+}
+
+// claim makes a database the owner, if it may be. It is for a person who has seen who
+// the owner is, and never happens by itself.
+func (m *Mover) claim(asking ownerID, seen string) claimed {
+	h := m.readHolder()
+	var why reason
+	if h.relationTo(asking) != relOwn {
+		quiet, _ := m.contact.quiet(m.now())
+		if why = h.refuseClaim(asking, seen, quiet); why == "" {
+			why = m.setHolder(asking)
+		}
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return claimed{m.stand(asking), m.since(), why}
+}
+
+func (m *Mover) setHolder(to ownerID) reason {
+	err := writeOwn(m.trash, ownOwner, encode(savedOwner{ownerVersion, to, m.stamp()}))
+	m.readHolder() // also after a failure: the file may have its new name all the same
+	if err != nil {
+		m.log.Warn("owner of the trash not changed as asked", "err", err)
+		return reasonOf(err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.contact.changed(m.now())
+	return ""
+}
+
+// since needs mu.
+func (m *Mover) since() *stamp {
+	if m.notReady != "" || m.holder.state != holdSet {
+		return nil
+	}
+	s := m.holder.since
+	return &s
 }
 
 func (m *Mover) stamp() stamp { return stamp{m.now().Unix(), m.contact.elapsed()} }
@@ -420,6 +552,7 @@ type trashRequest struct {
 	ID     string `json:"id"`
 	Path   []byte `json:"path"`
 	identity
+	Owner *ownerID `json:"owner"`
 }
 
 // putInTrash moves one book. Whatever goes wrong, the book is in one of its two
@@ -433,6 +566,9 @@ func (m *Mover) putInTrash(q trashRequest) result {
 			return refuse(reasonNumber)
 		}
 		return m.lookup(q.Number)
+	}
+	if why := m.readHolder().relationTo(*q.Owner).refusal(); why != "" {
+		return refuse(why)
 	}
 	rel := string(q.Path)
 	if !validPath(rel, q.ID) {
@@ -694,6 +830,9 @@ func Init(cfg Config, marker string, out io.Writer) error {
 		return err
 	}
 	defer lib.Close()
+	if _, err := journal(lib); err != nil {
+		return err
+	}
 	var st unix.Stat_t
 	err = unix.Fstatat(fd(lib), trashFolder, &st, unix.AT_SYMLINK_NOFOLLOW)
 	if err == nil {
@@ -716,7 +855,7 @@ func Init(cfg Config, marker string, out io.Writer) error {
 // ReturnAll puts every book back, before going back to a version without a trash.
 // It prints numbers and reasons, never names.
 func ReturnAll(cfg Config, log *slog.Logger, out io.Writer) error {
-	m, err := open(cfg, log)
+	m, err := open(cfg, log, true)
 	if err != nil {
 		return err
 	}
@@ -756,6 +895,9 @@ func ReturnAll(cfg Config, log *slog.Logger, out io.Writer) error {
 		}
 	}
 	_, _ = fmt.Fprintf(out, "戻した本: %d 冊、残った本: %d 冊\n", back, len(left))
+	if m.noJournal {
+		_, _ = fmt.Fprintln(out, "journal がないので、2か所に残った本がないか、docs/mover.md の「journal のないディスクに、本が残っている」の順で確かめてください")
+	}
 	if len(left) > 0 {
 		return ErrLeft
 	}
