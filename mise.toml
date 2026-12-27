@@ -2,7 +2,7 @@
 # Go は dev-standards の profiles/go.yml に合わせる。
 [tools]
 go = "1.27.5"
-node = "24.24.0"
+node = "26.15.1"
 pnpm = "10.33.1"
 golangci-lint = "2.16.0"
 actionlint = "1.7.12"
