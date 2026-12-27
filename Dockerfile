@@ -2,11 +2,11 @@
 # 1) 画面をビルド → 2) Go の実行ファイルに埋め込んでビルド → 3) 実行イメージ
 # ベースイメージはダイジェストで固定する（Renovate で更新）。
 
-FROM --platform=$BUILDPLATFORM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS web
+FROM --platform=$BUILDPLATFORM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS web
 WORKDIR /src/web
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml ./
+# Node 25 以降のイメージに corepack はない。版は package.json の packageManager に合わせる。
+RUN npm install -g "$(node -p "require('./package.json').packageManager")"
 RUN pnpm install --frozen-lockfile
 COPY api/ /src/api/
 COPY web/ ./
