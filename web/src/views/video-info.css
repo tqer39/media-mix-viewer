@@ -43,7 +43,8 @@
   margin: 0;
   padding: 0.3rem 0;
 }
-/* Columns that no label and no count can move: accepting is never where choosing was. */
+/* Columns that no label and no count can move. The one for clearing keeps accepting well
+   away from choosing, on every screen: a press that slips never gets from one to the other. */
 .video-info-buttons {
   display: grid;
   grid-template-areas: "all clear accept decided";
@@ -51,10 +52,6 @@
   justify-items: start;
   gap: 0.4rem;
   padding: 0.4rem 0;
-}
-.video-info-buttons.check {
-  grid-template-areas: "accept clear decided";
-  grid-template-columns: 13.5rem 7rem minmax(0, 1fr);
 }
 .video-info-buttons .all {
   grid-area: all;
@@ -73,18 +70,34 @@
   cursor: default;
 }
 @media (max-width: 900px) {
-  .video-info-buttons {
-    grid-template-areas: "all clear" "accept decided";
-    grid-template-columns: minmax(0, 1fr) 7rem;
-    justify-items: stretch;
+  .video-info-bar {
+    display: grid;
+    grid-template-areas: "all clear accept" "news news decided";
+    grid-template-columns: minmax(0, 1fr) 4.5rem minmax(0, 1.2fr);
+    gap: 0 0.4rem;
+    align-items: center;
+    padding-top: 0.4rem;
   }
-  .video-info-buttons.check {
-    grid-template-areas: "accept clear" ". decided";
-    grid-template-columns: minmax(0, 1fr) 7rem;
+  .video-info-buttons {
+    display: contents;
   }
   .video-info-buttons button {
-    padding-inline: 0.4rem;
+    align-self: stretch;
+    padding: 0.2rem 0.4rem;
     font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+  .video-info-buttons button:not(.all) {
+    word-break: keep-all; /* at the places marked, if there is room */
+  }
+  .video-info-buttons .decided {
+    margin-top: 0.4rem;
+  }
+  .video-info-bar p {
+    grid-area: news;
+  }
+  .video-info-bar:not(:has(.decided)) p {
+    grid-column: 1 / -1;
   }
 }
 /* Not below the menu when scrolled to. */

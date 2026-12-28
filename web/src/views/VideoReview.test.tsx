@@ -467,16 +467,50 @@ it("sends nothing about the work that takes the place of the one pressed", async
   await vi.waitFor(() => expect(all("「ABC-7」を元に戻す")).toHaveLength(1));
   await settled();
   // However long it takes, and with a finger that is not still.
-  for (const by of [0, 5, 12]) press("「ABC-7」を元に戻す", 100 + by);
+  for (const by of [0, 5, 24]) press("「ABC-7」を元に戻す", 100 + by);
+  // Neither of these is a person going on to something else.
+  dispatchEvent(new WheelEvent("wheel", { deltaY: 1 }));
+  press("「ABC-7」を元に戻す", 100, 110);
+  for (const key of ["Shift", "Control", "Alt", "Meta"]) {
+    dispatchEvent(new KeyboardEvent("keydown", { key }));
+    press("「ABC-7」を元に戻す", 100, 110);
+  }
   await says("元に戻しました。同じ場所で続けて押した分は、送っていません。");
   expect(sent()).toHaveLength(1);
-  dispatchEvent(new MouseEvent("pointermove", { clientX: 105, clientY: 100 }));
+  dispatchEvent(new MouseEvent("pointermove", { clientX: 124, clientY: 100 }));
   press("「ABC-7」を元に戻す");
   expect(sent()).toHaveLength(1);
   dispatchEvent(new MouseEvent("pointermove", { clientX: 160, clientY: 100 }));
   press("「ABC-7」を元に戻す");
   await vi.waitFor(() => expect(sent()).toHaveLength(2));
   await vi.waitFor(() => expect(root.textContent).not.toContain("同じ場所で続けて"));
+});
+
+it("takes the same point for another place once what was pressed was scrolled away", async () => {
+  let page = 0;
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => page);
+  await open("&view=check");
+  const pressed = all("「ABC-3」を開いて確かめる")[0] as HTMLElement;
+  const fixed = vi.spyOn(pressed, "getBoundingClientRect");
+  fixed.mockImplementation(() => new DOMRect(0, 100));
+  press("「ABC-3」を開いて確かめる");
+  await vi.waitFor(() => expect(all("この1件を採用する")).toHaveLength(1));
+  const scroll = (to: number) => {
+    dispatchEvent(new WheelEvent("wheel"));
+    page = to;
+    dispatchEvent(new Event("scroll"));
+  };
+  scroll(300); // the page goes by, and what was pressed stays
+  press("この1件を採用する");
+  await says("同じ場所で続けて押した分は、送っていません。");
+  fixed.mockImplementation(() => new DOMRect(0, 100 - page));
+  scroll(24);
+  press("この1件を採用する");
+  expect(sent()).toEqual([]);
+  scroll(25);
+  press("この1件を採用する");
+  await says("採用しました。");
+  expect(sent()).toHaveLength(1);
 });
 
 it("does not take a work off with the press that asked for the reason", async () => {

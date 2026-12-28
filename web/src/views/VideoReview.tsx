@@ -85,24 +85,63 @@ const why = ({ verdict, marks, none }: Pick<VideoInfoItem, "verdict" | "marks" |
 
 /** Watches an answer: a refusal of the token closes all that an administrator sees here. */
 type Ask = <T>(answer: Promise<T>) => Promise<T>;
+/** How far apart, in pixels, two presses are still at the same place. */
+const PLACE = 24;
 /**
  * Tells a press that landed on a button by chance: the one before it, at the same place,
  * was on something else, and the screen changed under it. How fast they came says
- * nothing. The place counts as new once the pointer or the page was moved, or a key used.
+ * nothing. The place counts as new once the pointer went away, a person scrolled what was
+ * pressed away, or a key was used that does more than change others.
  */
 function usePressPlace() {
   const last = useRef<{ x: number; y: number; on: Element } | undefined>(undefined);
+  // Where the page and what was pressed were before a person turned the wheel.
+  const still = useRef({ page: 0, top: 0 });
+  const turned = useRef(false);
   const chance = useRef(false);
   const near = (e: MouseEvent) =>
-    !!last.current && Math.hypot(e.clientX - last.current.x, e.clientY - last.current.y) < 24;
+    !!last.current &&
+    // Some events have whole pixels only.
+    Math.hypot(
+      Math.trunc(e.clientX) - Math.trunc(last.current.x),
+      Math.trunc(e.clientY) - Math.trunc(last.current.y),
+    ) <= PLACE;
+  const rest = (on: Element) => {
+    still.current = { page: scrollY, top: on.getBoundingClientRect().top };
+  };
+  // Both: an answer moves things without scrolling, and the bar stays while the page goes by.
+  const scrolledAway = () => {
+    const on = last.current?.on;
+    return (
+      turned.current &&
+      !!on?.isConnected &&
+      Math.abs(scrollY - still.current.page) > PLACE &&
+      Math.abs(on.getBoundingClientRect().top - still.current.top) > PLACE
+    );
+  };
   useEffect(() => {
-    const moved = (e: Event) => {
-      if (e.type !== "pointermove" || !near(e as PointerEvent)) last.current = undefined;
+    const moved = (e: PointerEvent) => {
+      if (!near(e)) last.current = undefined;
     };
-    const events = ["pointermove", "wheel", "keydown"];
-    for (const name of events) addEventListener(name, moved, { passive: true });
+    const wheel = () => {
+      turned.current = true;
+    };
+    // The screen scrolls by itself, too. A wheel may be told of only after it scrolled.
+    const scrolled = () => {
+      if (!turned.current && last.current?.on.isConnected) rest(last.current.on);
+    };
+    const typed = (e: KeyboardEvent) => {
+      if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) last.current = undefined;
+    };
+    addEventListener("pointermove", moved);
+    addEventListener("wheel", wheel, { passive: true });
+    addEventListener("scroll", scrolled, { passive: true });
+    addEventListener("keydown", typed);
     return () => {
-      for (const name of events) removeEventListener(name, moved);
+      removeEventListener("pointermove", moved);
+      removeEventListener("wheel", wheel);
+      removeEventListener("scroll", scrolled);
+      removeEventListener("keydown", typed);
     };
   }, []);
   return {
@@ -111,8 +150,12 @@ function usePressPlace() {
       const at = e.target as Element;
       const on = at.closest("button") ?? at;
       // Without a pointer there is no place: focus leaves a button that goes away.
-      chance.current = e.detail > 0 && near(e) && last.current?.on !== on;
-      if (e.detail > 0 && !chance.current) last.current = { x: e.clientX, y: e.clientY, on };
+      chance.current = e.detail > 0 && near(e) && last.current?.on !== on && !scrolledAway();
+      if (e.detail > 0 && !chance.current) {
+        last.current = { x: e.clientX, y: e.clientY, on };
+        turned.current = false;
+        rest(on);
+      }
     },
   };
 }
@@ -504,8 +547,9 @@ export function VideoReview(props: {
       <div class="video-info-bar">
         {(offered.length > 0 || recent.length > 0) && (
           // Each button has its own place and is there before it can be used: what one press
-          // changes never puts another button under the next one. So the message is below.
-          <div class={`video-info-buttons ${view}`}>
+          // changes never puts another button under the next one. So the message is below, and
+          // only the button that chooses nothing is between choosing and accepting.
+          <div class="video-info-buttons">
             {offered.length > 0 && view === "same" && (
               <button
                 type="button"
@@ -524,7 +568,9 @@ export function VideoReview(props: {
                   aria-disabled={picked.length === 0 || undefined}
                   onClick={() => choose(new Set())}
                 >
-                  選択を解除
+                  選択を
+                  <wbr />
+                  解除
                 </button>
                 <button
                   type="button"
@@ -532,7 +578,9 @@ export function VideoReview(props: {
                   aria-disabled={busy || picked.length === 0 || undefined}
                   onClick={acceptPicked}
                 >
-                  選んだ {picked.length} 件を採用する
+                  選んだ {picked.length} 件を
+                  <wbr />
+                  採用する
                 </button>
               </>
             )}
@@ -547,7 +595,9 @@ export function VideoReview(props: {
                   decided.current?.focus({ preventScroll: true });
                 }}
               >
-                いま決めた {recent.length} 件を見る
+                いま決めた {recent.length} 件を
+                <wbr />
+                見る
               </button>
             )}
           </div>
