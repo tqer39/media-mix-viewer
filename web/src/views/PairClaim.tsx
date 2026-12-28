@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import {
+  cameFromAddress,
   forgetCode,
   ownConnection,
   ownServer,
@@ -51,6 +52,7 @@ export function PairClaim() {
   useEffect(() => {
     if (done) heading.current?.focus();
   }, [done]);
+  const from = cameFromAddress();
   const { servers, status } = serverState();
   const blocked = status === "unreadable" || status === "invalid";
   const own = ownServer(servers);
@@ -100,7 +102,7 @@ export function PairClaim() {
       }
     } catch (error) {
       if (pending.current !== client) return;
-      fail(pairingError(error));
+      fail(pairingError(error, from));
       if (!retryable(error)) {
         forgetCode();
         setCode(undefined);
@@ -151,7 +153,7 @@ export function PairClaim() {
                 <p>
                   自分のサーバーのアドレスなら「つなぐ」を押してください。心当たりがなければ、この画面を閉じてください。
                 </p>
-                {location.protocol === "https:" && <CertificateAdvice />}
+                {location.protocol === "https:" && !from && <CertificateAdvice />}
                 {location.protocol === "http:" && (
                   <p class="notice">
                     このアドレスは http です。信頼できる家庭内のネットワークだけで使ってください。
@@ -169,7 +171,12 @@ export function PairClaim() {
                 )}
               </>
             )}
-            {!code && !failure && (
+            {!code && !failure && from && (
+              <p>
+                接続用のコードは、画面を読み込み直すと消えます。元の画面に戻り、「名前のアドレスで開く」をもう一度押してください。
+              </p>
+            )}
+            {!code && !failure && !from && (
               <p>
                 接続用のコードがありません。PC の「設定」→「スマホをつなぐ」で QR
                 コードを出し、カメラで読み取ってください。
@@ -190,6 +197,11 @@ export function PairClaim() {
               {code && !blocked && (
                 <button type="button" class="primary" disabled={busy} onClick={() => void claim()}>
                   {busy ? "つないでいます…" : own?.token ? "置き換えてつなぐ" : "つなぐ"}
+                </button>
+              )}
+              {from && (
+                <button type="button" onClick={() => history.back()}>
+                  元の画面に戻る
                 </button>
               )}
               {(own?.token || others.length > 0 || !code) &&

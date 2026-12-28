@@ -1889,14 +1889,45 @@ paths:
         Any authenticated caller may issue a code; it never yields more than the viewing
         token. Issuing invalidates the previous code. The code is kept as a hash in
         memory, so a restart invalidates it too. Never put it in a URL that is sent to a server.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PairingIssue' }
       responses:
         "200":
           description: Private response, never cache
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PairingCode' }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { description: "No viewing token is configured, so there is nothing to hand over" }
+  /api/v1/pairing/options:
+    get:
+      operationId: getPairingOptions
+      summary: The address people open this server at by name (MMV_PUBLIC_URL), for links and QR codes.
+      description: |
+        Empty when it is not configured or no viewing token is set. Earlier servers
+        answer with a PairingStatus instead, which has none of these properties.
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingOptions' }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/pairing/check/{check}:
+    get:
+      operationId: checkPairingAddress
+      summary: Whether the address this is sent to leads to the server that gave out `check`.
+      description: Any origin may read the answer. The value opens nothing and changes with every start.
+      security: []
+      parameters:
+        - { in: path, name: check, required: true, schema: { type: string } }
+      responses:
+        "204": { description: This is that server }
+        "404": { description: "Another server, or it has restarted since" }
   /api/v1/pairing/{pairingId}:
     parameters:
       - { in: path, name: pairingId, required: true, schema: { type: string } }
@@ -2396,6 +2427,15 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    PairingIssue:
+      type: object
+      properties:
+        expiresIn: { type: integer, minimum: 10, maximum: 300, default: 300, description: Seconds the code is to live }
+    PairingOptions:
+      type: object
+      properties:
+        publicUrl: { type: string, description: "Origin such as https://viewer.example.com" }
+        check: { type: string, description: Value for checkPairingAddress. Not a secret. }
     PairingCode:
       type: object
       required: [id, code, expiresIn]

@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import encodeQR from "qr";
 import { HttpClient } from "../api/http";
-import { ApiError, type PairingCode } from "../api/types";
-import { pairingLink, pairingTarget } from "../pairing";
+import { ApiError, type PairingCode, type PairingOptions } from "../api/types";
+import { leadsHere, pairingLink, pairingTarget, publicOrigin } from "../pairing";
 import { clientFor, type ServerConfig } from "../servers";
+import { OpenByName } from "./OpenByName";
 import "./pair.css";
 
 const GUIDE =
@@ -48,7 +49,8 @@ export function QrCode({ text }: { text: string }) {
 type Phase =
   | { name: "idle" | "busy" | "used" }
   | { name: "ended"; message: string }
-  | { name: "waiting"; issued: PairingCode; until: number };
+  /** `origin` is where the link leads; it stays the one that was drawn. */
+  | { name: "waiting"; issued: PairingCode; until: number; origin: string };
 
 function issueError(error: unknown) {
   if (error instanceof ApiError) {
@@ -67,7 +69,12 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
   const [left, setLeft] = useState(0);
   const [copied, setCopied] = useState("");
   const client = clientFor(server);
-  const target = pairingTarget(server.baseUrl);
+  const [options, setOptions] = useState<PairingOptions>();
+  // The configured address did not lead to this server when a code was asked for.
+  const [astray, setAstray] = useState<string>();
+  const given = pairingTarget(server.baseUrl);
+  const named = publicOrigin(options);
+  const target = named && named !== astray ? pairingTarget(named) : given;
   const alive = useRef(true);
   const issueButton = useRef<HTMLButtonElement>(null);
   const waiting = phase.name === "waiting" ? phase : undefined;
@@ -81,6 +88,14 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
       alive.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (!(client instanceof HttpClient)) return;
+    // Without an answer everything stays as it is without the setting.
+    client.pairingOptions().then(
+      (next) => alive.current && setOptions(next),
+      () => {},
+    );
+  }, [client]);
   // A code outlives neither its picture nor this screen. A layout effect, so that
   // there is no moment with the picture on screen and nobody listening for the exit.
   useLayoutEffect(() => {
@@ -140,22 +155,58 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
     setPhase({ name: "busy" });
     setCopied("");
     try {
+      let origin = "origin" in given ? given.origin : undefined;
+      if (named && named !== origin) {
+        // The check changes when the server restarts, so it is asked for again.
+        const fresh = await client.pairingOptions();
+        const now = publicOrigin(fresh);
+        const good = now !== undefined && (await leadsHere(now, fresh));
+        if (!alive.current) return;
+        setOptions(fresh);
+        setAstray(good ? undefined : now);
+        if (good) origin = now;
+      }
+      if (!origin) {
+        setPhase({ name: "idle" });
+        return;
+      }
       const issued = await client.issuePairing();
       if (!alive.current) {
         cancel(issued.id);
         return;
       }
       setLeft(issued.expiresIn);
-      setPhase({ name: "waiting", issued, until: Date.now() + issued.expiresIn * 1000 });
+      setPhase({
+        name: "waiting",
+        issued,
+        until: Date.now() + issued.expiresIn * 1000,
+        origin,
+      });
     } catch (error) {
       if (alive.current) setPhase({ name: "ended", message: issueError(error) });
     }
   };
   const title = several ? <h3>{server.name}</h3> : null;
+  const lost = astray && (
+    <div class="notice" role="status">
+      <p>
+        名前のアドレス <strong>{astray}</strong> から、このサーバーを開けませんでした。
+        {"origin" in given && "QR コードとリンクは、今つないでいるアドレスで作ります。"}
+      </p>
+      <p>
+        しばらくしてからやり直しても同じなら、サーバーの管理者に、名前の登録、証明書、MMV_PUBLIC_URL
+        を確かめてもらってください。
+      </p>
+      <button type="button" onClick={() => setAstray(undefined)}>
+        名前のアドレスでやり直す
+      </button>
+    </div>
+  );
   if ("problem" in target)
     return (
       <div class="pair-server">
         {title}
+        {lost}
         <div class="notice">
           {target.problem === "computer" ? (
             <>
@@ -183,10 +234,11 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
         </div>
       </div>
     );
-  const link = waiting && pairingLink(target.origin, waiting.issued.code);
+  const link = waiting && pairingLink(waiting.origin, waiting.issued.code);
   return (
     <div class="pair-server">
       {title}
+      {lost}
       <p role="status" class={phase.name === "idle" || phase.name === "busy" ? "muted" : undefined}>
         {phase.name === "idle" && `つなぐ先: ${target.origin}`}
         {phase.name === "busy" && "QR コードを作っています…"}
@@ -200,7 +252,7 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
         <>
           <QrCode text={link} />
           <p class="pair-facts">
-            つなぐ先: <strong>{target.origin}</strong>
+            つなぐ先: <strong>{waiting.origin}</strong>
             <br />
             渡す権限: 閲覧用だけ（1台・1回だけ）
             <br />
@@ -278,20 +330,23 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
 export function PairPhone({ servers }: { servers: ServerConfig[] }) {
   if (!servers.length) return null;
   return (
-    <section class="pair" aria-labelledby="pair-title">
-      <h2 id="pair-title">スマホをつなぐ</h2>
-      <p class="muted">
-        QR
-        コードをスマホの標準カメラで読み取ると、トークンを入力せずにつながります。スマホに渡すのは閲覧用の権限だけです。
-      </p>
-      <CertificateAdvice />
-      {servers.map((s) => (
-        <PairServer
-          key={JSON.stringify([s.id, s.baseUrl, s.token])}
-          server={s}
-          several={servers.length > 1}
-        />
-      ))}
-    </section>
+    <>
+      <section class="pair" aria-labelledby="pair-title">
+        <h2 id="pair-title">スマホをつなぐ</h2>
+        <p class="muted">
+          QR
+          コードをスマホの標準カメラで読み取ると、トークンを入力せずにつながります。スマホに渡すのは閲覧用の権限だけです。
+        </p>
+        <CertificateAdvice />
+        {servers.map((s) => (
+          <PairServer
+            key={JSON.stringify([s.id, s.baseUrl, s.token])}
+            server={s}
+            several={servers.length > 1}
+          />
+        ))}
+      </section>
+      <OpenByName servers={servers} />
+    </>
   );
 }
