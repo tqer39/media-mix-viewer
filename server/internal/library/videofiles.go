@@ -32,6 +32,10 @@ const (
 // errVideoUnreadable is about the files of one work. What was read before stays.
 var errVideoUnreadable = errors.New("the information next to a video cannot be read")
 
+// errVideoPicture is a file that is no cover, whenever it is read. The title is of
+// use without it. One that changes meanwhile, or a disk that fails, is not that.
+var errVideoPicture = fmt.Errorf("%w: not a cover", errVideoUnreadable)
+
 // videoPayload is what is kept of one work, and nothing else of the file.
 type videoPayload struct {
 	Title     string           `json:"title,omitempty"`
@@ -132,7 +136,7 @@ func (f *videoFolder) read(name string, limit int64) ([]byte, error) {
 	}
 	file, err := f.dir.Open(name)
 	if err != nil {
-		return nil, errVideoUnreadable
+		return nil, fmt.Errorf("%w: %w", errVideoUnreadable, err)
 	}
 	defer func() { _ = file.Close() }()
 	same := func() bool {
@@ -181,13 +185,19 @@ func (f *videoFolder) coverName() string {
 
 // cover reads a picture and gives the hash of exactly what it read.
 func (f *videoFolder) cover(name string) ([]byte, string, error) {
+	if info := f.files[name]; info != nil && info.Size() > coverBytes {
+		return nil, "", errVideoPicture
+	}
 	data, err := f.read(name, coverBytes)
+	if errors.Is(err, fs.ErrPermission) {
+		return nil, "", errVideoPicture
+	}
 	if err != nil {
 		return nil, "", err
 	}
 	size, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil || size.Width <= 0 || size.Height <= 0 || size.Width > coverPixels/size.Height {
-		return nil, "", errVideoUnreadable
+		return nil, "", errVideoPicture
 	}
 	sum := sha256.Sum256(data)
 	return data, hex.EncodeToString(sum[:]), nil
@@ -221,9 +231,11 @@ func (f *videoFolder) payload() (string, error) {
 	}
 	p.Title, p.Studio, p.Premiered, p.Actors, p.Tags = info.Title, info.Studio, info.Premiered, info.Actors, info.Tags
 	if name := f.coverName(); name != "" {
-		// The title is of use without a picture.
-		if _, hash, err := f.cover(name); err == nil {
+		_, hash, err := f.cover(name)
+		if err == nil {
 			p.Cover = &videoCover{name, hash}
+		} else if !errors.Is(err, errVideoPicture) {
+			return "", err
 		}
 	}
 	raw, err := json.Marshal(p)

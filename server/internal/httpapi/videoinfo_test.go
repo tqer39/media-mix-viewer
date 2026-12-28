@@ -510,6 +510,114 @@ func TestVideoInfoTrial(t *testing.T) {
 	c.want(200, "POST", "/accept", choose(0, false, c.item("same", "ABC-105")))
 }
 
+// A place of the trial stays taken while its work cannot be seen.
+func TestVideoInfoTrialAway(t *testing.T) {
+	t.Parallel()
+	var works []string
+	for i := range 7 {
+		works = append(works, fmt.Sprintf("ABC-10%d", i), fmt.Sprintf("Other:ABC-10%d", i))
+	}
+	c := newClips(t, works...)
+	c.read()
+	var five []m
+	for i := range 5 {
+		at := c.item("same", fmt.Sprintf("ABC-10%d", i))
+		five = append(five, m{"id": at.ID, "version": at.Version})
+	}
+	sixth := c.item("same", "ABC-105")
+	c.want(204, "PUT", "/trial", m{"items": five})
+	refused := func(what string, items int) {
+		t.Helper()
+		c.same(what, func() {
+			c.refused("locked", "PUT", "/trial", m{"items": []m{{"id": sixth.ID, "version": sixth.Version}}})
+		})
+		if p := c.page("same"); p.Trial != 5 || p.Total != items {
+			t.Fatalf("%s: %+v", what, p)
+		}
+	}
+	away := t.TempDir()
+	for i := range 5 {
+		folder := fmt.Sprintf("ABC-10%d", i)
+		if err := os.Rename(filepath.Join(c.root, folder), filepath.Join(away, folder)); err != nil {
+			t.Fatal(err)
+		}
+		c.scan()
+		refused("away", 4-i)
+	}
+	for i := range 5 {
+		folder := fmt.Sprintf("ABC-10%d", i)
+		if err := os.Rename(filepath.Join(away, folder), filepath.Join(c.root, folder)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.scan()
+	refused("back again", 5)
+	enable := func(on bool) {
+		t.Helper()
+		if err := c.srv.Store.Register(t.Context(), "clips", on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enable(false)
+	if p := c.page("same"); p.Trial != 5 || p.Total != 0 {
+		t.Fatalf("the mount is off: %+v", p)
+	}
+	enable(true)
+	refused("on again", 5)
+}
+
+// Only sound is left in the folder: what was accepted is about something else.
+func TestVideoInfoWithoutTheVideo(t *testing.T) {
+	t.Parallel()
+	c := newClips(t, "ABC-123", "Other:ABC-123", "DEF-456", "Other:DEF-456")
+	c.read()
+	c.open()
+	i := c.item("same", "ABC-123")
+	c.want(200, "POST", "/accept", choose(0, false, i))
+	other := c.shows("DEF-456").ID
+	related := func() string {
+		t.Helper()
+		rec := c.do("GET", "/api/v1/works/"+other+"/candidates?q=ABC", nil)
+		if rec.Code != 200 {
+			t.Fatal(rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	shown := func(what string, want bool) {
+		t.Helper()
+		w := c.shows("ABC-123")
+		one := c.do("GET", mediaPath+"/"+i.WorkID, nil).Body.String()
+		if (w.Info != nil) != want || (w.DisplaySource == "nfo") != want || strings.Contains(one, "架空の会社") != want || strings.Contains(related(), "題名 ABC-123") != want {
+			t.Fatalf("%s: %+v %s %s", what, w, one, related())
+		}
+	}
+	shown("accepted", true)
+	records := c.records()
+	video := filepath.Join(c.root, "ABC-123", "ABC-123.mp4")
+	if err := os.Rename(video, video+".away"); err != nil {
+		t.Fatal(err)
+	}
+	c.put("ABC-123/ABC-123.mp3", "sound")
+	c.scan()
+	shown("only sound", false)
+	if code := c.do("GET", mediaPath+"/"+i.WorkID+"/cover", nil).Code; code != 404 {
+		t.Fatal("a cover without the video:", code)
+	}
+	if c.records() != records {
+		t.Fatal("the records are gone")
+	}
+	// A mark that another version left behind shows nothing either.
+	if _, err := c.srv.Store.DB.Exec("UPDATE video_works SET mark=(SELECT mark FROM video_info WHERE id=?) WHERE work_id=?", i.ID, i.WorkID); err != nil {
+		t.Fatal(err)
+	}
+	shown("an old mark", false)
+	if err := os.Rename(video+".away", video); err != nil {
+		t.Fatal(err)
+	}
+	c.scan()
+	shown("the video is back", true)
+}
+
 func TestVideoInfoCovers(t *testing.T) {
 	t.Parallel()
 	c := newClips(t, "ABC-123", "Other:ABC-123", "ABC-124", "Other:ABC-124")

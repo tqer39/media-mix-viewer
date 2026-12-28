@@ -153,10 +153,13 @@ type videoState struct {
 	set               *videomatch.Set
 	byTag             map[string][]string // folder names by identifier and by number
 	last              map[string]int64    // the last decision about a work
-	codes             map[string]int
-	byWork            map[string][]*videoRow
-	order             []*videoWork
-	failed            map[string]bool
+	// trials counts the places of the trial that are taken. One stays taken while
+	// its work is away or its mount is off: it may come back.
+	trials int
+	codes  map[string]int
+	byWork map[string][]*videoRow
+	order  []*videoWork
+	failed map[string]bool
 }
 
 func (s *Store) loadVideoState(ctx context.Context, tx *sql.Tx) (*videoState, error) {
@@ -193,6 +196,9 @@ func (s *Store) loadVideoState(ctx context.Context, tx *sql.Tx) (*videoState, er
 		return nil, err
 	}
 	if st.stop, err = readVideoStop(ctx, tx); err != nil {
+		return nil, err
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM video_works WHERE trial<>''").Scan(&st.trials); err != nil {
 		return nil, err
 	}
 	scope, err := stateValue(ctx, tx, videoScopeKey)
@@ -375,7 +381,7 @@ func (st *videoState) blank(w *videoWork) VideoInfoItem {
 // lists sorts every work into the views.
 func (st *videoState) lists() map[VideoView][]VideoInfoItem {
 	out := map[VideoView][]VideoInfoItem{}
-	only := !st.all && slices.ContainsFunc(st.sorted(), func(w *videoWork) bool { return w.trial != "" })
+	only := !st.all && st.trials > 0
 	for _, w := range st.sorted() {
 		if only && w.trial == "" {
 			continue
@@ -463,16 +469,6 @@ func (st *videoState) scannedAll() bool {
 	return true
 }
 
-func (st *videoState) trials() int {
-	n := 0
-	for _, w := range st.works {
-		if w.trial != "" {
-			n++
-		}
-	}
-	return n
-}
-
 // inVideoTx runs f on the state, and commits what it did.
 func inVideoTx[T any](ctx context.Context, s *Store, f func(*sql.Tx, *videoState) (T, error)) (T, error) {
 	var zero T
@@ -500,7 +496,7 @@ func (s *Store) VideoInfo(ctx context.Context, view VideoView, w Window) (VideoI
 	}
 	lists := st.lists()
 	out := VideoInfoPage{Items: Slice(lists[view], w), Total: len(lists[view]), Views: map[VideoView]int{}, Counts: []VideoCount{},
-		Bulk: VideoBulk{st.stop.Number, st.stop.Stopped}, All: st.all, Trial: st.trials(), Scanned: st.scannedAll()}
+		Bulk: VideoBulk{st.stop.Number, st.stop.Stopped}, All: st.all, Trial: st.trials, Scanned: st.scannedAll()}
 	if out.Items == nil {
 		out.Items = []VideoInfoItem{}
 	}
@@ -791,7 +787,7 @@ func (s *Store) ChooseTrial(ctx context.Context, choices []VideoChoice) error {
 			}
 			seen[r.work] = true
 		}
-		if st.trials()+len(seen) > VideoTrialLimit {
+		if st.trials+len(seen) > VideoTrialLimit {
 			return nil, ErrVideoInfoLocked
 		}
 		for work := range seen {

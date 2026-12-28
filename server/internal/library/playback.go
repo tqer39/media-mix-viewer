@@ -287,7 +287,7 @@ func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
 	}
 	for i := range out {
 		w := &out[i]
-		if p, ok := infos[w.ID]; ok {
+		if p, ok := infos[w.ID]; ok && slices.ContainsFunc(w.Tracks, isVideo) {
 			w.Info = &VideoInfo{Studio: p.Studio, Premiered: p.Premiered, Actors: p.Actors}
 			if p.Cover != nil {
 				w.Info.Cover = p.Cover.Hash[:16]
