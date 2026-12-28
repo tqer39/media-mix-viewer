@@ -49,6 +49,8 @@ export class HttpClient implements ApiClient {
   constructor(
     private readonly baseUrl: string,
     private token: string,
+    /** Trying a token out must not carry it on to another address or path. */
+    private readonly redirect: "follow" | "error" = "follow",
   ) {}
 
   private readonly lifetime = new AbortController();
@@ -70,6 +72,7 @@ export class HttpClient implements ApiClient {
     if (revision && path.startsWith("/api/v1/books/{bookId}/") && init.method) {
       query += `${query ? "&" : "?"}pageRevision=${encodeURIComponent(revision)}`;
     }
+    if (this.redirect === "error") init = { ...init, redirect: "error" };
     const lifetime = this.lifetime.signal;
     lifetime.throwIfAborted();
     const signal = init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime;
@@ -249,7 +252,11 @@ export class HttpClient implements ApiClient {
   }
   /** Ends this device's own connection on the server. */
   async leaveDevice() {
-    await this.request("/api/v1/devices/self", {}, { method: "DELETE" });
+    await this.request(
+      "/api/v1/devices/self",
+      {},
+      { method: "DELETE", keepalive: true, signal: AbortSignal.timeout(10_000) },
+    );
   }
 
   /** Exchanges a one-time code for the viewing token. Needs no token of its own. */

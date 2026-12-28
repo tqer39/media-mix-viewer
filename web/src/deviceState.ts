@@ -5,9 +5,12 @@
 export const isOwnToken = (token: string) => token.startsWith("mmvd_");
 
 export const deviceStateChanged = "mmv:device-state";
-/** `ended`: the token that was cut off from this very screen, with what to tell about it. */
+/**
+ * `ended`: the token that was cut off from this very screen, with what to tell about it.
+ * `note`: anything else to tell above every screen until it is closed.
+ */
 export type Connected =
-  { name?: string; role: "viewer" | "admin" } | { ended: string; text: string };
+  { name?: string; role: "viewer" | "admin" } | { ended: string; text: string } | { note: string };
 let stopped = false;
 let connected: Connected | undefined;
 export const deviceState = () => ({ stopped, connected });

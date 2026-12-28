@@ -5,7 +5,7 @@ import { HttpClient } from "../api/http";
 import type { Device } from "../api/types";
 import { setConnected, setDevicesStopped } from "../deviceState";
 import { RoutedViews } from "../main";
-import { pairingError, retryable } from "../pairing";
+import { capturePairing, pairingError, retryable } from "../pairing";
 import { DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { digits } from "./ApproveNumber";
 import { below, day } from "./Devices";
@@ -424,26 +424,153 @@ describe("a device's own token", () => {
     expect(root.textContent).not.toContain("止まっています");
   });
 
-  it.each([
-    [200, false],
-    [401, false],
-    [503, true],
-  ])("ends on the server as well when this device leaves (%i)", async (code, left) => {
-    saveServers([{ ...DEFAULT_SERVER, token: SECRET }]);
-    answers = {
-      "GET /admin/devices": () => status(403),
-      "DELETE /devices/self": () => (code === 200 ? Response.json({}) : status(code)),
-    };
+  const leave = async (token: string, answer?: () => Response) => {
+    saveServers([{ ...DEFAULT_SERVER, token }]);
+    answers["GET /admin/devices"] ??= () => status(403);
+    if (answer) answers["DELETE /devices/self"] = answer;
     render(<Settings />, root);
     await press("この端末の接続をやめる");
+    await says("キャンセル");
+    expect(sent("/devices/self", "DELETE")).toHaveLength(0);
+  };
+
+  it("ends on the server first when this device leaves", async () => {
+    await leave(SECRET, () => {
+      expect(loadServers()[0]?.token).toBe(SECRET);
+      return Response.json({});
+    });
+    await press("接続をやめる");
+    await says("この端末の接続をやめました。トークンは消しました。");
+    expect(sent("/devices/self", "DELETE").map((c) => c.auth)).toEqual([`Bearer ${SECRET}`]);
+    expect(loadServers()[0]?.token).toBe("");
+    expect(root.textContent).not.toContain("確かめられませんでした");
+    expect(root.querySelector("[role=status] a")?.getAttribute("href")).toBe("#/");
+  });
+
+  it("stays connected when the server was not reached, and can try again", async () => {
+    await leave(SECRET, () => status(503));
+    for (const next of [
+      () => {
+        throw new TypeError("offline");
+      },
+      () => Response.json({}),
+    ]) {
+      await press("接続をやめる");
+      await says("まだつながっています。もう一度試すか、管理者に取り消してもらってください");
+      expect(loadServers()[0]?.token).toBe(SECRET);
+      answers["DELETE /devices/self"] = next;
+    }
     await press("接続をやめる");
     await says("トークンは消しました。");
     expect(loadServers()[0]?.token).toBe("");
+  });
+
+  it("does not claim that a refused token has ended", async () => {
+    await leave(SECRET, () => status(401));
+    await press("接続をやめる");
+    await says("サーバーで取り消せたかは確かめられませんでした。");
+    expect(loadServers()[0]?.token).toBe("");
+  });
+
+  it("only removes a shared token, and says that it still works elsewhere", async () => {
+    await leave("shared");
+    await press("接続をやめる");
+    await says("共用のトークンは、ほかの端末で使えます。");
+    expect(sent("/devices/self", "DELETE")).toHaveLength(0);
+    expect(loadServers()[0]?.token).toBe("");
+  });
+
+  it("keeps what another tab changed while the server answered", async () => {
+    const extra = { ...DEFAULT_SERVER, id: "extra", token: "other" };
+    await leave(SECRET, () => {
+      localStorage.setItem(
+        "mmv.servers",
+        JSON.stringify([{ ...DEFAULT_SERVER, token: SECRET }, extra]),
+      );
+      return Response.json({});
+    });
+    await press("接続をやめる");
+    await says("トークンは消しました。");
+    expect(loadServers()).toEqual([DEFAULT_SERVER, extra]);
+  });
+
+  it.each([
+    ["the last administrator", "a", [device("a", undefined, { role: "admin" })], true],
+    ["a shared administrator without others", undefined, [device("v")], true],
+    [
+      "one of two",
+      "a",
+      [device("a", undefined, { role: "admin" }), device("b", "a", { role: "admin" })],
+      false,
+    ],
+    [
+      "the other one retired",
+      "a",
+      [
+        device("a", undefined, { role: "admin" }),
+        device("b", "a", { role: "admin", retired: now }),
+      ],
+      true,
+    ],
+  ])("warns %s before leaving", async (_name, self, devices, warned) => {
+    answers["GET /admin/devices"] = () => Response.json({ devices, self });
+    await leave(self ? SECRET : "shared-admin");
+    await says("つないだ端末");
     await vi.waitFor(() =>
-      expect(sent("/devices/self", "DELETE")[0]?.auth).toBe(`Bearer ${SECRET}`),
+      expect(root.textContent?.includes("共用の管理者トークン（MMV_ADMIN_TOKEN）が要ります")).toBe(
+        warned,
+      ),
     );
-    await new Promise((r) => setTimeout(r, 20));
-    expect(root.textContent?.includes("には残っています")).toBe(left);
+  });
+
+  describe("replaced through a QR code", () => {
+    const CODE = "A".repeat(26);
+    const claim = async (before: string, answer: () => Response) => {
+      saveServers([{ ...DEFAULT_SERVER, token: before }]);
+      answers["POST /pairing/claim"] = () => Response.json({ token: SECRET });
+      answers["DELETE /devices/self"] = answer;
+      history.replaceState(null, "", `#/pair/${CODE}`);
+      capturePairing();
+      render(<RoutedViews />, root);
+      await says("閲覧用のものに置き換わります。");
+      expect(root.textContent?.includes("今の接続は、つながった後に取り消します。")).toBe(
+        before.startsWith("mmvd_"),
+      );
+      await press("置き換えてつなぐ");
+      await says("つながりました");
+      expect(loadServers()[0]?.token).toBe(SECRET);
+    };
+
+    it("ends the earlier connection at once", async () => {
+      await claim("mmvd_earlier", () => {
+        expect(loadServers()[0]?.token).toBe(SECRET);
+        return Response.json({});
+      });
+      await vi.waitFor(() =>
+        expect(sent("/devices/self", "DELETE").map((c) => c.auth)).toEqual(["Bearer mmvd_earlier"]),
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(root.textContent).not.toContain("一覧に残って");
+      expect(JSON.stringify(localStorage)).not.toContain("mmvd_earlier");
+    });
+
+    it.each([
+      [503, "前の接続が一覧に残っています。"],
+      [401, "前の接続が一覧に残っているかもしれません。"],
+    ])("says so when it could not (%i), and keeps no token", async (code, text) => {
+      await claim("mmvd_earlier", () => status(code));
+      await says(text);
+      expect(JSON.stringify(localStorage)).not.toContain("mmvd_earlier");
+      location.hash = "#/settings";
+      await new Promise((r) => setTimeout(r, 20));
+      expect(root.textContent).toContain(text);
+    });
+
+    it("has nothing to end for a shared token", async () => {
+      await claim("shared", () => status(500));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(sent("/devices/self", "DELETE")).toHaveLength(0);
+    });
   });
 });
 

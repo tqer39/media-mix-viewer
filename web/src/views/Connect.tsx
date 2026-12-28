@@ -109,7 +109,7 @@ export function Connect(props: {
       }
       if (pending.current !== guest) return;
     }
-    const client = new HttpClient(server.baseUrl, value);
+    const client = new HttpClient(server.baseUrl, value, "error");
     pending.current = client;
     setBusy(true);
     fail("");

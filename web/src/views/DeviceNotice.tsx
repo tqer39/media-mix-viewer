@@ -42,11 +42,17 @@ export function DeviceNotice() {
         </button>
       </div>
     );
-  if (connected && "role" in connected)
+  if (connected && !("ended" in connected))
     return (
       <div class="storage-notice" role="status">
-        つながりました（{roleName(connected.role)}）。
-        {connected.name && <>この端末は「{connected.name}」として登録されています。</>}
+        {"note" in connected ? (
+          connected.note
+        ) : (
+          <>
+            つながりました（{roleName(connected.role)}）。
+            {connected.name && <>この端末は「{connected.name}」として登録されています。</>}
+          </>
+        )}
         <button type="button" onClick={() => setConnected(undefined)}>
           閉じる
         </button>
