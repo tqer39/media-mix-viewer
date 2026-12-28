@@ -212,6 +212,51 @@ it("syncs native volume and exposes floating controls to keyboard users", async 
   await tick();
   expect(root.querySelector(".dock.visible")).not.toBeNull();
 });
+it("only shows the small window's buttons on the first tap, and leaves the other views alone", async () => {
+  await begin();
+  const el = video();
+  Object.assign(el, { setPointerCapture: () => {} });
+  const point = (type: string) =>
+    el.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 50, clientY: 50 }));
+  // The browser follows a finger's touchend with a click at the same place, unless prevented.
+  const lift = () => {
+    const e = new Event("touchend", { bubbles: true, cancelable: true });
+    el.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  const shown = () => !!root.querySelector(".dock.float.visible");
+  expect(lift()).toBe(false);
+  button("小窓").click();
+  await tick();
+  expect(shown()).toBe(false);
+  point("pointerdown");
+  point("pointerup");
+  expect(lift()).toBe(true);
+  await tick();
+  expect(shown()).toBe(true);
+  expect(root.querySelector(".catalog")).toBeNull();
+  // The buttons themselves still take the next tap.
+  const press = new Event("touchend", { bubbles: true, cancelable: true });
+  button("再生リスト").dispatchEvent(press);
+  expect(press.defaultPrevented).toBe(false);
+  // Another tap on the picture hides them again.
+  point("pointerdown");
+  point("pointerup");
+  expect(lift()).toBe(true);
+  await tick();
+  expect(shown()).toBe(false);
+  // A mouse sends no touchend: its press works as before, and its click is not stopped.
+  point("pointerdown");
+  point("pointerup");
+  const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+  el.dispatchEvent(click);
+  await tick();
+  expect(click.defaultPrevented).toBe(false);
+  expect(shown()).toBe(true);
+  // In full screen the browser's own controls need their taps.
+  el.controls = true;
+  expect(lift()).toBe(false);
+});
 it("tolerates blocked preference storage", () => {
   const blocked = () => {
     throw new Error("disabled");
