@@ -418,6 +418,20 @@ func (s *Store) Authenticate(token string) (Device, error) {
 	return used, nil
 }
 
+// Connected looks up a token by its hash without using it: a new one stays unconfirmed.
+func (s *Store) Connected(hash string) (Role, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped != "" {
+		return "", ErrStopped
+	}
+	d, there := s.rows[s.byHash[hash]]
+	if !there || d.expired(s.now().Unix()) {
+		return "", ErrUnknown
+	}
+	return d.Role, nil
+}
+
 // Locked runs f under the lock, also when the list is stopped. f must not call the Store.
 func (s *Store) Locked(f func()) {
 	s.mu.Lock()

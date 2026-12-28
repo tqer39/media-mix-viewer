@@ -1,6 +1,7 @@
 // Shared by the first-visit form and the settings: how a pasted token is read
 // and how a failed check is explained.
 import { ApiError } from "./api/types";
+import { isOwnToken } from "./deviceState";
 
 /** The token from a pasted value, also when the whole `.env` line was copied. */
 export function tokenValue(raw: string) {
@@ -15,6 +16,10 @@ export function connectionError(error: unknown, token: string) {
   if (error instanceof ApiError) {
     if (error.status === 401)
       return token ? "トークンが違います。値を確認してください。" : "トークンを入力してください。";
+    if (error.status === 426)
+      return "このトークンは、HTTPS の接続先でだけ使えます。名前のアドレスで開いてください。";
+    if (error.status === 503 && isOwnToken(token))
+      return "端末ごとの接続が止まっています。サーバーの管理者に伝えてください。";
     return `接続できません（HTTP ${error.status}）。接続先の URL を確認してください。`;
   }
   return "サーバーに接続できません。URL と通信状態を確認してください。";

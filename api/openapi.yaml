@@ -1989,6 +1989,153 @@ paths:
         "409": { description: "The code gives a token of the device's own, which only a page at the server's own address can get. The code stays valid." }
         "429": { description: Too many devices are connected }
         "503": { $ref: "#/components/responses/DevicesStopped" }
+  /api/v1/pairing/requests:
+    get:
+      operationId: getNumbersAvailable
+      summary: Whether a device without a token can ask to be connected by a number here.
+      description: |
+        Without MMV_DEVICES_DIR, and on earlier servers, this is the status of an unknown
+        code and needs a token.
+      security: []
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NumbersAvailable' }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: requestNumber
+      summary: Ask to be connected. The number is typed on the screen of an administrator.
+      description: |
+        Only for pages at the server's own address. The secret opens nothing until the
+        request is approved. It then becomes the token of this device, to be used within
+        10 minutes. The request ends after `expiresIn`; asking for its status does not
+        extend it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, description: What the device calls itself. The browser and system if left out. }
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NumberRequest' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not a page at the server's own address" }
+        "415": { description: The body is not application/json }
+        "429": { description: Too many devices are waiting }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
+  /api/v1/pairing/requests/status:
+    post:
+      operationId: getNumberStatus
+      summary: What became of a request. Does not use the token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NumberSecret' }
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NumberStatus' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not a page at the server's own address" }
+        "415": { description: The body is not application/json }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
+  /api/v1/pairing/requests/cancel:
+    post:
+      operationId: cancelNumber
+      summary: Withdraw a waiting request. One that was approved is left alone.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NumberSecret' }
+      responses:
+        "204": { description: The request does not wait any more }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not a page at the server's own address" }
+        "415": { description: The body is not application/json }
+  /api/v1/admin/pairing/lookup:
+    post:
+      operationId: lookupNumber
+      summary: The waiting request with this number. Requests cannot be listed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [number]
+              properties:
+                number: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NumberFound' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not an administrator, or not a page at the server's own address" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { description: The body is not application/json }
+  /api/v1/admin/pairing/requests/{requestId}/approve:
+    post:
+      operationId: approveNumber
+      summary: Connect the device that shows this number.
+      parameters:
+        - { in: path, name: requestId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [number, role]
+              properties:
+                number: { type: string }
+                name: { type: string, description: What the device called itself if left out }
+                role: { type: string, enum: [viewer, admin] }
+      responses:
+        "200":
+          description: The device. It is confirmed by its first use, within 10 minutes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not an administrator, or not a page at the server's own address" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: The request with this ID does not wait any more or has another number }
+        "415": { description: The body is not application/json }
+        "429": { description: Too many devices are connected }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
+  /api/v1/admin/pairing/requests/{requestId}/deny:
+    post:
+      operationId: denyNumber
+      summary: Refuse a waiting request. The device is not told that it was refused.
+      parameters:
+        - { in: path, name: requestId, required: true, schema: { type: string } }
+      responses:
+        "204": { description: The request does not wait any more }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not an administrator, or not a page at the server's own address" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/admin/devices:
     get:
       operationId: listDevices
@@ -2552,6 +2699,40 @@ components:
           description: |
             Whether the code gives the device a token of its own, which can be revoked alone.
             Only with MMV_DEVICES_DIR. False means the shared viewing token.
+    NumbersAvailable:
+      type: object
+      required: [available]
+      properties:
+        available: { type: boolean, description: "False at an address that is not the server's own, and while the list of devices cannot be used" }
+        stopped: { type: boolean, description: "True when it is the list that cannot be used" }
+    NumberRequest:
+      type: object
+      required: [number, secret, expiresIn]
+      properties:
+        number: { type: string, pattern: '^[0-9]{6}$', description: Not a secret }
+        secret: { type: string, description: Keep it on the device and out of addresses and logs. }
+        expiresIn: { type: integer, description: Seconds }
+    NumberSecret:
+      type: object
+      required: [secret]
+      properties:
+        secret: { type: string }
+    NumberStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [waiting, approved, ended]
+          description: Ended does not tell a refusal from a time that ran out.
+        role: { type: string, enum: [viewer, admin], description: When approved }
+    NumberFound:
+      type: object
+      required: [id, name, age]
+      properties:
+        id: { type: string }
+        name: { type: string, description: What the device calls itself. Nobody has checked it. }
+        age: { type: integer, description: Seconds since the request }
     Device:
       type: object
       required: [id, name, role, created]

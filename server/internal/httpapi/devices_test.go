@@ -509,18 +509,6 @@ func TestDeviceName(t *testing.T) {
 // for the code that is just being redeemed.
 func TestClaimWhileTheListChanges(t *testing.T) {
 	t.Parallel()
-	soon := func(t *testing.T, what string, f func()) {
-		t.Helper()
-		done := make(chan struct{})
-		go func() { defer close(done); f() }()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			// Not Fatal: the cleanup would wait for the same lock for good.
-			fmt.Fprintln(os.Stderr, "no answer:", what)
-			os.Exit(1)
-		}
-	}
 	for name, tc := range map[string]struct {
 		change func(l *deviceLab)
 		code   int
@@ -543,24 +531,24 @@ func TestClaimWhileTheListChanges(t *testing.T) {
 			p := l.code(byName, pairingUser)
 			tc.change(l)
 			var got *httptest.ResponseRecorder
-			soon(t, "claim", func() { got = l.redeem(byName, p.Code) })
+			l.soon("claim", func() { got = l.redeem(byName, p.Code) })
 			if got.Code != tc.code {
 				t.Fatal(got.Code, got.Body)
 			}
 			after := map[int]int{200: 200, 503: 503}[tc.code]
-			soon(t, "authentication", func() { got = l.call(byName, own, "GET", seriesPath, nil) })
+			l.soon("authentication", func() { got = l.call(byName, own, "GET", seriesPath, nil) })
 			l.want(after, got)
-			soon(t, "list", func() { got = l.call(byName, pairingUser, "GET", devicesPath, nil) })
+			l.soon("list", func() { got = l.call(byName, pairingUser, "GET", devicesPath, nil) })
 			l.want(200, got)
-			soon(t, "second claim", func() { got = l.redeem(byName, p.Code) })
+			l.soon("second claim", func() { got = l.redeem(byName, p.Code) })
 			l.want(map[int]int{200: 403, 503: 503}[tc.code], got)
-			soon(t, "revoke", func() {
+			l.soon("revoke", func() {
 				got = l.call(byName, pairingUser, "POST", devicesPath+"/"+id+"/revoke", map[string]string{"reason": "lost"})
 			})
 			l.want(after, got)
-			soon(t, "cancel", func() { got = l.call(byName, pairingUser, "DELETE", issuePath+"/"+p.ID, nil) })
+			l.soon("cancel", func() { got = l.call(byName, pairingUser, "DELETE", issuePath+"/"+p.ID, nil) })
 			l.want(204, got)
-			soon(t, "next code", func() { got = l.call(byName, pairingUser, "POST", issuePath, nil) })
+			l.soon("next code", func() { got = l.call(byName, pairingUser, "POST", issuePath, nil) })
 			l.want(after, got)
 			if code := l.call(byName, tokenOf(t, unused), "GET", seriesPath, nil).Code; code != map[int]int{200: 401, 503: 503}[tc.code] {
 				t.Fatal(code)
@@ -584,4 +572,17 @@ func (l *deviceLab) linkList() {
 	}
 	l.dir = link
 	l.open()
+}
+
+// soon ends the tests when f hangs.
+func (l *deviceLab) soon(what string, f func()) {
+	done := make(chan struct{})
+	go func() { defer close(done); f() }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		// Not Fatal: the cleanup would wait for the same lock for good.
+		fmt.Fprintln(os.Stderr, l.t.Name(), "no answer:", what)
+		os.Exit(1)
+	}
 }
