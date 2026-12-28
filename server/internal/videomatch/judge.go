@@ -61,7 +61,7 @@ type Row struct {
 
 // Verdict is the color of a candidate with every reason for it.
 type Verdict struct {
-	Color   Color    `json:"color"`
+	Color   Color    `json:"color,omitempty"`
 	Result  Result   `json:"result"`
 	Reasons []Reason `json:"reasons,omitempty"`
 }
@@ -89,6 +89,19 @@ type Set struct {
 func identify(tags []Tag) (identity, bool) {
 	from, id, ok := split(tags)
 	return identity{from, strings.ToLower(id)}, ok
+}
+
+// Keys names what an identifier has in common with others: the same one, and
+// the same number at one of the two shops. Works to compare share a key.
+func Keys(tags []Tag) []string {
+	var out []string
+	if k, ok := identify(tags); ok {
+		out = append(out, k.source+":"+k.id)
+	}
+	if k, ok := aliasOf(tags); ok {
+		out = append(out, strings.Join([]string{":", k.letters, k.head, k.digits}, ":"))
+	}
+	return out
 }
 
 func aliasOf(tags []Tag) (alias, bool) {

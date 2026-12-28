@@ -170,7 +170,7 @@ func setStateValue(ctx context.Context, tx *sql.Tx, key, value string) error {
 // has ended the trial, and only the chosen ones, with the same videos, before.
 func infoOpen(ctx context.Context, tx *sql.Tx, r infoRow) (bool, error) {
 	scope, err := stateValue(ctx, tx, videoScopeKey)
-	return scope == "all" || r.trial != "" && r.trial == r.now, err
+	return scope == scopeAll || r.trial != "" && r.trial == r.now, err
 }
 
 func decidedNow(ctx context.Context, tx *sql.Tx) (int64, string, error) {

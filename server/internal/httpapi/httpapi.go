@@ -47,6 +47,7 @@ type Server struct {
 	scan           scanState
 	comicInfo      comicInfoState
 	trash          trashState
+	videoInfo      videoInfoState
 }
 
 // Scan rescans the library unless a scan is already running. It blocks, and first
@@ -128,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 	s.suggestionRoutes(api)
 	s.linkRoutes(api)
 	s.playbackRoutes(api, mux)
+	s.videoInfoRoutes(api)
 	s.pairingRoutes(api, mux)
 	s.deviceRoutes(api)
 	s.numberRoutes(api, mux)

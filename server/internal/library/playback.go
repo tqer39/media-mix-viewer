@@ -55,6 +55,7 @@ type Work struct {
 	Title string `json:"title"`
 	workName
 	Parts  *VideoParts `json:"parts,omitempty"`
+	Info   *VideoInfo  `json:"info,omitempty"`
 	Tags   []WorkTag   `json:"tags,omitempty"`
 	Tracks []Track     `json:"tracks"`
 	// Meta is derived from the work folder's own name only.
@@ -280,8 +281,19 @@ func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
 	if err != nil {
 		return nil, err
 	}
+	infos, err := s.acceptedVideos(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
 		w := &out[i]
+		if p, ok := infos[w.ID]; ok && slices.ContainsFunc(w.Tracks, isVideo) {
+			w.Info = &VideoInfo{Studio: p.Studio, Premiered: p.Premiered, Actors: p.Actors}
+			if p.Cover != nil {
+				w.Info.Cover = p.Cover.Hash[:16]
+			}
+			w.inform(p.Title)
+		}
 		w.Meta, w.Tags = meta[w.ID], tags[w.ID]
 		if w.Meta != nil && w.Meta.TitleSource == metadata.Manual {
 			w.correct(w.Meta.Title)

@@ -240,6 +240,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/playback/{workId}/cover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * Small cover of accepted information
+     * @description The file is looked at again for every request. A picture that is not the accepted one, or a video that is not the one it was accepted for, is not found. Stream tickets do not open it.
+     */
+    get: operations["getPlaybackCover"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/playback/{workId}/position": {
     parameters: {
       query?: never;
@@ -657,6 +679,239 @@ export interface paths {
      *     The server remembers the last 20 edits until it restarts.
      */
     post: operations["undoGroupSelection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Information next to the videos, one list of works at a time (administrator only)
+     * @description Every work is in the list that says how it can be accepted. During the trial, once its works are chosen, the lists have only those.
+     */
+    get: operations["listVideoInfo"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info/accept": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Accept the chosen works, or none of them (administrator only)
+     * @description Files are read again first. Works of the list "different" are refused, those of "check" need each.
+     */
+    post: operations["acceptVideoInfos"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info/{infoId}/accept": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        infoId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Accept one work that a person opened (administrator only)
+     * @description Works in every list, and also while accepting together is stopped.
+     */
+    post: operations["acceptVideoInfo"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info/{infoId}/reject": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        infoId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Do not offer this information again (administrator only)
+     * @description What viewers see stays.
+     */
+    post: operations["rejectVideoInfo"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info/{infoId}/remove": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        infoId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Take accepted information off (administrator only)
+     * @description The names of the files show again.
+     */
+    post: operations["removeVideoInfo"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info/{infoId}/undo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        infoId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Take back the last decision about a work (administrator only)
+     * @description Once. What it replaced comes back.
+     */
+    post: operations["undoVideoInfo"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info/{infoId}/cover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        infoId: string;
+      };
+      cookie?: never;
+    };
+    /** Small cover of information under review (administrator only) */
+    get: operations["getVideoInfoCover"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info/resume": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Allow accepting together again (administrator only)
+     * @description Only from a screen that has seen the last wrong work.
+     */
+    post: operations["resumeVideoInfo"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info/read": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Progress of reading the information (administrator only) */
+    get: operations["getVideoInfoJob"];
+    put?: never;
+    /**
+     * Read the information next to every video (administrator only)
+     * @description Nothing is accepted, and viewers see no difference.
+     */
+    post: operations["startVideoInfoJob"];
+    /** Stop reading; what was read stays (administrator only) */
+    delete: operations["stopVideoInfoJob"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info/trial": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Works to choose the trial from, by kind (administrator only)
+     * @description Only works that browsers can play, up to five of a kind, the least supported first.
+     */
+    get: operations["listVideoInfoTrial"];
+    /**
+     * Add works to the trial (administrator only)
+     * @description Five at most in all, and none leaves it again. Each is tied to the videos it has now.
+     */
+    put: operations["chooseVideoInfoTrial"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/video-info/scope": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * End the trial, or go back to it (administrator only)
+     * @description Accepts nothing by itself.
+     */
+    put: operations["setVideoInfoScope"];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2005,9 +2260,10 @@ export interface components {
     /**
      * @description manual: corrected by an administrator. comicinfo: ComicInfo.xml in the archive.
      *     filename: the archive or folder name. folder: parent folder levels. path: the unparsed original name.
+     *     nfo: the information file next to a video, accepted by an administrator.
      * @enum {string}
      */
-    MetaSource: "manual" | "comicinfo" | "filename" | "folder" | "path";
+    MetaSource: "manual" | "comicinfo" | "filename" | "folder" | "path" | "nfo";
     MetaValue: {
       name: string;
       source: components["schemas"]["MetaSource"];
@@ -2086,6 +2342,146 @@ export interface components {
       /** @description Visible audio and video works */
       playback: number;
     };
+    /** @enum {string} */
+    VideoInfoView: "same" | "check" | "different" | "none" | "accepted";
+    /**
+     * @description How the number of the folder compares with the identifier in the information file
+     * @enum {string}
+     */
+    VideoInfoResult:
+      | "same"
+      | "head"
+      | "pad"
+      | "both"
+      | "zero"
+      | "swap"
+      | "shape"
+      | "nocode"
+      | "noid"
+      | "rest"
+      | "other";
+    /** @enum {string} */
+    VideoInfoReason:
+      | "files"
+      | "moreinfo"
+      | "twin"
+      | "clash"
+      | "replaced"
+      | "shared"
+      | "alias"
+      | "oddhead"
+      | "untitled"
+      | "vague"
+      | "before"
+      | "update";
+    /**
+     * @description Why there is nothing to decide
+     * @enum {string}
+     */
+    VideoInfoNone: "missing" | "unread" | "stale" | "unreadable" | "rejected";
+    VideoInfoChoice: {
+      id: string;
+      version: string;
+      /** @description A person ticked this one by itself */
+      each?: boolean;
+    };
+    VideoInfoBulk: {
+      /**
+       * Format: int64
+       * @description Grows with every stop and every resumption
+       */
+      number: number;
+      stopped: boolean;
+    };
+    VideoInfoItem: {
+      /** @description Empty when nothing was read */
+      id: string;
+      workId: string;
+      /** @enum {string} */
+      state: "" | "pending" | "accepted" | "rejected" | "replaced";
+      /** @description Stands for all the screen shows of it */
+      version: string;
+      /** @description The folder's own name */
+      folder: string;
+      /** @description The title that lists show once this is accepted */
+      title: string;
+      code?: string;
+      /** @description The identifier as the file says it */
+      tag?: string;
+      source?: string;
+      studio?: string;
+      premiered?: string;
+      actors?: string[];
+      /** @description Version of the picture */
+      cover?: string;
+      verdict?: {
+        /**
+         * @description Omitted once it is accepted
+         * @enum {string}
+         */
+        color?: "green" | "yellow" | "red";
+        result: components["schemas"]["VideoInfoResult"];
+        reasons?: components["schemas"]["VideoInfoReason"][];
+      };
+      /** @description What now speaks against accepted information */
+      marks?: components["schemas"]["VideoInfoReason"][];
+      none?: components["schemas"]["VideoInfoNone"];
+      /** @description Folders of works with the same identifier or number */
+      others?: string[];
+      /** @description The last decision can be taken back */
+      undo: boolean;
+      /** @description Chosen for the trial, with the videos it has now */
+      trial: boolean;
+      tracks: components["schemas"]["PlaybackTrack"][];
+    };
+    VideoInfoChange: {
+      items: components["schemas"]["VideoInfoItem"][];
+      bulk: components["schemas"]["VideoInfoBulk"];
+    };
+    VideoInfoPage: {
+      items: components["schemas"]["VideoInfoItem"][];
+      /** @description Works in this list */
+      total: number;
+      views: {
+        same: number;
+        check: number;
+        different: number;
+        none: number;
+        accepted: number;
+      };
+      counts: {
+        view: components["schemas"]["VideoInfoView"];
+        result?: components["schemas"]["VideoInfoResult"];
+        reasons?: components["schemas"]["VideoInfoReason"][];
+        none?: components["schemas"]["VideoInfoNone"];
+        source?: string;
+        count: number;
+      }[];
+      bulk: components["schemas"]["VideoInfoBulk"];
+      /** @description The trial has ended */
+      all: boolean;
+      /** @description Works chosen for the trial */
+      trial: number;
+      /** @description False until this version has scanned every video. Reading waits for it. */
+      scanned: boolean;
+    };
+    VideoInfoTrialGroup: {
+      view: components["schemas"]["VideoInfoView"];
+      result: components["schemas"]["VideoInfoResult"];
+      source?: string;
+      items: components["schemas"]["VideoInfoItem"][];
+    };
+    VideoInfoJob: {
+      running: boolean;
+      /** @description The last run since the start went through every work */
+      finished: boolean;
+      total: number;
+      read: number;
+      /** @description Without an information file */
+      missing: number;
+      unreadable: number;
+      error?: string;
+    };
     ComicInfoJob: {
       running: boolean;
       /** @description Visible books */
@@ -2146,12 +2542,21 @@ export interface components {
       id: string;
       /** @description The folder's own name as it is */
       title: string;
-      /** @description What a list shows: the title an administrator wrote, else the title behind the number in the name of a video file, else the title in the folder's name, else one elsewhere in a file name, else the product number, else the folder's name. Worked out for every answer from the stored names; files and folders are never renamed. Older servers omit it. */
+      /** @description What a list shows: the title an administrator wrote, else that of accepted information, else the title behind the number in the name of a video file, else the title in the folder's name, else one elsewhere in a file name, else the product number, else the folder's name. Worked out for every answer from the stored names; files and folders are never renamed. Older servers omit it. */
       displayTitle?: string;
-      /** @description Where displayTitle comes from. filename: the name of a video file, or a product number. folder: the title in the folder's own name. path: that name as it is. */
+      /** @description Where displayTitle comes from. filename: the name of a video file, or a product number. folder: the title in the folder's own name. path: that name as it is. nfo: accepted information. */
       displaySource?: components["schemas"]["MetaSource"];
       /** @description Product number in one spelling, such as ABC-123 for "abc123". Every digit counts: ABC-123 and ABC-0123 are two numbers. Omitted when the names hold none, hold several, or do not say it clearly. */
       code?: string;
+      /** @description Accepted information about the videos that are there now. Omitted otherwise: nothing here tells that information waits for a decision. */
+      info?: {
+        studio?: string;
+        /** @description Date as YYYY-MM-DD */
+        premiered?: string;
+        actors?: string[];
+        /** @description Version of the picture at getPlaybackCover. Omitted when there is none. */
+        cover?: string;
+      };
       /** @description How the video files of one number belong together. Omitted for unrelated files, and for one file unless its name says that others are missing (gap). Tracks are then in playing order, or with the edition that plays first; where the folder holds sound as well (count is less than the number of tracks) they stay in the order of their names. */
       parts?: {
         /**
@@ -2743,6 +3148,15 @@ export interface components {
     };
   };
   responses: {
+    /** @description Nothing changed. code is changed (not as the screen showed it), stopped (accepting together is stopped), locked (not in the trial, or no room in it), scan (scan the videos first), scanning or reading (already running). */
+    VideoInfoConflict: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["Error"];
+      };
+    };
     /** @description Invalid input */
     BadRequest: {
       headers: {
@@ -3695,6 +4109,46 @@ export interface operations {
           "application/json": components["schemas"]["PlaybackWork"];
         };
       };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getPlaybackCover: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cover */
+      200: {
+        headers: {
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "image/webp": string;
+          "image/avif": string;
+        };
+      };
+      /** @description The device already has this picture */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
       /** @description Request failed */
       default: {
         headers: {
@@ -4687,6 +5141,534 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["Error"];
         };
+      };
+    };
+  };
+  listVideoInfo: {
+    parameters: {
+      query: {
+        /** @description Number of items to skip in the list order. Defaults to 0. */
+        offset?: components["parameters"]["Offset"];
+        limit?: number;
+        view: components["schemas"]["VideoInfoView"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VideoInfoPage"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  acceptVideoInfos: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          items: components["schemas"]["VideoInfoChoice"][];
+          /**
+           * Format: int64
+           * @description bulk.number of the screen
+           */
+          number: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VideoInfoChange"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["VideoInfoConflict"];
+      /** @description The mount does not answer */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  acceptVideoInfo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        infoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description version of the item on the screen */
+          version: string;
+          /**
+           * Format: int64
+           * @description bulk.number of the screen
+           */
+          number: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VideoInfoChange"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["VideoInfoConflict"];
+      /** @description The mount does not answer */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  rejectVideoInfo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        infoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description version of the item on the screen */
+          version: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VideoInfoChange"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["VideoInfoConflict"];
+      /** @description The mount does not answer */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  removeVideoInfo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        infoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description version of the item on the screen */
+          version: string;
+          /** @description It was about another work. Stops accepting together at the same moment. */
+          wrong: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VideoInfoChange"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["VideoInfoConflict"];
+      /** @description The mount does not answer */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  undoVideoInfo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        infoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description version of the item on the screen */
+          version: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VideoInfoChange"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["VideoInfoConflict"];
+      /** @description The mount does not answer */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getVideoInfoCover: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        infoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cover */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/webp": string;
+          "image/avif": string;
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+      /** @description The mount does not answer */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  resumeVideoInfo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /**
+           * Format: int64
+           * @description bulk.number of the screen
+           */
+          number: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VideoInfoBulk"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["VideoInfoConflict"];
+    };
+  };
+  getVideoInfoJob: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VideoInfoJob"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  startVideoInfoJob: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["VideoInfoConflict"];
+    };
+  };
+  stopVideoInfoJob: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Stopping or not running */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listVideoInfoTrial: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VideoInfoTrialGroup"][];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  chooseVideoInfoTrial: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          items: components["schemas"]["VideoInfoChoice"][];
+        };
+      };
+    };
+    responses: {
+      /** @description Stored */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["VideoInfoConflict"];
+    };
+  };
+  setVideoInfoScope: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          all: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Stored */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Administrator token required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
