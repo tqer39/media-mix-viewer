@@ -567,7 +567,7 @@ it("names each unlink action and the picker dialog", async () => {
   try {
     button("音声・動画を選ぶ").click();
     await vi.waitFor(() => expect(root.textContent).toContain("Mix"));
-    button("動画 · Mix · 2 件").click();
+    button("Mix2ファイル").click();
     await vi.waitFor(() => expect(root.textContent).toContain("＋ 紐付ける"));
     const labels = Array.from(root.querySelectorAll(".workLinks button"))
       .filter((b) => b.textContent?.trim() === "解除")
@@ -739,7 +739,10 @@ it("names the picker and the track list in words", async () => {
   await begin();
   expect(button("音声・動画を選ぶ").textContent).toBe("＋ 選ぶ");
   button("再生リスト").click();
-  await vi.waitFor(() => expect(root.textContent).toContain("トラック一覧（2 件）"));
+  await vi.waitFor(() => expect(root.querySelector(".catalog h3:last-of-type")).toBeTruthy());
+  const files = Array.from(root.querySelectorAll(".catalog button.entry"), (b) => b.textContent);
+  // Both kinds are in this work, so each file says which it is.
+  expect(files).toEqual(["1.mp4 · 動画", "2.wav · 音声"]);
 });
 
 it("keeps the current screen and skips playback when leaving is declined", async () => {
@@ -854,4 +857,219 @@ it("F shows only the video from the dock or outside the reader, and leaves the r
   } finally {
     root.remove();
   }
+});
+
+const clip = (id: string, more: object = {}) => ({
+  id,
+  title: id.toUpperCase(),
+  tracks: [{ id: `${id}-1`, name: `${id}.mp4`, mime: "video/mp4" }],
+  ...more,
+});
+const rows = () => Array.from(root.querySelectorAll(".entryName"), (b) => b.textContent);
+/** Opens the list with these works. Everything else answers as `other` says. */
+async function openWith(works: object[], other: (url: string, init?: RequestInit) => unknown) {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+    url.endsWith("/playback") ? reply(works) : reply(other(url, init) ?? []),
+  );
+  button("音声・動画を選ぶ").click();
+  await vi.waitFor(() => expect(root.querySelector(".entryName")).toBeTruthy());
+}
+const none = (url: string) => (url.endsWith("/links") ? { works: [], admin: false } : undefined);
+
+it("shows titles, numbers and parts, and neither a kind nor a count that says nothing", async () => {
+  await openWith(
+    [
+      clip("a", { displayTitle: "架空の海", code: "ABC-123" }),
+      clip("b", { displayTitle: "DEF-456", code: "DEF-456", parts: { state: "split", count: 2 } }),
+      clip("c", { displayTitle: "架空の全集", title: "架空の全集" }),
+      clip("d", { code: "GHI-789", displayTitle: "架空の山", parts: { state: "gap", count: 2 } }),
+    ],
+    none,
+  );
+  expect(rows()).toEqual([
+    "架空の海ABC-123",
+    "DEF-4562本に分割",
+    "架空の山GHI-789 · 分割の一部（抜けがあるかもしれません）",
+    "架空の全集",
+  ]);
+  const text = root.querySelector(".catalog")?.textContent;
+  expect(text).not.toContain("動画 ·");
+  expect(text).not.toContain("1 件");
+});
+
+it("offers the videos with a tag of the open book, but not those linked to it", async () => {
+  const tag = (id: string) => ({ id, name: `札${id}` });
+  await openWith(
+    [
+      clip("a", { tags: [tag("t1")] }),
+      clip("b", { tags: [tag("t1"), tag("t2")] }),
+      clip("c", { tags: [tag("t3")] }),
+      clip("d", { tags: [tag("t2")] }),
+      clip("e", {
+        tags: [tag("t1")],
+        tracks: [{ id: "e-1", name: "e.mp3", mime: "audio/mpeg" }],
+      }),
+    ],
+    (url) => {
+      if (url.endsWith("/works/demo/links"))
+        return { works: [{ id: "d", title: "D", kind: "video" }], admin: false };
+      if (url.endsWith("/works/demo/groups"))
+        return ["t1", "t2"].map((groupId) => ({ groupId, segmentId: "" }));
+      return undefined;
+    },
+  );
+  await vi.waitFor(() => expect(root.textContent).toContain("同じタグの動画"));
+  const titles = () => Array.from(root.querySelectorAll(".entryName b"), (b) => b.textContent);
+  expect(titles()).toEqual(["B", "A", "A", "B", "C", "D", "E"]);
+  // Searching goes through all of them, by tag as well.
+  const input = root.querySelector(".catalogTools input") as HTMLInputElement;
+  input.value = "札t2";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(titles()).toEqual(["B", "D"]));
+  expect(root.textContent).not.toContain("同じタグの動画");
+});
+
+it("keeps formats no browser opens closed at the end, and still finds them", async () => {
+  const closed = clip("pqr321", { tracks: [{ id: "x", name: "pqr321.MKV", mime: "" }] });
+  await openWith([closed, clip("a")], none);
+  expect(rows()).toEqual(["A"]);
+  const toggle = button("再生できない形式（1本）");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  toggle.click();
+  await vi.waitFor(() => expect(rows()).toEqual(["A", "PQR321mkv"]));
+  expect(root.textContent).toContain("ファイルは無事です");
+  button("再生できない形式（1本）").click();
+  await vi.waitFor(() => expect(rows()).toEqual(["A"]));
+  const input = root.querySelector(".catalogTools input") as HTMLInputElement;
+  input.value = "PQR-321";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(rows()).toEqual(["PQR321mkv"]));
+  button("PQR321mkv").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("pqr321.MKV · 開けない形式"));
+  expect((button("続きから再生") as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("corrects the title of a video where it is shown, from the title shown", async () => {
+  const meta = { title: "ABC123", titleSource: "path", authors: [], circles: [], overrides: [] };
+  let manual = "";
+  const now = () =>
+    manual ? { ...meta, title: manual, titleSource: "manual", overrides: ["title"] } : meta;
+  const work = () =>
+    clip("abc123", {
+      code: "ABC-123",
+      displayTitle: manual || "架空の海",
+      displaySource: manual ? "manual" : "filename",
+      meta: now(),
+    });
+  const sent: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      sent.push(body);
+      manual = body.title ?? "";
+      return reply(now());
+    }
+    if (url.endsWith("/scan")) return reply({ running: false, admin: true });
+    if (url.endsWith("/playback/abc123")) return reply(work());
+    if (url.endsWith("/playback")) return reply([work()]);
+    return reply(none(url) ?? []);
+  });
+  // A form outside the document is never sent.
+  document.body.append(root);
+  try {
+    button("音声・動画を選ぶ").click();
+    await vi.waitFor(() => button("架空の海ABC-123").click());
+    await vi.waitFor(() => button("管理者用・作品情報を編集").click());
+    await vi.waitFor(() => expect(root.querySelector(".meta-form")).toBeTruthy());
+    const input = root.querySelector(".meta-form label input") as HTMLInputElement;
+    expect(input.value).toBe("架空の海");
+    expect(root.querySelector(".meta-form label")?.textContent).toContain("ファイル名");
+    // Saving without a change must not turn the title into one written by hand.
+    button("変更を保存").click();
+    await vi.waitFor(() => expect(root.querySelector(".meta-form")).toBeNull());
+    expect(sent).toEqual([]);
+    button("管理者用・作品情報を編集").click();
+    await vi.waitFor(() => expect(root.querySelector(".meta-form")).toBeTruthy());
+    const again = root.querySelector(".meta-form label input") as HTMLInputElement;
+    again.value = "架空の浜";
+    again.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+    button("変更を保存").click();
+    await vi.waitFor(() => expect(root.querySelector(".catalog h2")?.textContent).toBe("架空の浜"));
+    expect(root.textContent).toContain("フォルダー: ABC123");
+    button("管理者用・作品情報を編集").click();
+    await vi.waitFor(() => button("自動に戻す").click());
+    await vi.waitFor(() => expect(root.querySelector(".catalog h2")?.textContent).toBe("架空の海"));
+    expect(sent).toEqual([{ title: "架空の浜" }, { title: null }]);
+  } finally {
+    root.remove();
+  }
+});
+
+it("shows the files of a folder with several numbers under each number", async () => {
+  const track = (name: string, code?: string) => ({ id: name, name, mime: "video/mp4", code });
+  await openWith(
+    [
+      clip("all", {
+        tracks: [track("ABC-123.mp4", "ABC-123"), track("DEF-456.mp4", "DEF-456"), track("x.mp4")],
+      }),
+    ],
+    none,
+  );
+  button("ALL3ファイル").click();
+  await vi.waitFor(() =>
+    expect(Array.from(root.querySelectorAll(".catalog h4"), (h) => h.textContent)).toEqual([
+      "ABC-123",
+      "DEF-456",
+      "品番を決められないファイル",
+    ]),
+  );
+});
+
+const file = (id: string, mime = "video/mp4", code?: string) => ({ id, name: id, mime, code });
+const split = { state: "split", count: 2 };
+it.each<[string, object, string | undefined]>([
+  ["the next part", { tracks: [file("1"), file("2")], parts: split }, "2"],
+  [
+    "another number",
+    { tracks: [file("1", "video/mp4", "ABC-123"), file("2", "video/mp4", "XYZ-456")] },
+    undefined,
+  ],
+  [
+    "another edition",
+    { tracks: [file("1"), file("2")], parts: { state: "editions", count: 2 } },
+    undefined,
+  ],
+  [
+    "parts with a gap",
+    { tracks: [file("1"), file("2")], parts: { state: "gap", count: 2 } },
+    undefined,
+  ],
+  [
+    "a part that does not play",
+    { tracks: [file("1"), file("x", ""), file("2")], parts: { state: "split", count: 3 } },
+    undefined,
+  ],
+  ["an older server", { tracks: [file("1"), file("2")] }, undefined],
+  ["sound", { tracks: [file("1", "audio/mpeg"), file("2", "audio/mpeg")] }, "2"],
+])("at the end of a file: %s", async (_, more, next) => {
+  const asked: string[] = [];
+  await openWith([clip("w", more)], (url) => {
+    const ticket = /\/([^/]+)\/ticket$/.exec(url)?.[1];
+    if (ticket) asked.push(ticket);
+    if (url.endsWith("ticket")) return { url: "/stream" };
+    if (url.endsWith("position")) return { trackId: "1", seconds: 0, revision: "" };
+    return none(url);
+  });
+  button("再生").click();
+  await vi.waitFor(() => expect(asked).toEqual(["1"]));
+  await tick();
+  video().dispatchEvent(new Event("play"));
+  video().dispatchEvent(new Event("ended"));
+  await tick();
+  expect(asked).toEqual(next ? ["1", next] : ["1"]);
+  if (next) return;
+  // Going on by hand works as before.
+  button("次へ").click();
+  await vi.waitFor(() => expect(asked).toEqual(["1", "2"]));
 });

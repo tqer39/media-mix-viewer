@@ -102,6 +102,27 @@ export class MockClient implements ApiClient {
         title: "再生テスト",
         tracks: [{ id: "silent", name: "無音.wav", mime: "audio/wav" }],
       },
+      {
+        id: "demo-split",
+        title: "ABC123",
+        displayTitle: "架空の作品 海辺の一日",
+        displaySource: "filename",
+        code: "ABC-123",
+        parts: { state: "split", count: 2 },
+        tracks: [1, 2].map((n) => ({
+          id: `demo-split-${n}`,
+          name: `ABC-123 架空の作品 海辺の一日 cd${n}.mp4`,
+          mime: "video/mp4",
+        })),
+      },
+      {
+        id: "demo-closed",
+        title: "PQR321",
+        displayTitle: "PQR-321",
+        displaySource: "filename",
+        code: "PQR-321",
+        tracks: [{ id: "demo-closed-1", name: "pqr321.mkv", mime: "" }],
+      },
     ];
   }
   async getPlayback(workId: string) {

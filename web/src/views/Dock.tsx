@@ -1,13 +1,23 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ApiError } from "../api/types";
+import { Fragment } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { HttpClient } from "../api/http";
+import { ApiError, type WorkMeta } from "../api/types";
 import { enterVideoFullscreen, fullscreenElement } from "../fullscreen";
-import { closeMedia, currentMedia, openMedia, useMedia } from "../media";
+import {
+  closeMedia,
+  currentMedia,
+  type ListView,
+  listOf,
+  openMedia,
+  replaceMedia,
+  useMedia,
+} from "../media";
 import { href, navigate, parseRoute, screenOf, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { focusKey, useShortcut } from "../shortcuts";
-import { LinkMark } from "./common";
 import { Links } from "./Links";
-import { PublicationDetails } from "./MetaPanel";
+import { MediaCatalog, UNPLAYABLE } from "./MediaCatalog";
+import { MetaEditor, PublicationDetails } from "./MetaPanel";
 import { MEDIA_LIST_ID, reportMediaList } from "./Nav";
 import { dockRequests, OpenPair, remember } from "./pairs";
 import {
@@ -19,11 +29,12 @@ import {
   readPreference,
   snap,
   splitPercent,
+  type Track,
   type Work,
   writePreference,
 } from "./playback";
 import { DockTags } from "./WorkTags";
-import { workLabels } from "./workLabels";
+import { nextPart, titleOf, workNames } from "./workLabels";
 import "./dock.css";
 
 function usePreference<T>(key: string, initial: T) {
@@ -62,7 +73,8 @@ export function Dock() {
   const wanted = typeof media === "object" && "work" in media ? media : undefined;
   const panel = !media ? null : wanted ? "tracks" : "library";
   // The connection the address names. Another one never takes its place.
-  const named = typeof media === "object" ? ("list" in media ? media.list : media.server) : null;
+  const named =
+    typeof media === "object" ? ("list" in media ? media.list || null : media.server) : null;
   const [linkRevision, refreshLinks] = useState(0);
   useLayoutEffect(() => {
     const changed = (event: Event) => {
@@ -101,7 +113,6 @@ export function Dock() {
   // undefined while the list has not loaded for this connection yet.
   const [catalogError, setCatalogError] = useState<boolean>();
   const [works, list] = useState<Work[]>([]);
-  const names = useMemo(() => workLabels(works), [works]);
   const [loaded, select] = useState<{ server: ServerConfig; work: Work }>();
   const selected =
     loaded && wanted && loaded.server.id === wanted.server && loaded.work.id === wanted.work
@@ -156,9 +167,14 @@ export function Dock() {
         : (chosen ?? usual);
   // With several connections the address always says which one: "the usual one" would
   // quietly become another once a connection is removed.
-  function openList(of = chosen ?? usual) {
-    openMedia(of && (servers.length > 1 || of !== usual) ? { list: of.id } : "list");
+  function openList(of = chosen ?? usual, view: ListView = {}) {
+    openMedia({ list: of && (servers.length > 1 || of !== usual) ? of.id : "", ...view });
   }
+  // How the list was looked at when a work was opened from it, for the way back.
+  const left = useRef<{ server: string; view: ListView }>(undefined);
+  useEffect(() => {
+    if (!panel) left.current = undefined;
+  }, [panel]);
   const connections = useRef(
     new Map<
       string,
@@ -421,6 +437,12 @@ export function Dock() {
     dockRequests.addEventListener("openPair", handle);
     return () => dockRequests.removeEventListener("openPair", handle);
   });
+  function ended() {
+    if (!autoplay.current || !item) return;
+    if (!item.track.mime.startsWith("video/")) return move(1);
+    const track = nextPart(item.work, item.track);
+    if (track) void start({ ...item, track });
+  }
   function move(delta: number) {
     if (!item) return;
     const tracks = item.work.tracks.filter((t) => t.mime);
@@ -489,6 +511,23 @@ export function Dock() {
   function showWork(chosen: { server: ServerConfig; work: Work }) {
     select(chosen);
     openMedia({ server: chosen.server.id, work: chosen.work.id });
+  }
+  /** Shows a title corrected here at once, also where the work is linked. */
+  async function corrected(s: ServerConfig, work: Work) {
+    const show = (next: Work) =>
+      select((now) =>
+        now?.server === s && now.work.id === work.id ? { ...now, work: next } : now,
+      );
+    show(work);
+    dockRequests.dispatchEvent(new CustomEvent("linksChanged", { detail: clientFor(s) }));
+    // Only the server knows the name behind a title that was dropped.
+    const signal = connection(s)?.controller.signal;
+    try {
+      const next = await clientFor(s).getPlayback(work.id, signal);
+      if (!signal?.aborted) show(next);
+    } catch {
+      // The correction is saved; the next opening shows it.
+    }
   }
   return (
     <aside
@@ -599,9 +638,7 @@ export function Dock() {
           if (!e.currentTarget.paused && Date.now() - lastSave.current > 5000) save();
         }}
         onSeeked={save}
-        onEnded={() => {
-          if (autoplay.current) move(1);
-        }}
+        onEnded={ended}
         onError={(e) => {
           if (item && Date.now() - issued.current > 540000) {
             const pending = pendingPair.current;
@@ -782,7 +819,11 @@ export function Dock() {
                 type="button"
                 onClick={() => {
                   if (wantedServer) choose(wantedServer.id);
-                  openList(wantedServer);
+                  const { current } = left;
+                  openList(
+                    wantedServer,
+                    current && current.server === wantedServer?.id ? current.view : {},
+                  );
                 }}
               >
                 ← 音声・動画の一覧
@@ -832,21 +873,31 @@ export function Dock() {
                   <a href={href({ name: "admin" })}>管理を開く</a>
                 </p>
               )}
-              {works.map((w) => (
-                <div class="entry" key={w.id}>
-                  <button type="button" onClick={() => showWork({ server, work: w })}>
-                    {names.get(w.id)}
-                    {w.linked && <LinkMark />} · {w.tracks.length} 件
-                  </button>
-                  {w.tracks.some((t) => t.mime) ? (
-                    <button type="button" onClick={() => continueWork(server, w)}>
-                      再生
-                    </button>
-                  ) : (
-                    <span>未対応</span>
-                  )}
-                </div>
-              ))}
+              {works.length > 0 && (
+                <MediaCatalog
+                  key={server.id}
+                  server={server}
+                  works={works}
+                  bookId={
+                    reading && readerServer && same(readerServer, server) ? route.bookId : undefined
+                  }
+                  view={listOf(media) ?? {}}
+                  onType={(q) => {
+                    const now = listOf(currentMedia());
+                    return !!now && replaceMedia({ ...now, q });
+                  }}
+                  onView={(view) => {
+                    const now = listOf(currentMedia());
+                    if (now) openMedia({ ...now, ...view });
+                  }}
+                  onShow={(work) => {
+                    const { list: _, ...view } = listOf(currentMedia()) ?? { list: "" };
+                    left.current = { server: server.id, view };
+                    showWork({ server, work });
+                  }}
+                  onPlay={(work) => continueWork(server, work)}
+                />
+              )}
             </>
           ) : !selected ? (
             !server ? (
@@ -878,12 +929,12 @@ export function Dock() {
             )
           ) : (
             <>
-              <h2>
-                {server && same(server, selected.server)
-                  ? (names.get(selected.work.id) ?? selected.work.title)
-                  : selected.work.title}
-              </h2>
-              <PublicationDetails meta={selected.work.meta} />
+              <WorkHead
+                key={`${selected.server.id}/${selected.work.id}`}
+                server={selected.server}
+                work={selected.work}
+                onChange={(work) => corrected(selected.server, work)}
+              />
               <Links key={selected.work.id} media server={selected.server} id={selected.work.id} />
               <DockTags server={selected.server} workId={selected.work.id} />
               <button
@@ -893,22 +944,77 @@ export function Dock() {
               >
                 続きから再生
               </button>
-              <h3>トラック一覧（{selected.work.tracks.length} 件）</h3>
-              {selected.work.tracks.map((t) => (
-                <button
-                  class="entry"
-                  type="button"
-                  key={t.id}
-                  disabled={!t.mime}
-                  onClick={() => continueWork(selected.server, selected.work, t)}
-                >
-                  {t.name} · {!t.mime ? "未対応" : t.mime.startsWith("video/") ? "動画" : "音声"}
-                </button>
-              ))}
+              <Files
+                work={selected.work}
+                onPlay={(t) => continueWork(selected.server, selected.work, t)}
+              />
             </>
           )}
         </section>
       )}
     </aside>
+  );
+}
+
+/** The name of one work, and for administrators the form that corrects it. */
+function WorkHead(props: { server: ServerConfig; work: Work; onChange: (work: Work) => void }) {
+  const { server, work } = props;
+  const client = clientFor(server);
+  const name = workNames([work]).get(work.id);
+  // The form starts from what is shown, which can come from a file name.
+  const { meta, displayTitle, displaySource } = work;
+  const shown: WorkMeta | undefined =
+    meta && displayTitle && displaySource
+      ? { ...meta, title: displayTitle, titleSource: displaySource }
+      : meta;
+  return (
+    <>
+      <h2>{titleOf(work)}</h2>
+      {!!name?.details.length && <p class="muted">{name.details.join(" · ")}</p>}
+      <PublicationDetails meta={meta} />
+      {shown && client instanceof HttpClient && (
+        <MetaEditor
+          client={client}
+          workId={work.id}
+          meta={shown}
+          onChange={(next) =>
+            props.onChange({
+              ...work,
+              meta: next,
+              ...(next.overrides.includes("title")
+                ? { displayTitle: next.title, displaySource: "manual" }
+                : {}),
+            })
+          }
+        />
+      )}
+    </>
+  );
+}
+
+/** The files of one work under their own names. */
+function Files({ work, onPlay }: { work: Work; onPlay: (track: Track) => void }) {
+  const { tracks } = work;
+  const kinds = new Set(tracks.map((t) => t.mime.split("/")[0]).filter(Boolean));
+  const several = tracks.some((t) => t.code);
+  return (
+    <>
+      <h3>ファイル</h3>
+      {work.title !== titleOf(work) && <p class="muted">フォルダー: {work.title}</p>}
+      {tracks.map((t, i) => (
+        <Fragment key={t.id}>
+          {several && (i === 0 || t.code !== tracks[i - 1]?.code) && (
+            <h4>{t.code ?? "品番を決められないファイル"}</h4>
+          )}
+          <button class="entry" type="button" disabled={!t.mime} onClick={() => onPlay(t)}>
+            {t.name}
+            {!t.mime
+              ? " · 開けない形式"
+              : kinds.size > 1 && (t.mime.startsWith("video/") ? " · 動画" : " · 音声")}
+          </button>
+        </Fragment>
+      ))}
+      {tracks.some((t) => !t.mime) && <p class="muted">{UNPLAYABLE}</p>}
+    </>
   );
 }
