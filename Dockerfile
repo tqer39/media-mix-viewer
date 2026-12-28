@@ -33,6 +33,7 @@ COPY --from=server /out/media-mix-viewer /usr/local/bin/media-mix-viewer
 # 新しい名前付きボリュームは、ここの持ち主を引き継ぐ。ないと root のものになり、起動しない。
 COPY --from=server --chown=65532:65532 /out/empty /state
 COPY --from=server --chown=65532:65532 /out/empty /cache
+COPY --from=server --chown=65532:65532 /out/empty /devices
 ENV MMV_LIBRARY_DIR=/data/comics \
     MMV_DB_PATH=/state/library.db \
     MMV_CACHE_DIR=/cache \

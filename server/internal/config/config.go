@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tqer39/media-mix-viewer/server/internal/devices"
 	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
 )
 
@@ -67,6 +68,9 @@ type Settings struct {
 	Listen         string
 	// PublicURL is the origin people open this server at by name, or empty.
 	PublicURL string
+	// DevicesDir holds the list of devices with tokens of their own, or is empty when
+	// only the shared tokens are used.
+	DevicesDir string
 	// MoverSocket is where the mover listens, or empty if there is none.
 	MoverSocket string
 	// TrashBatch is how many books one operation may put in the trash.
@@ -221,6 +225,12 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 		}
 	}
 
+	if s.DevicesDir = get("MMV_DEVICES_DIR", ""); s.DevicesDir != "" {
+		if err := s.checkDevices(); err != nil {
+			return Settings{}, err
+		}
+	}
+
 	layout := metadata.DefaultLayouts
 	if v, ok := lookup("MMV_FOLDER_LAYOUT"); ok {
 		layout = v // an empty value turns folder levels off
@@ -245,6 +255,40 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 // FromEnv loads Settings from the process environment.
 func FromEnv() (Settings, error) {
 	return Load(os.LookupEnv)
+}
+
+// checkDevices refuses what would leave the server open, or tie the list of devices
+// to the library's database: that folder goes back to an earlier state as a whole.
+func (s Settings) checkDevices() error {
+	if strings.TrimSpace(s.APIToken) == "" || s.AdminToken == "" {
+		return errors.New("MMV_DEVICES_DIR requires MMV_API_TOKEN and MMV_ADMIN_TOKEN")
+	}
+	if strings.HasPrefix(strings.TrimSpace(s.APIToken), devices.Prefix) || strings.HasPrefix(s.AdminToken, devices.Prefix) {
+		return fmt.Errorf("with MMV_DEVICES_DIR, MMV_API_TOKEN and MMV_ADMIN_TOKEN must not start with %s", devices.Prefix)
+	}
+	if !filepath.IsAbs(s.DevicesDir) || filepath.Clean(s.DevicesDir) != filepath.FromSlash(s.DevicesDir) {
+		return errors.New("MMV_DEVICES_DIR must be an absolute path")
+	}
+	dir, err := resolveMount(s.DevicesDir)
+	if err != nil {
+		return errors.New("MMV_DEVICES_DIR cannot be looked up")
+	}
+	others := []string{s.LibraryDir, s.StaticDir, s.CacheDir, s.PageTrash, filepath.Dir(s.DBPath)}
+	for _, m := range s.Mounts {
+		others = append(others, m.Path)
+	}
+	for _, p := range others {
+		if p == "" {
+			continue
+		}
+		if p, err = filepath.Abs(p); err == nil {
+			p, err = resolveMount(p)
+		}
+		if err != nil || overlaps(p, dir) {
+			return errors.New("MMV_DEVICES_DIR must be a folder of its own, apart from the database, the cache and the library")
+		}
+	}
+	return nil
 }
 
 var hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)

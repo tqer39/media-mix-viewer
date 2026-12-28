@@ -11,11 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tqer39/media-mix-viewer/server/internal/devices"
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
 )
 
 func (s *Server) admin(r *http.Request) bool {
+	if d, ok := deviceOf(r); ok {
+		return d.Role == devices.Admin
+	}
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	want := sha256.Sum256([]byte(s.Settings.AdminToken))
 	got := sha256.Sum256([]byte(strings.TrimSpace(token)))
