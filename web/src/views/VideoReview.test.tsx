@@ -427,6 +427,69 @@ it("goes to the top of the next works after accepting a page, not after a single
   expect(boxes()).toHaveLength(3);
   await click("いま決めた 21 件を見る");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("いま決めた作品");
+  expect(document.activeElement?.querySelector("details")?.open).toBe(true);
+});
+
+/** Presses with a pointer what is at a place now. */
+const press = (label: string, x = 100, y = 100, at = 0) => {
+  const on = all(label)[at];
+  expect(on, label).toBeTruthy();
+  on?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, clientX: x, clientY: y }));
+};
+const settled = () =>
+  vi.waitFor(() => expect(root.querySelector(".video-info-row [aria-disabled]")).toBeNull());
+
+it("keeps accepting at a place of its own, before anything is chosen", async () => {
+  await open();
+  const accept = all("選んだ 0 件を採用する")[0];
+  expect(accept?.getAttribute("aria-disabled")).toBe("true");
+  accept?.click();
+  const buttons = () => [...root.querySelectorAll(".video-info-buttons button")];
+  const before = buttons();
+  press("この画面の作品を全部選ぶ");
+  press("この画面の作品を全部選ぶ");
+  await vi.waitFor(() => expect(accept?.textContent).toBe("選んだ 2 件を採用する"));
+  expect(buttons()).toEqual(before);
+  expect(accept?.hasAttribute("aria-disabled")).toBe(false);
+  expect(sent()).toEqual([]);
+  accept?.click();
+  await says("2 件を採用しました。");
+  expect(sent()).toHaveLength(1);
+});
+
+it("sends nothing about the work that takes the place of the one pressed", async () => {
+  lists.accepted = [6, 7, 8].map((n) =>
+    item(n, { state: "accepted", undo: true, verdict: { result: "same" } }),
+  );
+  await open("&view=accepted");
+  press("「ABC-6」を元に戻す");
+  await says("元に戻しました。");
+  await vi.waitFor(() => expect(all("「ABC-7」を元に戻す")).toHaveLength(1));
+  await settled();
+  // However long it takes, and with a finger that is not still.
+  for (const by of [0, 5, 12]) press("「ABC-7」を元に戻す", 100 + by);
+  await says("元に戻しました。同じ場所で続けて押した分は、送っていません。");
+  expect(sent()).toHaveLength(1);
+  dispatchEvent(new MouseEvent("pointermove", { clientX: 105, clientY: 100 }));
+  press("「ABC-7」を元に戻す");
+  expect(sent()).toHaveLength(1);
+  dispatchEvent(new MouseEvent("pointermove", { clientX: 160, clientY: 100 }));
+  press("「ABC-7」を元に戻す");
+  await vi.waitFor(() => expect(sent()).toHaveLength(2));
+  await vi.waitFor(() => expect(root.textContent).not.toContain("同じ場所で続けて"));
+});
+
+it("does not take a work off with the press that asked for the reason", async () => {
+  await open("&view=accepted");
+  press("「ABC-6」を外す");
+  await vi.waitFor(() => expect(all("ほかの理由")).toHaveLength(1));
+  press("違う作品だった（まとめて採用も止める）");
+  press("ほかの理由");
+  await says("同じ場所で続けて押した分は、送っていません。");
+  expect(sent()).toEqual([]);
+  press("ほかの理由", 300);
+  await says("外しました。");
+  expect(sent()).toHaveLength(1);
 });
 
 it("asks for covers only on a device where they are on", async () => {

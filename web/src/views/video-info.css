@@ -43,8 +43,49 @@
   margin: 0;
   padding: 0.3rem 0;
 }
-.video-info-bar .actions {
+/* Columns that no label and no count can move: accepting is never where choosing was. */
+.video-info-buttons {
+  display: grid;
+  grid-template-areas: "all clear accept decided";
+  grid-template-columns: 13.5rem 7rem 13.5rem minmax(0, 1fr);
+  justify-items: start;
+  gap: 0.4rem;
   padding: 0.4rem 0;
+}
+.video-info-buttons.check {
+  grid-template-areas: "accept clear decided";
+  grid-template-columns: 13.5rem 7rem minmax(0, 1fr);
+}
+.video-info-buttons .all {
+  grid-area: all;
+}
+.video-info-buttons .clear {
+  grid-area: clear;
+}
+.video-info-buttons .accept {
+  grid-area: accept;
+}
+.video-info-buttons .decided {
+  grid-area: decided;
+}
+.video-info-buttons button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (max-width: 900px) {
+  .video-info-buttons {
+    grid-template-areas: "all clear" "accept decided";
+    grid-template-columns: minmax(0, 1fr) 7rem;
+    justify-items: stretch;
+  }
+  .video-info-buttons.check {
+    grid-template-areas: "accept clear" ". decided";
+    grid-template-columns: minmax(0, 1fr) 7rem;
+  }
+  .video-info-buttons button {
+    padding-inline: 0.4rem;
+    font-size: 0.9rem;
+  }
 }
 /* Not below the menu when scrolled to. */
 .video-info section,

@@ -85,6 +85,37 @@ const why = ({ verdict, marks, none }: Pick<VideoInfoItem, "verdict" | "marks" |
 
 /** Watches an answer: a refusal of the token closes all that an administrator sees here. */
 type Ask = <T>(answer: Promise<T>) => Promise<T>;
+/**
+ * Tells a press that landed on a button by chance: the one before it, at the same place,
+ * was on something else, and the screen changed under it. How fast they came says
+ * nothing. The place counts as new once the pointer or the page was moved, or a key used.
+ */
+function usePressPlace() {
+  const last = useRef<{ x: number; y: number; on: Element } | undefined>(undefined);
+  const chance = useRef(false);
+  const near = (e: MouseEvent) =>
+    !!last.current && Math.hypot(e.clientX - last.current.x, e.clientY - last.current.y) < 24;
+  useEffect(() => {
+    const moved = (e: Event) => {
+      if (e.type !== "pointermove" || !near(e as PointerEvent)) last.current = undefined;
+    };
+    const events = ["pointermove", "wheel", "keydown"];
+    for (const name of events) addEventListener(name, moved, { passive: true });
+    return () => {
+      for (const name of events) removeEventListener(name, moved);
+    };
+  }, []);
+  return {
+    chance,
+    onClickCapture: (e: MouseEvent) => {
+      const at = e.target as Element;
+      const on = at.closest("button") ?? at;
+      // Without a pointer there is no place: focus leaves a button that goes away.
+      chance.current = e.detail > 0 && near(e) && last.current?.on !== on;
+      if (e.detail > 0 && !chance.current) last.current = { x: e.clientX, y: e.clientY, on };
+    },
+  };
+}
 type Decision = "accept" | "reject" | "undo" | "wrong" | "off";
 
 export function VideoReview(props: {
@@ -125,7 +156,7 @@ export function VideoReview(props: {
   const [opened, open] = useState<string>();
   const [playing, play] = useState<string>();
   const [covers, setCovers] = useState(coversOn);
-  const [note, setNote] = useState<{ text: string; failed?: boolean }>();
+  const [note, setNote] = useState<{ text: string; failed?: boolean; twice?: boolean }>();
   const [recent, setRecent] = useState<VideoInfoItem[]>([]);
   const [sending, setSending] = useState(false);
   // Until the list was read again nobody knows what a button would do.
@@ -136,6 +167,7 @@ export function VideoReview(props: {
   useLayoutEffect(() => {
     if (!busy) held.current = false;
   }, [busy, state.data]);
+  const { chance, onClickCapture } = usePressPlace();
   const news = useRef<HTMLParagraphElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const decided = useRef<HTMLElement>(null);
@@ -182,6 +214,10 @@ export function VideoReview(props: {
   /** Runs one request; whatever it answers, the list is read again. */
   async function run<T>(request: () => Promise<T>, done: (result: T) => string) {
     if (busy || held.current) return;
+    if (chance.current) {
+      setNote((old) => ({ text: "", ...old, twice: true }));
+      return;
+    }
     held.current = true;
     setSending(true);
     let told: { text: string; failed?: boolean };
@@ -238,6 +274,7 @@ export function VideoReview(props: {
   }
   const picked = (items ?? []).filter((i) => chosen.has(i.id));
   const acceptPicked = () =>
+    picked.length > 0 &&
     run(
       () => client.acceptVideoInfos(picked, number, view === "check"),
       (change) => {
@@ -266,14 +303,13 @@ export function VideoReview(props: {
               aria-label={`「${item.folder}」を選ぶ`}
               checked={chosen.has(item.id)}
               disabled={busy}
-              onChange={() => {
-                setNote(undefined);
+              onChange={() =>
                 choose((old) => {
                   const next = new Set(old);
                   if (!next.delete(item.id)) next.add(item.id);
                   return next;
-                });
-              }}
+                })
+              }
             />
           )}
           {covers && item.id && (
@@ -376,7 +412,7 @@ export function VideoReview(props: {
       </section>
     );
   return (
-    <section class="video-info">
+    <section class="video-info" onClickCapture={onClickCapture}>
       <h3 ref={heading} tabIndex={-1}>
         動画の情報
       </h3>
@@ -466,44 +502,47 @@ export function VideoReview(props: {
       {/* Scrolled to in place of the bar, which is always in view already. */}
       <div class="video-info-top" ref={top} />
       <div class="video-info-bar">
-        <p ref={news} role="status" tabIndex={-1} class={note?.failed ? "error" : undefined}>
-          {note?.text}
-          {note?.failed &&
-            (reread
-              ? "一覧を読み直しました。"
-              : state.error === undefined
-                ? "一覧を読み直しています…"
-                : "一覧を読み直せていないので、操作を止めています。")}
-        </p>
         {(offered.length > 0 || recent.length > 0) && (
-          <div class="actions">
-            {picked.length > 0 && (
-              <button type="button" aria-disabled={busy || undefined} onClick={acceptPicked}>
-                選んだ {picked.length} 件を採用する
-              </button>
-            )}
-            {view === "same" && offered.length > picked.length && (
+          // Each button has its own place and is there before it can be used: what one press
+          // changes never puts another button under the next one. So the message is below.
+          <div class={`video-info-buttons ${view}`}>
+            {offered.length > 0 && view === "same" && (
               <button
                 type="button"
-                aria-disabled={busy || undefined}
-                onClick={() => {
-                  if (busy) return;
-                  setNote(undefined);
-                  choose(new Set(offered.map((i) => i.id)));
-                }}
+                class="all"
+                aria-disabled={busy || picked.length === offered.length || undefined}
+                onClick={() => !busy && choose(new Set(offered.map((i) => i.id)))}
               >
                 この画面の作品を全部選ぶ
               </button>
             )}
-            {picked.length > 0 && (
-              <button type="button" onClick={() => choose(new Set())}>
-                選択を解除
-              </button>
+            {offered.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  class="clear"
+                  aria-disabled={picked.length === 0 || undefined}
+                  onClick={() => choose(new Set())}
+                >
+                  選択を解除
+                </button>
+                <button
+                  type="button"
+                  class="accept"
+                  aria-disabled={busy || picked.length === 0 || undefined}
+                  onClick={acceptPicked}
+                >
+                  選んだ {picked.length} 件を採用する
+                </button>
+              </>
             )}
-            {recent.length > 0 && picked.length === 0 && (
+            {recent.length > 0 && (
               <button
                 type="button"
+                class="decided"
                 onClick={() => {
+                  const list = decided.current?.querySelector("details");
+                  if (list) list.open = true;
                   decided.current?.scrollIntoView?.({ block: "start" });
                   decided.current?.focus({ preventScroll: true });
                 }}
@@ -513,6 +552,17 @@ export function VideoReview(props: {
             )}
           </div>
         )}
+        <p ref={news} role="status" tabIndex={-1} class={note?.failed ? "error" : undefined}>
+          {note?.text}
+          {note?.failed &&
+            (reread
+              ? "一覧を読み直しました。"
+              : state.error === undefined
+                ? "一覧を読み直しています…"
+                : "一覧を読み直せていないので、操作を止めています。")}
+          {note?.twice &&
+            "同じ場所で続けて押した分は、送っていません。送るときは、少し離れた所に触れてから押してください。"}
+        </p>
       </div>
       {state.error !== undefined && <LoadFailure error={state.error} onRetry={reload} />}
       {!items && state.error === undefined && <p class="muted">読み込み中…</p>}
