@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -153,5 +154,32 @@ func TestMoverSocket(t *testing.T) {
 	}
 	if _, err := Load(lookup(map[string]string{"MMV_MOVER_SOCKET": "mover.sock"})); err == nil {
 		t.Fatal("took a relative path")
+	}
+}
+
+func TestPublicURL(t *testing.T) {
+	for raw, want := range map[string]string{
+		"": "", "https://viewer.example.com": "https://viewer.example.com", " https://Viewer.Example.com/ ": "https://viewer.example.com",
+		"https://viewer.example.com:443": "https://viewer.example.com", "https://viewer.example.com:8443": "https://viewer.example.com:8443",
+		"https://viewer": "https://viewer", "https://xn--eckwd4c7c.example": "https://xn--eckwd4c7c.example",
+	} {
+		s, err := Load(lookup(map[string]string{"MMV_PUBLIC_URL": raw}))
+		if err != nil || s.PublicURL != want {
+			t.Errorf("%q: %q %v", raw, s.PublicURL, err)
+		}
+	}
+	for _, raw := range []string{
+		"viewer.example.com", "http://viewer.example.com", "//viewer.example.com", "https://", "https:viewer.example.com",
+		"https://viewer.example.com/app", "https://viewer.example.com//", "https://viewer.example.com?", "https://viewer.example.com/?a=1", "https://viewer.example.com#", "https://viewer.example.com/#/x",
+		"https://user@viewer.example.com", "https://user:secret@viewer.example.com", "https://viewer.example.com:", "https://viewer.example.com:0", "https://viewer.example.com:99999", "https://viewer.example.com:x",
+		"https://192.0.2.10", "https://[2001:db8::1]", "https://127.1", "https://viewer.0x7f", "https://localhost", "https://a.localhost:8443",
+		"https://viewer.example.com.", "https://-viewer.example.com", "https://view_er.example.com", "https://例.example", "https://viewer.example.com,https://b.example.com", "https://viewer example.com",
+	} {
+		_, err := Load(lookup(map[string]string{"MMV_PUBLIC_URL": raw}))
+		if err == nil {
+			t.Errorf("accepted %q", raw)
+		} else if raw != "https://" && strings.Contains(err.Error(), raw) {
+			t.Errorf("the message repeats the value: %v", err)
+		}
 	}
 }

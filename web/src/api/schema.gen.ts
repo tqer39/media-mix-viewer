@@ -1334,6 +1334,49 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/pairing/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The address people open this server at by name (MMV_PUBLIC_URL), for links and QR codes.
+     * @description Empty when it is not configured or no viewing token is set. Earlier servers
+     *     answer with a PairingStatus instead, which has none of these properties.
+     */
+    get: operations["getPairingOptions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pairing/check/{check}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Whether the address this is sent to leads to the server that gave out `check`.
+     * @description It does if the reply has the `answer` of getPairingOptions. The status alone says
+     *     nothing: another site may accept any path. Any origin may read the reply. Neither
+     *     value opens anything, and both change with every start.
+     */
+    get: operations["checkPairingAddress"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/pairing/{pairingId}": {
     parameters: {
       query?: never;
@@ -1514,6 +1557,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    PairingIssue: {
+      /** @description Seconds the code is to live. Without a body it lives 300. */
+      expiresIn: number;
+    };
+    PairingOptions: {
+      /** @description Origin such as https://viewer.example.com */
+      publicUrl?: string;
+      /** @description Value for checkPairingAddress. Not a secret. */
+      check?: string;
+      /** @description What checkPairingAddress must reply. Never sent along with the question. */
+      answer?: string;
+    };
+    PairingCheck: {
+      answer: string;
+    };
     PairingCode: {
       /** @description Names the code for its status and cancellation. Not a secret. */
       id: string;
@@ -5818,7 +5876,11 @@ export interface operations {
       path?: never;
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["PairingIssue"];
+      };
+    };
     responses: {
       /** @description Private response, never cache */
       200: {
@@ -5829,9 +5891,60 @@ export interface operations {
           "application/json": components["schemas"]["PairingCode"];
         };
       };
+      400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       /** @description No viewing token is configured, so there is nothing to hand over */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getPairingOptions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Private response, never cache */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PairingOptions"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  checkPairingAddress: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        check: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description This server gave out `check` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PairingCheck"];
+        };
+      };
+      /** @description Another server, or it has restarted since */
+      404: {
         headers: {
           [name: string]: unknown;
         };

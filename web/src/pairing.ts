@@ -3,7 +3,7 @@
 // The link is the server's own UI address with the code in the fragment, which
 // browsers send neither to the server nor in Referer. It names no other server,
 // so a link can only ever connect a device to the address it opens.
-import { ApiError } from "./api/types";
+import { ApiError, type PairingOptions } from "./api/types";
 import {
   newServerId,
   type ServerConfig,
@@ -17,6 +17,10 @@ const CODE = /^[A-Z2-7]{20,64}$/;
 
 export const pairingArrived = "mmv:pairing-arrived";
 let received: string | undefined;
+// Marks the history entry of a code that came from 「名前のアドレスで開く」, so that the
+// screen can lead back to where it was pressed, also after a reload.
+const FROM = "pairedFrom";
+const FROM_QUERY = "?from=address";
 
 /**
  * Moves a code from the address bar into memory. Runs before anything is drawn,
@@ -26,11 +30,16 @@ let received: string | undefined;
 export function capturePairing() {
   const match = LINK.exec(location.hash);
   if (!match) return;
-  history.replaceState(history.state, "", `${location.pathname}${location.search}#/pair`);
+  const state = location.hash.endsWith(FROM_QUERY)
+    ? { ...history.state, [FROM]: true }
+    : history.state;
+  history.replaceState(state, "", `${location.pathname}${location.search}#/pair`);
   received = CODE.test(match[1] ?? "") ? match[1] : undefined;
   dispatchEvent(new Event(pairingArrived));
 }
 export const receivedCode = () => received;
+/** Whether one step back is the screen 「名前のアドレスで開く」 was pressed on. */
+export const cameFromAddress = () => history.state?.[FROM] === true && history.length > 1;
 export function forgetCode() {
   received = undefined;
 }
@@ -44,6 +53,48 @@ addEventListener("hashchange", capturePairing);
 
 export function pairingLink(origin: string, code: string) {
   return `${origin}/#/pair/${code}`;
+}
+
+/** The configured address of a server, or undefined: also for a server that knows no such setting. */
+export function publicOrigin(options: PairingOptions | undefined) {
+  try {
+    const url = new URL(options?.publicUrl ?? "");
+    return url.protocol === "https:" ? url.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Asks whether `origin` leads to the server that gave these options, before a code
+ * goes there. The reply must hold the answer, which only that server knows: another
+ * site may well accept every path. A name that is not found, a bad certificate and
+ * another site all fail alike: browsers do not tell a page which it was.
+ */
+export async function leadsHere(origin: string, options: PairingOptions) {
+  if (!options.check || !options.answer) return false;
+  try {
+    const response = await fetch(
+      `${origin}/api/v1/pairing/check/${encodeURIComponent(options.check)}`,
+      {
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    return response.ok && (await response.json())?.answer === options.answer;
+  } catch {
+    return false;
+  }
+}
+
+/** Opens the link in this tab, without telling it the address of this page. */
+export function moveTo(origin: string, code: string) {
+  const link = document.createElement("a");
+  link.href = pairingLink(origin, code) + FROM_QUERY;
+  link.referrerPolicy = "no-referrer";
+  link.click();
 }
 
 /** The address and code of a pasted link, or undefined for anything else. */
@@ -138,8 +189,10 @@ export function saveOwnToken(token: string, shown: string): ServerState | { stat
   return first.status === "conflict" ? save() : first;
 }
 
-export function pairingError(error: unknown) {
+export function pairingError(error: unknown, fromAddress = false) {
   if (error instanceof ApiError) {
+    if (fromAddress && (error.status === 403 || error.status === 400))
+      return "時間が切れたか、使用済みのため、つなげませんでした。元の画面に戻り、「名前のアドレスで開く」をもう一度押してください。";
     if (error.status === 403 || error.status === 400)
       return "このコードは使えません。期限が切れたか、使用済みか、新しいコードに作り直されています。PC で QR コードを作り直して、もう一度読み取ってください。";
     if (error.status === 404 || error.status === 401)
