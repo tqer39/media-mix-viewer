@@ -34,12 +34,20 @@ let calls: { url: string; method: string; body?: Record<string, unknown> }[];
 let refuse: string | undefined;
 let hold: Promise<void> | undefined;
 let old = false;
+let admin = true;
+/** Refuses requests: with a status, or like a lost connection (0). */
+let deny: (url: string, method: string) => number | undefined = () => undefined;
+/** Keeps answers that were already made. */
+let late: Promise<void> | undefined;
 
 const answer = async (url: string, init: RequestInit = {}) => {
   const method = init.method ?? "GET";
   calls.push({ url, method, body: init.body ? JSON.parse(String(init.body)) : undefined });
   const { pathname, searchParams } = new URL(url, "http://x");
-  if (pathname.endsWith("/scan")) return Response.json({ running: false, admin: true });
+  const status = deny(pathname, method);
+  if (status === 0) throw new TypeError("no connection");
+  if (status) return Response.json({ error: "x" }, { status });
+  if (pathname.endsWith("/scan")) return Response.json({ running: false, admin });
   if (pathname.endsWith("/library-owner")) return Response.json({ state: "ok", places: [] });
   if (pathname.endsWith("/ticket")) {
     await hold;
@@ -63,8 +71,9 @@ const answer = async (url: string, init: RequestInit = {}) => {
   if (method === "GET") {
     const view = searchParams.get("view") as keyof Lists;
     const from = Number(searchParams.get("offset"));
+    const slow = late;
     const views = Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, v.length]));
-    return Response.json({
+    const response = Response.json({
       items: lists[view].slice(from, from + 20),
       total: lists[view].length,
       views,
@@ -75,6 +84,8 @@ const answer = async (url: string, init: RequestInit = {}) => {
       scanned: true,
       ...page,
     });
+    await slow;
+    return response;
   }
   if (refuse) return Response.json({ error: "x", code: refuse }, { status: 409 });
   if (method === "PUT") return new Response(null, { status: 204 });
@@ -104,6 +115,9 @@ beforeEach(() => {
   calls = [];
   refuse = hold = undefined;
   old = false;
+  admin = true;
+  deny = () => undefined;
+  late = undefined;
   vi.stubGlobal("fetch", answer);
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -291,6 +305,128 @@ it("shows nothing of an administrator once the connection is a viewer's", async 
   saveServers([{ ...DEFAULT_SERVER, token: "viewer" }]);
   await vi.waitFor(() => expect(root.textContent).not.toContain("架空の題名"));
   expect(root.querySelector(".video-info")).toBeNull();
+});
+
+it.each([
+  ["accepting", 403, "/accept", () => click("選んだ 2 件を採用する")],
+  ["accepting", 401, "/accept", () => click("選んだ 2 件を採用する")],
+  ["the list", 403, "/video-info", () => click("この1件を採用する")],
+  ["the reading", 403, "/read", () => click("情報ファイルを読む")],
+  ["a playback", 403, "/ticket", () => click("「ABC-2」を再生して確かめる")],
+] as const)("closes everything when %s is refused with %i", async (_, status, path, act) => {
+  writePreference("videoCovers", true);
+  lists.same = [item(1), item(2), item(3)];
+  await open();
+  // Something of every kind is on the screen: a decision, a choice, covers, a playback.
+  await click("「ABC-1」を開いて確かめる");
+  await click("この1件を採用する");
+  await says("採用しました。");
+  await vi.waitFor(() => expect(boxes().map((b) => b.disabled)).toEqual([false, false]));
+  await click("「ABC-3」を再生して確かめる");
+  await vi.waitFor(() => expect(root.querySelector("video")?.getAttribute("src")).toBe("/stream"));
+  await vi.waitFor(() => expect(root.querySelectorAll(".video-cover img")).toHaveLength(3));
+  await click("「ABC-2」を開いて確かめる");
+  await click("この画面の作品を全部選ぶ");
+  await vi.waitFor(() => expect(all("選んだ 2 件を採用する")).toHaveLength(1));
+
+  admin = false;
+  deny = (url) => (url.endsWith(path) ? status : undefined);
+  const scans = calls.filter((c) => c.url.endsWith("/scan")).length;
+  await act();
+  await says("サーバーが管理の操作を断った");
+  // The right is asked for again.
+  await vi.waitFor(() =>
+    expect(calls.filter((c) => c.url.endsWith("/scan")).length).toBeGreaterThan(scans),
+  );
+  const gone = () => {
+    expect(root.querySelector(".video-info, video, img")).toBeNull();
+    expect(root.textContent).not.toMatch(/架空の題名|ABC-|件|もう一度押して/);
+  };
+  await vi.waitFor(gone);
+  await new Promise((r) => setTimeout(r, 20));
+  gone();
+});
+
+it("brings nothing back with answers that come after the refusal", async () => {
+  await open();
+  let release = () => {};
+  late = hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  // Under way: another list and a playback.
+  await click("「ABC-1」を再生して確かめる");
+  await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith("/ticket"))).toBe(true));
+  location.hash = "#/admin?server=self&focus=video-info&view=check";
+  await vi.waitFor(() => expect(calls.some((c) => c.url.includes("view=check"))).toBe(true));
+  // The rights are not known yet when the answers come.
+  deny = (url) => (url.endsWith("/read") ? 403 : undefined);
+  await click("情報ファイルを読む");
+  await says("サーバーが管理の操作を断った");
+  release();
+  await new Promise((r) => setTimeout(r, 30));
+  expect(root.querySelector(".video-info, video")).toBeNull();
+  expect(root.textContent).not.toMatch(/架空の題名|ABC-/);
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  // Still an administrator: it opens again when a person asks for it, not by itself.
+  deny = () => undefined;
+  late = hold = undefined;
+  await click("動画の情報を開き直す");
+  await says("架空の題名 3");
+  expect(boxes().map((b) => b.checked)).toEqual([false]);
+});
+
+it("sends a choice once, and waits until the list was read again", async () => {
+  await open();
+  refuse = "changed";
+  await click("この画面の作品を全部選ぶ");
+  await vi.waitFor(() => expect(all("選んだ 2 件を採用する")).toHaveLength(1));
+  deny = (url, method) => (method === "GET" && url.endsWith("/video-info") ? 0 : undefined);
+  const button = all("選んだ 2 件を採用する")[0];
+  for (let i = 0; i < 5; i++) button?.click(); // a held Enter
+  await says("一覧を読み直せていないので、操作を止めています。");
+  button?.click();
+  expect(root.textContent).not.toContain("一覧を読み直しました。");
+  expect(all("選んだ 2 件を採用する")).toHaveLength(0);
+  expect(boxes().map((b) => [b.checked, b.disabled])).toEqual([
+    [false, true],
+    [false, true],
+  ]);
+  await click("この画面の作品を全部選ぶ");
+  await click("「ABC-1」を開いて確かめる");
+  await click("この1件を採用する");
+  await new Promise((r) => setTimeout(r, 20));
+  expect(sent()).toHaveLength(1);
+  deny = () => undefined;
+  refuse = undefined;
+  await click("再試行");
+  await says("一覧を読み直しました。");
+  await vi.waitFor(() => expect(boxes()[0]?.disabled).toBe(false));
+  await click("この画面の作品を全部選ぶ");
+  await click("選んだ 2 件を採用する");
+  await says("2 件を採用しました。");
+  expect(sent()).toHaveLength(2);
+});
+
+it("goes to the top of the next works after accepting a page, not after a single one", async () => {
+  lists.same = Array.from({ length: 24 }, (_, n) => item(n + 100));
+  const seen: string[] = [];
+  Element.prototype.scrollIntoView = function () {
+    seen.push(this.className);
+  };
+  await open();
+  seen.length = 0;
+  await click("「ABC-100」を開いて確かめる");
+  await click("この1件を採用する");
+  await says("採用しました。");
+  await vi.waitFor(() => expect(root.textContent).not.toContain("架空の題名 100架空"));
+  await vi.waitFor(() => expect(boxes()[0]?.disabled).toBe(false));
+  expect(seen).toEqual([]);
+  await click("この画面の作品を全部選ぶ");
+  await click("選んだ 20 件を採用する");
+  await vi.waitFor(() => expect(seen).toEqual(["video-info-bar"]));
+  expect(boxes()).toHaveLength(3);
+  await click("いま決めた 21 件を見る");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("いま決めた作品");
 });
 
 it("asks for covers only on a device where they are on", async () => {

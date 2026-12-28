@@ -198,7 +198,8 @@ export function VideoReview(props: {
             ? "置き場から応答がないので、何も変えていません。"
             : undefined;
       told = {
-        text: text ?? "結果が分かりません。一覧を読み直した後に見て、必要ならもう一度押してください。",
+        text:
+          text ?? "結果が分かりません。一覧を読み直した後に見て、必要ならもう一度押してください。",
         failed: true,
       };
     }
@@ -296,44 +297,44 @@ export function VideoReview(props: {
             {!known?.all && item.trial && <small>試しに選んだ作品</small>}
           </div>
           <div class="actions">
-          {videosOf(item).length > 0 ? (
-            <button
-              type="button"
-              aria-label={`「${item.folder}」を再生して確かめる`}
-              onClick={() => play(playing === key ? undefined : key)}
-            >
-              再生して確かめる
-            </button>
-          ) : (
-            <small class="muted">この形式は、ブラウザーで再生できません。</small>
-          )}
-          {waits && (
-            <button
-              type="button"
-              aria-expanded={opened === key}
-              aria-label={`「${item.folder}」を開いて確かめる`}
-              onClick={() => open(opened === key ? undefined : key)}
-            >
-              開いて確かめる
-            </button>
-          )}
-          {item.state === "accepted" && !item.none && (
-            <Remove
-              item={item}
-              busy={busy}
-              onRemove={(wrong) => decide(item, wrong ? "wrong" : "off")}
-            />
-          )}
-          {item.undo && (
-            <button
-              type="button"
-              aria-label={`「${item.folder}」を元に戻す`}
-              aria-disabled={busy || undefined}
-              onClick={() => decide(item, "undo")}
-            >
-              元に戻す
-            </button>
-          )}
+            {videosOf(item).length > 0 ? (
+              <button
+                type="button"
+                aria-label={`「${item.folder}」を再生して確かめる`}
+                onClick={() => play(playing === key ? undefined : key)}
+              >
+                再生して確かめる
+              </button>
+            ) : (
+              <small class="muted">この形式は、ブラウザーで再生できません。</small>
+            )}
+            {waits && (
+              <button
+                type="button"
+                aria-expanded={opened === key}
+                aria-label={`「${item.folder}」を開いて確かめる`}
+                onClick={() => open(opened === key ? undefined : key)}
+              >
+                開いて確かめる
+              </button>
+            )}
+            {item.state === "accepted" && !item.none && (
+              <Remove
+                item={item}
+                busy={busy}
+                onRemove={(wrong) => decide(item, wrong ? "wrong" : "off")}
+              />
+            )}
+            {item.undo && (
+              <button
+                type="button"
+                aria-label={`「${item.folder}」を元に戻す`}
+                aria-disabled={busy || undefined}
+                onClick={() => decide(item, "undo")}
+              >
+                元に戻す
+              </button>
+            )}
           </div>
         </div>
         {playing === key && (
@@ -714,7 +715,8 @@ function Trial(props: {
       <details>
         <summary>採用できる作品を、試しに選んだ作品だけに戻す…</summary>
         <p class="muted">
-          いまは、どの作品も採用できます。戻すと、試しに選んだ作品（{TRIAL} 件まで。いま {known.trial}{" "}
+          いまは、どの作品も採用できます。戻すと、試しに選んだ作品（{TRIAL} 件まで。いま{" "}
+          {known.trial}{" "}
           件）のほかは、もう一度「試しを終える」まで採用できません。採用済みの作品と、閲覧する人の画面は変わりません。
         </p>
         <button type="button" aria-disabled={busy || undefined} onClick={() => scope(false)}>
