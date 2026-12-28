@@ -131,13 +131,15 @@ func (s *Server) pairingStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cancelPairing(w http.ResponseWriter, r *http.Request) {
-	p := &s.pairing
-	p.Lock()
-	// A screen closing late must not cancel the code another screen issued since.
-	if p.id == r.PathValue("pairingId") {
-		p.clear()
-	}
-	p.Unlock()
+	s.withList(func() {
+		p := &s.pairing
+		p.Lock()
+		defer p.Unlock()
+		// A screen closing late must not cancel the code another screen issued since.
+		if p.id == r.PathValue("pairingId") {
+			p.clear()
+		}
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -193,14 +195,19 @@ func (s *Server) claimOwn(w http.ResponseWriter, r *http.Request, hash [32]byte,
 	err := s.Devices.With(issuer, func(tx *devices.Tx) error {
 		p := &s.pairing
 		p.Lock()
-		defer p.Unlock()
-		if !p.good(hash, s.Now()) {
+		good := p.good(hash, s.Now())
+		p.Unlock()
+		if !good {
 			return devices.ErrUnknown
 		}
+		// Not while p is locked, see Server.forget. Whatever issues, redeems or cancels a
+		// code of this kind waits for the list, so nothing comes between.
 		if _, err := tx.Add(deviceName(r.UserAgent()), devices.Viewer, devices.Hash(token)); err != nil {
 			return err
 		}
+		p.Lock()
 		p.used, p.hash = true, [32]byte{}
+		p.Unlock()
 		return nil
 	})
 	if errors.Is(err, devices.ErrUnknown) {

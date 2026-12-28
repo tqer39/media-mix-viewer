@@ -19,6 +19,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -107,7 +108,8 @@ type Store struct {
 	path string
 	now  func() time.Time
 	log  *slog.Logger
-	// cut is told, under the lock, which devices have just lost their access.
+	// cut is told, under the lock, which devices have just lost their access. Any change
+	// may call it, also adding a device: it tidies up, and may find the file gone.
 	cut func(ids map[string]bool)
 
 	mu      sync.Mutex
@@ -416,6 +418,13 @@ func (s *Store) Authenticate(token string) (Device, error) {
 	return used, nil
 }
 
+// Locked runs f under the lock, also when the list is stopped. f must not call the Store.
+func (s *Store) Locked(f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f()
+}
+
 // Tx is the list while its lock is held.
 type Tx struct {
 	s  *Store
@@ -578,6 +587,10 @@ func CleanName(name string) string {
 // At every moment the file is the old one, missing or empty: once it is given up,
 // a crash cannot bring it back.
 func Reset(dir string, confirm func(devices int) error) error {
+	return reset(dir, confirm, syncDir)
+}
+
+func reset(dir string, confirm func(devices int) error, sync func(dir string) error) error {
 	path := filepath.Join(dir, fileName)
 	if st, err := os.Stat(dir); err != nil {
 		return err
@@ -612,7 +625,10 @@ func Reset(dir string, confirm func(devices int) error) error {
 	if err := os.Rename(path, old); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	syncDir(dir)
+	// Without this a power cut could bring the old list back after success was reported.
+	if err := sync(dir); err != nil {
+		return err
+	}
 	// A journal of the old file must never meet the new one.
 	for _, name := range []string{path + "-journal", path + "-wal", path + "-shm", fresh, fresh + "-journal"} {
 		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -637,17 +653,26 @@ func Reset(dir string, confirm func(devices int) error) error {
 	if err := os.Rename(fresh, path); err != nil {
 		return err
 	}
-	syncDir(dir)
+	if err := sync(dir); err != nil {
+		return err
+	}
 	if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
 }
 
-// syncDir makes renames last. Windows cannot open a folder for this and needs no help.
-func syncDir(dir string) {
-	if f, err := os.Open(dir); err == nil { //nolint:gosec // the configured folder
-		_ = f.Sync()
-		_ = f.Close()
+// syncDir makes renames last. Windows has no such call for folders.
+func syncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
 	}
+	f, err := os.Open(dir) //nolint:gosec // the configured folder
+	if err == nil {
+		err = errors.Join(f.Sync(), f.Close())
+	}
+	if err != nil {
+		return fmt.Errorf("端末の一覧のフォルダーをディスクに書き切れません。空にできたとは限りません。ディスクを確かめて、もう一度打ってください: %w", err)
+	}
+	return nil
 }
