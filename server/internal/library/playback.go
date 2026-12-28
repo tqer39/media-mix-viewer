@@ -95,6 +95,7 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		return res, ErrReplacement
 	}
 	folders := map[string][]Track{}
+	videos := map[string][]videoFile{}
 	var probe string
 	var info fs.FileInfo
 	err = fs.WalkDir(dir.FS(), ".", func(rel string, d fs.DirEntry, e error) error {
@@ -126,7 +127,15 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 			probe = rel
 		}
 		folder := path.Dir(rel)
-		folders[folder] = append(folders[folder], Track{ID: playbackID(m.ID, rel), Name: d.Name(), Mime: mime})
+		track := Track{ID: playbackID(m.ID, rel), Name: d.Name(), Mime: mime}
+		folders[folder] = append(folders[folder], track)
+		if isVideo(track) {
+			seen, e := d.Info()
+			if e != nil {
+				return e
+			}
+			videos[folder] = append(videos[folder], videoFile{track.Name, seen.Size(), seen.ModTime().Unix()})
+		}
 		return nil
 	})
 	walkErr := err
@@ -200,6 +209,11 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 		delete(known, folder)
 		if _, err = tx.ExecContext(ctx, "INSERT INTO playback VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,tracks=excluded.tracks", playbackID(m.ID, folder), m.ID, folder, title, string(raw)); err != nil {
 			return res, err
+		}
+		if files := videos[folder]; files != nil {
+			if err = saveVideoMark(ctx, tx, playbackID(m.ID, folder), videoMark(files)); err != nil {
+				return res, err
+			}
 		}
 	}
 	for folder := range known {

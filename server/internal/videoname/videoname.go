@@ -74,6 +74,8 @@ type name struct {
 	// maybe holds what looks like a number but may be words: SUNSET 100,
 	// ABC123XYZ. It is never shown, and speaks against another number.
 	maybe []code
+	// written holds all of them as they stand there, also those that codes joins.
+	written []Written
 }
 
 // Whether a copy has subtitles or another voice.
@@ -196,7 +198,7 @@ func parse(raw string) name {
 		}
 		i = end
 	}
-	n.codes, n.maybe = findCodes(n, 0, len(n.key))
+	n.codes, n.maybe, n.written = findCodes(n, 0, len(n.key))
 	drop(n, written, size)
 	for _, c := range n.codes {
 		s := string(n.key[c.end:])
@@ -209,23 +211,24 @@ func parse(raw string) name {
 }
 
 func holdsCode(n name, from, to int) bool {
-	sure, maybe := findCodes(n, from, to)
-	return len(sure)+len(maybe) > 0
+	_, _, written := findCodes(n, from, to)
+	return len(written) > 0
 }
 
 func onlyCode(n name, from, to int) bool {
-	c, _ := findCodes(n, from, to)
+	c, _, _ := findCodes(n, from, to)
 	return len(c) == 1 && strings.TrimSpace(string(n.key[from:c[0].start])+string(n.key[c[0].end:to])) == ""
 }
 
 // The patterns below look at fewer runes than this.
 const window = 48
 
-// findCodes lists the different numbers, and what only may be one.
-func findCodes(n name, from, to int) (sure, maybe []code) {
+// findCodes lists the different numbers, what only may be one, and all of both.
+func findCodes(n name, from, to int) (sure, maybe []code, written []Written) {
 	var taken []code
 	add := func(c code, clear bool) {
 		taken = append(taken, c)
+		written = append(written, Written{c.text, certainty(c, clear)})
 		if !clear {
 			maybe = append(maybe, c)
 			return
@@ -295,7 +298,7 @@ func findCodes(n name, from, to int) (sure, maybe []code) {
 		front, num := s[m[2]:m[3]], s[m[4]:m[5]]
 		return code{text: front + "-" + num, prefix: front, digits: num, short: num, plain: true, start: at, end: at + m[5]}, true, true
 	})
-	return sure, maybe
+	return sure, maybe, written
 }
 
 const (
