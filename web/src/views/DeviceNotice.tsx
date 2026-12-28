@@ -42,11 +42,22 @@ export function DeviceNotice() {
         </button>
       </div>
     );
-  if (connected && "role" in connected)
+  if (connected && !("ended" in connected))
     return (
       <div class="storage-notice" role="status">
-        つながりました（{roleName(connected.role)}）。
-        {connected.name && <>この端末は「{connected.name}」として登録されています。</>}
+        {"kept" in connected ? (
+          connected.kept === "refused" ? (
+            "この端末の接続は替わっていません。許可が切れたか、この端末に保存できませんでした。前の接続のまま使えます。"
+          ) : (
+            "この端末の接続は替わっていません。ほかのタブで接続が変わったため、そちらを残しました。"
+          )
+        ) : (
+          <>
+            {connected.replaced ? "この端末の接続を替えました" : "つながりました"}（
+            {roleName(connected.role)}）。
+            {connected.name && <>この端末は「{connected.name}」として登録されています。</>}
+          </>
+        )}
         <button type="button" onClick={() => setConnected(undefined)}>
           閉じる
         </button>

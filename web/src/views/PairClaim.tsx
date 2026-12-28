@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
+import { isOwnToken } from "../deviceState";
 import {
   cameFromAddress,
   forgetCode,
@@ -11,6 +12,7 @@ import {
   retryable,
   saveOwnToken,
 } from "../pairing";
+import { endEarlier } from "../replaceConnection";
 import { href } from "../router";
 import { loadServers, serverState, serversChanged } from "../servers";
 import { CertificateAdvice } from "./PairPhone";
@@ -92,6 +94,11 @@ export function PairClaim() {
       if (saved.status === "ready" || saved.status === "unsaved") {
         clearConflict();
         setDone(true);
+        // Kept only if it is used soon, and this screen may stay open for long.
+        if (isOwnToken(token)) new HttpClient("", token).ownDevice().catch(() => {});
+        // The entry of the earlier connection would stay in the list as one in use.
+        const now = ownServer(loadServers());
+        if (now?.token === token) endEarlier(now, own?.token ?? "");
       } else {
         setCode(undefined);
         fail(

@@ -5,9 +5,13 @@
 export const isOwnToken = (token: string) => token.startsWith("mmvd_");
 
 export const deviceStateChanged = "mmv:device-state";
-/** `ended`: the token that was cut off from this very screen, with what to tell about it. */
 export type Connected =
-  { name?: string; role: "viewer" | "admin" } | { ended: string; text: string };
+  /** `replaced`: in place of an earlier connection of this device. */
+  | { name?: string; role: "viewer" | "admin"; replaced?: boolean }
+  /** The earlier connection stayed, for this reason. */
+  | { kept: "refused" | "changed" }
+  /** The token that was cut off from this very screen, with what to tell about it. */
+  | { ended: string; text: string };
 let stopped = false;
 let connected: Connected | undefined;
 export const deviceState = () => ({ stopped, connected });

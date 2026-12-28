@@ -3,6 +3,7 @@ import { HttpClient } from "../api/http";
 import { connectionError, isUnauthorized, tokenValue } from "../connection";
 import { isOwnToken } from "../deviceState";
 import { closeMedia, replaceHere } from "../media";
+import { resumeReplacing } from "../replaceConnection";
 import { href, SETTINGS_SECTIONS, type SettingsSection } from "../router";
 import {
   newServerId,
@@ -21,6 +22,7 @@ import { Devices, useDevices } from "./Devices";
 import { PairPhone } from "./PairPhone";
 import { readPreference, writePreference } from "./playback";
 import { ShortcutSummary } from "./ShortcutHelp";
+import { ThisDevice } from "./ThisDevice";
 
 function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) => void }) {
   const [s, setS] = useState(props.initial);
@@ -213,7 +215,7 @@ export function Settings({ section }: { section?: SettingsSection }) {
     heading.focus({ preventScroll: true });
     heading.scrollIntoView?.({ block: "start" });
   };
-  const access = useDevices(servers);
+  const { access, self } = useDevices(servers);
   useEffect(() => reveal(section), [section]);
   // This part arrives later than the others.
   const managed = access !== undefined;
@@ -288,6 +290,7 @@ export function Settings({ section }: { section?: SettingsSection }) {
       {canPair && (
         <div data-section="phone">
           <PairPhone servers={servers} access={access} />
+          {self && <ThisDevice server={self.server} self={self.device} />}
         </div>
       )}
       {access && (
@@ -396,6 +399,7 @@ export function Settings({ section }: { section?: SettingsSection }) {
                 );
                 const gone = result === "ready" || result === "unsaved";
                 setLeft(gone ? { id: s.id, listed: false } : undefined);
+                if (gone) void resumeReplacing().catch(() => {}); // ends an earlier one too
                 if (!gone || !isOwnToken(s.token)) return;
                 // Its entry on the server ends as well. Without an answer it stays there.
                 const client = new HttpClient(s.baseUrl, s.token);

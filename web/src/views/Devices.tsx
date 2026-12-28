@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import { ApiError, type Device, type DeviceList } from "../api/types";
+import { ApiError, type Device, type DeviceList, type OwnDevice } from "../api/types";
 import { secureConnection } from "../connection";
 import { roleName, setConnected } from "../deviceState";
 import { ownServer } from "../pairing";
@@ -15,31 +15,58 @@ export type DeviceAccess = {
 };
 
 /**
- * The devices of the server of this page, for an administrator at an address where they
- * can be managed. Undefined for everybody else, and for servers without the setting.
+ * What this device may do with devices at the server of this page. `access` is for an
+ * administrator at an address where they can be managed. `self` is there for everybody
+ * who could ask for another connection. Neither is on servers without the setting.
  */
-export function useDevices(servers: ServerConfig[]): DeviceAccess | undefined {
+export function useDevices(servers: ServerConfig[]): {
+  access?: DeviceAccess;
+  self?: { server: ServerConfig; device: OwnDevice };
+} {
   const own = ownServer(servers);
   const key = own?.token && secureConnection(own.baseUrl) ? `${own.id}\n${own.token}` : "";
   const [got, setGot] = useState<{ key: string; list: DeviceList }>();
+  const [self, setSelf] = useState<{ key: string; device: OwnDevice }>();
   const [turn, setTurn] = useState(0);
   const reload = useCallback(() => setTurn((n) => n + 1), []);
   useEffect(() => {
     const client = key && own ? clientFor(own) : undefined;
     if (!(client instanceof HttpClient)) return;
     let live = true;
-    client.devices().then(
-      (list) => live && setGot(Array.isArray(list?.devices) ? { key, list } : undefined),
-      // What was shown stays when only the connection failed.
-      (error: unknown) => live && error instanceof ApiError && setGot(undefined),
-    );
+    client
+      .devices()
+      .then(
+        (list) => {
+          if (!live) return;
+          const good = Array.isArray(list?.devices);
+          setGot(good ? { key, list } : undefined);
+          const mine = list?.devices?.find?.((d) => d.id === list.self);
+          setSelf(good && !list.stopped ? { key, device: mine ?? { role: "admin" } } : undefined);
+        },
+        async (error: unknown) => {
+          // What was shown stays when only the connection failed.
+          if (!live || !(error instanceof ApiError)) return;
+          setGot(undefined);
+          setSelf(undefined);
+          // Refused by a server that knows the question: a viewer, or another address.
+          if (error.status !== 403) return;
+          const numbers = await client.numbersAvailable();
+          if (!numbers?.available) return;
+          const device = await client.ownDevice();
+          if (live && device?.role) setSelf({ key, device });
+        },
+      )
+      .catch(() => {});
     return () => {
       live = false;
     };
   }, [key, turn]);
   const client = own && clientFor(own);
-  if (!own || !key || got?.key !== key || !(client instanceof HttpClient)) return;
-  return { server: own, client, list: got.list, reload };
+  if (!own || !key || !(client instanceof HttpClient)) return {};
+  return {
+    ...(got?.key === key ? { access: { server: own, client, list: got.list, reload } } : {}),
+    ...(self?.key === key ? { self: { server: own, device: self.device } } : {}),
+  };
 }
 
 const DAY = 24 * 60 * 60 * 1000;
