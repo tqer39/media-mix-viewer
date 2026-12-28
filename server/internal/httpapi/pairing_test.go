@@ -231,3 +231,122 @@ func TestPairingIsNotSpentByOpeningTheLink(t *testing.T) {
 		t.Fatalf("cross-origin claim: %d", rec.Code)
 	}
 }
+
+const optionsPath = issuePath + "/options"
+
+func namedHarness(t *testing.T, change ...func(*config.Settings)) *harness {
+	t.Helper()
+	return newHarness(t, func(s *config.Settings) {
+		s.PublicURL = "https://viewer.example.com"
+		for _, c := range change {
+			c(s)
+		}
+	})
+}
+
+func TestPublicURLIsOnlyForConnectedDevices(t *testing.T) {
+	t.Parallel()
+	h := namedHarness(t, func(s *config.Settings) { s.AdminToken = pairingUser })
+	var check, answer string
+	for _, auth := range []string{token, pairingUser} {
+		h.auth = auth
+		rec := h.do("GET", optionsPath, nil)
+		got := decodeJSON[map[string]string](t, rec)
+		if got["publicUrl"] != "https://viewer.example.com" || len(got["check"]) < 26 || len(got["answer"]) < 26 || got["check"] == got["answer"] || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("options: %v %v", got, rec.Header())
+		}
+		check, answer = got["check"], got["answer"]
+	}
+	for _, h.auth = range []string{check, answer} { // not credentials
+		if code := h.do("GET", optionsPath, nil).Code; code != http.StatusUnauthorized {
+			t.Fatalf("check as a token: %d", code)
+		}
+	}
+	for _, path := range []string{optionsPath, "/", "/healthz", issuePath + "/check/x", issuePath + "/check/" + check, "/api/v1/series"} {
+		h.auth = ""
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if out := rec.Body.String(); strings.Contains(out, "viewer.example.com") || strings.Contains(strings.Join(rec.Header()["Location"], ""), "example") {
+			t.Fatalf("%s names the server to anyone: %s", path, out)
+		}
+	}
+	if code := h.do("GET", optionsPath, nil).Code; code != http.StatusUnauthorized {
+		t.Fatalf("options without a token: %d", code)
+	}
+}
+
+func TestPublicURLStaysBackWithoutSettingOrToken(t *testing.T) {
+	t.Parallel()
+	for name, h := range map[string]*harness{
+		"not configured": newHarness(t, nil),
+		"open server":    namedHarness(t, func(s *config.Settings) { s.APIToken = "" }),
+	} {
+		if got := decodeJSON[map[string]string](t, h.do("GET", optionsPath, nil)); len(got) != 0 {
+			t.Fatalf("%s: %v", name, got)
+		}
+	}
+}
+
+func TestPairingCheckTellsThisServerFromAnother(t *testing.T) {
+	t.Parallel()
+	h, other := namedHarness(t), namedHarness(t)
+	options := decodeJSON[map[string]string](t, h.do("GET", optionsPath, nil))
+	check, answer := options["check"], options["answer"]
+	for name, tc := range map[string]struct {
+		h     *harness
+		check string
+		want  int
+	}{
+		"this one": {h, check, http.StatusOK}, "another": {other, check, http.StatusNotFound}, "wrong": {h, "x", http.StatusNotFound},
+		"not configured": {newHarness(t, nil), check, http.StatusNotFound},
+	} {
+		tc.h.auth = ""
+		rec := tc.h.do("GET", issuePath+"/check/"+tc.check, nil)
+		if rec.Code != tc.want || rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+			t.Fatalf("%s: %d %v", name, rec.Code, rec.Header())
+		}
+		// Only the right question gets the answer, and a refusal does not give it away.
+		if strings.Contains(rec.Body.String(), answer) != (tc.want == http.StatusOK) {
+			t.Fatalf("%s: %s", name, rec.Body)
+		}
+	}
+}
+
+func TestPairingWithAShorterLife(t *testing.T) {
+	t.Parallel()
+	h := namedHarness(t)
+	now := h.srv.Now()
+	h.srv.Now = func() time.Time { return now }
+	issue := func() issued {
+		t.Helper()
+		p := decodeJSON[issued](t, h.do("POST", issuePath, map[string]int{"expiresIn": 60}))
+		if p.ExpiresIn != 60 {
+			t.Fatalf("issued: %+v", p)
+		}
+		return p
+	}
+	p := issue()
+	now = now.Add(59 * time.Second)
+	if h.claim(p.Code).Code != http.StatusOK || h.claim(p.Code).Code != http.StatusForbidden {
+		t.Fatal("works once until its end")
+	}
+	p = issue()
+	now = now.Add(time.Minute)
+	if h.claim(p.Code).Code != http.StatusForbidden || h.pairingState(p.ID) != "ended" {
+		t.Fatal("expired")
+	}
+	p = h.issue()
+
+	for _, body := range []string{`{}`, `{"expiresIn":9}`, `{"expiresIn":301}`, `{"expiresIn":-1}`, `{"role":"admin"}`, `x`} {
+		req := httptest.NewRequest("POST", issuePath, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", body, rec.Code)
+		}
+	}
+	if h.srv.pairing.id != p.ID {
+		t.Fatal("a refused request replaced the code")
+	}
+}

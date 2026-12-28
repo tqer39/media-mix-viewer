@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -64,6 +65,8 @@ type Settings struct {
 	CORSOrigins    []string
 	ScanOnStartup  bool
 	Listen         string
+	// PublicURL is the origin people open this server at by name, or empty.
+	PublicURL string
 	// MoverSocket is where the mover listens, or empty if there is none.
 	MoverSocket string
 	// TrashBatch is how many books one operation may put in the trash.
@@ -210,6 +213,14 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 		s.CORSOrigins = append(s.CORSOrigins, o)
 	}
 
+	if raw := strings.TrimSpace(get("MMV_PUBLIC_URL", "")); raw != "" {
+		var ok bool
+		if s.PublicURL, ok = publicOrigin(raw); !ok {
+			// The value stays out of the log: it may name a private host.
+			errs = append(errs, errors.New("MMV_PUBLIC_URL must be https:// and a host name (not an IP address or localhost), without a path"))
+		}
+	}
+
 	layout := metadata.DefaultLayouts
 	if v, ok := lookup("MMV_FOLDER_LAYOUT"); ok {
 		layout = v // an empty value turns folder levels off
@@ -234,6 +245,33 @@ func Load(lookup func(string) (string, bool)) (Settings, error) {
 // FromEnv loads Settings from the process environment.
 func FromEnv() (Settings, error) {
 	return Load(os.LookupEnv)
+}
+
+var hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// publicOrigin returns raw the way browsers write an origin, so that it can be
+// compared with one. The last label starts with a letter: browsers read a number
+// there, as in 127.1, as an IP address.
+func publicOrigin(raw string) (string, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || (u.Path != "" && u.Path != "/") || strings.ContainsAny(raw, "?#") {
+		return "", false
+	}
+	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if len(host) > 253 || !hostName.MatchString(host) || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return "", false
+	}
+	if port == "" {
+		return "https://" + host, !strings.HasSuffix(u.Host, ":")
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || n == 0 {
+		return "", false
+	}
+	if n == 443 {
+		return "https://" + host, true
+	}
+	return fmt.Sprintf("https://%s:%d", host, n), true
 }
 
 func overlaps(a, b string) bool {
