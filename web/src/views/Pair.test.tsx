@@ -115,7 +115,7 @@ it.each(["http://localhost:8080", "http://127.0.0.1", "http://[::1]:8080", "http
     render(<PairPhone servers={[{ ...REMOTE, baseUrl }]} />, root);
     expect(root.textContent).toContain("スマホからは開けません");
     expect(button("QR コードを出す")).toBeUndefined();
-    expect(calls).toEqual([]);
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
   },
 );
 

@@ -27,7 +27,7 @@
 | 管理 | `#/admin?server=…&focus=…`（`focus` は `mounts`、`scan`、`upload`、`video-info`、`hidden`、`trash`。「動画の情報」の `video-info` には、分け方の `view`（`same`、`check`、`different`、`none`、`accepted`。`same` のときは付けない）と、1から数える `page` が付く。選んだ印、開いた作品、確かめる再生は入れない。「隠した作品」の `hidden` と「ゴミ箱」の `trash` には、検索の `find` と、1から数える `page` も付く。1ページ目のときは `page` を付けない） |
 | 設定 | `#/settings`、区分は `#/settings/phone`（スマホをつなぐ）、`/playback`（再生）、`/servers`（接続先）、`/keys`（キー） |
 | その他 | `#/more` |
-| 接続（QR） | `#/pair`（コードは、画面を描く前に消す） |
+| 接続（QR） | `#/pair`（コードは、画面を描く前に消す。「名前のアドレスで開く」から来たことを示す `?from=address` も消し、`history.state` に印だけを残す） |
 
 リーダーの `p` は、読んでいるページに付いて変わる。
 

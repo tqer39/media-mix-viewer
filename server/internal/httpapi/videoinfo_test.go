@@ -707,17 +707,25 @@ func TestVideoInfoReading(t *testing.T) {
 	if err := os.Remove(filepath.Join(c.root, "ABC-126", "movie.nfo")); err != nil {
 		t.Fatal(err)
 	}
-	if job := c.read(); job.Total != 4 || job.Read != 1 || job.Unreadable != 2 || job.Missing != 1 {
+	if job := c.read(); job.Total != 4 || job.Read != 2 || job.Unreadable != 1 || job.Missing != 1 {
 		t.Fatalf("read: %+v", job)
 	}
-	for folder, why := range map[string]string{"ABC-124": library.NoneUnreadable, "ABC-125": library.NoneUnreadable, "ABC-126": library.NoneMissing} {
+	for folder, why := range map[string]string{"ABC-124": library.NoneUnreadable, "ABC-126": library.NoneMissing} {
 		if i := c.item("none", folder); i.None != why {
 			t.Errorf("%s: %+v", folder, i)
 		}
 	}
 
-	// What cannot be read later leaves what was read, and what is accepted.
 	c.open()
+	// Information without a usable picture is accepted like any other.
+	plain := c.item("same", "ABC-125")
+	if plain.Cover != "" {
+		t.Fatalf("cover: %+v", plain)
+	}
+	c.want(200, "POST", "/accept", choose(0, false, plain))
+	c.want(404, "GET", "/"+plain.ID+"/cover", nil)
+
+	// What cannot be read later leaves what was read, and what is accepted.
 	c.want(200, "POST", "/accept", choose(0, false, c.item("same", "ABC-123")))
 	c.put("ABC-123/movie.nfo", "<broken")
 	c.same("a broken file", func() { c.read() })

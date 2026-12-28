@@ -10,7 +10,11 @@ import (
 	"time"
 )
 
-const pairingLifetime = 5 * time.Minute
+const (
+	pairingLifetime = 5 * time.Minute
+	// The shortest life a caller may ask for.
+	pairingShortest = 10 * time.Second
+)
 
 // pairing holds the one code that can connect another device. It lives in memory
 // only: a restart invalidates it, and the code itself is never kept, just its hash.
@@ -24,6 +28,29 @@ type pairing struct {
 
 func (s *Server) pairingRoutes(api, mux *http.ServeMux) {
 	api.HandleFunc("POST /api/v1/pairing", s.issuePairing)
+	// Earlier servers answer this path as the status of an unknown code.
+	check, answer := rand.Text(), rand.Text()
+	api.HandleFunc("GET /api/v1/pairing/options", func(w http.ResponseWriter, _ *http.Request) {
+		out := map[string]string{}
+		// Without a viewing token anyone gets here, and there is no code to issue.
+		if s.Settings.PublicURL != "" && s.Settings.AuthEnabled() {
+			out["publicUrl"], out["check"], out["answer"] = s.Settings.PublicURL, check, answer
+		}
+		writeJSON(w, out)
+	})
+	// Asked by the UI at one address before it moves to the other. Only this very
+	// server knows the answer: the question does not contain it, so a site that
+	// accepts or repeats everything gives itself away. Neither value opens anything,
+	// and any site may read the reply.
+	mux.HandleFunc("GET /api/v1/pairing/check/{check}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "no-store")
+		if s.Settings.PublicURL == "" || subtle.ConstantTimeCompare([]byte(r.PathValue("check")), []byte(check)) != 1 {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, map[string]string{"answer": answer})
+	})
 	api.HandleFunc("GET /api/v1/pairing/{pairingId}", s.pairingStatus)
 	api.HandleFunc("DELETE /api/v1/pairing/{pairingId}", s.cancelPairing)
 	// The device claiming a code has no token yet, so this skips bearerAuth.
@@ -32,8 +59,22 @@ func (s *Server) pairingRoutes(api, mux *http.ServeMux) {
 
 // issuePairing replaces any earlier code. Whoever can read the library may issue
 // one: the code is only ever worth the viewing token, which they could copy anyway.
-func (s *Server) issuePairing(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) issuePairing(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	lifetime := pairingLifetime
+	if r.ContentLength != 0 {
+		var in struct {
+			ExpiresIn int `json:"expiresIn"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if in.ExpiresIn < int(pairingShortest/time.Second) || in.ExpiresIn > int(pairingLifetime/time.Second) {
+			writeError(w, http.StatusBadRequest, "expiresIn must be between 10 and 300")
+			return
+		}
+		lifetime = time.Duration(in.ExpiresIn) * time.Second
+	}
 	if !s.Settings.AuthEnabled() {
 		// Nothing to hand over, and the administrator token must never stand in.
 		writeError(w, http.StatusConflict, "no viewing token is configured")
@@ -44,11 +85,11 @@ func (s *Server) issuePairing(w http.ResponseWriter, _ *http.Request) {
 	p.Lock()
 	p.id = rand.Text()
 	p.hash = sha256.Sum256([]byte(code))
-	p.expires = s.Now().Add(pairingLifetime)
+	p.expires = s.Now().Add(lifetime)
 	p.used = false
 	id := p.id
 	p.Unlock()
-	writeJSON(w, map[string]any{"id": id, "code": code, "expiresIn": int(pairingLifetime / time.Second)})
+	writeJSON(w, map[string]any{"id": id, "code": code, "expiresIn": int(lifetime / time.Second)})
 }
 
 // pairingStatus tells the issuing screen what became of its code. The ID is not

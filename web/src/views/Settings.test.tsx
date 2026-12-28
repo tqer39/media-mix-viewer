@@ -235,9 +235,9 @@ it.each([" MMV_API_TOKEN= 'example' ", 'MMV_ADMIN_TOKEN="example"', "  example\n
       .querySelector("form")
       ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(root.textContent).toContain("保存しました"));
-    expect(new Headers(fetch.mock.calls[0]?.[1].headers).get("Authorization")).toBe(
-      "Bearer example",
-    );
+    // Other parts of the screen ask the server too, with the token stored before.
+    const checked = fetch.mock.calls.find(([url]) => url.includes("/series"));
+    expect(new Headers(checked?.[1].headers).get("Authorization")).toBe("Bearer example");
     expect(loadServers()).toEqual([{ ...DEFAULT_SERVER, token: "example" }, other]);
   },
 );

@@ -141,8 +141,17 @@ export class HttpClient implements ApiClient {
     );
   }
 
-  async issuePairing(): Promise<components["schemas"]["PairingCode"]> {
-    return (await this.request("/api/v1/pairing", {}, { method: "POST" })).json();
+  /** `expiresIn` (seconds) shortens the life of the code; earlier servers ignore it. */
+  async issuePairing(expiresIn?: number): Promise<components["schemas"]["PairingCode"]> {
+    const init: RequestInit = { method: "POST" };
+    if (expiresIn !== undefined) {
+      init.headers = { "Content-Type": "application/json" };
+      init.body = JSON.stringify({ expiresIn });
+    }
+    return (await this.request("/api/v1/pairing", {}, init)).json();
+  }
+  async pairingOptions(): Promise<components["schemas"]["PairingOptions"]> {
+    return this.json("/api/v1/pairing/options");
   }
   async pairingStatus(pairingId: string) {
     return (
