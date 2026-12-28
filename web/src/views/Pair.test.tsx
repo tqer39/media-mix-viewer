@@ -239,7 +239,7 @@ async function paste(value: string) {
 it("accepts a pasted link for this server only", async () => {
   await paste(`https://other.example.test/#/pair/${CODE}`);
   await says("https://other.example.test 用です");
-  expect(calls).toEqual([]);
+  expect(calls.filter((c) => c.url !== "/api/v1/pairing/requests")).toEqual([]);
   render(null, root);
   answer = (call) => Response.json(call.url.endsWith("/claim") ? { token: "viewing" } : []);
   await paste(`${location.origin}/#/pair/${CODE}`);

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { connectionError, secureConnection, tokenValue } from "../connection";
-import { pairingError, parsePairingLink } from "../pairing";
+import { setConnected } from "../deviceState";
+import { ownServer, pairingError, parsePairingLink } from "../pairing";
 import { href } from "../router";
 import { loadServers, type ServerConfig, saveServers, serversChanged } from "../servers";
+import { NumberRequest } from "./NumberRequest";
 import { clearConflict, reportConflict } from "./StorageNotice";
 
 /**
@@ -43,7 +45,39 @@ export function Connect(props: {
   );
   const pending = useRef<HttpClient>(undefined);
   useEffect(() => () => pending.current?.dispose(), []);
+  // Only at the server of this page: a number belongs to the address it is shown at.
+  const here = ownServer(servers)?.id === server.id;
+  const [numbers, setNumbers] = useState<{ available: boolean; stopped?: boolean }>();
+  useEffect(() => {
+    if (!here) return;
+    const client = new HttpClient("", "");
+    client.numbersAvailable().then(setNumbers, () => {});
+    return () => client.dispose();
+  }, [here]);
   const field = `token-${server.id}`;
+  /** Stores a token that works. True when it is in use. */
+  const keep = (value: string) => {
+    const result = saveServers(
+      servers.map((s) => (s.id === server.id ? { ...s, token: value } : s)),
+      servers,
+    );
+    // The screen is rebuilt after saving; StorageNotice reports what happened.
+    if (result.status === "conflict") reportConflict();
+    else if (result.status === "ready") clearConflict();
+    if (result.status === "ready" || result.status === "unsaved") {
+      drafts.delete(server.id);
+      props.onConnected?.();
+      return true;
+    }
+    if (result.status === "invalid" || result.status === "unreadable")
+      fail("接続先を読み込めません。設定を確認してください。");
+    return false;
+  };
+  const approved = (value: string) => {
+    if (!keep(value)) return;
+    // Also the first use, which confirms the token. If it fails, the next request does.
+    new HttpClient(server.baseUrl, value).ownDevice().then(setConnected, () => {});
+  };
   const submit = async () => {
     let value = tokenValue(token);
     if (!value) return;
@@ -75,25 +109,14 @@ export function Connect(props: {
       }
       if (pending.current !== guest) return;
     }
-    const client = new HttpClient(server.baseUrl, value);
+    const client = new HttpClient(server.baseUrl, value, "error");
     pending.current = client;
     setBusy(true);
     fail("");
     try {
       await client.listContinue();
       if (pending.current !== client) return;
-      const result = saveServers(
-        servers.map((s) => (s.id === server.id ? { ...s, token: value } : s)),
-        servers,
-      );
-      // The screen is rebuilt after saving; StorageNotice reports what happened.
-      if (result.status === "conflict") reportConflict();
-      else if (result.status === "ready") clearConflict();
-      if (result.status === "ready" || result.status === "unsaved") {
-        drafts.delete(server.id);
-        props.onConnected?.();
-      } else if (result.status === "invalid" || result.status === "unreadable")
-        fail("接続先を読み込めません。設定を確認してください。");
+      keep(value);
     } catch (err) {
       if (pending.current === client) fail(connectionError(err, value));
     } finally {
@@ -113,11 +136,24 @@ export function Connect(props: {
         void submit();
       }}
     >
-      <h2 id={`${field}-title`}>{props.alone ? "ライブラリを開く" : `${server.name} に接続`}</h2>
+      <h2 id={`${field}-title`}>
+        {numbers?.available
+          ? "QR コード、接続用リンク、トークン"
+          : props.alone
+            ? "ライブラリを開く"
+            : `${server.name} に接続`}
+      </h2>
       <p class="connect-target">
         {props.alone ? `${server.name}に接続します。` : "トークンを入力すると作品が表示されます。"}
         <a href={href({ name: "settings" })}>接続先を変更</a>
       </p>
+      {numbers && !numbers.available && (
+        <p class="muted">
+          {numbers.stopped
+            ? "端末ごとの接続が止まっているため、番号ではつなげません。サーバーの管理者に伝えてください。"
+            : "番号でつなぐには、名前のアドレスで開いてください。"}
+        </p>
+      )}
       <p>
         つながっている PC があれば、入力は要りません。PC の「設定」→「スマホをつなぐ」で QR
         コードを出し、スマホの標準カメラで読み取ってください。接続用リンクは下の欄に貼り付けられます。
@@ -159,11 +195,31 @@ export function Connect(props: {
       </p>
     </form>
   );
-  if (!props.alone) return form;
+  const content = numbers?.available ? (
+    <>
+      <section class="connect" aria-labelledby={`${field}-number`}>
+        <h2 id={`${field}-number`}>{props.alone ? "ライブラリを開く" : `${server.name} に接続`}</h2>
+        {failure && server.token && !token && (
+          <p class="error" role="alert">
+            {failure}
+          </p>
+        )}
+        <p>番号を出して、つながっている管理者の画面で許可します。</p>
+        <NumberRequest label="番号を出してつなぐ" onApproved={approved} />
+      </section>
+      <details class="connect-other" open={token !== ""}>
+        <summary>ほかの方法でつなぐ</summary>
+        {form}
+      </details>
+    </>
+  ) : (
+    form
+  );
+  if (!props.alone) return content;
   return (
     <div class="connect-screen">
       <p class="connect-brand">media-mix-viewer</p>
-      {form}
+      {content}
     </div>
   );
 }

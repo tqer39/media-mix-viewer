@@ -24,6 +24,7 @@ type metadataGrant struct {
 	hash     [32]byte
 	expires  time.Time
 	attempts int
+	issuer   string // the device, or empty for the shared token
 }
 type metadataGrants struct {
 	sync.Mutex
@@ -131,7 +132,17 @@ func (s *Server) proposalAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	token := rand.Text()
 	now := s.Now()
+	if !s.issue(w, r, func(issuer string) {
+		grants.add(work, &metadataGrant{scope: scope, hash: sha256.Sum256([]byte(token)), expires: now.Add(15 * time.Minute), issuer: issuer}, now)
+	}) {
+		return
+	}
+	writeJSON(w, map[string]string{"token": token})
+}
+
+func (grants *metadataGrants) add(work string, grant *metadataGrant, now time.Time) {
 	grants.Lock()
+	defer grants.Unlock()
 	if grants.byWork == nil {
 		grants.byWork = map[string]*metadataGrant{}
 	}
@@ -140,9 +151,7 @@ func (s *Server) proposalAdmin(w http.ResponseWriter, r *http.Request) {
 			delete(grants.byWork, id)
 		}
 	}
-	grants.byWork[work] = &metadataGrant{scope: scope, hash: sha256.Sum256([]byte(token)), expires: now.Add(15 * time.Minute)}
-	grants.Unlock()
-	writeJSON(w, map[string]string{"token": token})
+	grants.byWork[work] = grant
 }
 
 func (s *Server) metadataAgent(w http.ResponseWriter, r *http.Request) {

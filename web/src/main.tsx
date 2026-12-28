@@ -22,6 +22,7 @@ import { Admin } from "./views/Admin";
 import { Book } from "./views/Book";
 import { BulkGroups } from "./views/BulkGroups";
 import { screenRetry, WorkServer } from "./views/common";
+import { DeviceNotice } from "./views/DeviceNotice";
 import { Home } from "./views/Home";
 import { More } from "./views/More";
 import { Nav } from "./views/Nav";
@@ -238,6 +239,7 @@ export function RoutedViews() {
     <>
       <Nav route={route} />
       <StorageNotice route={route} />
+      <DeviceNotice />
       {shown && (
         <div style={{ display: settings ? "none" : "contents" }}>
           <ActiveScreen.Provider value={!settings}>

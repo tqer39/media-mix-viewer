@@ -113,6 +113,9 @@ export function pageOf<T>(items: T[], total: string | null, window?: ListWindow)
 /** Everything the UI needs from one server. HTTP and mock implementations exist. */
 export type PairingCode = S["PairingCode"];
 export type PairingOptions = S["PairingOptions"];
+export type Device = S["Device"];
+export type DeviceList = S["DeviceList"];
+export type NumberFound = S["NumberFound"];
 export interface ApiClient {
   imageRevision?(bookId: string): string;
   listPlayback(signal?: AbortSignal): Promise<S["PlaybackWork"][]>;

@@ -9,7 +9,7 @@ export type VideoView = (typeof VIDEO_VIEWS)[number];
 /** Parts of the administration that fill the screen with a list of their own. */
 export const hasList = (focus: AdminFocus | undefined) =>
   focus === "hidden" || focus === "trash" || focus === "video-info";
-export const SETTINGS_SECTIONS = ["phone", "playback", "servers", "keys"] as const;
+export const SETTINGS_SECTIONS = ["phone", "devices", "playback", "servers", "keys"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export type Route =

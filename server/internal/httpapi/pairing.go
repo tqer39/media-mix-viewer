@@ -4,10 +4,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tqer39/media-mix-viewer/server/internal/devices"
 )
 
 const (
@@ -24,6 +27,11 @@ type pairing struct {
 	hash    [32]byte
 	expires time.Time
 	used    bool
+	// With a list of devices, own says that the code gives a token of the device's own.
+	// That is settled when the code is made: whoever redeems it must not be able to
+	// choose the shared token, which cannot be taken back from one device.
+	own    bool
+	issuer string // the device, or empty for a shared token
 }
 
 func (s *Server) pairingRoutes(api, mux *http.ServeMux) {
@@ -57,8 +65,9 @@ func (s *Server) pairingRoutes(api, mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/pairing/claim", s.cors(http.HandlerFunc(s.claimPairing)))
 }
 
-// issuePairing replaces any earlier code. Whoever can read the library may issue
-// one: the code is only ever worth the viewing token, which they could copy anyway.
+// issuePairing replaces any earlier code. Whoever has a shared token may issue one:
+// the code is only ever worth the viewing token, which they could copy anyway. With
+// a list of devices, a device with a token of its own needs to be an administrator.
 func (s *Server) issuePairing(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	lifetime := pairingLifetime
@@ -80,16 +89,27 @@ func (s *Server) issuePairing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "no viewing token is configured")
 		return
 	}
-	code := rand.Text()
-	p := &s.pairing
-	p.Lock()
-	p.id = rand.Text()
-	p.hash = sha256.Sum256([]byte(code))
-	p.expires = s.Now().Add(lifetime)
-	p.used = false
-	id := p.id
-	p.Unlock()
-	writeJSON(w, map[string]any{"id": id, "code": code, "expiresIn": int(lifetime / time.Second)})
+	device, individual := deviceOf(r)
+	if individual && device.Role != devices.Admin {
+		writeError(w, http.StatusForbidden, "only an administrator can connect devices")
+		return
+	}
+	own := individual || (s.Devices != nil && s.admin(r) && s.safeScreen(r))
+	code, id := rand.Text(), rand.Text()
+	if !s.issue(w, r, func(issuer string) {
+		p := &s.pairing
+		p.Lock()
+		p.id, p.hash, p.expires, p.used = id, sha256.Sum256([]byte(code)), s.Now().Add(lifetime), false
+		p.own, p.issuer = own, issuer
+		p.Unlock()
+	}) {
+		return
+	}
+	out := map[string]any{"id": id, "code": code, "expiresIn": int(lifetime / time.Second)}
+	if s.Devices != nil {
+		out["own"] = own
+	}
+	writeJSON(w, out)
 }
 
 // pairingStatus tells the issuing screen what became of its code. The ID is not
@@ -111,14 +131,21 @@ func (s *Server) pairingStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cancelPairing(w http.ResponseWriter, r *http.Request) {
-	p := &s.pairing
-	p.Lock()
-	// A screen closing late must not cancel the code another screen issued since.
-	if p.id == r.PathValue("pairingId") {
-		p.id, p.hash, p.expires, p.used = "", [32]byte{}, time.Time{}, false
-	}
-	p.Unlock()
+	s.withList(func() {
+		p := &s.pairing
+		p.Lock()
+		defer p.Unlock()
+		// A screen closing late must not cancel the code another screen issued since.
+		if p.id == r.PathValue("pairingId") {
+			p.clear()
+		}
+	})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// clear ends the code. The lock is held.
+func (p *pairing) clear() {
+	p.id, p.hash, p.expires, p.used, p.own, p.issuer = "", [32]byte{}, time.Time{}, false, false, ""
 }
 
 // claimPairing exchanges the code for the viewing token, once. Every refusal of a
@@ -137,16 +164,58 @@ func (s *Server) claimPairing(w http.ResponseWriter, r *http.Request) {
 	got := sha256.Sum256([]byte(in.Code))
 	p := &s.pairing
 	p.Lock()
-	defer p.Unlock()
-	if p.id == "" || p.used || !s.Now().Before(p.expires) {
+	good := p.good(got, s.Now())
+	own, issuer := p.own, p.issuer
+	if good && !own {
+		p.used, p.hash = true, [32]byte{}
+	}
+	p.Unlock()
+	switch {
+	case !good:
+		writeError(w, http.StatusForbidden, "code cannot be used")
+	case !own:
+		writeJSON(w, map[string]string{"token": strings.TrimSpace(s.Settings.APIToken)})
+	case !s.safeScreen(r):
+		// Never the shared token instead. The code stays good for the right address.
+		writeError(w, http.StatusConflict, "open the server at its own address")
+	default:
+		s.claimOwn(w, r, got, issuer)
+	}
+}
+
+// good tells whether the code can still be used. The lock is held.
+func (p *pairing) good(hash [32]byte, now time.Time) bool {
+	return p.id != "" && !p.used && now.Before(p.expires) && subtle.ConstantTimeCompare(hash[:], p.hash[:]) == 1
+}
+
+// claimOwn adds the device and spends the code in one step, under the lock of the
+// list: the issuer may be cut off, or another device faster, until the last moment.
+func (s *Server) claimOwn(w http.ResponseWriter, r *http.Request, hash [32]byte, issuer string) {
+	token := devices.NewToken()
+	err := s.Devices.With(issuer, func(tx *devices.Tx) error {
+		p := &s.pairing
+		p.Lock()
+		good := p.good(hash, s.Now())
+		p.Unlock()
+		if !good {
+			return devices.ErrUnknown
+		}
+		// Not while p is locked, see Server.forget. Whatever issues, redeems or cancels a
+		// code of this kind waits for the list, so nothing comes between.
+		if _, err := tx.Add(deviceName(r.UserAgent()), devices.Viewer, devices.Hash(token)); err != nil {
+			return err
+		}
+		p.Lock()
+		p.used, p.hash = true, [32]byte{}
+		p.Unlock()
+		return nil
+	})
+	if errors.Is(err, devices.ErrUnknown) {
 		writeError(w, http.StatusForbidden, "code cannot be used")
 		return
 	}
-	if subtle.ConstantTimeCompare(got[:], p.hash[:]) != 1 {
-		writeError(w, http.StatusForbidden, "code cannot be used")
+	if s.deviceError(w, err) {
 		return
 	}
-	p.used = true
-	p.hash = [32]byte{}
-	writeJSON(w, map[string]string{"token": strings.TrimSpace(s.Settings.APIToken)})
+	writeJSON(w, map[string]string{"token": token})
 }
