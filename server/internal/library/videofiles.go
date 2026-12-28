@@ -29,8 +29,7 @@ const (
 	coverPixels = 50_000_000
 )
 
-// errVideoUnreadable is about the information or the cover of one work. What was
-// read before stays.
+// errVideoUnreadable is about the files of one work. What was read before stays.
 var errVideoUnreadable = errors.New("the information next to a video cannot be read")
 
 // videoPayload is what is kept of one work, and nothing else of the file.
@@ -222,11 +221,10 @@ func (f *videoFolder) payload() (string, error) {
 	}
 	p.Title, p.Studio, p.Premiered, p.Actors, p.Tags = info.Title, info.Studio, info.Premiered, info.Actors, info.Tags
 	if name := f.coverName(); name != "" {
-		_, hash, err := f.cover(name)
-		if err != nil {
-			return "", err
+		// The title is of use without a picture.
+		if _, hash, err := f.cover(name); err == nil {
+			p.Cover = &videoCover{name, hash}
 		}
-		p.Cover = &videoCover{name, hash}
 	}
 	raw, err := json.Marshal(p)
 	return string(raw), err

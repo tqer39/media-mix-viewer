@@ -110,8 +110,8 @@ func TestCoverName(t *testing.T) {
 	}
 }
 
-// A picture or a file that does not fit makes its own work unreadable, no other.
-func TestReadVideosLimits(t *testing.T) {
+// A picture that does not fit is left out; the information is offered without it.
+func TestReadVideosCoverLimits(t *testing.T) {
 	t.Parallel()
 	s := newClips(t)
 	good := jpegOf(t, 40, 60)
@@ -141,16 +141,12 @@ func TestReadVideosLimits(t *testing.T) {
 		bad[folder] = c.bad
 	}
 	s.scan()
-	if n := s.read(); n.Unreadable != 6 || n.Read != 3 {
+	if n := s.read(); n.Unreadable != 0 || n.Read != 9 {
 		t.Fatalf("read: %+v", n)
 	}
 	for folder, bad := range bad {
-		if bad {
-			if i := s.item(ViewNone, folder); i.None != NoneUnreadable {
-				t.Errorf("%s: %+v", folder, i)
-			}
-		} else {
-			s.item(ViewSame, folder)
+		if i := s.item(ViewSame, folder); (i.Cover == "") != bad || i.Title == "" {
+			t.Errorf("%s: %+v", folder, i)
 		}
 	}
 }
