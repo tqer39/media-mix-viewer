@@ -10,6 +10,7 @@ import {
 import "./pairing"; // first: takes a one-time code out of the URL before anything is drawn
 import { replaceHere, screenHash } from "./media";
 import { watchConnection } from "./progress";
+import { resumeReplacing } from "./replaceConnection";
 import { guardLinks, href, parseRoute, type Route, useRoute } from "./router";
 import { ActiveScreen } from "./screen";
 import { contentKey, endpointTagOf, findServer, loadServers, serversChanged } from "./servers";
@@ -35,6 +36,7 @@ import { ShortcutHelp } from "./views/ShortcutHelp";
 import { SpreadCheck } from "./views/SpreadCheck";
 import { StorageNotice } from "./views/StorageNotice";
 import { Tags } from "./views/Tags";
+import { tellReplaced } from "./views/ThisDevice";
 import "./address"; // after ./pairing: corrects the address before anything is drawn
 
 function App(props: {
@@ -256,6 +258,7 @@ export function RoutedViews() {
 applyLayout();
 guardLinks();
 watchConnection();
+void resumeReplacing().then(tellReplaced, () => {});
 const root = document.getElementById("app");
 if (root)
   render(

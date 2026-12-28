@@ -111,6 +111,7 @@ export type PairingOptions = S["PairingOptions"];
 export type Device = S["Device"];
 export type DeviceList = S["DeviceList"];
 export type NumberFound = S["NumberFound"];
+export type OwnDevice = S["OwnDevice"];
 export interface ApiClient {
   imageRevision?(bookId: string): string;
   listPlayback(signal?: AbortSignal): Promise<S["PlaybackWork"][]>;

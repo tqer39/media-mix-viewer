@@ -5,7 +5,8 @@ import { HttpClient } from "../api/http";
 import type { Device } from "../api/types";
 import { setConnected, setDevicesStopped } from "../deviceState";
 import { RoutedViews } from "../main";
-import { pairingError, retryable } from "../pairing";
+import { capturePairing, pairingError, retryable } from "../pairing";
+import { resumeReplacing } from "../replaceConnection";
 import { DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { digits } from "./ApproveNumber";
 import { below, day } from "./Devices";
@@ -444,6 +445,30 @@ describe("a device's own token", () => {
     );
     await new Promise((r) => setTimeout(r, 20));
     expect(root.textContent?.includes("には残っています")).toBe(left);
+  });
+});
+
+describe("connecting again with a QR code", () => {
+  it("ends the earlier connection of this device, but not at once", async () => {
+    saveServers([{ ...DEFAULT_SERVER, token: "mmvd_earlier" }]);
+    answers = {
+      "POST /pairing/claim": () => Response.json({ token: SECRET }),
+      "GET /devices/self": () => Response.json({ role: "viewer", id: "n" }),
+      "DELETE /devices/self": () => Response.json({}),
+    };
+    location.hash = "#/pair/ABCDEFGHIJKLMNOPQRSTUVWX23";
+    capturePairing();
+    render(<RoutedViews />, root);
+    await press("置き換えてつなぐ");
+    await says("つながりました");
+    expect(loadServers()[0]?.token).toBe(SECRET);
+    // Used at once: this screen may stay open for longer than an unused token lasts.
+    await vi.waitFor(() => expect(sent("/devices/self", "GET")[0]?.auth).toBe(`Bearer ${SECRET}`));
+    expect(sent("/devices/self", "DELETE")).toHaveLength(0);
+    await resumeReplacing();
+    expect(sent("/devices/self", "DELETE")).toHaveLength(0); // the new one may not be on the disk
+    await resumeReplacing(true);
+    expect(sent("/devices/self", "DELETE")[0]?.auth).toBe("Bearer mmvd_earlier");
   });
 });
 

@@ -28,7 +28,7 @@ function requestError(error: unknown) {
 export function NumberRequest(props: {
   /** Set for the button that starts it, e.g. 「番号を出してつなぐ」. */
   label: string;
-  onApproved: (token: string) => void;
+  onApproved: (token: string, role: "viewer" | "admin") => void;
 }) {
   const [request, setRequest] = useState<{ number: string; secret: string; until: number }>();
   const [left, setLeft] = useState(0);
@@ -64,11 +64,11 @@ export function NumberRequest(props: {
       asking = true;
       client
         .numberStatus(secret)
-        .then(({ status }) => {
+        .then(({ status, role }) => {
           if (done) return;
           if (status === "approved") {
             finish();
-            approved.current(secret);
+            approved.current(secret, role ?? "viewer");
           } else if (status === "ended") {
             finish();
             setOver(true);
