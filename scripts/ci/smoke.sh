@@ -14,7 +14,7 @@ lib=${RUNNER_TEMP:-$PWD/.smoke}/lib
 admin=ci-admin-0123456789
 imports=${RUNNER_TEMP:-$PWD/.smoke}/imports
 
-trap 'docker ps -a; docker logs mmv || true; docker logs mmv-copy || true; docker rm -f mmv mmv-second mmv-copy >/dev/null 2>&1 || true; docker volume rm mmv-state mmv-cache mmv-state-copy >/dev/null 2>&1 || true' EXIT
+trap 'docker ps -a; docker logs mmv || true; docker logs mmv-copy || true; docker rm -f mmv mmv-second mmv-copy >/dev/null 2>&1 || true; docker volume rm mmv-state mmv-cache mmv-state-copy mmv-devices >/dev/null 2>&1 || true' EXIT
 
 mkdir -p "$lib/series"
 python3 "$(dirname "$0")/sample-cbz.py" "$lib/series/book.cbz"
@@ -94,10 +94,14 @@ up $base
 [ "$(owner $base)" = "ok own" ]
 
 docker stop mmv >/dev/null
-docker create --name mmv-copy -p 18081:8080 "${settings[@]}" -v mmv-state-copy:/state "$image" >/dev/null
+# This one also keeps a list of devices, on a new volume.
+listed=(-e MMV_DEVICES_DIR=/devices -v mmv-devices:/devices)
+docker run --rm "${settings[@]}" "${listed[@]}" "$image" devices-reset
+docker create --name mmv-copy -p 18081:8080 "${settings[@]}" "${listed[@]}" -v mmv-state-copy:/state "$image" >/dev/null
 docker cp mmv:/state/. - | docker cp -a - mmv-copy:/state
 docker start mmv-copy >/dev/null
 up http://127.0.0.1:18081
 [ "$(owner http://127.0.0.1:18081)" = "stopped other" ]
 [ "$(cat "$imports/.mmv-owner")" = "$tag" ]
+[ "$(curl -fsS -H "Authorization: Bearer $admin" http://127.0.0.1:18081/api/v1/admin/devices)" = '{"devices":[]}' ]
 echo "smoke test passed"

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/dblock"
+	"github.com/tqer39/media-mix-viewer/server/internal/devices"
 	"github.com/tqer39/media-mix-viewer/server/internal/httpapi"
 	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
@@ -48,6 +50,12 @@ func main() {
 		switch os.Args[1] {
 		case "adopt-book":
 			if err := adopt(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(exitCode(err))
+			}
+			return
+		case "devices-reset":
+			if err := resetDevices(os.Args[2:], os.Stdout); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(exitCode(err))
 			}
@@ -152,6 +160,36 @@ func adopt(args []string) error {
 	return store.AdoptBook(context.Background(), args[0], args[1], args[2])
 }
 
+// resetDevices makes the list of devices, or replaces it by an empty one.
+func resetDevices(args []string, out io.Writer) error {
+	yes := len(args) == 1 && args[0] == "--yes"
+	if len(args) > 0 && !yes {
+		return errors.New("usage: devices-reset [--yes]")
+	}
+	settings, err := config.FromEnv()
+	if err != nil {
+		return err
+	}
+	if settings.DevicesDir == "" {
+		return errors.New("MMV_DEVICES_DIR is not set")
+	}
+	err = devices.Reset(settings.DevicesDir, func(count int) error {
+		if yes {
+			return nil
+		}
+		what := fmt.Sprintf("端末の一覧には %d 台あります", count)
+		if count < 0 {
+			what = "端末の一覧は読めません"
+		}
+		return fmt.Errorf("%s。空にすると、全部つなぎ直しになります。空にするなら --yes を付けてください", what)
+	})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, "端末の一覧を空で作りました")
+	return err
+}
+
 func run(log *slog.Logger) error {
 	settings, err := config.FromEnv()
 	if err != nil {
@@ -194,6 +232,10 @@ func run(log *slog.Logger) error {
 		UI:       ui,
 		Log:      log,
 		Now:      time.Now,
+	}
+	if settings.DevicesDir != "" {
+		srv.Devices = devices.Open(settings.DevicesDir, lockWait, time.Now, log)
+		defer srv.Devices.Close()
 	}
 	if err := srv.Store.ConfigureMounts(); err != nil {
 		return fmt.Errorf("configure mounts: %w", err)

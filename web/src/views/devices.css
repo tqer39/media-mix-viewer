@@ -1,0 +1,101 @@
+.number-request .number {
+  margin: 0.4rem 0;
+  font:
+    bold 2.6rem / 1.2 ui-monospace,
+    monospace;
+  letter-spacing: 0.08em;
+}
+input.number {
+  display: block;
+  width: 100%;
+  max-width: 14rem;
+  font:
+    1.6rem / 1.4 ui-monospace,
+    monospace;
+  letter-spacing: 0.08em;
+}
+.number-approve,
+.revoke {
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.6rem 1rem 1rem;
+  margin: 0.8rem 0;
+  overflow-wrap: anywhere;
+}
+.number-approve dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.3rem 1rem;
+}
+.number-approve dd {
+  margin: 0;
+}
+.number-approve fieldset,
+.revoke fieldset {
+  min-width: 0;
+  margin: 0.8rem 0;
+  border: 1px solid #777;
+  border-radius: 8px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+}
+.pick input {
+  flex: none;
+  width: auto;
+}
+.number-request button,
+.number-approve button,
+.revoke button,
+.devices button {
+  min-height: 2.75rem;
+}
+.devices {
+  padding: 0;
+  list-style: none;
+}
+.devices li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #333;
+  overflow-wrap: anywhere;
+}
+.devices li > div {
+  min-width: 0;
+}
+.devices li button {
+  flex: none;
+}
+.devices small {
+  display: block;
+  color: var(--muted);
+}
+.device-tag {
+  display: inline-block;
+  padding: 0 0.4rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.8rem;
+}
+.connect-other {
+  max-width: 30rem;
+  margin: 0 auto;
+}
+.connect-other > summary {
+  padding: 0.6rem 0;
+  cursor: pointer;
+}
+.number-request h3,
+.number-approve h3,
+.revoke h3 {
+  margin: 0.4rem 0;
+  color: var(--fg);
+  font-size: 1.1rem;
+}

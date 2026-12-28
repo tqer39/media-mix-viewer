@@ -2199,9 +2199,13 @@ paths:
       operationId: issuePairing
       summary: Issue a one-time code that connects another device with the viewing token.
       description: |
-        Any authenticated caller may issue a code; it never yields more than the viewing
-        token. Issuing invalidates the previous code. The code is kept as a hash in
+        Any caller with a shared token may issue a code; it never yields more than
+        viewing access. Issuing invalidates the previous code. The code is kept as a hash in
         memory, so a restart invalidates it too. Never put it in a URL that is sent to a server.
+
+        With MMV_DEVICES_DIR, a code that an administrator issues at the server's own address
+        gives the device a token of its own (`own`). Devices with a token of their own must be
+        administrators to issue a code.
       requestBody:
         required: false
         content:
@@ -2215,7 +2219,9 @@ paths:
               schema: { $ref: '#/components/schemas/PairingCode' }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: A viewer with a token of its own cannot connect other devices }
         "409": { description: "No viewing token is configured, so there is nothing to hand over" }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
   /api/v1/pairing/options:
     get:
       operationId: getPairingOptions
@@ -2275,9 +2281,10 @@ paths:
         Hands over viewing access only, whoever issued the code. No field for an
         administrator or proposal credential exists or will be added.
 
-        The token is the viewing token for this device. Today every device gets the same
-        one; later each device may get its own. Do not interpret its contents or assume
-        that it equals another device's token.
+        The token is the viewing token for this device. It may be shared or the device's
+        own, as settled when the code was issued. Do not interpret its contents or assume
+        that it equals another device's token. A token of its own works from its first use,
+        within 10 minutes.
       security: []
       requestBody:
         required: true
@@ -2292,6 +2299,229 @@ paths:
               schema: { $ref: '#/components/schemas/PairingToken' }
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { description: "Wrong, expired, used, replaced or cancelled code. Wrong codes never affect the issued one." }
+        "409": { description: "The code gives a token of the device's own, which only a page at the server's own address can get. The code stays valid." }
+        "429": { description: Too many devices are connected }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
+  /api/v1/pairing/requests:
+    get:
+      operationId: getNumbersAvailable
+      summary: Whether a device without a token can ask to be connected by a number here.
+      description: |
+        Without MMV_DEVICES_DIR, and on earlier servers, this is the status of an unknown
+        code and needs a token.
+      security: []
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NumbersAvailable' }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: requestNumber
+      summary: Ask to be connected. The number is typed on the screen of an administrator.
+      description: |
+        Only for pages at the server's own address. The secret opens nothing until the
+        request is approved. It then becomes the token of this device, to be used within
+        10 minutes. The request ends after `expiresIn`; asking for its status does not
+        extend it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, description: What the device calls itself. The browser and system if left out. }
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NumberRequest' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not a page at the server's own address" }
+        "415": { description: The body is not application/json }
+        "429": { description: Too many devices are waiting }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
+  /api/v1/pairing/requests/status:
+    post:
+      operationId: getNumberStatus
+      summary: What became of a request. Does not use the token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NumberSecret' }
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NumberStatus' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not a page at the server's own address" }
+        "415": { description: The body is not application/json }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
+  /api/v1/pairing/requests/cancel:
+    post:
+      operationId: cancelNumber
+      summary: Withdraw a waiting request. One that was approved is left alone.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NumberSecret' }
+      responses:
+        "204": { description: The request does not wait any more }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not a page at the server's own address" }
+        "415": { description: The body is not application/json }
+  /api/v1/admin/pairing/lookup:
+    post:
+      operationId: lookupNumber
+      summary: The waiting request with this number. Requests cannot be listed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [number]
+              properties:
+                number: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NumberFound' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not an administrator, or not a page at the server's own address" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { description: The body is not application/json }
+  /api/v1/admin/pairing/requests/{requestId}/approve:
+    post:
+      operationId: approveNumber
+      summary: Connect the device that shows this number.
+      parameters:
+        - { in: path, name: requestId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [number, role]
+              properties:
+                number: { type: string }
+                name: { type: string, description: What the device called itself if left out }
+                role: { type: string, enum: [viewer, admin] }
+      responses:
+        "200":
+          description: The device. It is confirmed by its first use, within 10 minutes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not an administrator, or not a page at the server's own address" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: The request with this ID does not wait any more or has another number }
+        "415": { description: The body is not application/json }
+        "429": { description: Too many devices are connected }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
+  /api/v1/admin/pairing/requests/{requestId}/deny:
+    post:
+      operationId: denyNumber
+      summary: Refuse a waiting request. The device is not told that it was refused.
+      parameters:
+        - { in: path, name: requestId, required: true, schema: { type: string } }
+      responses:
+        "204": { description: The request does not wait any more }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not an administrator, or not a page at the server's own address" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/admin/devices:
+    get:
+      operationId: listDevices
+      summary: Devices with a token of their own. Administrators at the server's own address only.
+      description: Without MMV_DEVICES_DIR this and the other device paths answer 404.
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceList' }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not an administrator, or not at the server's own address" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
+  /api/v1/admin/devices/{deviceId}/revoke:
+    post:
+      operationId: revokeDevice
+      summary: Cut off a device.
+      description: |
+        `lost` also cuts off every device it let in, and those they let in, as they are at
+        this moment. `retired` cuts off this device alone; the ones it let in stay connected
+        and keep it as their parent, so that `lost` can follow later. Codes and temporary
+        tokens a device has issued end with it.
+      parameters:
+        - { in: path, name: deviceId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, enum: [lost, retired] }
+      responses:
+        "200":
+          description: What was cut off
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DevicesCut' }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not an administrator, or not a page at the server's own address" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { description: The body is not application/json }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
+  /api/v1/devices/self:
+    get:
+      operationId: getOwnDevice
+      summary: What the token of this request is. The first request with a new token confirms it.
+      responses:
+        "200":
+          description: Private response, never cache
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnDevice' }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
+    delete:
+      operationId: leaveDevice
+      summary: End this device's own connection, as revokeDevice does with `retired`.
+      responses:
+        "200":
+          description: What was cut off
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DevicesCut' }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: This connection uses a shared token }
+        "503": { $ref: "#/components/responses/DevicesStopped" }
   /api/v1/admin/mounts/{mountId}/uploads:
     post:
       operationId: beginUpload
@@ -2748,6 +2978,13 @@ components:
             $ref: "#/components/schemas/Error"
     Unauthorized:
       description: Missing or wrong credentials
+    DevicesStopped:
+      description: |
+        The list of devices cannot be used or written. Shared tokens still work.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     NotFound:
       description: No such resource
       content:
@@ -2778,6 +3015,77 @@ components:
         id: { type: string, description: Names the code for its status and cancellation. Not a secret. }
         code: { type: string, description: One-time secret }
         expiresIn: { type: integer, description: Seconds until the code expires }
+        own:
+          type: boolean
+          description: |
+            Whether the code gives the device a token of its own, which can be revoked alone.
+            Only with MMV_DEVICES_DIR. False means the shared viewing token.
+    NumbersAvailable:
+      type: object
+      required: [available]
+      properties:
+        available: { type: boolean, description: "False at an address that is not the server's own, and while the list of devices cannot be used" }
+        stopped: { type: boolean, description: "True when it is the list that cannot be used" }
+    NumberRequest:
+      type: object
+      required: [number, secret, expiresIn]
+      properties:
+        number: { type: string, pattern: '^[0-9]{6}$', description: Not a secret }
+        secret: { type: string, description: Keep it on the device and out of addresses and logs. }
+        expiresIn: { type: integer, description: Seconds }
+    NumberSecret:
+      type: object
+      required: [secret]
+      properties:
+        secret: { type: string }
+    NumberStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [waiting, approved, ended]
+          description: Ended does not tell a refusal from a time that ran out.
+        role: { type: string, enum: [viewer, admin], description: When approved }
+    NumberFound:
+      type: object
+      required: [id, name, age]
+      properties:
+        id: { type: string }
+        name: { type: string, description: What the device calls itself. Nobody has checked it. }
+        age: { type: integer, description: Seconds since the request }
+    Device:
+      type: object
+      required: [id, name, role, created]
+      properties:
+        id: { type: string }
+        name: { type: string, description: Given by the device or the administrator }
+        role: { type: string, enum: [viewer, admin] }
+        parent: { type: string, description: The device that let this one in. Absent for the shared administrator token. }
+        created: { type: integer, description: Unix seconds }
+        firstUsed: { type: integer, description: Unix seconds. Absent until the token is used. }
+        lastUsed: { type: integer, description: "Unix seconds, written once a day" }
+        retired: { type: integer, description: "Unix seconds. The token is gone; the entry stays while devices it let in are connected." }
+    DeviceList:
+      type: object
+      required: [devices]
+      properties:
+        devices: { type: array, items: { $ref: '#/components/schemas/Device' } }
+        self: { type: string, description: The caller's own entry. Absent for a shared token. }
+        stopped: { type: string, description: Why no device token works. The list is empty then. }
+    DevicesCut:
+      type: object
+      required: [cut, kept]
+      properties:
+        cut: { type: array, items: { $ref: '#/components/schemas/Device' } }
+        kept: { type: array, description: Devices it let in that stay connected, items: { $ref: '#/components/schemas/Device' } }
+    OwnDevice:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, enum: [viewer, admin] }
+        id: { type: string, description: Absent for a shared token }
+        name: { type: string }
     PairingStatus:
       type: object
       required: [status]
@@ -2798,8 +3106,8 @@ components:
         token:
           type: string
           description: |
-            Opaque viewing token for this device. Shared by all devices today, possibly one
-            per device later: do not parse it or assume other devices hold the same value.
+            Opaque viewing token for this device, either shared or its own: do not parse it
+            or assume other devices hold the same value.
     MetadataTargets:
       type: object
       required: [items, more]

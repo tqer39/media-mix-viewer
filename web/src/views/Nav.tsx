@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { listParams } from "../listing";
 import { href, type Route } from "../router";
+import { useAdminHidden, useAskAdmin } from "./adminMenu";
 import { dockRequests } from "./pairs";
 import "./nav.css";
 
@@ -44,6 +45,8 @@ export function sectionOf(route: Route): Section | null {
  */
 export function Nav({ route }: { route: Route }) {
   const [media, setMedia] = useState(false);
+  useAskAdmin(route);
+  const adminHidden = useAdminHidden();
   const mediaButton = useRef<HTMLButtonElement>(null);
   // Set while the list opened from here is shown, so closing it returns focus here.
   const opener = useRef(false);
@@ -110,7 +113,7 @@ export function Nav({ route }: { route: Route }) {
       >
         音声・動画
       </button>
-      {link("admin", "管理", "wide-only")}
+      {!adminHidden && link("admin", "管理", "wide-only")}
       <span class="nav-gap wide-only" />
       {link("settings", "設定", "wide-only")}
       <a
