@@ -1832,7 +1832,7 @@ export interface components {
       id: string;
       /** @description The folder's own name as it is */
       title: string;
-      /** @description What a list shows: the title an administrator wrote, else the title in the name of a video file or of the folder, else the product number, else the folder's name. Worked out for every answer from the stored names; files and folders are never renamed. Older servers omit it. */
+      /** @description What a list shows: the title an administrator wrote, else the title behind the number in the name of a video file, else the title in the folder's name, else one elsewhere in a file name, else the product number, else the folder's name. Worked out for every answer from the stored names; files and folders are never renamed. Older servers omit it. */
       displayTitle?: string;
       /** @description Where displayTitle comes from. filename: the name of a video file, or a product number. folder: the title in the folder's own name. path: that name as it is. */
       displaySource?: components["schemas"]["MetaSource"];

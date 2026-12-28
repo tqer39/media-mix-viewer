@@ -76,20 +76,25 @@ type name struct {
 	maybe []code
 }
 
+// Whether a copy has subtitles or another voice.
+const subtitles = `(?:(?:中文|中国語|日本語|英語)?(?:字幕|吹替|吹き替え)(?:版|付き|つき|あり|有り|入り|なし|無し)?|無字幕)`
+
 var (
 	extension = regexp.MustCompile(`(?i)\.(?:mp4|m4v|webm|mkv|avi|wmv|mov|mpe?g|flv|ts|3gp)$`)
 	site      = regexp.MustCompile(`^\S*?\.(?:COM|NET|ORG|TV|CC|ME|XYZ)[@ _-]+`)
 	// Picture size, compression and the like between two borders.
 	noise = regexp.MustCompile(`(?:^|[^A-Z0-9])([HX][. -]?26[45]|HEVC(?:-?10)?|AVC|AAC|[0-9]{3,4}[PI]|[48]K|UHD|FHD|HD|SD|[0-9]{2,3}FPS|10BIT|WEB-?DL|BDRIP|MP4)(?:$|[^A-Z0-9])`)
+	// The same, dropped only after the numbers were read, which it must not change.
+	size = regexp.MustCompile(`(?:^|[^A-Z0-9])((?:FULL|ULTRA)[-_ ]?HD|[0-9]{3,4}[X×][0-9]{3,4})(?:$|[^A-Z0-9])`)
 	// What is known to decorate a name in brackets: nothing left in them, a site,
 	// the count of a copy, subtitles, picture quality. Other words stay in the title.
-	decoration = regexp.MustCompile(`^(?:[^\pL\pN]*|(?:HTTPS?://)?[A-Z0-9.-]+\.(?:COM|NET|ORG|TV|CC|ME|XYZ)/?|[0-9]{1,2}|SUB(?:S|BED)?|(?:中文|日本語)?字幕(?:版|付き|あり)?|高画質(?:版)?)$`)
+	decoration = regexp.MustCompile(`^(?:[^\pL\pN]*|(?:HTTPS?://)?[A-Z0-9.-]+\.(?:COM|NET|ORG|TV|CC|ME|XYZ)/?|[0-9]{1,2}|(?:FULL|ULTRA)(?:[-_ ]?HD)?|[0-9]{3,4}[X×][0-9]{3,4}|SUB(?:S|BED)?|` + subtitles + `|高画質(?:版)?)$`)
 	// The same right behind the number: ABC-123-UC, ABC-123HD. With a space it may
 	// begin a title (Sub Zero), unless nothing or another script follows.
 	behind = regexp.MustCompile(`^(?:[-_]?(?:UC|CH|SUB|UHD|FHD|HD|SD|4K)(?:$|[^A-Z0-9])|[-_ ]+(?:UC|CH|SUB)(?:$|[-_ .]+(?:$|[^-_ .A-Z0-9])))`)
 	known  = regexp.MustCompile(`UHD|FHD|HD|SD|4K|UC|CH|SUB`)
 	// Nothing but such marks is no title.
-	marksOnly = regexp.MustCompile(`^(?:(?:UC|U|C|CH|SUB(?:S|BED)?|(?:中文|日本語)?字幕(?:版|付き|あり)?|高画質(?:版)?)(?:$|[^\pL\pN]+))+$`)
+	marksOnly = regexp.MustCompile(`^(?:(?:UC|U|C|CH|SUB(?:S|BED)?|` + subtitles + `|高画質(?:版)?)(?:$|[^\pL\pN]+))+$`)
 
 	ppv = regexp.MustCompile(`^FC2[-_ ]?(?:PPV)?[-_ ]?([0-9]{5,8})(?:$|[^0-9])`)
 	// H_, digits in front, letters, separator, number.
@@ -136,6 +141,22 @@ func blank(n name, from, to int) {
 	}
 }
 
+// drop blanks what re finds in key, the text of n.key at some time.
+func drop(n name, key string, re *regexp.Regexp) {
+	// The border behind one word can be the one in front of the next.
+	for from, at := 0, 0; ; {
+		m := re.FindStringSubmatchIndex(key[from:])
+		if m == nil {
+			return
+		}
+		at += utf8.RuneCountInString(key[from : from+m[2]])
+		length := utf8.RuneCountInString(key[from+m[2] : from+m[3]])
+		blank(n, at, at+length)
+		at += length
+		from += m[3]
+	}
+}
+
 // parse drops everything around the number and the title.
 func parse(raw string) name {
 	var n name
@@ -154,27 +175,17 @@ func parse(raw string) name {
 			blank(n, 0, end)
 		}
 	}
-	// The border behind one word can be the one in front of the next.
-	key := string(n.key)
-	for from, at := 0, 0; ; {
-		m := noise.FindStringSubmatchIndex(key[from:])
-		if m == nil {
-			break
-		}
-		at += utf8.RuneCountInString(key[from : from+m[2]])
-		blank(n, at, at+m[3]-m[2])
-		at += m[3] - m[2]
-		from += m[3]
-	}
+	written := string(n.key)
+	drop(n, written, noise)
 	for i := 0; i < len(n.key); i++ {
 		if !strings.ContainsRune("[(【", n.key[i]) {
 			continue
 		}
-		size := slices.IndexFunc(n.key[i:], func(r rune) bool { return strings.ContainsRune("])】", r) })
-		if size < 0 {
+		length := slices.IndexFunc(n.key[i:], func(r rune) bool { return strings.ContainsRune("])】", r) })
+		if length < 0 {
 			break
 		}
-		end := i + size
+		end := i + length
 		inside := strings.TrimSpace(string(n.key[i+1 : end]))
 		switch {
 		case decoration.MatchString(inside):
@@ -186,6 +197,7 @@ func parse(raw string) name {
 		i = end
 	}
 	n.codes, n.maybe = findCodes(n, 0, len(n.key))
+	drop(n, written, size)
 	for _, c := range n.codes {
 		s := string(n.key[c.end:])
 		if behind.MatchString(s) {
@@ -410,16 +422,24 @@ func named(title string) string {
 	return ""
 }
 
-// title is the text behind the number, or else in front of it.
-func title(n name, c code, dropLast bool) string {
-	_, start, end := rest(n, c.end)
+// titleBehind is the text behind the number.
+func titleBehind(n name, dropLast bool) string {
+	if len(n.codes) != 1 {
+		return ""
+	}
+	_, start, end := rest(n, n.codes[0].end)
 	if !dropLast {
 		end = len(n.key)
 	}
-	if t := named(tidy(n.text[start:max(start, end)])); t != "" {
-		return t
+	return named(tidy(n.text[start:max(start, end)]))
+}
+
+// titleInFront is the text in front of the number, often about who made the copy.
+func titleInFront(n name) string {
+	if len(n.codes) != 1 {
+		return ""
 	}
-	t := named(tidy(n.text[:c.start]))
+	t := named(tidy(n.text[:n.codes[0].start]))
 	// 01 in front of a number counts files.
 	if len(t) <= 3 && strings.Trim(t, "0123456789") == "" {
 		return ""
@@ -483,35 +503,45 @@ func Read(folder string, files []File) Result {
 	}
 	out.Code = all[sure].text
 	joined := len(files) > 1 && (out.Parts == Split || out.Parts == Gap)
-	var titles []string
-	// Files without a number name the work only if none has one and all agree.
-	silent := false
-	bare := !slices.ContainsFunc(names, func(n name) bool { return len(n.codes)+len(n.maybe) > 0 })
-	for _, playable := range []bool{true, false} {
-		for i, f := range files {
-			n, t := names[i], ""
-			switch {
-			case f.Playable != playable:
-				continue
-			case bare:
-				t = titleAlone(n, joined)
-				silent = silent || t == ""
-			case len(n.codes) == 1:
-				t = title(n, n.codes[0], joined)
-			}
-			if t != "" && !slices.Contains(titles, t) {
-				titles = append(titles, t)
+	// ask gives the title the files agree on; those of one recording always do.
+	ask := func(title func(name) string) string {
+		var titles []string
+		for _, playable := range []bool{true, false} {
+			for i, f := range files {
+				if t := title(names[i]); f.Playable == playable && t != "" && !slices.Contains(titles, t) {
+					titles = append(titles, t)
+				}
 			}
 		}
+		if len(titles) == 1 || len(titles) > 1 && out.Parts != "" {
+			return titles[0]
+		}
+		return ""
 	}
-	if bare && silent {
-		titles = nil
-	}
-	// Unrelated files with a title each do not name the work.
-	if len(titles) == 1 || len(titles) > 1 && out.Parts != "" {
-		out.Title, out.FromFile = titles[0], true
-	} else if len(dir.codes) == 1 {
-		out.Title = title(dir, dir.codes[0], false)
+	// What stands behind a number is most likely the title, and the folder's is
+	// surer than a file name without the number.
+	for _, from := range []struct {
+		file  bool
+		title func() string
+	}{
+		{true, func() string { return ask(func(n name) string { return titleBehind(n, joined) }) }},
+		{false, func() string { return titleBehind(dir, false) }},
+		{false, func() string { return titleInFront(dir) }},
+		{true, func() string { return ask(titleInFront) }},
+		{true, func() string {
+			// Files without a number name the work only if none has one and all agree.
+			if slices.ContainsFunc(names, func(n name) bool {
+				return len(n.codes)+len(n.maybe) > 0 || titleAlone(n, joined) == ""
+			}) {
+				return ""
+			}
+			return ask(func(n name) string { return titleAlone(n, joined) })
+		}},
+	} {
+		if t := from.title(); t != "" {
+			out.Title, out.FromFile = t, from.file
+			break
+		}
 	}
 	return out
 }

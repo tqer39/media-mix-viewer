@@ -2766,9 +2766,9 @@ components:
         displayTitle:
           type: string
           description: >-
-            What a list shows: the title an administrator wrote, else the title in the
-            name of a video file or of the folder, else the product number, else the
-            folder's name. Worked out for every answer from the stored names; files and
+            What a list shows: the title an administrator wrote, else the title behind
+            the number in the name of a video file, else the title in the folder's name, else
+            one elsewhere in a file name, else the product number, else the folder's name. Worked out for every answer from the stored names; files and
             folders are never renamed. Older servers omit it.
         displaySource:
           $ref: "#/components/schemas/MetaSource"
