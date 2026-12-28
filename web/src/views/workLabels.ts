@@ -28,7 +28,8 @@ export const playable = (work: PlaybackWork) => work.tracks.some((t) => t.mime);
 export function nextPart(work: PlaybackWork, track: PlaybackWork["tracks"][number]) {
   // With sound among the files the server leaves them in the order of their names.
   if (work.parts?.state !== "split" || work.parts.count !== work.tracks.length) return;
-  const next = work.tracks[work.tracks.findIndex((t) => t.id === track.id) + 1];
+  const at = work.tracks.findIndex((t) => t.id === track.id);
+  const next = at < 0 ? undefined : work.tracks[at + 1];
   return next?.mime ? next : undefined;
 }
 

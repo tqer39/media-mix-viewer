@@ -73,6 +73,9 @@ it("goes on only to the next part of a complete recording", () => {
   expect(next(three, "split", 2)).toBeUndefined();
   expect(next(three, "gap")).toBeUndefined();
   expect(next(three, "editions")).toBeUndefined();
+  // A file that is not in the work does not start it from the beginning.
+  const parts = { state: "split" as const, count: 3 };
+  expect(nextPart(video("w", { tracks: three, parts }), file("gone"))).toBeUndefined();
   // An older server, or several numbers in one folder.
   expect(next(three)).toBeUndefined();
   expect(
