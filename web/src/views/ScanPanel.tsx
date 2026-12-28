@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { type ApiClient, ApiError, type Mount, type ScanStatus } from "../api/types";
 import { secureConnection } from "../connection";
@@ -50,6 +50,9 @@ export function ScanPanel(props: {
   const [tick, setTick] = useState(0);
   const [explained, setExplained] = useState(true); // until OwnerPanel knows better
   const [registered, setRegistered] = useState(0);
+  // The server refused what only administrators may do: what they saw is gone until a person
+  // asks for it again, whatever the right turns out to be.
+  const [denied, setDenied] = useState(false);
   const finished = useRef<string | null>(null);
 
   useEffect(() => {
@@ -101,7 +104,17 @@ export function ScanPanel(props: {
         すると、走査の状態を確認できます。
       </p>
     );
-  if (error !== undefined) return <ErrorNote error={error} />;
+  if (error !== undefined)
+    return (
+      <>
+        <ErrorNote error={error} />
+        {denied && (
+          <button type="button" onClick={() => setTick((n) => n + 1)}>
+            接続をもう一度確かめる
+          </button>
+        )}
+      </>
+    );
   if (!status) return <p class="muted">走査の状態を読み込み中…</p>;
   if (!status.running) finished.current = status.finishedAt;
   const parts: AdminFocus[] = ["mounts", "scan", "upload", "video-info", "hidden"];
@@ -191,9 +204,16 @@ export function ScanPanel(props: {
           page={props.page ?? 1}
         />
       )}
-      {section === "video-info" && client instanceof HttpClient && (
+      {denied && (props.focus === "video-info" || section === "video-info") && (
+        <Denied admin={status.admin} onOpen={() => setDenied(false)} />
+      )}
+      {section === "video-info" && !denied && client instanceof HttpClient && (
         <VideoReview
           client={client}
+          onDenied={() => {
+            setDenied(true);
+            setTick((n) => n + 1);
+          }}
           serverId={props.serverId}
           view={props.view ?? "same"}
           page={props.page ?? 1}
@@ -272,6 +292,26 @@ export function ScanPanel(props: {
           owner={section === "scan" || away ? null : owner}
           onRegister={() => setRegistered((n) => n + 1)}
         />
+      )}
+    </div>
+  );
+}
+
+/** Takes the place of what was closed, so that nobody waits for it. */
+function Denied({ admin, onOpen }: { admin: boolean | undefined; onOpen: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => box.current?.focus(), []);
+  return (
+    <div class="notice" role="alert" tabIndex={-1} ref={box}>
+      <p>
+        サーバーが管理の操作を断ったので、動画の情報を閉じました。選んだ作品も消しました。
+        <a href={href({ name: "settings" })}>設定</a>
+        で、接続とトークンを確かめてください。
+      </p>
+      {admin && (
+        <button type="button" onClick={onOpen}>
+          動画の情報を開き直す
+        </button>
       )}
     </div>
   );

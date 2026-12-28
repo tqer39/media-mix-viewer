@@ -15,7 +15,7 @@
   list-style: none;
 }
 .video-info ul > li {
-  padding: 0.7rem 0;
+  padding: 0.5rem 0;
   border-top: 1px solid #383838;
 }
 .video-info .video-info-counts > li,
@@ -23,11 +23,32 @@
   padding: 0.15rem 0;
   border: 0;
 }
+/* The buttons stand beside the title, and go below it where there is no room. */
 .video-info-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 0.8rem;
-  margin-bottom: 0.5rem;
+  gap: 0.4rem 0.8rem;
+}
+/* In view while the list goes by, so that nobody scrolls back to accept. */
+.video-info-bar {
+  position: sticky;
+  top: var(--nav-top, 0px);
+  z-index: 2;
+  margin: 0.4rem 0;
+  background: var(--bg);
+}
+.video-info-bar p {
+  margin: 0;
+  padding: 0.3rem 0;
+}
+.video-info-bar .actions {
+  padding: 0.4rem 0;
+}
+/* Not below the menu when scrolled to. */
+.video-info section,
+.video-info-bar {
+  scroll-margin-top: var(--nav-top, 0px);
 }
 .video-info input[type="checkbox"] {
   flex: none;
@@ -36,7 +57,7 @@
   margin: 0.1rem 0;
 }
 .video-info-text {
-  flex: 1;
+  flex: 1 1 11rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -45,6 +66,21 @@
 }
 .video-info-text small {
   color: #b5b5b5;
+}
+@media (min-width: 701px) {
+  .video-info-text small {
+    display: inline-block;
+    margin-right: 0.8rem;
+  }
+  .video-info .video-cover {
+    width: 56px;
+    height: 78px;
+  }
+}
+@media (max-width: 700px) {
+  .video-info-row > .actions {
+    flex-basis: 100%;
+  }
 }
 .video-info-text .video-info-why {
   color: #ffe1ac;

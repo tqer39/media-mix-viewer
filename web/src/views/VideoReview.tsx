@@ -63,11 +63,11 @@ const NONE: Record<NonNullable<VideoInfoItem["none"]>, string> = {
   missing: "情報ファイルがない",
   unread: "まだ読んでいない",
   stale: "動画が変わった。もう一度読む",
-  unreadable: "情報ファイルか表紙を読めない",
+  unreadable: "情報ファイルを読めない",
   rejected: "却下したか、外した",
 };
 const CONFLICTS: Record<string, string> = {
-  changed: "画面を開いた後に変わったので、何も変えていません。一覧を読み直しました。",
+  changed: "画面を開いた後に変わったので、何も変えていません。",
   stopped: "まとめて採用は止まっています。何も変えていません。",
   locked: "試しに選んだ作品だけを採用できます。何も変えていません。",
   scan: "先に、置き場の走査を1回終えてください。",
@@ -83,6 +83,8 @@ const why = ({ verdict, marks, none }: Pick<VideoInfoItem, "verdict" | "marks" |
     ...(marks ?? []).map((r) => REASONS[r]),
   ].filter((v): v is string => !!v);
 
+/** Watches an answer: a refusal of the token closes all that an administrator sees here. */
+type Ask = <T>(answer: Promise<T>) => Promise<T>;
 type Decision = "accept" | "reject" | "undo" | "wrong" | "off";
 
 export function VideoReview(props: {
@@ -90,13 +92,29 @@ export function VideoReview(props: {
   serverId: string;
   view: VideoView;
   page: number;
+  /** The server refused the token. The parent takes this away, with all it holds. */
+  onDenied: () => void;
 }) {
   const { client, serverId, view, page } = props;
+  const live = useRef(true);
+  const ask: Ask = async (answer) => {
+    try {
+      return await answer;
+    } catch (e) {
+      if (live.current && e instanceof ApiError && (e.status === 401 || e.status === 403))
+        props.onDenied();
+      throw e;
+    }
+  };
   const [revision, setRevision] = useState(0);
   const reload = () => setRevision((n) => n + 1);
   const at = `${view} ${page}`;
   const state = useAsync(
-    async () => ({ at, list: await client.videoInfo(view, (page - 1) * SIZE, SIZE) }),
+    async () => ({
+      at,
+      revision,
+      list: await ask(client.videoInfo(view, (page - 1) * SIZE, SIZE)),
+    }),
     [client, at, revision],
     true,
   );
@@ -109,11 +127,23 @@ export function VideoReview(props: {
   const [covers, setCovers] = useState(coversOn);
   const [note, setNote] = useState<{ text: string; failed?: boolean }>();
   const [recent, setRecent] = useState<VideoInfoItem[]>([]);
-  const [busy, setBusy] = useState(false);
-  const news = useRef<HTMLParagraphElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const live = useRef(true);
+  const [sending, setSending] = useState(false);
+  // Until the list was read again nobody knows what a button would do.
+  const reread = state.data?.revision === revision;
+  const busy = sending || !reread || state.data?.at !== at;
+  // Presses can come faster than the screen is drawn.
+  const held = useRef(false);
   useLayoutEffect(() => {
+    if (!busy) held.current = false;
+  }, [busy, state.data]);
+  const news = useRef<HTMLParagraphElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const decided = useRef<HTMLElement>(null);
+  // Set when a page of works was accepted: the next ones start at the top of the list.
+  const toTop = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    live.current = true;
     heading.current?.scrollIntoView?.({ block: "start" });
     heading.current?.focus();
     return () => {
@@ -125,6 +155,10 @@ export function VideoReview(props: {
     choose(new Set());
     open(undefined);
     play(undefined);
+    if (toTop.current && state.data) {
+      toTop.current = false;
+      top.current?.scrollIntoView?.({ block: "start" });
+    }
   }, [state.data, at]);
 
   useLayoutEffect(() => setRecent([]), [at]);
@@ -147,11 +181,12 @@ export function VideoReview(props: {
 
   /** Runs one request; whatever it answers, the list is read again. */
   async function run<T>(request: () => Promise<T>, done: (result: T) => string) {
-    if (busy) return;
-    setBusy(true);
+    if (busy || held.current) return;
+    held.current = true;
+    setSending(true);
     let told: { text: string; failed?: boolean };
     try {
-      const result = await request();
+      const result = await ask(request());
       if (!live.current) return;
       told = { text: done(result) };
     } catch (e) {
@@ -163,11 +198,13 @@ export function VideoReview(props: {
             ? "置き場から応答がないので、何も変えていません。"
             : undefined;
       told = {
-        text: text ?? "結果が分かりません。読み直した一覧を見て、必要ならもう一度押してください。",
+        text: text ?? "結果が分かりません。一覧を読み直した後に見て、必要ならもう一度押してください。",
         failed: true,
       };
     }
-    setBusy(false);
+    setSending(false);
+    // What was chosen is never sent twice, also when the list cannot be read again.
+    choose(new Set());
     setNote(told);
     reload();
     news.current?.focus();
@@ -204,6 +241,7 @@ export function VideoReview(props: {
       () => client.acceptVideoInfos(picked, number, view === "check"),
       (change) => {
         changed(change);
+        toTop.current = true;
         return `${change.items.length} 件を採用しました。`;
       },
     );
@@ -211,6 +249,10 @@ export function VideoReview(props: {
   const free = (item: VideoInfoItem) => !!known?.all || item.trial;
   const stopped = !!known?.bulk.stopped;
   const selects = (view === "same" || view === "check") && !stopped;
+  const trial = known && (
+    <Trial client={client} ask={ask} known={known} revision={revision} busy={busy} run={run} />
+  );
+  const offered = selects ? (items ?? []).filter(free) : [];
   const row = (item: VideoInfoItem, mode: VideoView | "recent") => {
     const waits = item.state === "pending" && !!item.verdict?.color;
     const key = `${mode} ${item.workId}`;
@@ -222,13 +264,15 @@ export function VideoReview(props: {
               type="checkbox"
               aria-label={`「${item.folder}」を選ぶ`}
               checked={chosen.has(item.id)}
-              onChange={() =>
+              disabled={busy}
+              onChange={() => {
+                setNote(undefined);
                 choose((old) => {
                   const next = new Set(old);
                   if (!next.delete(item.id)) next.add(item.id);
                   return next;
-                })
-              }
+                });
+              }}
             />
           )}
           {covers && item.id && (
@@ -236,7 +280,7 @@ export function VideoReview(props: {
               version={item.cover}
               text={item.code || item.folder}
               source={client}
-              load={(signal) => client.videoInfoCover(item.id, signal)}
+              load={(signal) => ask(client.videoInfoCover(item.id, signal))}
             />
           )}
           <div class="video-info-text">
@@ -246,13 +290,12 @@ export function VideoReview(props: {
                 .filter(Boolean)
                 .join(" · ")}
             </span>
-            <small>フォルダー: {item.folder}</small>
-            {item.tag && <small>情報の ID: {item.tag}</small>}
-            <small class="video-info-why">{why(item).join("。")}</small>
+            <small>フォルダー: {item.folder}</small>{" "}
+            {item.tag && <small>情報の ID: {item.tag}</small>}{" "}
+            <small class="video-info-why">{why(item).join("。")}</small>{" "}
             {!known?.all && item.trial && <small>試しに選んだ作品</small>}
           </div>
-        </div>
-        <div class="actions">
+          <div class="actions">
           {videosOf(item).length > 0 ? (
             <button
               type="button"
@@ -291,9 +334,10 @@ export function VideoReview(props: {
               元に戻す
             </button>
           )}
+          </div>
         </div>
         {playing === key && (
-          <VideoTry client={client} item={item} onClose={() => play(undefined)} />
+          <VideoTry client={client} item={item} ask={ask} onClose={() => play(undefined)} />
         )}
         {waits && opened === key && (
           <Compare item={item}>
@@ -338,13 +382,10 @@ export function VideoReview(props: {
       <p class="muted">
         動画の隣にある情報ファイル（movie.nfo）を読み、確かめて採用した作品だけを、題名や表紙に使います。読んだだけでは、閲覧する人の画面は変わりません。元のファイルは変えません。
       </p>
-      <Reading client={client} scanned={known?.scanned} onDone={reload} />
+      <Reading client={client} ask={ask} scanned={known?.scanned} onDone={reload} />
       <CoverSetting onChange={setCovers} />
-      <p ref={news} role="status" tabIndex={-1} class={note?.failed ? "error" : undefined}>
-        {note?.text}
-      </p>
       {recent.length > 0 && (
-        <section class="notice" aria-label="いま決めた作品">
+        <section class="notice" aria-label="いま決めた作品" ref={decided} tabIndex={-1}>
           <p>
             いま決めた作品。中身が違う作品だったときは「元に戻す」でなく「外す」から「違う作品だった」を選んでください。
           </p>
@@ -387,7 +428,7 @@ export function VideoReview(props: {
           </button>
         </div>
       )}
-      {known && <Trial client={client} known={known} revision={revision} busy={busy} run={run} />}
+      {!known?.all && trial}
       <nav class="section-links" aria-label="動画の情報の分け方">
         {VIDEO_VIEWS.map((v) => (
           <a
@@ -421,28 +462,55 @@ export function VideoReview(props: {
           </ul>
         </details>
       )}
-      {selects && items?.some(free) && (
-        <div class="actions">
-          {view === "same" && (
-            <button
-              type="button"
-              onClick={() => choose(new Set(items.filter(free).map((i) => i.id)))}
-            >
-              この画面の作品を全部選ぶ
-            </button>
-          )}
-          {picked.length > 0 && (
-            <>
-              <button type="button" onClick={() => choose(new Set())}>
-                選択を解除
-              </button>
+      <div class="video-info-bar" ref={top}>
+        <p ref={news} role="status" tabIndex={-1} class={note?.failed ? "error" : undefined}>
+          {note?.text}
+          {note?.failed &&
+            (reread
+              ? "一覧を読み直しました。"
+              : state.error === undefined
+                ? "一覧を読み直しています…"
+                : "一覧を読み直せていないので、操作を止めています。")}
+        </p>
+        {(offered.length > 0 || recent.length > 0) && (
+          <div class="actions">
+            {picked.length > 0 && (
               <button type="button" aria-disabled={busy || undefined} onClick={acceptPicked}>
                 選んだ {picked.length} 件を採用する
               </button>
-            </>
-          )}
-        </div>
-      )}
+            )}
+            {view === "same" && offered.length > picked.length && (
+              <button
+                type="button"
+                aria-disabled={busy || undefined}
+                onClick={() => {
+                  if (busy) return;
+                  setNote(undefined);
+                  choose(new Set(offered.map((i) => i.id)));
+                }}
+              >
+                この画面の作品を全部選ぶ
+              </button>
+            )}
+            {picked.length > 0 && (
+              <button type="button" onClick={() => choose(new Set())}>
+                選択を解除
+              </button>
+            )}
+            {recent.length > 0 && picked.length === 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  decided.current?.scrollIntoView?.({ block: "start" });
+                  decided.current?.focus({ preventScroll: true });
+                }}
+              >
+                いま決めた {recent.length} 件を見る
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       {state.error !== undefined && <LoadFailure error={state.error} onRetry={reload} />}
       {!items && state.error === undefined && <p class="muted">読み込み中…</p>}
       {items?.length === 0 && <p class="muted">この分け方の作品はありません。</p>}
@@ -450,6 +518,7 @@ export function VideoReview(props: {
       {total > SIZE && (
         <Pager label="動画の情報のページ" page={page} size={SIZE} total={total} onPage={go} jump />
       )}
+      {known?.all && trial}
     </section>
   );
 }
@@ -531,11 +600,12 @@ function Remove(props: { item: VideoInfoItem; busy: boolean; onRemove: (wrong: b
 
 function Reading(props: {
   client: HttpClient;
+  ask: Ask;
   scanned: boolean | undefined;
   onDone: () => void;
   pollMs?: number;
 }) {
-  const { client, pollMs = 1000 } = props;
+  const { client, ask, pollMs = 1000 } = props;
   const [job, setJob] = useState<VideoInfoJob>();
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -543,7 +613,7 @@ function Reading(props: {
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    client.videoInfoJob().then(
+    ask(client.videoInfoJob()).then(
       (next) => {
         if (!live) return;
         setJob(next);
@@ -564,7 +634,7 @@ function Reading(props: {
   const control = async (start: boolean) => {
     setError("");
     try {
-      await client.controlVideoInfoJob(start);
+      await ask(client.controlVideoInfoJob(start));
       // A short run may end before the first look at it.
       if (start) running.current = true;
     } catch (e) {
@@ -605,6 +675,7 @@ function Reading(props: {
 /** Before everything may be accepted, a person tries it with a few works. */
 function Trial(props: {
   client: HttpClient;
+  ask: Ask;
   known: VideoInfoPage;
   revision: number;
   busy: boolean;
@@ -612,7 +683,7 @@ function Trial(props: {
 }) {
   const { client, known, busy, run } = props;
   const left = TRIAL - known.trial;
-  const [asking, ask] = useState(false);
+  const [ending, end] = useState(false);
   const [groups, setGroups] = useState<VideoInfoTrialGroup[]>();
   const [chosen, choose] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
@@ -620,7 +691,7 @@ function Trial(props: {
     choose(new Set());
     if (known.all || left <= 0) setGroups([]);
     else
-      client.videoInfoTrial().then(
+      props.ask(client.videoInfoTrial()).then(
         (next) => live && setGroups(next),
         () => live && setGroups([]), // the list above tells what is wrong
       );
@@ -632,19 +703,22 @@ function Trial(props: {
     run(
       () => client.setVideoInfoScope(all),
       () => {
-        ask(false);
-        return all ? "試しを終えました。採用は増えていません。" : "試しに戻しました。";
+        end(false);
+        return all
+          ? "試しを終えました。採用は増えていません。"
+          : "採用できる作品を、試しに選んだ作品だけに戻しました。";
       },
     );
   if (known.all)
     return (
       <details>
-        <summary>試しに戻す</summary>
+        <summary>採用できる作品を、試しに選んだ作品だけに戻す…</summary>
         <p class="muted">
-          試しに選んだ作品のほかは、採用できなくなります。採用済みの作品は残ります。
+          いまは、どの作品も採用できます。戻すと、試しに選んだ作品（{TRIAL} 件まで。いま {known.trial}{" "}
+          件）のほかは、もう一度「試しを終える」まで採用できません。採用済みの作品と、閲覧する人の画面は変わりません。
         </p>
         <button type="button" aria-disabled={busy || undefined} onClick={() => scope(false)}>
-          試しに戻す
+          試しに選んだ作品だけに戻す
         </button>
       </details>
     );
@@ -701,7 +775,7 @@ function Trial(props: {
           </button>
         </details>
       )}
-      {asking ? (
+      {ending ? (
         <fieldset>
           <legend>試しを終えますか？</legend>
           <p>全部の作品を採用できるようになります。終えるだけでは、採用は増えません。</p>
@@ -709,13 +783,13 @@ function Trial(props: {
             <button type="button" aria-disabled={busy || undefined} onClick={() => scope(true)}>
               試しを終える
             </button>
-            <button type="button" onClick={() => ask(false)}>
+            <button type="button" onClick={() => end(false)}>
               やめる
             </button>
           </div>
         </fieldset>
       ) : (
-        <button type="button" onClick={() => ask(true)}>
+        <button type="button" onClick={() => end(true)}>
           試しを終える…
         </button>
       )}

@@ -8,7 +8,13 @@ import type { VideoInfoItem } from "../api/types";
 export const videosOf = (item: VideoInfoItem) =>
   item.tracks.filter((t) => t.mime.startsWith("video/"));
 
-export function VideoTry(props: { client: HttpClient; item: VideoInfoItem; onClose: () => void }) {
+export function VideoTry(props: {
+  client: HttpClient;
+  item: VideoInfoItem;
+  /** Sees every answer about the right to watch. */
+  ask: <T>(answer: Promise<T>) => Promise<T>;
+  onClose: () => void;
+}) {
   const { client, item } = props;
   const videos = videosOf(item);
   const [track, choose] = useState(videos[0]?.id);
@@ -24,7 +30,7 @@ export function VideoTry(props: { client: HttpClient; item: VideoInfoItem; onClo
     const gone = new AbortController();
     setSrc(undefined);
     fail(false);
-    client.playbackUrl(item.workId, track, gone.signal).then(
+    props.ask(client.playbackUrl(item.workId, track, gone.signal)).then(
       (url) => {
         if (!gone.signal.aborted) setSrc(url);
       },
