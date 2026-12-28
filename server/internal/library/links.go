@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path"
 	"slices"
@@ -52,8 +53,10 @@ func (s *Store) setLinkAvailability(ctx context.Context, root string, available 
 }
 
 type LinkedWork struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// The same name as in the list of audio and video; empty for manga.
+	workName
 	Kind        string `json:"kind"`
 	SeriesTitle string `json:"seriesTitle,omitempty"`
 	MountName   string `json:"mountName,omitempty"`
@@ -116,7 +119,8 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
  WHEN value->>'mime' LIKE 'audio/%' THEN 'audio' END)
  FROM json_each(w.tracks) WHERE ?2='' OR value->>'mime' LIKE ?2||'/%'),
  CASE WHEN NOT EXISTS(SELECT 1 FROM json_each(w.tracks) WHERE value->>'mime' <> '') THEN w.kind ELSE '' END)`
-	const fields = `SELECT w.id,w.name_source,` + trackKind + `,coalesce(s.title,''),coalesce(b.root,p.root)`
+	const fields = `SELECT w.id,w.name_source,` + trackKind + `,coalesce(s.title,''),coalesce(b.root,p.root),
+ coalesce(w.tracks,'[]'),coalesce((SELECT manual_title FROM work_meta WHERE work_id=w.id),'')`
 	const sources = ` FROM visible_works w
  LEFT JOIN visible_books b ON b.id=w.id
  LEFT JOIN visible_series s ON s.id=b.series_id
@@ -138,11 +142,19 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 	out := []LinkedWork{}
 	for rows.Next() {
 		var v LinkedWork
-		var tags string
-		if err = rows.Scan(&v.ID, &v.Title, &v.Kind, &v.SeriesTitle, &v.Root, &tags, &v.score); err != nil {
+		var raw, manual, tags string
+		if err = rows.Scan(&v.ID, &v.Title, &v.Kind, &v.SeriesTitle, &v.Root, &raw, &manual, &tags, &v.score); err != nil {
 			return nil, err
 		}
+		var tracks []Track
 		if v.Kind != "manga" {
+			if err = json.Unmarshal([]byte(raw), &tracks); err != nil {
+				return nil, err
+			}
+			v.workName, _ = nameWork(v.Title, tracks)
+			if manual != "" {
+				v.correct(manual)
+			}
 			v.Title = publicPlaybackTitle(v.Title)
 		}
 		// The catalogue title may contain parent directories. Only use the final display component.
@@ -153,7 +165,8 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 		}
 		name := strings.ToLower(v.Title)
 		if kind != "" && v.Kind != kind || !strings.Contains(name, q) &&
-			!strings.Contains(strings.ToLower(v.SeriesTitle), q) && !strings.Contains(strings.ToLower(tags), q) {
+			!strings.Contains(strings.ToLower(v.SeriesTitle), q) && !strings.Contains(strings.ToLower(tags), q) &&
+			!v.matches(q, tracks) {
 			continue
 		}
 		if search {

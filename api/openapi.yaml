@@ -2723,7 +2723,10 @@ components:
       required: [id, title, kind]
       properties:
         id: { type: string, description: Use the book thumbnail endpoint for manga. }
-        title: { type: string }
+        title: { type: string, description: "Book title, or the folder's own name for audio and video." }
+        displayTitle: { type: string, description: The same name as PlaybackWork.displayTitle. Audio and video only. }
+        displaySource: { $ref: "#/components/schemas/MetaSource" }
+        code: { type: string, description: The same as PlaybackWork.code. Video only. }
         kind: { type: string, enum: [manga, audio, video] }
         seriesTitle: { type: string, description: Manga series display name when available. }
         mountName: { type: string, description: Display name of the visible mount for administrators only. }
@@ -2750,16 +2753,65 @@ components:
       required: [id, name, mime]
       properties:
         id: { type: string }
-        name: { type: string }
-        mime: { type: string }
+        name: { type: string, description: File name as it is }
+        mime: { type: string, description: Empty when browsers cannot open the format }
+        code: { type: string, description: Product number of this file. Only in a work whose files have different numbers. }
     PlaybackWork:
       type: object
       required: [id, title, tracks]
       properties:
         linked: { type: boolean }
         id: { type: string }
-        title: { type: string }
-        tracks: { type: array, items: { $ref: '#/components/schemas/PlaybackTrack' } }
+        title: { type: string, description: The folder's own name as it is }
+        displayTitle:
+          type: string
+          description: >-
+            What a list shows: the title an administrator wrote, else the title behind
+            the number in the name of a video file, else the title in the folder's name, else
+            one elsewhere in a file name, else the product number, else the folder's name. Worked out for every answer from the stored names; files and
+            folders are never renamed. Older servers omit it.
+        displaySource:
+          $ref: "#/components/schemas/MetaSource"
+          description: >-
+            Where displayTitle comes from. filename: the name of a video file, or a product
+            number. folder: the title in the folder's own name. path: that name as it is.
+        code:
+          type: string
+          description: >-
+            Product number in one spelling, such as ABC-123 for "abc123". Every digit counts:
+            ABC-123 and ABC-0123 are two numbers. Omitted when the names hold none, hold
+            several, or do not say it clearly.
+        parts:
+          type: object
+          description: >-
+            How the video files of one number belong together. Omitted for unrelated files, and
+            for one file unless its name says that others are missing (gap).
+            Tracks are then in playing order, or with the edition that plays first; where the
+            folder holds sound as well (count is less than the number of tracks) they stay in
+            the order of their names.
+          required: [state, count]
+          properties:
+            state:
+              type: string
+              enum: [split, gap, editions]
+              description: >-
+                split: parts of one recording that count from 1 without a gap; their names differ
+                in nothing but the mark and known decoration. gap: parts of which some seem to be missing.
+                editions: several files of the same recording, not its parts.
+            count: { type: integer, minimum: 1, description: Video files }
+        tags:
+          type: array
+          description: Tags of the work. Omitted when there are none.
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
+        tracks:
+          type: array
+          description: In playing order. Parts of a split recording follow their numbers, and an edition that plays comes first.
+          items: { $ref: '#/components/schemas/PlaybackTrack' }
         meta:
           $ref: "#/components/schemas/WorkMeta"
           description: Taken from the work folder's own name and administrator corrections only

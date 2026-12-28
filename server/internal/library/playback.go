@@ -17,6 +17,7 @@ import (
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
 	"github.com/tqer39/media-mix-viewer/server/internal/fsid"
+	"github.com/tqer39/media-mix-viewer/server/internal/metadata"
 )
 
 const playbackSchema = `
@@ -30,12 +31,32 @@ type Track struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Mime string `json:"mime"`
+	// Code is only filled in answers, never stored: the number of this file in
+	// a folder that holds several.
+	Code string `json:"code,omitempty"`
 }
+
+// VideoParts says how the video files of one work belong together.
+type VideoParts struct {
+	State string `json:"state"`
+	Count int    `json:"count"`
+}
+
+// WorkTag is a tag of an audio or video work as the list shows it.
+type WorkTag struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type Work struct {
-	Linked bool    `json:"linked"`
-	ID     string  `json:"id"`
-	Title  string  `json:"title"`
-	Tracks []Track `json:"tracks"`
+	Linked bool   `json:"linked"`
+	ID     string `json:"id"`
+	// Title is the folder's own name, as it is.
+	Title string `json:"title"`
+	workName
+	Parts  *VideoParts `json:"parts,omitempty"`
+	Tags   []WorkTag   `json:"tags,omitempty"`
+	Tracks []Track     `json:"tracks"`
 	// Meta is derived from the work folder's own name only.
 	Meta                   *WorkMeta `json:"meta,omitempty"`
 	root, folder, identity string
@@ -105,7 +126,7 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 			probe = rel
 		}
 		folder := path.Dir(rel)
-		folders[folder] = append(folders[folder], Track{playbackID(m.ID, rel), d.Name(), mime})
+		folders[folder] = append(folders[folder], Track{ID: playbackID(m.ID, rel), Name: d.Name(), Mime: mime})
 		return nil
 	})
 	walkErr := err
@@ -221,6 +242,7 @@ func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
 			return nil, err
 		}
 		w.Title = publicPlaybackTitle(w.folder)
+		w.readNames()
 		out = append(out, w)
 	}
 	if err := rows.Err(); err != nil {
@@ -237,8 +259,16 @@ func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
 	if err != nil {
 		return nil, err
 	}
+	tags, err := s.playbackTags(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
-		out[i].Meta = meta[out[i].ID]
+		w := &out[i]
+		w.Meta, w.Tags = meta[w.ID], tags[w.ID]
+		if w.Meta != nil && w.Meta.TitleSource == metadata.Manual {
+			w.correct(w.Meta.Title)
+		}
 	}
 	return out, nil
 }
