@@ -469,6 +469,7 @@ describe("a pairing code", () => {
   });
   it.each(DAMAGED)("shows up nowhere when the damaged %s is opened inside", async (hash) => {
     await loadAndListen("#/more");
+    calls = []; // The menu there asked its own server what this device may do.
     history.pushState(null, ""); // drops what an earlier test left to go forward to
     const seen = watch();
     const length = history.length;
@@ -503,6 +504,7 @@ describe("a pairing code", () => {
   });
   it.each(LINKS)("shows up nowhere when %s is opened from another screen", async (hash) => {
     await loadAndListen("#/more");
+    calls = []; // The menu there asked its own server what this device may do.
     const seen = watch();
     location.hash = hash;
     await says("この端末をつなぐ");
