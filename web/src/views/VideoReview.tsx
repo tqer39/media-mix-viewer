@@ -463,7 +463,9 @@ export function VideoReview(props: {
           </ul>
         </details>
       )}
-      <div class="video-info-bar" ref={top}>
+      {/* Scrolled to in place of the bar, which is always in view already. */}
+      <div class="video-info-top" ref={top} />
+      <div class="video-info-bar">
         <p ref={news} role="status" tabIndex={-1} class={note?.failed ? "error" : undefined}>
           {note?.text}
           {note?.failed &&

@@ -37,6 +37,7 @@
   z-index: 2;
   margin: 0.4rem 0;
   background: var(--bg);
+  box-shadow: 0 -6px var(--bg); /* the menu may be a little lower than --nav-top */
 }
 .video-info-bar p {
   margin: 0;
@@ -47,7 +48,7 @@
 }
 /* Not below the menu when scrolled to. */
 .video-info section,
-.video-info-bar {
+.video-info-top {
   scroll-margin-top: var(--nav-top, 0px);
 }
 .video-info input[type="checkbox"] {

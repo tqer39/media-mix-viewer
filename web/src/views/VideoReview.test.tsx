@@ -423,7 +423,7 @@ it("goes to the top of the next works after accepting a page, not after a single
   expect(seen).toEqual([]);
   await click("この画面の作品を全部選ぶ");
   await click("選んだ 20 件を採用する");
-  await vi.waitFor(() => expect(seen).toEqual(["video-info-bar"]));
+  await vi.waitFor(() => expect(seen).toEqual(["video-info-top"]));
   expect(boxes()).toHaveLength(3);
   await click("いま決めた 21 件を見る");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("いま決めた作品");
