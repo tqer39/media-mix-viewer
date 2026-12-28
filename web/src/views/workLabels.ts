@@ -18,6 +18,10 @@ export type WorkName = {
 export const titleOf = (work: Work) =>
   work.displayTitle || ("tracks" in work && work.meta?.title) || work.title;
 
+/** What an accepted information file adds to the name of a video. */
+export const infoOf = ({ info }: PlaybackWork) =>
+  [info?.studio, info?.premiered, info?.actors?.join("、")].filter((v): v is string => !!v);
+
 export const playable = (work: PlaybackWork) => work.tracks.some((t) => t.mime);
 
 /**

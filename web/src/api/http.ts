@@ -38,6 +38,11 @@ import {
   type TrashOperation,
   type TrashPreview,
   type UploadApi,
+  type VideoInfoChange,
+  type VideoInfoItem,
+  type VideoInfoJob,
+  type VideoInfoPage,
+  type VideoInfoTrialGroup,
   type WorkMeta,
   type WorkMetaEdit,
 } from "./types";
@@ -502,6 +507,83 @@ export class HttpClient implements ApiClient {
       "",
       start ? 409 : undefined,
     );
+  }
+  /** Sends a change about information next to videos. A 409 says by its code why nothing changed. */
+  private async videoInfoRequest(path: Path, method: string, body?: unknown, infoId = "") {
+    const res = await this.request(
+      path,
+      { infoId },
+      {
+        method,
+        ...(body !== undefined && {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      },
+      "",
+      409,
+    );
+    if (res.status !== 409) return res;
+    const answer = await res.json().catch(() => undefined);
+    throw new ApiError(409, "conflict", answer?.code);
+  }
+  private async videoInfoChange(path: Path, body: unknown, infoId?: string) {
+    const res = await this.videoInfoRequest(path, "POST", body, infoId);
+    return (await res.json()) as VideoInfoChange;
+  }
+  async videoInfo(view: string, offset: number, limit: number): Promise<VideoInfoPage> {
+    const query = `?view=${view}&offset=${offset}&limit=${limit}`;
+    return (await this.request("/api/v1/admin/video-info", {}, {}, query)).json();
+  }
+  /** All of them or none. `each`: a person ticked every one by itself. */
+  acceptVideoInfos(items: VideoInfoItem[], number: number, each: boolean) {
+    return this.videoInfoChange("/api/v1/admin/video-info/accept", {
+      items: items.map(({ id, version }) => ({ id, version, each })),
+      number,
+    });
+  }
+  acceptVideoInfo(id: string, version: string, number: number) {
+    const path = "/api/v1/admin/video-info/{infoId}/accept";
+    return this.videoInfoChange(path, { version, number }, id);
+  }
+  rejectVideoInfo(id: string, version: string) {
+    return this.videoInfoChange("/api/v1/admin/video-info/{infoId}/reject", { version }, id);
+  }
+  /** `wrong`: it was about another work, which also stops accepting together. */
+  removeVideoInfo(id: string, version: string, wrong: boolean) {
+    return this.videoInfoChange("/api/v1/admin/video-info/{infoId}/remove", { version, wrong }, id);
+  }
+  undoVideoInfo(id: string, version: string) {
+    return this.videoInfoChange("/api/v1/admin/video-info/{infoId}/undo", { version }, id);
+  }
+  async resumeVideoInfo(number: number) {
+    await this.videoInfoRequest("/api/v1/admin/video-info/resume", "POST", { number });
+  }
+  async setVideoInfoScope(all: boolean) {
+    await this.videoInfoRequest("/api/v1/admin/video-info/scope", "PUT", { all });
+  }
+  videoInfoTrial() {
+    return this.json<VideoInfoTrialGroup[]>("/api/v1/admin/video-info/trial");
+  }
+  async chooseVideoInfoTrial(items: VideoInfoItem[]) {
+    await this.videoInfoRequest("/api/v1/admin/video-info/trial", "PUT", {
+      items: items.map(({ id, version }) => ({ id, version })),
+    });
+  }
+  videoInfoJob() {
+    return this.json<VideoInfoJob>("/api/v1/admin/video-info/read");
+  }
+  async controlVideoInfoJob(start: boolean) {
+    await this.videoInfoRequest("/api/v1/admin/video-info/read", start ? "POST" : "DELETE");
+  }
+  async videoInfoCover(infoId: string, signal?: AbortSignal) {
+    const path = "/api/v1/admin/video-info/{infoId}/cover";
+    return (await this.request(path, { infoId }, { signal, cache: "no-store" })).blob();
+  }
+  /** The browser may keep this one, and asks the server every time whether it still holds. */
+  async playbackCover(workId: string, signal?: AbortSignal) {
+    const path = "/api/v1/playback/{workId}/cover";
+    return (await this.request(path, { workId }, { signal, cache: "no-cache" })).blob();
   }
   getSeries(id: string) {
     return this.json<SeriesDetail>("/api/v1/series/{seriesId}", { seriesId: id });

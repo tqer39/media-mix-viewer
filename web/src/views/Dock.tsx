@@ -1,7 +1,7 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import { ApiError, type WorkMeta } from "../api/types";
+import { type ApiClient, ApiError, type WorkMeta } from "../api/types";
 import { enterVideoFullscreen, fullscreenElement } from "../fullscreen";
 import {
   closeMedia,
@@ -34,6 +34,7 @@ import {
   type Work,
   writePreference,
 } from "./playback";
+import { coversOn, WorkCover } from "./VideoCover";
 import { DockTags } from "./WorkTags";
 import { nextPart, titleOf, workNames } from "./workLabels";
 import "./dock.css";
@@ -973,6 +974,7 @@ function WorkHead(props: { server: ServerConfig; work: Work; onChange: (work: Wo
     <>
       <h2>{titleOf(work)}</h2>
       {!!name?.details.length && <p class="muted">{name.details.join(" · ")}</p>}
+      {work.info && <WorkInfo client={client} work={work} />}
       <PublicationDetails meta={meta} />
       {shown && client instanceof HttpClient && (
         <MetaEditor
@@ -991,6 +993,33 @@ function WorkHead(props: { server: ServerConfig; work: Work; onChange: (work: Wo
         />
       )}
     </>
+  );
+}
+
+/** What an administrator accepted about the video. */
+function WorkInfo({ client, work }: { client: ApiClient; work: Work }) {
+  const { studio, premiered, actors } = work.info ?? {};
+  return (
+    <div class="work-info">
+      {coversOn() && client instanceof HttpClient && <WorkCover client={client} work={work} />}
+      <dl>
+        {(
+          [
+            ["メーカー", studio],
+            ["発売日", premiered],
+            ["出演者", actors?.join("、")],
+          ] as const
+        ).map(
+          ([name, value]) =>
+            value && (
+              <Fragment key={name}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </Fragment>
+            ),
+        )}
+      </dl>
+    </div>
   );
 }
 

@@ -21,6 +21,8 @@ describe("routes", () => {
     { name: "admin", server: "self", focus: "hidden" },
     { name: "admin", server: "a/b", focus: "hidden", find: "a&b c", page: 3 },
     { name: "admin", server: "self", focus: "trash" },
+    { name: "admin", server: "self", focus: "video-info" },
+    { name: "admin", server: "a/b", focus: "video-info", view: "accepted", page: 3 },
     { name: "admin", server: "a/b", focus: "trash", find: "a&b c", page: 3 },
     { name: "more" },
     { name: "unknown" },
@@ -51,6 +53,10 @@ describe("routes", () => {
     expect(screen("#/s/self/book/b1?at-page=2")).not.toBe(screen("#/s/self/book/b1"));
   });
   it("keeps the search and page of the hidden works only where they mean something", () => {
+    const videos = { name: "admin", server: "self", focus: "video-info" };
+    for (const rest of ["", "&view=same", "&view=x&page=0", "&view=&find=a", "&page=1&id=5"])
+      expect(parseRoute(`#/admin?server=self&focus=video-info${rest}`)).toEqual(videos);
+    expect(parseRoute("#/admin?focus=video-info&view=none")).toEqual({ name: "admin" });
     const hidden = { name: "admin", server: "self", focus: "hidden" };
     for (const page of ["0", "1", "-1", "x", "1.5"])
       expect(parseRoute(`#/admin?server=self&focus=hidden&find=&page=${page}`)).toEqual(hidden);

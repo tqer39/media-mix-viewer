@@ -1,0 +1,237 @@
+.video-info button,
+.video-info summary {
+  min-height: 44px;
+}
+.video-info summary {
+  display: list-item;
+  padding: 0.6rem 0;
+}
+.video-info [role="status"]:empty {
+  margin: 0;
+}
+.video-info ul {
+  margin: 0.4rem 0;
+  padding: 0;
+  list-style: none;
+}
+.video-info ul > li {
+  padding: 0.5rem 0;
+  border-top: 1px solid #383838;
+}
+.video-info .video-info-counts > li,
+.video-info .video-info-compare li {
+  padding: 0.15rem 0;
+  border: 0;
+}
+/* The buttons stand beside the title, and go below it where there is no room. */
+.video-info-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.4rem 0.8rem;
+}
+/* In view while the list goes by, so that nobody scrolls back to accept. */
+.video-info-bar {
+  position: sticky;
+  top: var(--nav-top, 0px);
+  z-index: 2;
+  margin: 0.4rem 0;
+  background: var(--bg);
+  box-shadow: 0 -6px var(--bg); /* the menu may be a little lower than --nav-top */
+}
+.video-info-bar p {
+  margin: 0;
+  padding: 0.3rem 0;
+}
+/* Columns that no label and no count can move. The one for clearing keeps accepting well
+   away from choosing, on every screen: a press that slips never gets from one to the other. */
+.video-info-buttons {
+  display: grid;
+  grid-template-areas: "all clear accept decided";
+  grid-template-columns: 13.5rem 7rem 13.5rem minmax(0, 1fr);
+  justify-items: start;
+  gap: 0.4rem;
+  padding: 0.4rem 0;
+}
+.video-info-buttons .all {
+  grid-area: all;
+}
+.video-info-buttons .clear {
+  grid-area: clear;
+}
+.video-info-buttons .accept {
+  grid-area: accept;
+}
+.video-info-buttons .decided {
+  grid-area: decided;
+}
+.video-info-buttons button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (max-width: 900px) {
+  .video-info-bar {
+    display: grid;
+    grid-template-areas: "all clear accept" "news news decided";
+    grid-template-columns: minmax(0, 1fr) 4.5rem minmax(0, 1.2fr);
+    gap: 0 0.4rem;
+    align-items: center;
+    padding-top: 0.4rem;
+  }
+  .video-info-buttons {
+    display: contents;
+  }
+  .video-info-buttons button {
+    align-self: stretch;
+    padding: 0.2rem 0.4rem;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+  .video-info-buttons button:not(.all) {
+    word-break: keep-all; /* at the places marked, if there is room */
+  }
+  .video-info-buttons .decided {
+    margin-top: 0.4rem;
+  }
+  .video-info-bar p {
+    grid-area: news;
+  }
+  .video-info-bar:not(:has(.decided)) p {
+    grid-column: 1 / -1;
+  }
+}
+/* Not below the menu when scrolled to. */
+.video-info section,
+.video-info-top {
+  scroll-margin-top: var(--nav-top, 0px);
+}
+.video-info input[type="checkbox"] {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: 0.1rem 0;
+}
+.video-info-text {
+  flex: 1 1 11rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.video-info-text > * {
+  display: block;
+}
+.video-info-text small {
+  color: #b5b5b5;
+}
+@media (min-width: 701px) {
+  .video-info-text small {
+    display: inline-block;
+    margin-right: 0.8rem;
+  }
+  .video-info .video-cover {
+    width: 56px;
+    height: 78px;
+  }
+}
+@media (max-width: 700px) {
+  .video-info-row > .actions {
+    flex-basis: 100%;
+  }
+}
+.video-info-text .video-info-why {
+  color: #ffe1ac;
+}
+.video-info label {
+  display: block;
+  padding: 0.4rem 0;
+  overflow-wrap: anywhere;
+}
+.video-info fieldset {
+  min-width: 0;
+  margin: 0.6rem 0;
+  border: 1px solid #55555a;
+  border-radius: 8px;
+}
+.video-info-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 0.4rem 1.2rem;
+  margin-top: 0.6rem;
+  padding: 0.8rem 1rem;
+  border-radius: 8px;
+  background: #1c222b;
+  overflow-wrap: anywhere;
+}
+.video-info-compare > div {
+  min-width: 0;
+}
+.video-info-compare h4 {
+  margin: 0 0 0.3rem;
+}
+.video-info-compare p,
+.video-info-compare dl,
+.video-info-compare dd {
+  margin: 0 0 0.3rem;
+}
+.video-info-compare dt {
+  color: #b5b5b5;
+  font-size: 0.85rem;
+}
+.video-info-differs {
+  grid-column: 1 / -1;
+}
+.video-try {
+  margin-top: 0.6rem;
+}
+.video-try video {
+  display: block;
+  width: min(48rem, 100%);
+  max-height: 60dvh;
+  background: #000;
+}
+.video-cover {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 100px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #242a33;
+  color: #b3bccb;
+  font-size: 0.75rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+/* Wide ones are shown whole, too. */
+.video-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.dock .entryName.covered {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.dock .entryName.covered > span:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.dock .work-info {
+  display: flex;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.dock .work-info dl {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.dock .work-info dt {
+  color: #b3bccb;
+  font-size: 0.8rem;
+}
+.dock .work-info dd {
+  margin: 0 0 6px;
+}

@@ -165,3 +165,5 @@ export class ImageCache {
 export const pageCache = new ImageCache(40, new Limiter(4));
 /** Thumbnails: a list asks for at most six at once. */
 export const thumbCache = new ImageCache(200, new Limiter(6));
+/** Covers of videos: the server makes one at a time, and they are not kept. */
+export const coverQueue = new Limiter(2);

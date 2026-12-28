@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "preact/hooks";
-import { type AdminFocus, href } from "../router";
+import { type AdminFocus, href, type VideoView } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { ScanPanel } from "./ScanPanel";
 
@@ -11,6 +11,7 @@ interface Part {
   /** The search and the page of the hidden works. */
   find?: string;
   page?: number;
+  view?: VideoView;
 }
 function ConnectionPanel({ server, ...part }: { server: ServerConfig } & Part) {
   const client = clientFor(server);
@@ -37,7 +38,7 @@ export function Admin({ server, ...part }: { server?: string } & Part) {
     <main class="page">
       <h1>ライブラリ管理</h1>
       <p class="muted">
-        置き場の登録、走査と進捗の確認、漫画の取り込み、隠した作品を戻す操作を行います。使える操作は、接続先ごとのトークンの権限で変わります。
+        置き場の登録、走査と進捗の確認、漫画の取り込み、動画の情報の確認と採用、隠した作品を戻す操作を行います。使える操作は、接続先ごとのトークンの権限で変わります。
       </p>
       {servers.length === 0 && (
         <p role="alert">

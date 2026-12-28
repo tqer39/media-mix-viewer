@@ -5,24 +5,49 @@ import { clientFor, type ServerConfig } from "../servers";
 import { findWorks, formatsOf, sameTags, sortWorks } from "./catalogWorks";
 import { LinkMark } from "./common";
 import type { Work } from "./playback";
-import { playable, type WorkName, workNames } from "./workLabels";
+import { coversOn, WorkCover } from "./VideoCover";
+import { infoOf, playable, type WorkName, workNames } from "./workLabels";
 
 export const UNPLAYABLE = "ファイルは無事です。この形式は、ブラウザーでは開けません。";
 
 function Row(props: {
+  server: ServerConfig;
   work: Work;
   name: WorkName | undefined;
   onShow: (work: Work) => void;
   onPlay?: (work: Work) => void;
 }) {
-  const { work, name, onPlay } = props;
-  const small = [name?.kind, ...(name?.details ?? []), !onPlay && formatsOf(work)].filter(Boolean);
+  const { work, name, onPlay, server } = props;
+  const client = clientFor(server);
+  const small = [
+    name?.kind,
+    ...(name?.details ?? []),
+    ...infoOf(work),
+    !onPlay && formatsOf(work),
+  ].filter(Boolean);
+  const text = (
+    <>
+      <b>{name?.title}</b>
+      {work.linked && <LinkMark />}
+      {small.length > 0 && <small>{small.join(" · ")}</small>}
+    </>
+  );
+  const covered = work.info && coversOn() && client instanceof HttpClient;
   return (
     <div class="entry">
-      <button type="button" class="entryName" onClick={() => props.onShow(work)}>
-        <b>{name?.title}</b>
-        {work.linked && <LinkMark />}
-        {small.length > 0 && <small>{small.join(" · ")}</small>}
+      <button
+        type="button"
+        class={covered ? "entryName covered" : "entryName"}
+        onClick={() => props.onShow(work)}
+      >
+        {covered ? (
+          <>
+            <WorkCover client={client} work={work} />
+            <span>{text}</span>
+          </>
+        ) : (
+          text
+        )}
       </button>
       {onPlay && (
         <button type="button" onClick={() => onPlay(work)}>
@@ -61,7 +86,14 @@ export function MediaCatalog(props: {
   const only = searching && shown.length === 0;
   const near = useSameTags(server, works, bookId);
   const row = (w: Work) => (
-    <Row key={w.id} work={w} name={names.get(w.id)} onShow={onShow} onPlay={onPlay} />
+    <Row
+      key={w.id}
+      server={server}
+      work={w}
+      name={names.get(w.id)}
+      onShow={onShow}
+      onPlay={onPlay}
+    />
   );
   return (
     <>
@@ -110,7 +142,7 @@ export function MediaCatalog(props: {
             <>
               <p class="muted">{UNPLAYABLE}</p>
               {rest.map((w) => (
-                <Row key={w.id} work={w} name={names.get(w.id)} onShow={onShow} />
+                <Row key={w.id} server={server} work={w} name={names.get(w.id)} onShow={onShow} />
               ))}
             </>
           )}
