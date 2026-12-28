@@ -356,7 +356,7 @@ it("goes through list and work with back and forward, over the same screen", asy
   button("音声・動画", ".app-nav").click();
   await at("#/s/self/book/b1?media=list");
   await says("Clip w1");
-  button("動画 · Clip w1 · 1 件", ".catalog").click();
+  button("Clip w1", ".catalog").click();
   await at("#/s/self/book/b1?media=self~w1");
   await says("続きから再生");
   history.back();
@@ -382,10 +382,97 @@ it("goes through list and work with back and forward, over the same screen", asy
   expect(find("main")).toBe(now);
 });
 
+it("keeps the search, the order and the closed formats of the list in the URL", async () => {
+  const [first] = WORKS;
+  if (!first) throw new Error("works");
+  const list = [
+    { ...first, id: "w1", displayTitle: "架空の山", code: "ABC-2" },
+    { ...first, id: "w2", displayTitle: "架空の海", code: "ABC-10" },
+    { ...first, id: "w3", title: "PQR321", tracks: [{ id: "t", name: "pqr321.mkv", mime: "" }] },
+  ];
+  const before = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url.endsWith("/playback") ? Promise.resolve(Response.json(list)) : before(url, init),
+  );
+  const rows = () =>
+    Array.from(root.querySelectorAll(".catalog .entryName b"), (b) => b.textContent);
+  const lists = (...names: string[]) => vi.waitFor(() => expect(rows()).toEqual(names));
+  await open("#/s/self/book/b1");
+  await listsPages("1〜24");
+  button("音声・動画", ".app-nav").click();
+  await lists("架空の山", "架空の海");
+  const start = history.length;
+
+  // Typing changes the entry it began on.
+  type(".catalog input[type=search]", "abc1");
+  type(".catalog input[type=search]", "abc10");
+  await at("#/s/self/book/b1?media=list&media-q=abc10");
+  await lists("架空の海");
+  expect(history.length).toBe(start);
+  await reload();
+  await lists("架空の海");
+  expect(find<HTMLInputElement>(".catalog input[type=search]").value).toBe("abc10");
+  type(".catalog input[type=search]", "");
+  await at("#/s/self/book/b1?media=list");
+
+  // A choice is a step of its own.
+  const select = find<HTMLSelectElement>(".catalog select[aria-label=並び順]");
+  select.value = "title";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  await at("#/s/self/book/b1?media=list&media-sort=title");
+  await lists("架空の海", "架空の山");
+  button("再生できない形式（1本）", ".catalog").click();
+  await at("#/s/self/book/b1?media=list&media-sort=title&media-closed=0");
+  await lists("架空の海", "架空の山", "PQR321");
+  await reload();
+  await lists("架空の海", "架空の山", "PQR321");
+  history.back();
+  await lists("架空の海", "架空の山");
+  history.back();
+  await lists("架空の山", "架空の海");
+  history.forward();
+  await lists("架空の海", "架空の山");
+
+  // The way back from a work leads to the list as it was, and closing passes over it all.
+  type(".catalog input[type=search]", "山");
+  await lists("架空の山");
+  button("架空の山ABC-2", ".catalog").click();
+  await says("続きから再生");
+  await at("#/s/self/book/b1?media=self~w1");
+  button("← 音声・動画の一覧", ".catalog").click();
+  await at("#/s/self/book/b1?media=list&media-q=%E5%B1%B1&media-sort=title");
+  await lists("架空の山");
+  pressEscape();
+  await at("#/s/self/book/b1");
+  await vi.waitFor(() => expect(listed()).toBeNull());
+  // Opening it anew starts without the old search.
+  button("音声・動画", ".app-nav").click();
+  await at("#/s/self/book/b1?media=list");
+  await lists("架空の山", "架空の海");
+  expect(writes()).toEqual([]);
+  expect(document.title).not.toContain("架空");
+});
+
+it("goes on searching when the browser refuses the change of the address", async () => {
+  await open("#/more?media=list");
+  await says("Clip w2");
+  const refuse = vi.spyOn(history, "replaceState").mockImplementation(() => {
+    throw new DOMException("too often", "SecurityError");
+  });
+  try {
+    type(".catalog input[type=search]", "w2");
+    await vi.waitFor(() => expect(root.querySelectorAll(".catalog .entryName")).toHaveLength(1));
+    expect(find<HTMLInputElement>(".catalog input[type=search]").value).toBe("w2");
+    expect(location.hash).toBe("#/more?media=list");
+  } finally {
+    refuse.mockRestore();
+  }
+});
+
 it("closes the whole list also when the address began with it", async () => {
   await open("#/more?media=list");
   await says("Clip w1");
-  button("動画 · Clip w1 · 1 件", ".catalog").click();
+  button("Clip w1", ".catalog").click();
   await at("#/more?media=self~w1");
   button("閉じる", ".catalog").click();
   await at("#/more");
@@ -423,7 +510,7 @@ it("keeps the connection chosen in the list in the URL", async () => {
   history.forward();
   await vi.waitFor(() => expect(listOf()).toBe("srv-1"));
   await says("Clip w1");
-  button("動画 · Clip w1 · 1 件", ".catalog").click();
+  button("Clip w1", ".catalog").click();
   await at("#/more?media=srv-1~w1");
   await says("← 音声・動画の一覧");
   button("← 音声・動画の一覧", ".catalog").click();
@@ -537,7 +624,7 @@ const choose = (id: string) => {
   select.value = id;
   select.dispatchEvent(new Event("change"));
 };
-const clip = () => vi.waitFor(() => button("動画 · Clip w1 · 1 件", ".catalog").click());
+const clip = () => vi.waitFor(() => button("Clip w1", ".catalog").click());
 const toList = () => vi.waitFor(() => button("← 音声・動画の一覧", ".catalog").click());
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
@@ -727,7 +814,7 @@ it("asks about unfinished work when leaving, not when the screen stays", async (
   unguard = guardLeaving(ask);
   button("音声・動画", ".app-nav").click();
   await says("Clip w1");
-  button("動画 · Clip w1 · 1 件", ".catalog").click();
+  button("Clip w1", ".catalog").click();
   await at("#/admin?media=self~w1");
   pressEscape();
   await at("#/admin");
@@ -786,7 +873,7 @@ const ACTIONS: Record<string, () => void | Promise<void>> = {
     select.dispatchEvent(new Event("change"));
     await vi.waitFor(() => expect(location.hash).toContain("media=list&"));
     await says("Clip w1");
-    button("動画 · Clip w1 · 1 件", ".catalog").click();
+    button("Clip w1", ".catalog").click();
   },
 };
 it.each(SCREENS)("every address the screens write is known: %s", async (screen) => {
