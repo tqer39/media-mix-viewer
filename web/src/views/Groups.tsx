@@ -12,6 +12,7 @@ import { Pager } from "./Pager";
 import { dockRequests, OpenPair, useLinkData, useLinkRevision } from "./pairs";
 import { narrows } from "./Search";
 import { TagAdmin } from "./TagAdmin";
+import { workLabels } from "./workLabels";
 
 /** Volumes in the trash, which only administrators are told of: `count` is without them. */
 const inTrash = (g: Group) => (g.trashCount ? `、ゴミ箱に ${g.trashCount.toLocaleString()}` : "");
@@ -129,6 +130,7 @@ export function Groups({
     [client, id, bookId, group?.kind],
     version,
   );
+  const mediaNames = workLabels(playback.data ?? []);
   // On a book page this panel handles collections; tags have their own
   // section (WorkTags), so the two never show different states of a tag.
   const [editing, setEditing] = useState(false);
@@ -583,7 +585,7 @@ export function Groups({
                 const server = findServer(serverId);
                 return (
                   <li key={w.id}>
-                    {w.meta?.title ?? w.title}{" "}
+                    {mediaNames.get(w.id)}{" "}
                     {server && w.tracks.some((t) => t.mime) && (
                       <button
                         type="button"

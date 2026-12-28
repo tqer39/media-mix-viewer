@@ -7,7 +7,19 @@ import { href, parseRoute, type Route } from "./router";
  * The list (of the named connection, or else of the one the screen is about or the first),
  * or one work of it. Naming a work only shows it; nothing plays.
  */
-export type Media = "list" | { list: string } | { server: string; work: string };
+export type Media = "list" | MediaList | { server: string; work: string };
+
+/** How the list is looked at. Anything left out is as usual. */
+export type ListView = {
+  /** What is typed in its search, as typed. */
+  q?: string;
+  /** Without it, by product number. */
+  sort?: "title";
+  /** The formats no browser opens are shown, too. */
+  unplayable?: true;
+};
+/** `list` is the connection, or "" for the usual one. */
+export type MediaList = { list: string } & ListView;
 
 export function mediaOf(hash: string): Media | undefined {
   // These two keep nothing of an address: it may hold a pairing code.
@@ -16,11 +28,23 @@ export function mediaOf(hash: string): Media | undefined {
   const query = new URLSearchParams(hash.split("?", 2)[1] ?? "");
   const value = query.get("media") ?? "";
   if (value === "list") {
-    const list = query.get("media-server");
-    return list ? { list } : value;
+    const list = query.get("media-server") ?? "";
+    const q = query.get("media-q");
+    const view: ListView = {
+      ...(q ? { q } : {}),
+      ...(query.get("media-sort") === "title" ? { sort: "title" } : {}),
+      ...(query.get("media-closed") === "0" ? { unplayable: true } : {}),
+    };
+    return list || Object.keys(view).length > 0 ? { list, ...view } : value;
   }
   const [, server, work] = /^(.+)~([^~]+)$/s.exec(value) ?? [];
   return server && work ? { server, work } : undefined;
+}
+
+/** What the open list shows; undefined when it is closed or shows one work. */
+export function listOf(media: Media | undefined): MediaList | undefined {
+  if (media === "list") return { list: "" };
+  return media && "list" in media ? media : undefined;
 }
 
 /** `to` (an address without `media`) with the list open as given. */
@@ -30,7 +54,15 @@ export function withMedia(to: string, media: Media | undefined): string {
     media === "list"
       ? media
       : "list" in media
-        ? `list&media-server=${encodeURIComponent(media.list)}`
+        ? [
+            "list",
+            media.list && `media-server=${encodeURIComponent(media.list)}`,
+            media.q && `media-q=${encodeURIComponent(media.q)}`,
+            media.sort && `media-sort=${media.sort}`,
+            media.unplayable && "media-closed=0",
+          ]
+            .filter(Boolean)
+            .join("&")
         : [media.server, media.work].map(encodeURIComponent).join("~");
   return `${to}${to.includes("?") ? "&" : "?"}media=${value}`;
 }
@@ -143,6 +175,19 @@ export function openMedia(media: Media) {
     pushHere(to, { mmvMedia: before + 1, mmvList });
   }
   dispatchEvent(new Event(mediaChanged));
+}
+
+/**
+ * Changes what the open list shows without a history entry, for typing. False when
+ * the browser refuses the address.
+ */
+export function replaceMedia(media: Media): boolean {
+  if (unaddressed) {
+    unaddressed = media;
+    dispatchEvent(new Event(mediaChanged));
+    return true;
+  }
+  return replace(withMedia(screenHash(location.hash), media));
 }
 
 /** Goes back over the entries the open list added; without any, corrects the address. */

@@ -68,8 +68,8 @@ export function parseRoute(hash: string): Route {
   }
   const params = Object.fromEntries(new URLSearchParams(query));
   // These belong to no screen (media.ts).
-  delete params.media;
-  delete params["media-server"];
+  for (const key of Object.keys(params))
+    if (key === "media" || key.startsWith("media-")) delete params[key];
   const listed = Object.keys(params).length > 0 ? { params } : {};
   if (parts.length === 0) return { name: "home", ...listed };
   if (parts.length === 1) {

@@ -110,6 +110,43 @@ body:has(.dock.bar) {
 .dock .catalog select {
   max-width: 70%;
 }
+.dock .entryName {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.dock .entryName b {
+  font-weight: 600;
+}
+.dock .entryName small {
+  display: block;
+  color: #b3bccb;
+  white-space: normal;
+}
+.dock .catalogTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dock .catalogTools input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 8px;
+}
+.dock .unplayable {
+  margin-top: 16px;
+}
+.dock .unplayable > button {
+  width: 100%;
+  text-align: left;
+}
+.dock .unplayable > button::before {
+  content: "▸ ";
+}
+.dock .unplayable > button[aria-expanded="true"]::before {
+  content: "▾ ";
+}
 .dockError {
   z-index: 2;
   pointer-events: none;

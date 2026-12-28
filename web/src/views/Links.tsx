@@ -204,7 +204,7 @@ function Picker({
       <div class="linkRow">
         <input
           type="search"
-          placeholder="名前・タグ"
+          placeholder="題名・品番・タグ"
           aria-label="名前・タグ"
           value={q}
           onInput={(e) => query(e.currentTarget.value)}
@@ -221,7 +221,9 @@ function Picker({
       {error && <ErrorNote error={error} />}
       <div class="linkChoices">
         {!error && !items && <p>検索中…</p>}
-        {items?.length === 50 && <p>上位50件を表示しています。名前・タグや種類で絞り込めます。</p>}
+        {items?.length === 50 && (
+          <p>上位50件を表示しています。題名・品番・タグや種類で絞り込めます。</p>
+        )}
         {items?.length === 0 && <p>候補がありません</p>}
         {items?.map((w) => (
           <label class="linkRow" key={w.id}>
