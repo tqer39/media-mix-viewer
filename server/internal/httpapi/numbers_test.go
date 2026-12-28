@@ -312,14 +312,25 @@ func TestNumbersConformToOpenAPI(t *testing.T) {
 func TestWithoutDevicesNoNumbers(t *testing.T) {
 	t.Parallel()
 	h := namedHarness(t, func(s *config.Settings) { s.AdminToken = pairingUser })
+	// Not by way of do: this server does not follow the description of these paths.
+	raw := func(auth, method, path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		if auth != "" {
+			req.Header.Set("Authorization", "Bearer "+auth)
+		}
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		return rec
+	}
 	for _, auth := range []string{"", token, pairingUser} {
-		h.auth = auth
 		for _, path := range []string{numbersPath, numbersPath + "/status", numbersPath + "/cancel", lookupPath, approvalsPath + "x/approve", approvalsPath + "x/deny"} {
-			if code := h.do("POST", path, map[string]string{}).Code; code < 400 || code == 503 {
-				t.Fatal(path, code)
+			rec := raw(auth, "POST", path)
+			if want := map[bool]int{true: 401, false: 404}[auth == ""]; rec.Code != want {
+				t.Fatal(path, rec.Code, want)
 			}
 		}
-		if strings.Contains(h.do("GET", numbersPath, nil).Body.String(), "available") {
+		if strings.Contains(raw(auth, "GET", numbersPath).Body.String(), "available") {
 			t.Fatal("offered")
 		}
 	}
