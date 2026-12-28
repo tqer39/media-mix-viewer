@@ -1791,7 +1791,13 @@ export interface components {
     LinkedWork: {
       /** @description Use the book thumbnail endpoint for manga. */
       id: string;
+      /** @description Book title, or the folder's own name for audio and video. */
       title: string;
+      /** @description The same name as PlaybackWork.displayTitle. Audio and video only. */
+      displayTitle?: string;
+      displaySource?: components["schemas"]["MetaSource"];
+      /** @description The same as PlaybackWork.code. Video only. */
+      code?: string;
       /** @enum {string} */
       kind: "manga" | "audio" | "video";
       /** @description Manga series display name when available. */
@@ -1814,13 +1820,40 @@ export interface components {
     };
     PlaybackTrack: {
       id: string;
+      /** @description File name as it is */
       name: string;
+      /** @description Empty when browsers cannot open the format */
       mime: string;
+      /** @description Product number of this file. Only in a work whose files have different numbers. */
+      code?: string;
     };
     PlaybackWork: {
       linked?: boolean;
       id: string;
+      /** @description The folder's own name as it is */
       title: string;
+      /** @description What a list shows: the title an administrator wrote, else the title in the name of a video file or of the folder, else the product number, else the folder's name. Worked out for every answer from the stored names; files and folders are never renamed. Older servers omit it. */
+      displayTitle?: string;
+      /** @description Where displayTitle comes from. filename: the name of a video file, or a product number. folder: the title in the folder's own name. path: that name as it is. */
+      displaySource?: components["schemas"]["MetaSource"];
+      /** @description Product number in one spelling, such as ABC-123 for "abc123". Omitted when the names hold none, hold several, or do not say it clearly. */
+      code?: string;
+      /** @description How the video files of one number belong together. Omitted for one file and for unrelated files. */
+      parts?: {
+        /**
+         * @description split: parts of one recording, all there. gap: parts of which some seem to be missing. editions: several files of the same recording, not its parts.
+         * @enum {string}
+         */
+        state: "split" | "gap" | "editions";
+        /** @description Video files */
+        count: number;
+      };
+      /** @description Tags of the work. Omitted when there are none. */
+      tags?: {
+        id: string;
+        name: string;
+      }[];
+      /** @description In playing order. Parts of a split recording follow their numbers, and an edition that plays comes first. */
       tracks: components["schemas"]["PlaybackTrack"][];
       /** @description Taken from the work folder's own name and administrator corrections only */
       meta?: components["schemas"]["WorkMeta"];
