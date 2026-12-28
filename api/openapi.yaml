@@ -2796,7 +2796,7 @@ components:
               enum: [split, gap, editions]
               description: >-
                 split: parts of one recording that count from 1 without a gap; their names differ
-                in nothing but the mark. gap: parts of which some seem to be missing.
+                in nothing but the mark and known decoration. gap: parts of which some seem to be missing.
                 editions: several files of the same recording, not its parts.
             count: { type: integer, minimum: 1, description: Video files }
         tags:

@@ -1841,7 +1841,7 @@ export interface components {
       /** @description How the video files of one number belong together. Omitted for unrelated files, and for one file unless its name says that others are missing (gap). Tracks are then in playing order, or with the edition that plays first; where the folder holds sound as well (count is less than the number of tracks) they stay in the order of their names. */
       parts?: {
         /**
-         * @description split: parts of one recording that count from 1 without a gap; their names differ in nothing but the mark. gap: parts of which some seem to be missing. editions: several files of the same recording, not its parts.
+         * @description split: parts of one recording that count from 1 without a gap; their names differ in nothing but the mark and known decoration. gap: parts of which some seem to be missing. editions: several files of the same recording, not its parts.
          * @enum {string}
          */
         state: "split" | "gap" | "editions";
