@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientFor, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Settings } from "./Settings";
 
@@ -282,4 +282,146 @@ it("opens home even when a pasted assignment matches the stored value", async ()
     .querySelector("form")
     ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(location.hash).toBe("#/"), { timeout: 2500 });
+});
+
+describe.each(["mmvd_own-token", "shared-token"])("a changed URL and the stored %s", (stored) => {
+  let seen: { url: string; auth: string | null }[];
+  const input = (index: number) => root.querySelectorAll<HTMLInputElement>("form input")[index];
+  async function put(index: number, value: string) {
+    const field = input(index);
+    if (!field) throw Error("field");
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+  }
+  const save = () =>
+    root
+      .querySelector("form")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  const full = (url: string) => new URL(url, location.href).href;
+  const asked = (url: string) =>
+    seen.filter((c) => full(c.url).startsWith(full(`${url}/api/v1/series`)));
+  const NOTE = "前の接続先のトークンは使いません";
+  beforeEach(() => {
+    seen = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      seen.push({ url, auth: new Headers(init.headers).get("Authorization") });
+      return Response.json([]);
+    });
+    saveServers([{ ...DEFAULT_SERVER, token: stored }]);
+    render(<Settings />, root);
+  });
+
+  it.each([
+    "https://other.example.com",
+    `${location.origin}/another`,
+    `${location.protocol}//${location.hostname}:59999`,
+  ])("does not send it to %s, neither to check nor to save", async (url) => {
+    await tick();
+    seen = [];
+    await put(1, url);
+    expect(input(2)?.value).toBe("");
+    expect(root.textContent).toContain(NOTE);
+    click("接続を確認");
+    await vi.waitFor(() => expect(root.textContent).toContain("接続できました"));
+    save();
+    await vi.waitFor(() => expect(loadServers()[0]).toMatchObject({ baseUrl: url, token: "" }));
+    await tick();
+    expect(asked(url).length).toBeGreaterThanOrEqual(2);
+    expect(seen.filter((c) => c.url.startsWith(url) && c.auth)).toEqual([]);
+  });
+
+  it("sends what was typed in for the new one, even the same value", async () => {
+    await put(1, "https://other.example.com");
+    await put(2, stored);
+    expect(root.textContent).not.toContain(NOTE);
+    save();
+    await vi.waitFor(() => expect(loadServers()[0]?.token).toBe(stored));
+    expect(asked("https://other.example.com")[0]?.auth).toBe(`Bearer ${stored}`);
+  });
+
+  it("does not carry over an edit made before the URL changed", async () => {
+    await put(2, `${stored}x`);
+    await put(1, "https://other.example.com");
+    expect(input(2)?.value).toBe("");
+    await put(1, "");
+    expect(input(2)?.value).toBe(`${stored}x`);
+  });
+
+  it("keeps a token typed in for one place away from every other", async () => {
+    const [a, b, c] = ["", "https://b.example.com", "https://c.example.com"];
+    for (const saved of [stored, ""]) {
+      saveServers([{ ...DEFAULT_SERVER, token: saved }]);
+      await tick();
+      // Typed in for B, then back to A and on to C.
+      await put(1, b);
+      await put(2, "for-b");
+      await put(1, a);
+      expect(input(2)?.value).toBe(saved);
+      await put(1, c);
+      expect(input(2)?.value).toBe("");
+      expect(root.textContent).toContain(NOTE);
+      seen = [];
+      click("接続を確認");
+      await vi.waitFor(() => expect(root.textContent).toContain("接続できました"));
+      expect(asked(c)[0]?.auth).toBeNull();
+      await put(1, a);
+      seen = [];
+      click("接続を確認");
+      await vi.waitFor(() => expect(root.textContent).toContain("接続できました"));
+      expect(asked(a).map((x) => x.auth)).toEqual([saved ? `Bearer ${saved}` : null]);
+      await put(1, c);
+      seen = [];
+      save();
+      await vi.waitFor(() => expect(loadServers()[0]).toMatchObject({ baseUrl: c, token: "" }));
+      expect(asked(c).filter((x) => x.auth)).toEqual([]);
+      expect(JSON.stringify(seen)).not.toContain("for-b");
+      saveServers([{ ...DEFAULT_SERVER, token: saved }]);
+      await tick();
+    }
+    // The first token of a new connection, typed in before its URL was corrected.
+    saveServers([{ ...DEFAULT_SERVER, baseUrl: b, token: "" }]);
+    await tick();
+    await put(2, "for-b");
+    await put(1, c);
+    seen = [];
+    click("接続を確認");
+    await vi.waitFor(() => expect(root.textContent).toContain("接続できました"));
+    expect(asked(c)[0]?.auth).toBeNull();
+    await put(1, `${b}/`);
+    expect(input(2)?.value).toBe("for-b");
+  });
+
+  it("follows no redirect while trying a token", async () => {
+    const redirects: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      if (url.includes("/series")) redirects.push(init.redirect);
+      return Response.json([]);
+    });
+    click("接続を確認");
+    await vi.waitFor(() => expect(root.textContent).toContain("接続できました"));
+    save();
+    await vi.waitFor(() => expect(redirects).toEqual(["error", "error"]));
+  });
+
+  it("keeps it for the same place written in another way", async () => {
+    for (const url of [location.origin, `${location.origin}/`, location.origin.toUpperCase()]) {
+      await put(1, url);
+      expect(input(2)?.value).toBe(stored);
+    }
+    expect(root.textContent).not.toContain(NOTE);
+    await put(1, location.origin);
+    save();
+    await vi.waitFor(() =>
+      expect(loadServers()[0]).toMatchObject({ baseUrl: location.origin, token: stored }),
+    );
+    expect(asked(location.origin)[0]?.auth).toBe(`Bearer ${stored}`);
+  });
+
+  it("comes back with the old URL", async () => {
+    await put(1, "https://other.example.com");
+    await put(1, "");
+    expect(input(2)?.value).toBe(stored);
+    expect(root.querySelector("[data-dirty]")).toBeNull();
+  });
 });

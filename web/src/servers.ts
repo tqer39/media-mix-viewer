@@ -101,7 +101,15 @@ export function resetInvalidServers(confirmReset: () => boolean) {
   refreshServers();
 }
 
-export function saveServers(list: ServerConfig[], expected?: ServerConfig[]): ServerState {
+/**
+ * What cannot be stored is used in this tab until it is, unless `orNothing` is set: then
+ * nothing changes, and "unsaved" comes with the list as it was.
+ */
+export function saveServers(
+  list: ServerConfig[],
+  expected?: ServerConfig[],
+  orNothing = false,
+): ServerState {
   const before = persisted();
   if (!before?.servers) {
     refreshServers();
@@ -118,7 +126,12 @@ export function saveServers(list: ServerConfig[], expected?: ServerConfig[]): Se
     return { servers: before.servers, status: "conflict" };
   }
   const value = JSON.stringify(list);
+  const earlier = pending;
   const unsaved = (): ServerState => {
+    if (orNothing) {
+      pending = earlier;
+      return { servers: earlier?.servers ?? before.servers, status: "unsaved" };
+    }
     pending = { base: before.raw, servers: list };
     refreshServers();
     return { servers: list, status: "unsaved" };
@@ -151,6 +164,12 @@ export function contentKey(server: Endpoint, id: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Whether two base URLs lead to the same API, however they are written. */
+export function sameEndpoint(a: string, b: string) {
+  const key = (baseUrl: string) => contentKey({ id: "", baseUrl }, "");
+  return a === b || (key(a) !== null && key(a) === key(b));
 }
 
 const clients = new Map<string, { client: ApiClient; server: ServerConfig }>();

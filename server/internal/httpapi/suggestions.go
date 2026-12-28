@@ -21,6 +21,7 @@ type chapterGrant struct {
 	token   string
 	expires time.Time
 	hints   []library.SegmentInput
+	issuer  string // the device, or empty for the shared token
 }
 type chapterState struct {
 	sync.Mutex
@@ -38,21 +39,29 @@ func (s *Server) grantChapter(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	c := &s.chapters
+	now := s.Now()
+	g := &chapterGrant{token: rand.Text(), expires: now.Add(30 * time.Minute)}
+	if !s.issue(w, r, func(issuer string) {
+		g.issuer = issuer
+		s.chapters.add(b.ID, g, now)
+	}) {
+		return
+	}
+	writeJSON(w, map[string]any{"token": g.token, "pageCount": b.PageCount})
+}
+
+func (c *chapterState) add(book string, grant *chapterGrant, now time.Time) {
 	c.Lock()
+	defer c.Unlock()
 	if c.grants == nil {
 		c.grants = make(map[string]*chapterGrant)
 	}
-	now := s.Now()
 	for id, g := range c.grants {
 		if !now.Before(g.expires) {
 			delete(c.grants, id)
 		}
 	}
-	g := &chapterGrant{token: rand.Text(), expires: now.Add(30 * time.Minute)}
-	c.grants[b.ID] = g
-	c.Unlock()
-	writeJSON(w, map[string]any{"token": g.token, "pageCount": b.PageCount})
+	c.grants[book] = grant
 }
 
 func overlaps(in library.SegmentInput, segments []library.Segment) bool {

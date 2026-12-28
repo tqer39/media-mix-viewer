@@ -1323,9 +1323,13 @@ export interface paths {
     put?: never;
     /**
      * Issue a one-time code that connects another device with the viewing token.
-     * @description Any authenticated caller may issue a code; it never yields more than the viewing
-     *     token. Issuing invalidates the previous code. The code is kept as a hash in
+     * @description Any caller with a shared token may issue a code; it never yields more than
+     *     viewing access. Issuing invalidates the previous code. The code is kept as a hash in
      *     memory, so a restart invalidates it too. Never put it in a URL that is sent to a server.
+     *
+     *     With MMV_DEVICES_DIR, a code that an administrator issues at the server's own address
+     *     gives the device a token of its own (`own`). Devices with a token of their own must be
+     *     administrators to issue a code.
      */
     post: operations["issuePairing"];
     delete?: never;
@@ -1411,12 +1415,187 @@ export interface paths {
      * @description Hands over viewing access only, whoever issued the code. No field for an
      *     administrator or proposal credential exists or will be added.
      *
-     *     The token is the viewing token for this device. Today every device gets the same
-     *     one; later each device may get its own. Do not interpret its contents or assume
-     *     that it equals another device's token.
+     *     The token is the viewing token for this device. It may be shared or the device's
+     *     own, as settled when the code was issued. Do not interpret its contents or assume
+     *     that it equals another device's token. A token of its own works from its first use,
+     *     within 10 minutes.
      */
     post: operations["claimPairing"];
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pairing/requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Whether a device without a token can ask to be connected by a number here.
+     * @description Without MMV_DEVICES_DIR, and on earlier servers, this is the status of an unknown
+     *     code and needs a token.
+     */
+    get: operations["getNumbersAvailable"];
+    put?: never;
+    /**
+     * Ask to be connected. The number is typed on the screen of an administrator.
+     * @description Only for pages at the server's own address. The secret opens nothing until the
+     *     request is approved. It then becomes the token of this device, to be used within
+     *     10 minutes. The request ends after `expiresIn`; asking for its status does not
+     *     extend it.
+     */
+    post: operations["requestNumber"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pairing/requests/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** What became of a request. Does not use the token. */
+    post: operations["getNumberStatus"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pairing/requests/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Withdraw a waiting request. One that was approved is left alone. */
+    post: operations["cancelNumber"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/pairing/lookup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** The waiting request with this number. Requests cannot be listed. */
+    post: operations["lookupNumber"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/pairing/requests/{requestId}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Connect the device that shows this number. */
+    post: operations["approveNumber"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/pairing/requests/{requestId}/deny": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Refuse a waiting request. The device is not told that it was refused. */
+    post: operations["denyNumber"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/devices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Devices with a token of their own. Administrators at the server's own address only.
+     * @description Without MMV_DEVICES_DIR this and the other device paths answer 404.
+     */
+    get: operations["listDevices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/devices/{deviceId}/revoke": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cut off a device.
+     * @description `lost` also cuts off every device it let in, and those they let in, as they are at
+     *     this moment. `retired` cuts off this device alone; the ones it let in stay connected
+     *     and keep it as their parent, so that `lost` can follow later. Codes and temporary
+     *     tokens a device has issued end with it.
+     */
+    post: operations["revokeDevice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/devices/self": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** What the token of this request is. The first request with a new token confirms it. */
+    get: operations["getOwnDevice"];
+    put?: never;
+    post?: never;
+    /** End this device's own connection, as revokeDevice does with `retired`. */
+    delete: operations["leaveDevice"];
     options?: never;
     head?: never;
     patch?: never;
@@ -1579,6 +1758,83 @@ export interface components {
       code: string;
       /** @description Seconds until the code expires */
       expiresIn: number;
+      /**
+       * @description Whether the code gives the device a token of its own, which can be revoked alone.
+       *     Only with MMV_DEVICES_DIR. False means the shared viewing token.
+       */
+      own?: boolean;
+    };
+    NumbersAvailable: {
+      /** @description False at an address that is not the server's own, and while the list of devices cannot be used */
+      available: boolean;
+      /** @description True when it is the list that cannot be used */
+      stopped?: boolean;
+    };
+    NumberRequest: {
+      /** @description Not a secret */
+      number: string;
+      /** @description Keep it on the device and out of addresses and logs. */
+      secret: string;
+      /** @description Seconds */
+      expiresIn: number;
+    };
+    NumberSecret: {
+      secret: string;
+    };
+    NumberStatus: {
+      /**
+       * @description Ended does not tell a refusal from a time that ran out.
+       * @enum {string}
+       */
+      status: "waiting" | "approved" | "ended";
+      /**
+       * @description When approved
+       * @enum {string}
+       */
+      role?: "viewer" | "admin";
+    };
+    NumberFound: {
+      id: string;
+      /** @description What the device calls itself. Nobody has checked it. */
+      name: string;
+      /** @description Seconds since the request */
+      age: number;
+    };
+    Device: {
+      id: string;
+      /** @description Given by the device or the administrator */
+      name: string;
+      /** @enum {string} */
+      role: "viewer" | "admin";
+      /** @description The device that let this one in. Absent for the shared administrator token. */
+      parent?: string;
+      /** @description Unix seconds */
+      created: number;
+      /** @description Unix seconds. Absent until the token is used. */
+      firstUsed?: number;
+      /** @description Unix seconds, written once a day */
+      lastUsed?: number;
+      /** @description Unix seconds. The token is gone; the entry stays while devices it let in are connected. */
+      retired?: number;
+    };
+    DeviceList: {
+      devices: components["schemas"]["Device"][];
+      /** @description The caller's own entry. Absent for a shared token. */
+      self?: string;
+      /** @description Why no device token works. The list is empty then. */
+      stopped?: string;
+    };
+    DevicesCut: {
+      cut: components["schemas"]["Device"][];
+      /** @description Devices it let in that stay connected */
+      kept: components["schemas"]["Device"][];
+    };
+    OwnDevice: {
+      /** @enum {string} */
+      role: "viewer" | "admin";
+      /** @description Absent for a shared token */
+      id?: string;
+      name?: string;
     };
     PairingStatus: {
       /** @enum {string} */
@@ -1593,8 +1849,8 @@ export interface components {
      */
     PairingToken: {
       /**
-       * @description Opaque viewing token for this device. Shared by all devices today, possibly one
-       *     per device later: do not parse it or assume other devices hold the same value.
+       * @description Opaque viewing token for this device, either shared or its own: do not parse it
+       *     or assume other devices hold the same value.
        */
       token: string;
     };
@@ -2511,6 +2767,15 @@ export interface components {
         [name: string]: unknown;
       };
       content?: never;
+    };
+    /** @description The list of devices cannot be used or written. Shared tokens still work. */
+    DevicesStopped: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["Error"];
+      };
     };
     /** @description No such resource */
     NotFound: {
@@ -5893,6 +6158,13 @@ export interface operations {
       };
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
+      /** @description A viewer with a token of its own cannot connect other devices */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description No viewing token is configured, so there is nothing to hand over */
       409: {
         headers: {
@@ -5900,6 +6172,7 @@ export interface operations {
         };
         content?: never;
       };
+      503: components["responses"]["DevicesStopped"];
     };
   };
   getPairingOptions: {
@@ -6026,6 +6299,438 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description The code gives a token of the device's own, which only a page at the server's own address can get. The code stays valid. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many devices are connected */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      503: components["responses"]["DevicesStopped"];
+    };
+  };
+  getNumbersAvailable: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Private response, never cache */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NumbersAvailable"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+    };
+  };
+  requestNumber: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description What the device calls itself. The browser and system if left out. */
+          name?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Private response, never cache */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NumberRequest"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Not a page at the server's own address */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The body is not application/json */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many devices are waiting */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      503: components["responses"]["DevicesStopped"];
+    };
+  };
+  getNumberStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NumberSecret"];
+      };
+    };
+    responses: {
+      /** @description Private response, never cache */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NumberStatus"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Not a page at the server's own address */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The body is not application/json */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      503: components["responses"]["DevicesStopped"];
+    };
+  };
+  cancelNumber: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NumberSecret"];
+      };
+    };
+    responses: {
+      /** @description The request does not wait any more */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Not a page at the server's own address */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The body is not application/json */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  lookupNumber: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          number: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Private response, never cache */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NumberFound"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Not an administrator, or not a page at the server's own address */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+      /** @description The body is not application/json */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  approveNumber: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        requestId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          number: string;
+          /** @description What the device called itself if left out */
+          name?: string;
+          /** @enum {string} */
+          role: "viewer" | "admin";
+        };
+      };
+    };
+    responses: {
+      /** @description The device. It is confirmed by its first use, within 10 minutes. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Device"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Not an administrator, or not a page at the server's own address */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+      /** @description The request with this ID does not wait any more or has another number */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The body is not application/json */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many devices are connected */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      503: components["responses"]["DevicesStopped"];
+    };
+  };
+  denyNumber: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        requestId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request does not wait any more */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Not an administrator, or not a page at the server's own address */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listDevices: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Private response, never cache */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeviceList"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Not an administrator, or not at the server's own address */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+      503: components["responses"]["DevicesStopped"];
+    };
+  };
+  revokeDevice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        deviceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          reason: "lost" | "retired";
+        };
+      };
+    };
+    responses: {
+      /** @description What was cut off */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DevicesCut"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      /** @description Not an administrator, or not a page at the server's own address */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      404: components["responses"]["NotFound"];
+      /** @description The body is not application/json */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      503: components["responses"]["DevicesStopped"];
+    };
+  };
+  getOwnDevice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Private response, never cache */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OwnDevice"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      503: components["responses"]["DevicesStopped"];
+    };
+  };
+  leaveDevice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description What was cut off */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DevicesCut"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      /** @description This connection uses a shared token */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      503: components["responses"]["DevicesStopped"];
     };
   };
   beginUpload: {

@@ -37,7 +37,7 @@ it("starts the first scan and reloads the list when it ends", async () => {
     },
     startScan,
   } as unknown as ApiClient;
-  render(<EmptyLibrary client={c} serverId="self" baseUrl="" onScanned={scanned} />, root);
+  render(<EmptyLibrary client={c} serverId="self" onScanned={scanned} />, root);
   await vi.waitFor(() => expect(root.textContent).toContain("まだ走査していません"));
   expect(links()).toEqual(["置き場を確認", "漫画を取り込む"]);
   (root.querySelector("button.primary") as HTMLButtonElement).click();
@@ -50,29 +50,17 @@ it("asks a viewer to contact the administrator", async () => {
     <EmptyLibrary
       client={client({ startedAt: "2026-01-01T00:00:00Z", canScan: false })}
       serverId="self"
-      baseUrl=""
       onScanned={() => {}}
     />,
     root,
   );
   await vi.waitFor(() => expect(root.textContent).toContain("漫画が見つかりませんでした"));
-  expect(root.textContent).toContain("管理者に依頼してください");
+  expect(root.textContent).toContain(
+    "閲覧用で接続しています。置き場の登録・漫画の取り込みは管理者に依頼してください。",
+  );
+  expect(root.textContent).not.toMatch(/MMV_|HTTPS/);
   expect(root.querySelector("button")).toBeNull();
   expect(links()).toEqual([]);
-});
-
-it("does not suggest an administrator token over plain HTTP", async () => {
-  render(
-    <EmptyLibrary
-      client={client({ canScan: false })}
-      serverId="self"
-      baseUrl="http://viewer.example.test"
-      onScanned={() => {}}
-    />,
-    root,
-  );
-  await vi.waitFor(() => expect(root.textContent).toContain("HTTPS にする必要があります"));
-  expect(root.textContent).not.toContain("MMV_ADMIN_TOKEN");
 });
 
 it("reloads the list when an accepted scan is already over at the next check", async () => {
@@ -89,7 +77,7 @@ it("reloads the list when an accepted scan is already over at the next check", a
       started = true;
     }),
   } as unknown as ApiClient;
-  render(<EmptyLibrary client={c} serverId="self" baseUrl="" onScanned={scanned} />, root);
+  render(<EmptyLibrary client={c} serverId="self" onScanned={scanned} />, root);
   await vi.waitFor(() => expect(root.querySelector("button.primary")).toBeTruthy());
   (root.querySelector("button.primary") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(scanned).toHaveBeenCalledOnce());
@@ -104,7 +92,6 @@ it("reports a failed scan instead of an empty result and offers to scan again", 
         startScan,
       )}
       serverId="self"
-      baseUrl=""
       onScanned={() => {}}
     />,
     root,
@@ -124,7 +111,7 @@ it("offers to reload the status when checking it fails", async () => {
       return { ...base, canScan: false };
     },
   } as unknown as ApiClient;
-  render(<EmptyLibrary client={c} serverId="self" baseUrl="" onScanned={() => {}} />, root);
+  render(<EmptyLibrary client={c} serverId="self" onScanned={() => {}} />, root);
   await vi.waitFor(() => expect(root.textContent).toContain("状態を再読み込み"));
   fail = false;
   (root.querySelector("button") as HTMLButtonElement).click();
@@ -137,7 +124,6 @@ it("links storage and import of this connection", async () => {
     <EmptyLibrary
       client={client({ admin: true, canScan: true })}
       serverId="a/b"
-      baseUrl=""
       onScanned={() => {}}
     />,
     root,
@@ -156,7 +142,7 @@ it("keeps a refused scan start visible after the next status check", async () =>
       throw new ApiError(503, "POST /api/v1/scan: 503");
     }),
   } as unknown as ApiClient;
-  render(<EmptyLibrary client={c} serverId="self" baseUrl="" onScanned={() => {}} />, root);
+  render(<EmptyLibrary client={c} serverId="self" onScanned={() => {}} />, root);
   await vi.waitFor(() => expect(root.querySelector("button.primary")).toBeTruthy());
   (root.querySelector("button.primary") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(root.textContent).toContain("走査を開始できませんでした"));

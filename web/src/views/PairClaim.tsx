@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
+import { isOwnToken, setConnected } from "../deviceState";
 import {
   cameFromAddress,
   forgetCode,
@@ -16,6 +17,15 @@ import { loadServers, serverState, serversChanged } from "../servers";
 import { CertificateAdvice } from "./PairPhone";
 import { clearConflict } from "./StorageNotice";
 import "./pair.css";
+
+/** Ends the entry of the connection that was just replaced. Its token is kept nowhere. */
+function endEarlier(baseUrl: string, token: string) {
+  new HttpClient(baseUrl, token).leaveDevice().catch(() =>
+    setConnected({
+      note: "前の接続が一覧に残っている可能性があります。管理者の画面の「設定」→「つないだ端末」で確かめ、残っていれば「取り消す」を押してください。理由を尋ねられたら「使わなくなった端末」を選びます。",
+    }),
+  );
+}
 
 /**
  * Opened from the QR code. It shows where the device is about to connect and waits
@@ -89,15 +99,22 @@ export function PairClaim() {
       if (pending.current !== client) return;
       forgetCode();
       const saved = saveOwnToken(token, shown);
-      if (saved.status === "ready" || saved.status === "unsaved") {
+      const kept = saved.status === "unsaved" && !!own?.token;
+      if (!kept && (saved.status === "ready" || saved.status === "unsaved")) {
         clearConflict();
         setDone(true);
+        if (own && isOwnToken(own.token)) endEarlier(own.baseUrl, own.token);
       } else {
         setCode(undefined);
+        // Nobody holds the new one any more. Unless this arrives, it ends unused by itself.
+        if (isOwnToken(token) && !loadServers().some((s) => s.token === token))
+          new HttpClient("", token).leaveDevice().catch(() => {});
         fail(
-          saved.status === "changed"
-            ? "つないでいる間に、ほかのタブで接続が変わりました。その接続は置き換えずに残しています。つなぎ直すには、PC で QR コードを作り直してください。"
-            : "接続先をこの端末に保存できませんでした。PC で QR コードを作り直してください。",
+          kept
+            ? "この端末に保存できませんでした。前の接続のままです。空きを確かめて、QR コードを作り直してください。"
+            : saved.status === "changed"
+              ? "つないでいる間に、ほかのタブで接続が変わりました。その接続は置き換えずに残しています。つなぎ直すには、PC で QR コードを作り直してください。"
+              : "接続先をこの端末に保存できませんでした。PC で QR コードを作り直してください。",
         );
       }
     } catch (error) {
@@ -162,6 +179,7 @@ export function PairClaim() {
                 {own?.token && (
                   <p class="notice">
                     この端末は、すでにこのサーバーのトークンを保存しています。つなぐと、閲覧用のものに置き換わります。管理用で使っている端末では「今のまま使う」を選んでください。
+                    {isOwnToken(own.token) && "今の接続は、つながった後に取り消します。"}
                   </p>
                 )}
                 {others.length > 0 && (
