@@ -29,17 +29,19 @@ type pairing struct {
 func (s *Server) pairingRoutes(api, mux *http.ServeMux) {
 	api.HandleFunc("POST /api/v1/pairing", s.issuePairing)
 	// Earlier servers answer this path as the status of an unknown code.
-	check := rand.Text()
+	check, answer := rand.Text(), rand.Text()
 	api.HandleFunc("GET /api/v1/pairing/options", func(w http.ResponseWriter, _ *http.Request) {
 		out := map[string]string{}
 		// Without a viewing token anyone gets here, and there is no code to issue.
 		if s.Settings.PublicURL != "" && s.Settings.AuthEnabled() {
-			out["publicUrl"], out["check"] = s.Settings.PublicURL, check
+			out["publicUrl"], out["check"], out["answer"] = s.Settings.PublicURL, check, answer
 		}
 		writeJSON(w, out)
 	})
-	// Asked by the UI at one address before it moves to the other: only this very
-	// server knows the value, which opens nothing. Any site may read the answer.
+	// Asked by the UI at one address before it moves to the other. Only this very
+	// server knows the answer: the question does not contain it, so a site that
+	// accepts or repeats everything gives itself away. Neither value opens anything,
+	// and any site may read the reply.
 	mux.HandleFunc("GET /api/v1/pairing/check/{check}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Cache-Control", "no-store")
@@ -47,7 +49,7 @@ func (s *Server) pairingRoutes(api, mux *http.ServeMux) {
 			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writeJSON(w, map[string]string{"answer": answer})
 	})
 	api.HandleFunc("GET /api/v1/pairing/{pairingId}", s.pairingStatus)
 	api.HandleFunc("DELETE /api/v1/pairing/{pairingId}", s.cancelPairing)

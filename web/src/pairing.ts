@@ -67,11 +67,12 @@ export function publicOrigin(options: PairingOptions | undefined) {
 
 /**
  * Asks whether `origin` leads to the server that gave these options, before a code
- * goes there. A name that is not found, a bad certificate and another site all fail
- * alike: browsers do not tell a page which it was.
+ * goes there. The reply must hold the answer, which only that server knows: another
+ * site may well accept every path. A name that is not found, a bad certificate and
+ * another site all fail alike: browsers do not tell a page which it was.
  */
 export async function leadsHere(origin: string, options: PairingOptions) {
-  if (!options.check) return false;
+  if (!options.check || !options.answer) return false;
   try {
     const response = await fetch(
       `${origin}/api/v1/pairing/check/${encodeURIComponent(options.check)}`,
@@ -82,7 +83,7 @@ export async function leadsHere(origin: string, options: PairingOptions) {
         signal: AbortSignal.timeout(8000),
       },
     );
-    return response.status === 204;
+    return response.ok && (await response.json())?.answer === options.answer;
   } catch {
     return false;
   }

@@ -74,13 +74,24 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
   const [astray, setAstray] = useState<string>();
   const given = pairingTarget(server.baseUrl);
   const named = publicOrigin(options);
-  const target = named && named !== astray ? pairingTarget(named) : given;
   const alive = useRef(true);
+  const asked = useRef<Promise<PairingOptions | undefined>>(undefined);
   const issueButton = useRef<HTMLButtonElement>(null);
   const waiting = phase.name === "waiting" ? phase : undefined;
+  // What is said about an address belongs to the picture as long as there is one.
+  const target = waiting
+    ? pairingTarget(waiting.origin)
+    : named && named !== astray
+      ? pairingTarget(named)
+      : given;
   const id = waiting?.issued.id;
   const cancel = (pairing: string) => {
     if (client instanceof HttpClient) void client.cancelPairing(pairing).catch(() => {});
+  };
+  /** Asks once, for whichever comes first: the screen being ready or its button. */
+  const firstOptions = (from: HttpClient) => {
+    asked.current ??= from.pairingOptions().catch(() => undefined);
+    return asked.current;
   };
   useEffect(() => {
     alive.current = true;
@@ -91,10 +102,7 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
   useEffect(() => {
     if (!(client instanceof HttpClient)) return;
     // Without an answer everything stays as it is without the setting.
-    client.pairingOptions().then(
-      (next) => alive.current && setOptions(next),
-      () => {},
-    );
+    void firstOptions(client).then((next) => next && alive.current && setOptions(next));
   }, [client]);
   // A code outlives neither its picture nor this screen. A layout effect, so that
   // there is no moment with the picture on screen and nobody listening for the exit.
@@ -156,7 +164,9 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
     setCopied("");
     try {
       let origin = "origin" in given ? given.origin : undefined;
-      if (named && named !== origin) {
+      const known = publicOrigin(options ?? (await firstOptions(client)));
+      if (!alive.current) return;
+      if (known && known !== origin) {
         // The check changes when the server restarts, so it is asked for again.
         const fresh = await client.pairingOptions();
         const now = publicOrigin(fresh);
@@ -197,7 +207,8 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
         しばらくしてからやり直しても同じなら、サーバーの管理者に、名前の登録、証明書、MMV_PUBLIC_URL
         を確かめてもらってください。
       </p>
-      <button type="button" onClick={() => setAstray(undefined)}>
+      {/* The old code goes first: its picture never stays without what is said about it. */}
+      <button type="button" disabled={phase.name === "busy"} onClick={() => void issue()}>
         名前のアドレスでやり直す
       </button>
     </div>

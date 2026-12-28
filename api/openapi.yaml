@@ -1921,12 +1921,19 @@ paths:
     get:
       operationId: checkPairingAddress
       summary: Whether the address this is sent to leads to the server that gave out `check`.
-      description: Any origin may read the answer. The value opens nothing and changes with every start.
+      description: |
+        It does if the reply has the `answer` of getPairingOptions. The status alone says
+        nothing: another site may accept any path. Any origin may read the reply. Neither
+        value opens anything, and both change with every start.
       security: []
       parameters:
         - { in: path, name: check, required: true, schema: { type: string } }
       responses:
-        "204": { description: This is that server }
+        "200":
+          description: This server gave out `check`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingCheck' }
         "404": { description: "Another server, or it has restarted since" }
   /api/v1/pairing/{pairingId}:
     parameters:
@@ -2429,13 +2436,20 @@ components:
   schemas:
     PairingIssue:
       type: object
+      required: [expiresIn]
       properties:
-        expiresIn: { type: integer, minimum: 10, maximum: 300, default: 300, description: Seconds the code is to live }
+        expiresIn: { type: integer, minimum: 10, maximum: 300, description: Seconds the code is to live. Without a body it lives 300. }
     PairingOptions:
       type: object
       properties:
         publicUrl: { type: string, description: "Origin such as https://viewer.example.com" }
         check: { type: string, description: Value for checkPairingAddress. Not a secret. }
+        answer: { type: string, description: What checkPairingAddress must reply. Never sent along with the question. }
+    PairingCheck:
+      type: object
+      required: [answer]
+      properties:
+        answer: { type: string }
     PairingCode:
       type: object
       required: [id, code, expiresIn]

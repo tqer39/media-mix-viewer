@@ -1364,7 +1364,9 @@ export interface paths {
     };
     /**
      * Whether the address this is sent to leads to the server that gave out `check`.
-     * @description Any origin may read the answer. The value opens nothing and changes with every start.
+     * @description It does if the reply has the `answer` of getPairingOptions. The status alone says
+     *     nothing: another site may accept any path. Any origin may read the reply. Neither
+     *     value opens anything, and both change with every start.
      */
     get: operations["checkPairingAddress"];
     put?: never;
@@ -1556,10 +1558,7 @@ export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     PairingIssue: {
-      /**
-       * @description Seconds the code is to live
-       * @default 300
-       */
+      /** @description Seconds the code is to live. Without a body it lives 300. */
       expiresIn: number;
     };
     PairingOptions: {
@@ -1567,6 +1566,11 @@ export interface components {
       publicUrl?: string;
       /** @description Value for checkPairingAddress. Not a secret. */
       check?: string;
+      /** @description What checkPairingAddress must reply. Never sent along with the question. */
+      answer?: string;
+    };
+    PairingCheck: {
+      answer: string;
     };
     PairingCode: {
       /** @description Names the code for its status and cancellation. Not a secret. */
@@ -5897,12 +5901,14 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description This is that server */
-      204: {
+      /** @description This server gave out `check` */
+      200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          "application/json": components["schemas"]["PairingCheck"];
+        };
       };
       /** @description Another server, or it has restarted since */
       404: {

@@ -10,7 +10,8 @@ import { PairPhone } from "./PairPhone";
 vi.mock("./Dock", () => ({ Dock: () => null }));
 const NAMED = "https://viewer.example.com";
 const CODE = "ABCDEFGHIJKLMNOPQRSTUVWX23";
-const OPTIONS = { publicUrl: NAMED, check: "CHECKVALUE" };
+const OPTIONS = { publicUrl: NAMED, check: "CHECKVALUE", answer: "ANSWER" };
+const here = () => Response.json({ answer: "ANSWER" });
 const OWN = { ...DEFAULT_SERVER, token: "administrator" };
 const root = document.createElement("div");
 type Call = { url: string; method: string; body: string; init: RequestInit };
@@ -38,7 +39,7 @@ beforeEach(() => {
   calls = [];
   moved = [];
   options = OPTIONS;
-  check = () => new Response(null, { status: 204 });
+  check = here;
   HTMLAnchorElement.prototype.click = function () {
     moved.push(this);
   };
@@ -85,6 +86,7 @@ it("moves this tab to the named address with a short-lived code that stays valid
     referrerPolicy: "no-referrer",
   });
   expect(new Headers(calls[asked]?.init.headers).get("Authorization")).toBeNull();
+  expect(JSON.stringify(calls)).not.toContain("ANSWER");
   dispatchEvent(new Event("pagehide"));
   render(null, root);
   await settled();
@@ -102,10 +104,15 @@ it("lets go of the code and can be pressed again when Back shows the page as it 
   await vi.waitFor(() => expect(moved).toHaveLength(2));
 });
 
-it.each([
+const ELSEWHERE: [string, () => Response | Promise<Response>][] = [
   ["another server", () => new Response(null, { status: 404 })],
   ["no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
-])("stays and says so when the name leads to %s", async (_, answer) => {
+  ["a site that accepts everything", () => new Response(null, { status: 204 })],
+  ["a site with a page for everything", () => new Response("<!doctype html>")],
+  ["a site that repeats the question", () => Response.json({ answer: "CHECKVALUE" })],
+  ["a site that answers null", () => Response.json(null)],
+];
+it.each(ELSEWHERE)("stays and says so when the name leads to %s", async (_, answer) => {
   check = answer;
   show();
   await press("名前のアドレスで開く");
@@ -113,7 +120,7 @@ it.each([
   expect(root.querySelector("[role=alert]")?.textContent).toContain(NAMED);
   expect(moved).toEqual([]);
   expect(sent("POST")).toEqual([]);
-  check = () => new Response(null, { status: 204 });
+  check = here;
   await press("名前のアドレスで開く");
   await vi.waitFor(() => expect(moved).toHaveLength(1));
 });
@@ -155,18 +162,77 @@ it("draws the QR code for the name, also on localhost", async () => {
   await vi.waitFor(() => expect(sent("DELETE")).toHaveLength(1));
 });
 
-it("falls back to the present address when the name does not lead here", async () => {
+it.each(ELSEWHERE)(
+  "falls back to the present address when the name leads to %s",
+  async (_, answer) => {
+    check = answer;
+    show([{ ...OWN, baseUrl: "https://192.0.2.10" }]);
+    await says(`つなぐ先: ${NAMED}`);
+    await press("QR コードを出す");
+    await vi.waitFor(() => expect(link()).toBe(`https://192.0.2.10/#/pair/${CODE}`));
+    expect(root.textContent).toContain("今つないでいるアドレスで作ります");
+    expect(root.querySelector(".pair-facts")?.textContent).toContain("https://192.0.2.10");
+    check = here;
+    await press("名前のアドレスでやり直す");
+    await vi.waitFor(() => expect(link()).toBe(`${NAMED}/#/pair/${CODE}`));
+    expect(root.textContent).not.toContain("このサーバーを開けませんでした");
+  },
+);
+
+const UNSAFE = "このアドレスは http";
+/** Whatever the screen shows at any moment: a link over HTTP never lacks its warning. */
+function watchPairs() {
+  const alone: string[] = [];
+  const observer = new MutationObserver(() => {
+    const text = link() ?? "";
+    if (text.startsWith("http:") !== root.textContent?.includes(UNSAFE)) alone.push(text);
+  });
+  observer.observe(root, { childList: true, subtree: true, characterData: true });
+  return { alone, stop: () => observer.disconnect() };
+}
+
+it("takes an HTTP code away together with its warning when the name is tried again", async () => {
   check = () => new Response(null, { status: 404 });
-  show([{ ...OWN, baseUrl: "https://192.0.2.10" }]);
+  show([{ ...OWN, baseUrl: "http://192.0.2.10" }]);
   await says(`つなぐ先: ${NAMED}`);
+  const pairs = watchPairs();
   await press("QR コードを出す");
-  await vi.waitFor(() => expect(link()).toBe(`https://192.0.2.10/#/pair/${CODE}`));
-  expect(root.textContent).toContain("今つないでいるアドレスで作ります");
-  expect(root.querySelector(".pair-facts")?.textContent).toContain("https://192.0.2.10");
-  check = () => new Response(null, { status: 204 });
+  await vi.waitFor(() => expect(link()).toBe(`http://192.0.2.10/#/pair/${CODE}`));
+  expect(root.textContent).toContain(UNSAFE);
+  let reply = (_: Response) => {};
+  check = () => new Promise((resolve) => (reply = resolve));
   await press("名前のアドレスでやり直す");
-  await press("QR コードを作り直す");
+  await vi.waitFor(() => expect(link()).toBeUndefined());
+  expect(root.textContent).not.toContain(UNSAFE);
+  await vi.waitFor(() => expect(sent("DELETE")).toHaveLength(1)); // the old code is dead
+  await vi.waitFor(() => expect(calls.filter((c) => c.url.includes("/check/"))).toHaveLength(2));
+  // Still no luck: the HTTP code comes back, and its warning with it.
+  reply(new Response(null, { status: 404 }));
+  await vi.waitFor(() => expect(link()).toBe(`http://192.0.2.10/#/pair/${CODE}`));
+  expect(root.textContent).toContain(UNSAFE);
+  check = here;
+  await press("名前のアドレスでやり直す");
   await vi.waitFor(() => expect(link()).toBe(`${NAMED}/#/pair/${CODE}`));
+  await settled();
+  pairs.stop();
+  expect(pairs.alone).toEqual([]);
+});
+
+it("waits for the configured address when the button is faster", async () => {
+  let reply = () => {};
+  const late = new Promise<void>((resolve) => (reply = resolve));
+  const fetched = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/pairing/options")) await late;
+    return fetched(url, init);
+  });
+  show([{ ...OWN, baseUrl: "http://192.0.2.10" }]);
+  await press("QR コードを出す");
+  await settled();
+  expect(sent("POST")).toEqual([]);
+  reply();
+  await vi.waitFor(() => expect(link()).toBe(`${NAMED}/#/pair/${CODE}`));
+  expect(root.textContent).not.toContain(UNSAFE);
 });
 
 it("issues nothing on localhost when the name does not lead here", async () => {
@@ -183,10 +249,10 @@ it("keeps two connections apart", async () => {
   const other = { ...OWN, id: "srv-b", name: "Other", baseUrl: "https://b.example.net" };
   const both = vi.fn(async (url: string, init: RequestInit = {}) => {
     calls.push({ url, method: init.method ?? "GET", body: String(init.body ?? ""), init });
-    if (url.includes("/check/")) return new Response(null, { status: 204 });
+    if (url.includes("/check/")) return here();
     if (url.endsWith("/options"))
       return Response.json(
-        url.startsWith("https://b.") ? { publicUrl: "https://b2.example.net", check: "B" } : {},
+        url.startsWith("https://b.") ? { ...OPTIONS, publicUrl: "https://b2.example.net" } : {},
       );
     return Response.json(
       init.method === "POST" ? { id: "b", code: CODE, expiresIn: 300 } : { status: "waiting" },

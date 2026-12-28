@@ -247,19 +247,20 @@ func namedHarness(t *testing.T, change ...func(*config.Settings)) *harness {
 func TestPublicURLIsOnlyForConnectedDevices(t *testing.T) {
 	t.Parallel()
 	h := namedHarness(t, func(s *config.Settings) { s.AdminToken = pairingUser })
-	var check string
+	var check, answer string
 	for _, auth := range []string{token, pairingUser} {
 		h.auth = auth
 		rec := h.do("GET", optionsPath, nil)
 		got := decodeJSON[map[string]string](t, rec)
-		if got["publicUrl"] != "https://viewer.example.com" || len(got["check"]) < 26 || rec.Header().Get("Cache-Control") != "no-store" {
+		if got["publicUrl"] != "https://viewer.example.com" || len(got["check"]) < 26 || len(got["answer"]) < 26 || got["check"] == got["answer"] || rec.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("options: %v %v", got, rec.Header())
 		}
-		check = got["check"]
+		check, answer = got["check"], got["answer"]
 	}
-	h.auth = check // not a credential
-	if code := h.do("GET", optionsPath, nil).Code; code != http.StatusUnauthorized {
-		t.Fatalf("check as a token: %d", code)
+	for _, h.auth = range []string{check, answer} { // not credentials
+		if code := h.do("GET", optionsPath, nil).Code; code != http.StatusUnauthorized {
+			t.Fatalf("check as a token: %d", code)
+		}
 	}
 	for _, path := range []string{optionsPath, "/", "/healthz", issuePath + "/check/x", issuePath + "/check/" + check, "/api/v1/series"} {
 		h.auth = ""
@@ -289,19 +290,24 @@ func TestPublicURLStaysBackWithoutSettingOrToken(t *testing.T) {
 func TestPairingCheckTellsThisServerFromAnother(t *testing.T) {
 	t.Parallel()
 	h, other := namedHarness(t), namedHarness(t)
-	check := decodeJSON[map[string]string](t, h.do("GET", optionsPath, nil))["check"]
+	options := decodeJSON[map[string]string](t, h.do("GET", optionsPath, nil))
+	check, answer := options["check"], options["answer"]
 	for name, tc := range map[string]struct {
 		h     *harness
 		check string
 		want  int
 	}{
-		"this one": {h, check, http.StatusNoContent}, "another": {other, check, http.StatusNotFound}, "wrong": {h, "x", http.StatusNotFound},
+		"this one": {h, check, http.StatusOK}, "another": {other, check, http.StatusNotFound}, "wrong": {h, "x", http.StatusNotFound},
 		"not configured": {newHarness(t, nil), check, http.StatusNotFound},
 	} {
 		tc.h.auth = ""
 		rec := tc.h.do("GET", issuePath+"/check/"+tc.check, nil)
 		if rec.Code != tc.want || rec.Header().Get("Access-Control-Allow-Origin") != "*" {
 			t.Fatalf("%s: %d %v", name, rec.Code, rec.Header())
+		}
+		// Only the right question gets the answer, and a refusal does not give it away.
+		if strings.Contains(rec.Body.String(), answer) != (tc.want == http.StatusOK) {
+			t.Fatalf("%s: %s", name, rec.Body)
 		}
 	}
 }
