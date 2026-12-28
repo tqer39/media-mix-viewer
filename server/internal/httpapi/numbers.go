@@ -37,8 +37,8 @@ func (q *numberRequest) waiting(now time.Time) bool {
 	return q.ended.IsZero() && now.Before(q.made.Add(numberLifetime))
 }
 
-// numbers lives in memory only: a restart ends every request. Its lock is taken after
-// the one of the list of devices, never before it.
+// numbers lives in memory only: a restart ends every request. For its lock the order of
+// Server.forget holds: the list first, and never the list while it is held.
 type numbers struct {
 	sync.Mutex
 	all   []*numberRequest
@@ -203,13 +203,20 @@ func (s *Server) cancelNumber(w http.ResponseWriter, r *http.Request) {
 	if !s.fromScreen(w, r, &in) {
 		return
 	}
-	hash, now := devices.Hash(in.Secret), s.Now()
-	s.numbers.Lock()
-	if q := s.numbers.find(func(q *numberRequest) bool { return q.hash == hash }); q != nil && q.waiting(now) {
-		q.ended = now
-	}
-	s.numbers.Unlock()
+	hash := devices.Hash(in.Secret)
+	s.endNumber(func(q *numberRequest) bool { return q.hash == hash })
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) endNumber(match func(*numberRequest) bool) {
+	s.withList(func() {
+		now := s.Now()
+		s.numbers.Lock()
+		defer s.numbers.Unlock()
+		if q := s.numbers.find(match); q != nil && q.waiting(now) {
+			q.ended = now
+		}
+	})
 }
 
 func (s *Server) adminScreen(w http.ResponseWriter, r *http.Request, in any) bool {
@@ -262,11 +269,14 @@ func (s *Server) approveNumber(w http.ResponseWriter, r *http.Request) {
 	err := s.Devices.With(by.ID, func(tx *devices.Tx) error {
 		n, now := &s.numbers, s.Now()
 		n.Lock()
-		defer n.Unlock()
 		q := n.find(func(q *numberRequest) bool { return q.id == r.PathValue("requestId") })
-		if q == nil || q.number != in.Number || !q.waiting(now) {
+		good := q != nil && q.number == in.Number && q.waiting(now)
+		n.Unlock()
+		if !good {
 			return errOtherNumber
 		}
+		// Approving, refusing and withdrawing wait for the list, so nothing comes between.
+		// The name and the hash never change.
 		name := in.Name
 		if name == "" {
 			name = q.name
@@ -275,7 +285,9 @@ func (s *Server) approveNumber(w http.ResponseWriter, r *http.Request) {
 		if added, err = tx.Add(name, in.Role, q.hash); err != nil {
 			return err
 		}
+		n.Lock()
 		q.ended, q.approved = now, true
+		n.Unlock()
 		return nil
 	})
 	switch {
@@ -292,11 +304,6 @@ func (s *Server) denyNumber(w http.ResponseWriter, r *http.Request) {
 	if !s.adminScreen(w, r, nil) {
 		return
 	}
-	now := s.Now()
-	s.numbers.Lock()
-	if q := s.numbers.find(func(q *numberRequest) bool { return q.id == r.PathValue("requestId") }); q != nil && q.waiting(now) {
-		q.ended = now
-	}
-	s.numbers.Unlock()
+	s.endNumber(func(q *numberRequest) bool { return q.id == r.PathValue("requestId") })
 	w.WriteHeader(http.StatusNoContent)
 }

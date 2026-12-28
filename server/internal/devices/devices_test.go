@@ -446,6 +446,38 @@ func TestResetCutShort(t *testing.T) {
 	}
 }
 
+// Reset does not claim success while the disk may still hold the old list.
+func TestResetReportsAFailedSync(t *testing.T) {
+	t.Parallel()
+	for fail := 1; fail <= 2; fail++ {
+		l := newLab(t)
+		_, token := l.used(Shared, "a", Admin)
+		l.Close()
+		full, calls := errors.New("disk"), 0
+		err := reset(l.dir, yes, func(string) error {
+			if calls++; calls == fail {
+				return full
+			}
+			return nil
+		})
+		if !errors.Is(err, full) || calls != fail {
+			t.Fatal(fail, err, calls)
+		}
+		l.start()
+		if l.Stopped() == "" && l.works(token) {
+			t.Fatal("the old list is in use")
+		}
+		l.Close()
+		if err := Reset(l.dir, yes); err != nil {
+			t.Fatal(err)
+		}
+		l.restart()
+		if l.Stopped() != "" || l.works(token) {
+			t.Fatal(l.Stopped())
+		}
+	}
+}
+
 func TestUnwritable(t *testing.T) {
 	t.Parallel()
 	l := newLab(t)

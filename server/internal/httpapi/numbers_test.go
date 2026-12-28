@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -256,6 +257,57 @@ func TestApprovalAgainstLost(t *testing.T) {
 		if s := l.status(a.Secret); strings.HasPrefix(s, "approved") {
 			t.Fatal(s)
 		}
+	}
+}
+
+// Approving may also cut others off, or stop the list, see TestClaimWhileTheListChanges.
+func TestApprovalWhileTheListChanges(t *testing.T) {
+	t.Parallel()
+	for name, code := range map[string]int{"unused device ran out": 200, "list gone": 503} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newDeviceLab(t)
+			l.linkList()
+			l.redeem(byName, l.code(byName, pairingUser).Code)
+			l.later(devices.Unused + time.Second)
+			a := l.ask()
+			id := l.found(a.Number)
+			if code == 503 {
+				if err := os.Remove(l.dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var got *httptest.ResponseRecorder
+			l.soon("approve", func() { got = l.approve(pairingUser, id, a.Number, devices.Viewer) })
+			l.want(code, got)
+			l.soon("use", func() { got = l.call(byName, a.Secret, "GET", seriesPath, nil) })
+			l.want(code, got)
+			l.soon("list", func() { got = l.call(byName, pairingUser, "GET", devicesPath, nil) })
+			l.want(200, got)
+			l.stillGuarded()
+		})
+	}
+}
+
+// Whoever is first, the device and the administrator are told the same.
+func TestApprovalAgainstRefusal(t *testing.T) {
+	t.Parallel()
+	l := newDeviceLab(t)
+	for range 25 {
+		l.later(time.Minute)
+		a := l.ask()
+		id := l.found(a.Number)
+		var got *httptest.ResponseRecorder
+		var wg sync.WaitGroup
+		wg.Go(func() { got = l.approve(pairingUser, id, a.Number, devices.Viewer) })
+		wg.Go(func() { l.call(byName, pairingUser, "POST", approvalsPath+id+"/deny", nil) })
+		wg.Wait()
+		want := map[int]string{200: "approved viewer", 409: "ended"}[got.Code]
+		if s := l.status(a.Secret); want == "" || s != want {
+			t.Fatal(got.Code, s)
+		}
+		l.want(map[int]int{200: 200, 409: 401}[got.Code], l.call(byName, a.Secret, "GET", selfPath, nil))
+		l.call(byName, a.Secret, "DELETE", selfPath, nil)
 	}
 }
 

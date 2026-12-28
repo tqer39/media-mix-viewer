@@ -3,12 +3,15 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -499,5 +502,87 @@ func TestDeviceName(t *testing.T) {
 		if got := deviceName(agent); got != want {
 			t.Errorf("%s: %q", agent, got)
 		}
+	}
+}
+
+// Adding a device may also cut others off, or stop the whole list. Neither may wait
+// for the code that is just being redeemed.
+func TestClaimWhileTheListChanges(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		change func(l *deviceLab)
+		code   int
+	}{
+		"unused device ran out": {func(*deviceLab) {}, 200},
+		"list gone": {func(l *deviceLab) {
+			if err := os.Remove(l.dir); err != nil {
+				l.t.Fatal(err)
+			}
+		}, 503},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newDeviceLab(t)
+			l.linkList()
+			id, own := l.add(devices.Shared, "pc", devices.Admin)
+			unused := l.redeem(byName, l.code(byName, pairingUser).Code) // its reply got lost
+			at := l.srv.Now().Add(devices.Unused + time.Second)
+			l.srv.Now = func() time.Time { return at }
+			p := l.code(byName, pairingUser)
+			tc.change(l)
+			var got *httptest.ResponseRecorder
+			l.soon("claim", func() { got = l.redeem(byName, p.Code) })
+			if got.Code != tc.code {
+				t.Fatal(got.Code, got.Body)
+			}
+			after := map[int]int{200: 200, 503: 503}[tc.code]
+			l.soon("authentication", func() { got = l.call(byName, own, "GET", seriesPath, nil) })
+			l.want(after, got)
+			l.soon("list", func() { got = l.call(byName, pairingUser, "GET", devicesPath, nil) })
+			l.want(200, got)
+			l.soon("second claim", func() { got = l.redeem(byName, p.Code) })
+			l.want(map[int]int{200: 403, 503: 503}[tc.code], got)
+			l.soon("revoke", func() {
+				got = l.call(byName, pairingUser, "POST", devicesPath+"/"+id+"/revoke", map[string]string{"reason": "lost"})
+			})
+			l.want(after, got)
+			l.soon("cancel", func() { got = l.call(byName, pairingUser, "DELETE", issuePath+"/"+p.ID, nil) })
+			l.want(204, got)
+			l.soon("next code", func() { got = l.call(byName, pairingUser, "POST", issuePath, nil) })
+			l.want(after, got)
+			if code := l.call(byName, tokenOf(t, unused), "GET", seriesPath, nil).Code; code != map[int]int{200: 401, 503: 503}[tc.code] {
+				t.Fatal(code)
+			}
+			l.stillGuarded()
+		})
+	}
+}
+
+// linkList reopens the list by way of a link to its folder. Without the link the file is
+// gone for the server; Windows would not let anyone move the open file itself.
+func (l *deviceLab) linkList() {
+	l.t.Helper()
+	link := filepath.Join(l.t.TempDir(), "link")
+	err := os.Symlink(l.dir, link)
+	if runtime.GOOS == "windows" { // needs no privilege, unlike a symbolic link
+		err = exec.Command("cmd", "/c", "mklink", "/J", link, l.dir).Run() //nolint:gosec // folders of this test
+	}
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.dir = link
+	l.open()
+}
+
+// soon ends the tests when f hangs.
+func (l *deviceLab) soon(what string, f func()) {
+	done := make(chan struct{})
+	go func() { defer close(done); f() }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		// Not Fatal: the cleanup would wait for the same lock for good.
+		fmt.Fprintln(os.Stderr, l.t.Name(), "no answer:", what)
+		os.Exit(1)
 	}
 }

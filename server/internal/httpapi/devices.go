@@ -78,7 +78,20 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request, add func(issuer s
 	return !s.deviceError(w, err)
 }
 
-// forget drops what the devices have handed out, under the lock of the list.
+// withList runs f while nobody else changes the list or hands anything out.
+func (s *Server) withList(f func()) {
+	if s.Devices == nil {
+		f()
+		return
+	}
+	s.Devices.Locked(f)
+}
+
+// forget drops what the devices have handed out. The list calls it under its lock, from
+// within any change.
+//
+// The order of locks: first the list, then one of those taken here. Nobody may hold one
+// of those while calling the list, or a method of devices.Tx.
 func (s *Server) forget(ids map[string]bool) {
 	p := &s.pairing
 	p.Lock()
