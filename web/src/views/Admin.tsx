@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "preact/hooks";
-import { type AdminFocus, href } from "../router";
+import { type AdminFocus, href, type VideoView } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { ScanPanel } from "./ScanPanel";
 
@@ -11,6 +11,7 @@ interface Part {
   /** The search and the page of the hidden works. */
   find?: string;
   page?: number;
+  view?: VideoView;
 }
 function ConnectionPanel({ server, ...part }: { server: ServerConfig } & Part) {
   const client = clientFor(server);

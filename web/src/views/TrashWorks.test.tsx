@@ -202,7 +202,7 @@ it("is not there where no trash is connected", async () => {
   open("#/admin?server=self&focus=hidden");
   await says("隠した作品はありません。");
   const tabs = [...root.querySelectorAll(".section-links a")].map((a) => a.textContent);
-  expect(tabs).toEqual(["置き場", "走査・進捗", "取り込み", "隠した作品"]);
+  expect(tabs).toEqual(["置き場", "走査・進捗", "取り込み", "動画の情報", "隠した作品"]);
   history.pushState(null, "", "#/admin?server=self&focus=trash");
   dispatchEvent(new HashChangeEvent("hashchange"));
   await says("ゴミ箱がつながっていません");

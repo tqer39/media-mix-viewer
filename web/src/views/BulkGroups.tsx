@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { ApiError, type Group, type GroupSelectionEdit } from "../api/types";
 import { groupsChanged } from "../groupChanges";
-import { parseRoute, type Route } from "../router";
+import { hasList, parseRoute, type Route } from "../router";
 import { type ChosenWorks, chosenByServer, dropFromSelection, useSelection } from "../selection";
 import { clientFor, findServer, type ServerConfig, serversChanged } from "../servers";
 import { offered } from "../shortcuts";
@@ -135,8 +135,8 @@ export function BulkGroups({ hidden, route }: { hidden?: boolean; route?: Route 
   const line = useRef<HTMLDivElement>(null);
   /** What gets the focus, or false. */
   const keepFocus = useRef<string | false>(false);
-  // These two have a choice of their own, with buttons where the bar would be.
-  const aside = route?.name === "admin" && (route.focus === "hidden" || route.focus === "trash");
+  // These have a choice of their own, with buttons where the bar would be.
+  const aside = route?.name === "admin" && hasList(route.focus);
   const visible = selected.size > 0 && !hidden && !aside;
   /** Before the focused button in the bar goes away: see the last effect. */
   const holdFocus = (next = CLOSE) => {

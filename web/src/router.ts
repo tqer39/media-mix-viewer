@@ -2,7 +2,13 @@
 // without server-side rewrites.
 import { useEffect, useState } from "preact/hooks";
 
-export type AdminFocus = "mounts" | "upload" | "scan" | "hidden" | "trash";
+export type AdminFocus = "mounts" | "upload" | "scan" | "hidden" | "trash" | "video-info";
+/** The lists of the information next to the videos; the first is the usual one. */
+export const VIDEO_VIEWS = ["same", "check", "different", "none", "accepted"] as const;
+export type VideoView = (typeof VIDEO_VIEWS)[number];
+/** Parts of the administration that fill the screen with a list of their own. */
+export const hasList = (focus: AdminFocus | undefined) =>
+  focus === "hidden" || focus === "trash" || focus === "video-info";
 export const SETTINGS_SECTIONS = ["phone", "playback", "servers", "keys"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
@@ -20,6 +26,8 @@ export type Route =
       /** The search in the list of hidden or deleted works and its page, counted from 1; left out on page 1. */
       find?: string;
       page?: number;
+      /** Which list of "video-info"; left out for the usual one. */
+      view?: VideoView;
     }
   /** Administration, settings and help on narrow screens. */
   | { name: "more" }
@@ -78,14 +86,19 @@ export function parseRoute(hash: string): Route {
     if (name === "admin") {
       const server = params.server;
       const focus = params.focus;
+      const page = /^\d+$/.test(params.page ?? "") ? Number(params.page) : 1;
+      const paged = page > 1 && page <= 1_000_000 ? { page } : {};
+      if (server && focus === "video-info") {
+        const view = VIDEO_VIEWS.find((v) => v === params.view);
+        return { name, server, focus, ...(view && view !== "same" ? { view } : {}), ...paged };
+      }
       if (server && (focus === "hidden" || focus === "trash")) {
-        const page = /^\d+$/.test(params.page ?? "") ? Number(params.page) : 1;
         return {
           name,
           server,
           focus,
           ...(params.find ? { find: params.find } : {}),
-          ...(page > 1 && page <= 1_000_000 ? { page } : {}),
+          ...paged,
         };
       }
       return {
@@ -153,8 +166,10 @@ export function href(route: Route): string {
       const q = new URLSearchParams();
       if (route.server) q.set("server", route.server);
       if (route.server && route.focus) q.set("focus", route.focus);
-      if (route.server && (route.focus === "hidden" || route.focus === "trash")) {
-        if (route.find) q.set("find", route.find);
+      if (route.server && hasList(route.focus)) {
+        if (route.focus === "video-info") {
+          if (route.view && route.view !== "same") q.set("view", route.view);
+        } else if (route.find) q.set("find", route.find);
         if (route.page !== undefined && route.page > 1) q.set("page", String(route.page));
       }
       const query = q.toString();

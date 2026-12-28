@@ -52,7 +52,13 @@ function App(props: {
       return <Tags params={route.params} />;
     case "admin":
       return (
-        <Admin server={route.server} focus={route.focus} find={route.find} page={route.page} />
+        <Admin
+          server={route.server}
+          focus={route.focus}
+          find={route.find}
+          page={route.page}
+          view={route.view}
+        />
       );
     case "more":
       return <More />;

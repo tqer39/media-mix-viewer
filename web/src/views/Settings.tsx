@@ -17,6 +17,7 @@ import { DIRECT_KEY } from "../volumes";
 import { PairPhone } from "./PairPhone";
 import { readPreference, writePreference } from "./playback";
 import { ShortcutSummary } from "./ShortcutHelp";
+import { CoverSetting } from "./VideoCover";
 
 function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) => void }) {
   const [s, setS] = useState(props.initial);
@@ -294,6 +295,7 @@ export function Settings({ section }: { section?: SettingsSection }) {
         />{" "}
         巻の最後で案内を出さずに次の巻を開く
       </label>
+      <CoverSetting />
       <div data-section="servers">
         <h2>接続先</h2>
       </div>

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
 import { type ApiClient, ApiError, type Mount, type ScanStatus } from "../api/types";
 import { secureConnection } from "../connection";
-import { type AdminFocus, href } from "../router";
+import { type AdminFocus, hasList, href, type VideoView } from "../router";
 import { findServer } from "../servers";
 import { offered } from "../shortcuts";
 import { ComicInfoPanel } from "./ComicInfoPanel";
@@ -13,6 +13,7 @@ import { HiddenWorks } from "./HiddenWorks";
 import { OwnerPanel } from "./OwnerPanel";
 import { TrashWorks } from "./TrashWorks";
 import { Upload } from "./Upload";
+import { VideoReview } from "./VideoReview";
 
 export function formatDuration(ms: number | null): string {
   if (ms === null) return "-";
@@ -38,6 +39,8 @@ export function ScanPanel(props: {
   /** The search and the page of the hidden or deleted works. */
   find?: string;
   page?: number;
+  /** The list of the information next to the videos. */
+  view?: VideoView;
 }) {
   const baseUrl = props.baseUrl ?? "";
   const { client, pollMs = 2000 } = props;
@@ -101,10 +104,10 @@ export function ScanPanel(props: {
   if (error !== undefined) return <ErrorNote error={error} />;
   if (!status) return <p class="muted">走査の状態を読み込み中…</p>;
   if (!status.running) finished.current = status.finishedAt;
-  const parts: AdminFocus[] = ["mounts", "scan", "upload", "hidden"];
+  const parts: AdminFocus[] = ["mounts", "scan", "upload", "video-info", "hidden"];
   if (status.canDelete) parts.push("trash");
   const section = status.admin ? (props.focus ?? "mounts") : "scan";
-  const away = section === "hidden" || section === "trash";
+  const away = hasList(section);
   const issues = status.pageEditIssues ?? [];
   // OwnerPanel explains the books of places that are stopped as a whole, if it can.
   const unfinished =
@@ -144,6 +147,7 @@ export function ScanPanel(props: {
                     mounts: "置き場",
                     scan: "走査・進捗",
                     upload: "取り込み",
+                    "video-info": "動画の情報",
                     hidden: "隠した作品",
                     trash: "ゴミ箱",
                   }[part]
@@ -184,6 +188,14 @@ export function ScanPanel(props: {
           client={client}
           serverId={props.serverId}
           find={props.find ?? ""}
+          page={props.page ?? 1}
+        />
+      )}
+      {section === "video-info" && client instanceof HttpClient && (
+        <VideoReview
+          client={client}
+          serverId={props.serverId}
+          view={props.view ?? "same"}
           page={props.page ?? 1}
         />
       )}
@@ -295,7 +307,7 @@ function Mounts({
   const focused = useRef<AdminFocus | undefined>(undefined);
   useEffect(() => {
     if (!focus) focused.current = undefined;
-    if (focus === "scan" || focus === "hidden" || focus === "trash") {
+    if (focus === "scan" || hasList(focus)) {
       focused.current = undefined;
       return;
     }
@@ -320,7 +332,7 @@ function Mounts({
   };
   return (
     // Hidden, not removed: an import goes on.
-    <section hidden={focus === "hidden" || focus === "trash"}>
+    <section hidden={hasList(focus)}>
       <div hidden={focus === "upload" || focus === "scan"}>
         <h3 ref={heading} tabIndex={-1}>
           置き場の管理
