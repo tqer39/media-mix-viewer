@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/devices"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
 )
 
@@ -853,4 +854,78 @@ func TestVideoInfoReading(t *testing.T) {
 			t.Errorf("%q: %d", q, rec.Code)
 		}
 	}
+}
+
+// A device with a token of its own counts as what it was let in as, until it is cut off.
+func TestVideoInfoByDevice(t *testing.T) {
+	t.Parallel()
+	c := newClips(t, "ABC-123", "Other:ABC-123", "ABC-124", "Other:ABC-124")
+	c.read()
+	c.open()
+	l := &deviceLab{harness: c.harness, dir: t.TempDir(), logs: c.log}
+	l.srv.Settings.PublicURL = byName
+	if err := devices.Reset(l.dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	l.open()
+	t.Cleanup(func() { l.srv.Devices.Close() })
+	_, viewer := l.add(devices.Shared, "居間", devices.Viewer)
+	id, admin := l.add(devices.Shared, "書斎", devices.Admin)
+
+	first, second := c.item("same", "ABC-123"), c.item("same", "ABC-124")
+	one := m{"version": first.Version, "number": 0, "wrong": false}
+	// Every operation of the contract, so that a new one cannot be forgotten here.
+	var all []struct {
+		method, path string
+		body         any
+	}
+	api, err := contract()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, item := range api.doc.Paths.Map() {
+		if !strings.HasPrefix(path, videoInfoPath) {
+			continue
+		}
+		for method := range item.Operations() {
+			var body any
+			if method == "POST" || method == "PUT" {
+				body = m{"items": choose(0, true, first)["items"], "version": first.Version, "number": 0, "wrong": false, "all": true}
+			}
+			all = append(all, struct {
+				method, path string
+				body         any
+			}{method, strings.ReplaceAll(path, "{infoId}", first.ID), body})
+		}
+	}
+	if len(all) < 14 {
+		t.Fatalf("only %d operations", len(all))
+	}
+	refused := func(what, auth, at string, code int) {
+		t.Helper()
+		c.same(what, func() {
+			for _, r := range all {
+				rec := l.call(at, auth, r.method, r.path, r.body)
+				if rec.Code != code || strings.Contains(rec.Body.String(), "ABC-") {
+					t.Errorf("%s: %s %s: %d %s", what, r.method, r.path, rec.Code, rec.Body)
+				}
+			}
+		})
+	}
+	refused("a device that only watches", viewer, byName, 403)
+	refused("the token of an administrator at another address", admin, byAddress, 401)
+
+	l.want(200, l.call(byName, admin, "GET", videoInfoPath+"?view=same", nil))
+	l.want(200, l.call(byName, admin, "GET", videoInfoPath+"/"+first.ID+"/cover", nil))
+	l.want(200, l.call(byName, admin, "POST", videoInfoPath+"/"+first.ID+"/accept", one))
+	l.want(200, l.call(byName, admin, "POST", videoInfoPath+"/accept", choose(0, false, second)))
+	// What was accepted is for everybody.
+	if rec := l.want(200, l.call(byName, viewer, "GET", mediaPath, nil)); !strings.Contains(rec.Body.String(), "題名 ABC-123") {
+		t.Fatal(rec.Body)
+	}
+	l.want(200, l.call(byName, viewer, "GET", mediaPath+"/"+first.WorkID+"/cover", nil))
+
+	l.want(200, l.call(byName, c.auth, "POST", devicesPath+"/"+id+"/revoke", m{"reason": "retired"}))
+	refused("a device that was cut off", admin, byName, 401)
+	l.want(401, l.call(byName, admin, "GET", mediaPath+"/"+first.WorkID+"/cover", nil))
 }
