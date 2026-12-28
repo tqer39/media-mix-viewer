@@ -171,7 +171,6 @@ export function ScanPanel(props: {
         </>
       ) : (
         <ViewerNote
-          baseUrl={baseUrl}
           task={`${status.canScan === false ? "走査・" : ""}置き場の登録・漫画の取り込み`}
         />
       )}

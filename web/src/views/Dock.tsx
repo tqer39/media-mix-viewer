@@ -15,6 +15,7 @@ import {
 import { href, navigate, parseRoute, screenOf, useRoute } from "../router";
 import { clientFor, loadServers, type ServerConfig, serversChanged } from "../servers";
 import { focusKey, useShortcut } from "../shortcuts";
+import { useAdminHidden } from "./adminMenu";
 import { Links } from "./Links";
 import { MediaCatalog, UNPLAYABLE } from "./MediaCatalog";
 import { MetaEditor, PublicationDetails } from "./MetaPanel";
@@ -50,6 +51,7 @@ function usePreference<T>(key: string, initial: T) {
 }
 
 export function Dock() {
+  const adminHidden = useAdminHidden();
   const route = useRoute();
   const reading = route.name === "reader";
   useEffect(() => {
@@ -871,7 +873,7 @@ export function Dock() {
               {catalogError === false && !works.length && (
                 <p>
                   音声・動画がありません。音声か動画の置き場を登録して走査すると、ここに並びます（管理者の操作）。{" "}
-                  <a href={href({ name: "admin" })}>管理を開く</a>
+                  {!adminHidden && <a href={href({ name: "admin" })}>管理を開く</a>}
                 </p>
               )}
               {works.length > 0 && (

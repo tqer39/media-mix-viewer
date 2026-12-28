@@ -239,7 +239,6 @@ function ServerSeries(props: {
               <EmptyLibrary
                 client={client}
                 serverId={server.id}
-                baseUrl={server.baseUrl}
                 onScanned={() => retry((n) => n + 1)}
               />
             ))}
