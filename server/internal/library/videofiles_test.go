@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -139,6 +140,10 @@ func TestReadVideosCoverLimits(t *testing.T) {
 		s.work(folder, "Other:"+folder)
 		s.put(folder+"/poster.jpg", c.cover)
 		bad[folder] = c.bad
+	}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		s.must(os.Chmod(filepath.Join(s.root, "ABC-100", "poster.jpg"), 0))
+		bad["ABC-100"] = true
 	}
 	s.scan()
 	if n := s.read(); n.Unreadable != 0 || n.Read != 9 {

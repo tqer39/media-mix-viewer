@@ -153,7 +153,9 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 				return nil, err
 			}
 			v.workName, _ = nameWork(v.Title, tracks)
-			v.inform(informed)
+			if slices.ContainsFunc(tracks, isVideo) {
+				v.inform(informed)
+			}
 			if manual != "" {
 				v.correct(manual)
 			}

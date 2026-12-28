@@ -212,9 +212,12 @@ func (s *Store) scanPlayback(ctx context.Context, m config.Mount, pulse func(Sca
 			return res, err
 		}
 		if files := videos[folder]; files != nil {
-			if err = saveVideoMark(ctx, tx, playbackID(m.ID, folder), videoMark(files)); err != nil {
-				return res, err
-			}
+			err = saveVideoMark(ctx, tx, playbackID(m.ID, folder), videoMark(files))
+		} else {
+			err = clearVideoMark(ctx, tx, playbackID(m.ID, folder))
+		}
+		if err != nil {
+			return res, err
 		}
 	}
 	for folder := range known {
@@ -284,7 +287,7 @@ func (s *Store) Playback(ctx context.Context, id string) ([]Work, error) {
 	}
 	for i := range out {
 		w := &out[i]
-		if p, ok := infos[w.ID]; ok {
+		if p, ok := infos[w.ID]; ok && slices.ContainsFunc(w.Tracks, isVideo) {
 			w.Info = &VideoInfo{Studio: p.Studio, Premiered: p.Premiered, Actors: p.Actors}
 			if p.Cover != nil {
 				w.Info.Cover = p.Cover.Hash[:16]

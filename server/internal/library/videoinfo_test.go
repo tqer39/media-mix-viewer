@@ -469,6 +469,13 @@ func TestScanVideoMarks(t *testing.T) {
 	same("as before", true)
 	write("ABC-123/ABC-123-2.mp4", "x", at)
 	same("one more video", false)
+	ok(os.Remove(filepath.Join(root, "ABC-123/ABC-123-2.mp4")))
+	ok(os.Remove(filepath.Join(root, "ABC-123/ABC-123.mp4")))
+	if got, ok := marks()[work("ABC-123")]; got != "" || !ok {
+		t.Fatal("a mark without a video:", got, ok)
+	}
+	write("ABC-123/ABC-123.mp4", "one", at)
+	same("the video is back", true)
 	ok(os.RemoveAll(filepath.Join(root, "ABC-123")))
 	if got := marks(); len(got) != 2 {
 		t.Fatal("the row of a folder that is away is gone:", got)
