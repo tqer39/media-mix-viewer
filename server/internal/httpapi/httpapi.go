@@ -22,6 +22,7 @@ import (
 
 	"github.com/tqer39/media-mix-viewer/server/internal/archive"
 	"github.com/tqer39/media-mix-viewer/server/internal/config"
+	"github.com/tqer39/media-mix-viewer/server/internal/devices"
 	"github.com/tqer39/media-mix-viewer/server/internal/imaging"
 	"github.com/tqer39/media-mix-viewer/server/internal/library"
 )
@@ -34,6 +35,8 @@ type Server struct {
 	UI       fs.FS
 	Log      *slog.Logger
 	Now      func() time.Time
+	// Devices is nil when only the shared tokens are used.
+	Devices *devices.Store
 
 	pageGate       sync.RWMutex
 	chapters       chapterState
@@ -125,6 +128,7 @@ func (s *Server) Handler() http.Handler {
 	s.linkRoutes(api)
 	s.playbackRoutes(api, mux)
 	s.pairingRoutes(api, mux)
+	s.deviceRoutes(api)
 	api.HandleFunc("GET /api/v1/books/{bookId}/chapter-suggestion/{pageIndex}", s.chapterSuggestion)
 	api.HandleFunc("POST /api/v1/books/{bookId}/chapter-grant", s.grantChapter)
 	mux.HandleFunc("GET /api/v1/books/{bookId}/chapter-agent/pages/{pageIndex}", s.chapterAgent)
@@ -189,6 +193,10 @@ func (s *Server) bearerAuth(next http.Handler) http.Handler {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		got := sha256.Sum256([]byte(strings.TrimSpace(token)))
 		if (!ok || subtle.ConstantTimeCompare(got[:], want[:]) != 1) && !s.admin(r) {
+			if token = strings.TrimSpace(token); ok && s.Devices != nil && strings.HasPrefix(token, devices.Prefix) {
+				s.deviceAuth(w, r, token, next)
+				return
+			}
 			w.Header().Set("WWW-Authenticate", `Bearer realm="media-mix-viewer"`)
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
@@ -495,6 +503,9 @@ func (s *Server) ui() http.Handler {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
+		}
+		if s.Devices != nil {
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		}
 		p := strings.TrimPrefix(r.URL.Path, "/")
 		if p != "" {

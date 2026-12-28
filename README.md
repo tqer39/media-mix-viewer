@@ -260,6 +260,7 @@ ZIP64 の拡張データ付き終了レコードは受け付けません。展�
 | `MMV_API_TOKEN` | なし | API のトークン（16文字以上）。未設定だと閲覧用 API は誰でも使える（起動時に警告を出す） |
 | `MMV_CORS_ORIGINS` | なし | 別の場所から API を呼ぶことを許す接続元（カンマ区切り、例 `https://viewer.example.test`）。未設定なら同じ場所からだけ |
 | `MMV_PUBLIC_URL` | なし | このサーバーを名前で開くアドレス（例 `https://viewer.example.com`）。設定すると、QR コードと接続用リンクをこのアドレスで作り、別のアドレスで開いた画面に「[名前のアドレスで開く](docs/connect-phone.md#pc-を名前のアドレスにもつなぐ)」を出す。`https://` とホスト名だけを書き、IP アドレスとパスは書けない。つながっている端末にだけ伝える |
+| `MMV_DEVICES_DIR` | なし | [端末ごとの接続](docs/devices.md)の一覧を置くフォルダ（絶対パス）。設定すると、端末を1台ずつ切れる。`library.db` とは別のフォルダにし、控えには入れない。2つのトークンが両方要る。未設定なら、共用のトークンだけを使う |
 | `MMV_IMAGE_FORMAT` | `webp` | 縮小版の形式。`webp` か `avif` |
 | `MMV_IMAGE_QUALITY` | WebP は 75、AVIF は 55 | 縮小版の画質（1〜100） |
 | `MMV_DISPLAY_MAX_EDGE` | `2048` | リーダー用の縮小版の長辺（px） |
