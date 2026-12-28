@@ -16,12 +16,17 @@ export type DeviceAccess = {
 
 /**
  * The devices of the server of this page, for an administrator at an address where they
- * can be managed. Undefined for everybody else, and for servers without the setting.
+ * can be managed. No `access` for everybody else, and for servers without the setting.
+ * `unknown`: this server has not answered yet, or could not.
  */
-export function useDevices(servers: ServerConfig[]): DeviceAccess | undefined {
+export function useDevices(servers: ServerConfig[]): {
+  access?: DeviceAccess;
+  unknown?: ServerConfig;
+} {
   const own = ownServer(servers);
   const key = own?.token && secureConnection(own.baseUrl) ? `${own.id}\n${own.token}` : "";
   const [got, setGot] = useState<{ key: string; list: DeviceList }>();
+  const [refused, setRefused] = useState("");
   const [turn, setTurn] = useState(0);
   const reload = useCallback(() => setTurn((n) => n + 1), []);
   useEffect(() => {
@@ -31,15 +36,20 @@ export function useDevices(servers: ServerConfig[]): DeviceAccess | undefined {
     client.devices().then(
       (list) => live && setGot(Array.isArray(list?.devices) ? { key, list } : undefined),
       // What was shown stays when only the connection failed.
-      (error: unknown) => live && error instanceof ApiError && setGot(undefined),
+      (error: unknown) => {
+        if (!live || !(error instanceof ApiError)) return;
+        setGot(undefined);
+        setRefused(error.status < 500 ? key : "");
+      },
     );
     return () => {
       live = false;
     };
   }, [key, turn]);
   const client = own && clientFor(own);
-  if (!own || !key || got?.key !== key || !(client instanceof HttpClient)) return;
-  return { server: own, client, list: got.list, reload };
+  if (!own || !key || got?.key !== key || !(client instanceof HttpClient))
+    return { unknown: key && refused !== key ? own : undefined };
+  return { access: { server: own, client, list: got.list, reload } };
 }
 
 const DAY = 24 * 60 * 60 * 1000;

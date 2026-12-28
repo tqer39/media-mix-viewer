@@ -149,8 +149,8 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
 function Disconnect(props: {
   name: string;
   own: boolean;
-  /** The only administrator in the list, or one with the shared token while there is none. */
-  last: boolean;
+  /** Whether another administrator could let this device in again, as far as is known. */
+  others: "yes" | "none" | "unknown";
   /** What went wrong, if it is still connected. */
   onConfirm: () => Promise<string | undefined>;
 }) {
@@ -179,9 +179,13 @@ function Disconnect(props: {
         {props.own ? "で今の接続を取り消し、" : "の"}
         トークンをこの端末から消します。もう一度使うには、つなぎ直しが必要です。サーバーの作品と読書の記録、ほかの端末の接続はそのまま残ります。
       </p>
-      {props.last && (
+      {props.others !== "yes" && (
         <p>
-          <strong>一覧に、ほかの管理者の端末がありません。</strong>
+          <strong>
+            {props.others === "none"
+              ? "一覧に、使っているほかの管理者の端末がありません。"
+              : "ほかの管理者の端末があるかを、確認できていません。"}
+          </strong>
           管理者として入り直すには、共用の管理者トークン（MMV_ADMIN_TOKEN）が要ります。値がわかるかを、先に確かめてください。
         </p>
       )}
@@ -227,7 +231,7 @@ function Disconnected({ unsaved, kind }: { unsaved: boolean; kind: Left["kind"] 
         : "この端末の接続をやめました。トークンは消しました。"}
       {kind === "shared" && "共用のトークンは、ほかの端末で使えます。"}
       {kind === "unsure" &&
-        "サーバーで取り消せたかは確かめられませんでした。管理者の画面の「つないだ端末」に残っていれば、取り消してください。"}{" "}
+        "サーバーで取り消せたかは確かめられませんでした。管理者の画面の「つないだ端末」に残っていれば、「使わなくなった端末」として取り消してください。"}{" "}
       <a href={href({ name: "home" })}>つなぎ直す</a>
     </p>
   );
@@ -254,7 +258,7 @@ export function Settings({ section }: { section?: SettingsSection }) {
     heading.focus({ preventScroll: true });
     heading.scrollIntoView?.({ block: "start" });
   };
-  const access = useDevices(servers);
+  const { access, unknown } = useDevices(servers);
   useEffect(() => reveal(section), [section]);
   // This part arrives later than the others.
   const managed = access !== undefined;
@@ -288,7 +292,7 @@ export function Settings({ section }: { section?: SettingsSection }) {
         kind = "ended";
       } catch (error) {
         if (!isUnauthorized(error))
-          return "まだつながっています。もう一度試すか、管理者に取り消してもらってください。";
+          return "取り消せたか確認できません。もう一度試すか、管理者に取り消してもらってください。";
         kind = "unsure";
       }
     }
@@ -457,11 +461,19 @@ export function Settings({ section }: { section?: SettingsSection }) {
             <Disconnect
               name={s.name}
               own={isOwnToken(s.token)}
-              last={
-                access?.server.id === s.id &&
-                !access.list.devices.some(
-                  (d) => d.role === "admin" && !d.retired && d.id !== access.list.self,
-                )
+              others={
+                unknown?.id === s.id
+                  ? "unknown"
+                  : access?.server.id !== s.id ||
+                      access.list.devices.some(
+                        (d) =>
+                          d.role === "admin" &&
+                          d.firstUsed &&
+                          !d.retired &&
+                          d.id !== access.list.self,
+                      )
+                    ? "yes"
+                    : "none"
               }
               onConfirm={() => disconnect(s)}
             />

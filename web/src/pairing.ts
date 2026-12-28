@@ -164,7 +164,8 @@ export function ownConnection(servers: ServerConfig[]) {
 /**
  * Stores the token for this page's own server and leaves every other connection alone.
  * `shown` is the ownConnection() the user agreed to replace: if it is another one by
- * now (say an administrator token saved in another tab), nothing is stored.
+ * now (say an administrator token saved in another tab), nothing is stored. An earlier
+ * token also stays in use when the new one cannot be stored ("unsaved").
  */
 export function saveOwnToken(token: string, shown: string): ServerState | { status: "changed" } {
   const save = () => {
@@ -182,6 +183,7 @@ export function saveOwnToken(token: string, shown: string): ServerState | { stat
     return saveServers(
       own ? servers.map((s) => (s === own ? { ...s, token } : s)) : [...servers, added],
       servers,
+      !!own?.token,
     );
   };
   const first = save();

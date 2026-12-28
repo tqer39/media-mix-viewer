@@ -456,7 +456,7 @@ describe("a device's own token", () => {
       () => Response.json({}),
     ]) {
       await press("接続をやめる");
-      await says("まだつながっています。もう一度試すか、管理者に取り消してもらってください");
+      await says("取り消せたか確認できません。もう一度試すか、管理者に取り消してもらってください");
       expect(loadServers()[0]?.token).toBe(SECRET);
       answers["DELETE /devices/self"] = next;
     }
@@ -504,6 +504,15 @@ describe("a device's own token", () => {
       false,
     ],
     [
+      "one of two, the other never used",
+      "a",
+      [
+        device("a", undefined, { role: "admin" }),
+        device("b", "a", { role: "admin", firstUsed: undefined }),
+      ],
+      true,
+    ],
+    [
       "the other one retired",
       "a",
       [
@@ -521,6 +530,23 @@ describe("a device's own token", () => {
         warned,
       ),
     );
+  });
+
+  it.each([
+    ["no answer yet", () => new Promise<Response>(() => {}), true],
+    ["the network failed", () => Promise.reject(new TypeError("offline")), true],
+    ["the list is stopped", () => status(503, "device connections are stopped"), true],
+    ["not an administrator", () => status(403), false],
+    ["without the setting", () => status(404), false],
+  ])("tells what it takes to come back when others are unknown: %s", async (_n, answer, warned) => {
+    answers["GET /admin/devices"] = answer;
+    await leave(SECRET);
+    await vi.waitFor(() =>
+      expect(root.textContent?.includes("ほかの管理者の端末があるかを、確認できていません。")).toBe(
+        warned,
+      ),
+    );
+    expect(root.textContent?.includes("MMV_ADMIN_TOKEN）が要ります")).toBe(warned);
   });
 
   describe("replaced through a QR code", () => {
@@ -554,16 +580,73 @@ describe("a device's own token", () => {
       expect(JSON.stringify(localStorage)).not.toContain("mmvd_earlier");
     });
 
-    it.each([
-      [503, "前の接続が一覧に残っています。"],
-      [401, "前の接続が一覧に残っているかもしれません。"],
-    ])("says so when it could not (%i), and keeps no token", async (code, text) => {
+    it.each([503, 401])("says so when it could not (%i), and keeps no token", async (code) => {
+      const text = "前の接続が一覧に残っている可能性があります。";
       await claim("mmvd_earlier", () => status(code));
       await says(text);
       expect(JSON.stringify(localStorage)).not.toContain("mmvd_earlier");
       location.hash = "#/settings";
       await new Promise((r) => setTimeout(r, 20));
       expect(root.textContent).toContain(text);
+      expect(root.textContent).toContain("「使わなくなった端末」を選びます。");
+    });
+
+    // The browser refuses to store, or silently does not.
+    it.each([true, false])("stays as it was when it cannot be stored (%s)", async (throws) => {
+      const NEW = "mmvd_second";
+      const real = Storage.prototype.setItem;
+      saveServers([{ ...DEFAULT_SERVER, token: "mmvd_earlier" }]);
+      let token = SECRET;
+      answers["POST /pairing/claim"] = () => Response.json({ token });
+      answers["DELETE /devices/self"] = () => Response.json({});
+      const scan = () => {
+        history.replaceState(null, "", `#/pair/${CODE}`);
+        capturePairing();
+      };
+      scan();
+      render(<RoutedViews />, root);
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+        this: Storage,
+        key,
+        value,
+      ) {
+        if (key !== "mmv.servers") return real.call(this, key, value);
+        if (throws) throw new DOMException("full", "QuotaExceededError");
+      });
+      await press("置き換えてつなぐ");
+      await says("この端末に保存できませんでした。前の接続のままです。");
+      const left = () => sent("/devices/self", "DELETE").map((c) => c.auth);
+      await vi.waitFor(() => expect(left()).toEqual([`Bearer ${SECRET}`]));
+      expect(root.textContent).not.toContain("つながりました");
+      expect(button("保存を再試行")).toBeUndefined();
+      expect(loadServers()).toEqual([{ ...DEFAULT_SERVER, token: "mmvd_earlier" }]);
+      expect(JSON.stringify(localStorage)).not.toContain(SECRET);
+      // Nothing else was asked with the new one.
+      expect(calls.filter((c) => c.auth === `Bearer ${SECRET}`)).toHaveLength(1);
+      vi.restoreAllMocks();
+      expect(loadServers()[0]?.token).toBe("mmvd_earlier");
+      token = NEW;
+      scan();
+      await press("置き換えてつなぐ");
+      await says("つながりました");
+      expect(loadServers()[0]?.token).toBe(NEW);
+      await vi.waitFor(() => expect(left()).toEqual([`Bearer ${SECRET}`, "Bearer mmvd_earlier"]));
+    });
+
+    it("still connects a new device for this tab alone, and stores it on a retry", async () => {
+      answers["POST /pairing/claim"] = () => Response.json({ token: SECRET });
+      history.replaceState(null, "", `#/pair/${CODE}`);
+      capturePairing();
+      render(<RoutedViews />, root);
+      const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("full", "QuotaExceededError");
+      });
+      await press("つなぐ");
+      await says("つながりました");
+      full.mockRestore();
+      await press("保存を再試行");
+      await vi.waitFor(() => expect(JSON.stringify(localStorage)).toContain(SECRET));
+      expect(sent("/devices/self", "DELETE")).toHaveLength(0);
     });
 
     it("has nothing to end for a shared token", async () => {
