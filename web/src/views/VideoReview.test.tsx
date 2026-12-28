@@ -375,6 +375,34 @@ it("brings nothing back with answers that come after the refusal", async () => {
   expect(boxes().map((b) => b.checked)).toEqual([false]);
 });
 
+it("closes for a device that was cut off, and stays closed when late answers come", async () => {
+  saveServers([{ ...DEFAULT_SERVER, token: `mmvd_${"a".repeat(43)}` }]);
+  writePreference("videoCovers", true);
+  await open();
+  await click("この画面の作品を全部選ぶ");
+  await vi.waitFor(() => expect(all("選んだ 2 件を採用する")).toHaveLength(1));
+  let release = () => {};
+  late = hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  await click("「ABC-1」を再生して確かめる");
+  await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith("/ticket"))).toBe(true));
+  location.hash = "#/admin?server=self&focus=video-info&view=check";
+  await vi.waitFor(() => expect(calls.some((c) => c.url.includes("view=check"))).toBe(true));
+  // Cut off from another device: from now on the server knows this token no more.
+  deny = () => 401;
+  await click("情報ファイルを読む");
+  const gone = () => {
+    expect(root.querySelector(".video-info, video, img")).toBeNull();
+    expect(root.textContent).not.toMatch(/架空の題名|ABC-/);
+  };
+  await vi.waitFor(gone);
+  release();
+  await new Promise((r) => setTimeout(r, 30));
+  gone();
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+});
+
 it("sends a choice once, and waits until the list was read again", async () => {
   await open();
   refuse = "changed";
