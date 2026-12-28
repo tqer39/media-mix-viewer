@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientFor, DEFAULT_SERVER, loadServers, saveServers } from "../servers";
 import { Settings } from "./Settings";
 
@@ -282,4 +282,88 @@ it("opens home even when a pasted assignment matches the stored value", async ()
     .querySelector("form")
     ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(location.hash).toBe("#/"), { timeout: 2500 });
+});
+
+describe.each(["mmvd_own-token", "shared-token"])("a changed URL and the stored %s", (stored) => {
+  let seen: { url: string; auth: string | null }[];
+  const input = (index: number) => root.querySelectorAll<HTMLInputElement>("form input")[index];
+  async function put(index: number, value: string) {
+    const field = input(index);
+    if (!field) throw Error("field");
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+  }
+  const save = () =>
+    root
+      .querySelector("form")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  const asked = (url: string) => seen.filter((c) => c.url.startsWith(`${url}/api/v1/series`));
+  const NOTE = "保存済みのトークンは使いません";
+  beforeEach(() => {
+    seen = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      seen.push({ url, auth: new Headers(init.headers).get("Authorization") });
+      return Response.json([]);
+    });
+    saveServers([{ ...DEFAULT_SERVER, token: stored }]);
+    render(<Settings />, root);
+  });
+
+  it.each([
+    "https://other.example.com",
+    `${location.origin}/another`,
+    `${location.protocol}//${location.hostname}:59999`,
+  ])("does not send it to %s, neither to check nor to save", async (url) => {
+    await tick();
+    seen = [];
+    await put(1, url);
+    expect(input(2)?.value).toBe("");
+    expect(root.textContent).toContain(NOTE);
+    click("接続を確認");
+    await vi.waitFor(() => expect(root.textContent).toContain("接続できました"));
+    save();
+    await vi.waitFor(() => expect(loadServers()[0]).toMatchObject({ baseUrl: url, token: "" }));
+    await tick();
+    expect(asked(url).length).toBeGreaterThanOrEqual(2);
+    expect(seen.filter((c) => c.url.startsWith(url) && c.auth)).toEqual([]);
+  });
+
+  it("sends what was typed in for the new one, even the same value", async () => {
+    await put(1, "https://other.example.com");
+    await put(2, stored);
+    expect(root.textContent).not.toContain(NOTE);
+    save();
+    await vi.waitFor(() => expect(loadServers()[0]?.token).toBe(stored));
+    expect(asked("https://other.example.com")[0]?.auth).toBe(`Bearer ${stored}`);
+  });
+
+  it("does not carry over an edit made before the URL changed", async () => {
+    await put(2, `${stored}x`);
+    await put(1, "https://other.example.com");
+    expect(input(2)?.value).toBe("");
+    await put(1, "");
+    expect(input(2)?.value).toBe(`${stored}x`);
+  });
+
+  it("keeps it for the same place written in another way", async () => {
+    for (const url of [location.origin, `${location.origin}/`, location.origin.toUpperCase()]) {
+      await put(1, url);
+      expect(input(2)?.value).toBe(stored);
+    }
+    expect(root.textContent).not.toContain(NOTE);
+    await put(1, location.origin);
+    save();
+    await vi.waitFor(() =>
+      expect(loadServers()[0]).toMatchObject({ baseUrl: location.origin, token: stored }),
+    );
+    expect(asked(location.origin)[0]?.auth).toBe(`Bearer ${stored}`);
+  });
+
+  it("comes back with the old URL", async () => {
+    await put(1, "https://other.example.com");
+    await put(1, "");
+    expect(input(2)?.value).toBe(stored);
+    expect(root.querySelector("[data-dirty]")).toBeNull();
+  });
 });

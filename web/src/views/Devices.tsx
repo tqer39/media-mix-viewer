@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { HttpClient } from "../api/http";
 import { ApiError, type Device, type DeviceList } from "../api/types";
 import { secureConnection } from "../connection";
-import { roleName } from "../deviceState";
+import { roleName, setConnected } from "../deviceState";
 import { ownServer } from "../pairing";
 import { clientFor, type ServerConfig } from "../servers";
 import "./devices.css";
@@ -211,19 +211,19 @@ export function Devices({ access }: { access: DeviceAccess }) {
   };
   const close = (done?: { cut: Device[]; kept: Device[] }) => {
     choose(undefined);
+    if (!done) return;
     // What the server has done, which may be more than what was shown before.
-    setResult(
-      done
-        ? `${done.cut.length}台を取り消しました: ${names(done.cut)}。${
-            done.kept.length ? `残した端末: ${names(done.kept)}。` : ""
-          }${
-            done.cut.some((d) => d.id === self)
-              ? "この端末の接続も切れました。使うには、もう一度つないでください。"
-              : ""
-          }`
-        : "",
-    );
-    if (done) access.reload();
+    const text = `${done.cut.length}台を取り消しました: ${names(done.cut)}。${
+      done.kept.length ? `残した端末: ${names(done.kept)}。` : ""
+    }`;
+    if (done.cut.some((d) => d.id === self)) {
+      // This list goes away with the connection.
+      setConnected({
+        ended: access.server.token,
+        text: `${text}この端末の接続も切れました。使うには、もう一度つないでください。`,
+      });
+    } else setResult(text);
+    access.reload();
   };
   useLayoutEffect(() => {
     if (result) status.current?.focus();

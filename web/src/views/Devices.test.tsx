@@ -254,7 +254,10 @@ describe("the administrator", () => {
   it("explains a number that is unknown, or gone meanwhile, and can refuse", async () => {
     render(<Settings section="phone" />, root);
     await type("12");
-    await says("番号は6桁です。");
+    await says("番号は6桁です。2桁入っています。");
+    await type("012 3456");
+    await says("番号は6桁です。7桁入っています。");
+    expect(sent("/admin/pairing/lookup")).toHaveLength(0);
     await type("999999");
     await says("この番号の端末は見つかりません");
     await type("012345");
@@ -295,7 +298,8 @@ describe("the administrator", () => {
 
   it("shows who is cut off by either choice, and warns about this device", async () => {
     family();
-    render(<Settings section="devices" />, root);
+    history.replaceState(null, "", "#/settings/devices");
+    render(<RoutedViews />, root);
     await says("足した人: 端末孫の古（使わなくなった端末）");
     expect(root.textContent?.match(/新しい管理者/g)).toHaveLength(1);
     await chooseDevice("端末前 を取り消す");
@@ -308,9 +312,18 @@ describe("the administrator", () => {
     await press("やめる");
     await chooseDevice("端末前 を取り消す");
     expect(checked()).toContain("なくした端末");
+    answers["GET /admin/devices"] = () => status(401);
     await press("4台を取り消す");
-    await says("3台を取り消しました"); // what the server did
-    await says("この端末の接続も切れました。");
+    // Outside the list, which goes away now.
+    await vi.waitFor(() => expect(root.querySelector("#devices-title")).toBeNull());
+    const notice = root.querySelector(".storage-notice");
+    expect(notice?.textContent).toContain("3台を取り消しました"); // what the server did
+    expect(notice?.textContent).toContain("この端末の接続も切れました。");
+    expect(notice?.contains(document.activeElement)).toBe(true);
+    location.hash = "#/settings/servers";
+    await vi.waitFor(() => expect(root.querySelector(".storage-notice")).toBeTruthy());
+    saveServers([{ ...DEFAULT_SERVER, token: "mmvd_again" }]);
+    await vi.waitFor(() => expect(root.querySelector(".storage-notice")).toBeNull());
     expect(calls.filter((c) => c.path.endsWith("/revoke")).map((c) => c.body)).toEqual([
       { reason: "lost" },
     ]);
@@ -445,7 +458,7 @@ it("reads numbers and dates as people write them", () => {
   expect([digits("012 345"), digits("０１２-３４５"), digits("0123456")]).toEqual([
     "012345",
     "012345",
-    "012345",
+    "0123456",
   ]);
   const at = (text: string) => new Date(text).getTime() / 1000;
   const today = new Date("2026-03-01T01:00:00");

@@ -5,7 +5,9 @@
 export const isOwnToken = (token: string) => token.startsWith("mmvd_");
 
 export const deviceStateChanged = "mmv:device-state";
-export type Connected = { name?: string; role: "viewer" | "admin" };
+/** `ended`: the token that was cut off from this very screen, with what to tell about it. */
+export type Connected =
+  { name?: string; role: "viewer" | "admin" } | { ended: string; text: string };
 let stopped = false;
 let connected: Connected | undefined;
 export const deviceState = () => ({ stopped, connected });
@@ -17,7 +19,7 @@ export function setDevicesStopped(next: boolean) {
   stopped = next;
   tell();
 }
-/** Shown once above whatever opens after connecting. */
+/** Shown above whatever opens after connecting, or after losing the connection. */
 export function setConnected(next: Connected | undefined) {
   connected = next;
   tell();

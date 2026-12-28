@@ -6,7 +6,7 @@ import { spaced } from "./NumberRequest";
 import "./devices.css";
 
 /** The digits of what was typed, also full-width ones and with a space between. */
-export const digits = (text: string) => text.normalize("NFKC").replace(/\D/g, "").slice(0, 6);
+export const digits = (text: string) => text.normalize("NFKC").replace(/\D/g, "");
 
 const GONE = "この番号は使えなくなりました。新しい端末で番号を出し直して、もう一度入れてください。";
 function approveError(error: unknown) {
@@ -93,7 +93,7 @@ export function ApproveNumber({
           e.preventDefault();
           const wanted = digits(number);
           if (wanted.length !== 6) {
-            fail("番号は6桁です。");
+            fail(`番号は6桁です。${wanted.length}桁入っています。`);
             return;
           }
           void run(async () => {

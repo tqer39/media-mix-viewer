@@ -9,6 +9,7 @@ import {
   refreshServers,
   resetInvalidServers,
   type ServerConfig,
+  sameEndpoint,
   saveServers,
   serverState,
   serversChanged,
@@ -23,12 +24,15 @@ import { ShortcutSummary } from "./ShortcutHelp";
 
 function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) => void }) {
   const [s, setS] = useState(props.initial);
+  // What was put into the token field, and whether that was at the stored endpoint.
+  const [typed, setTyped] = useState<{ value: string; here: boolean }>();
   const [status, setStatus] = useState("");
   const [failure, fail] = useState("");
   const testing = useRef<HttpClient | undefined>(undefined);
   // Only reset drafts whose own stored configuration changed.
   useLayoutEffect(() => {
     setS(props.initial);
+    setTyped(undefined);
     fail("");
     setStatus("");
     return () => {
@@ -36,6 +40,11 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
       testing.current = undefined;
     };
   }, [props.initial.name, props.initial.baseUrl, props.initial.token]);
+  // A token belongs to the endpoint it was stored for and is never sent to another one, not
+  // even to try it. What is typed in after the change of the URL is meant for the new one.
+  const here = sameEndpoint(s.baseUrl, props.initial.baseUrl);
+  const stored = props.initial.token;
+  const token = typed && (here || !typed.here || !stored) ? typed.value : here ? stored : "";
   const cancel = () => {
     testing.current?.dispose();
     testing.current = undefined;
@@ -44,7 +53,7 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
   };
   const test = async (save: boolean) => {
     fail("");
-    const next = { ...s, token: tokenValue(s.token) };
+    const next = { ...s, token: tokenValue(token) };
     testing.current?.dispose();
     const client = new HttpClient(next.baseUrl, next.token);
     testing.current = client;
@@ -57,6 +66,7 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
       setStatus(save ? "" : "接続できました");
       if (save) {
         setS(next);
+        setTyped({ value: next.token, here });
         props.onSave(next);
       }
     } catch (err) {
@@ -72,9 +82,7 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
     <form
       class="server-form"
       data-dirty={
-        s.name !== props.initial.name ||
-        s.baseUrl !== props.initial.baseUrl ||
-        s.token !== props.initial.token
+        s.name !== props.initial.name || s.baseUrl !== props.initial.baseUrl || token !== stored
           ? "yes"
           : undefined
       }
@@ -105,11 +113,16 @@ function ServerForm(props: { initial: ServerConfig; onSave: (s: ServerConfig) =>
         </small>
         <input
           type="password"
-          value={s.token}
+          value={token}
           autoComplete="off"
-          onInput={(e) => setS({ ...s, token: e.currentTarget.value.trim() })}
+          onInput={(e) => setTyped({ value: e.currentTarget.value.trim(), here })}
         />
       </label>
+      {stored && !here && !token && (
+        <p class="notice" role="status">
+          接続先が変わるため、保存済みのトークンは使いません。この接続先のトークンを入れ直してください。
+        </p>
+      )}
       <div class="actions">
         <button type="submit">保存</button>
         <button type="button" onClick={() => test(false)}>

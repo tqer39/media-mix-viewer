@@ -153,6 +153,12 @@ export function contentKey(server: Endpoint, id: string): string | null {
   }
 }
 
+/** Whether two base URLs lead to the same API, however they are written. */
+export function sameEndpoint(a: string, b: string) {
+  const key = (baseUrl: string) => contentKey({ id: "", baseUrl }, "");
+  return a === b || (key(a) !== null && key(a) === key(b));
+}
+
 const clients = new Map<string, { client: ApiClient; server: ServerConfig }>();
 const useMock = import.meta.env.MODE === "mock" || import.meta.env.VITE_MOCK === "1";
 
