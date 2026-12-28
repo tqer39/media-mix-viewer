@@ -1836,12 +1836,12 @@ export interface components {
       displayTitle?: string;
       /** @description Where displayTitle comes from. filename: the name of a video file, or a product number. folder: the title in the folder's own name. path: that name as it is. */
       displaySource?: components["schemas"]["MetaSource"];
-      /** @description Product number in one spelling, such as ABC-123 for "abc123". Omitted when the names hold none, hold several, or do not say it clearly. */
+      /** @description Product number in one spelling, such as ABC-123 for "abc123". Every digit counts: ABC-123 and ABC-0123 are two numbers. Omitted when the names hold none, hold several, or do not say it clearly. */
       code?: string;
-      /** @description How the video files of one number belong together. Omitted for one file and for unrelated files. */
+      /** @description How the video files of one number belong together. Omitted for unrelated files, and for one file unless its name says that others are missing (gap). Tracks are then in playing order, or with the edition that plays first; where the folder holds sound as well (count is less than the number of tracks) they stay in the order of their names. */
       parts?: {
         /**
-         * @description split: parts of one recording, all there. gap: parts of which some seem to be missing. editions: several files of the same recording, not its parts.
+         * @description split: parts of one recording that count from 1 without a gap; their names differ in nothing but the mark. gap: parts of which some seem to be missing. editions: several files of the same recording, not its parts.
          * @enum {string}
          */
         state: "split" | "gap" | "editions";

@@ -58,6 +58,41 @@ func TestCode(t *testing.T) {
 		{"旅行", "IMG_1234.mp4", "", ""},
 		{"旅行", "DSC01234.mp4", "", ""},
 		{"", "", "", ""},
+		// Two numbers of any kind, or what may be one next to a number.
+		{"QZX-123 123456-789", "", "", ""},
+		{"架空", "QZX-123 123456-789.mp4", "", ""},
+		{"123456-789 QZX-123", "", "", ""},
+		{"QZX-123", "123456-789.mp4", "", ""},
+		{"123456-789 123456-790", "", "", ""},
+		{"QZX-123 (DEF-456 の続き)", "", "", ""},
+		{"QZX-123 SUNSET 100", "", "", ""},
+		{"QZX-123 DEF-4567890", "", "", ""},
+		{"FC2-PPV-123456-789", "", "FC2-PPV-123456", "789"},
+		// Every digit counts; only the shop's own form fills up with 00.
+		{"ABC-0123", "ABC-123.mp4", "", ""},
+		{"ABC-00123", "ABC-123.mp4", "", ""},
+		{"ABC 00123", "ABC-123.mp4", "", ""},
+		{"abc00123", "ABC-0123.mp4", "", ""},
+		{"abc00123", "ABC-00123.mp4", "ABC-00123", ""},
+		{"ABC-123 ABC-00123", "abc00123.mp4", "", ""},
+		// Words with a number, and letters behind one.
+		{"SUNSET 100", "", "", ""},
+		{"SUNSET-100", "", "SUNSET-100", ""},
+		{"QZX123ABC", "", "", ""},
+		{"QZX-123ABC 架空の題名", "", "", ""},
+		{"QZX123A", "", "QZX-123", ""},
+		{"QZX123HD 架空の題名", "", "QZX-123", "架空の題名"},
+		// Titles are kept, however short; only known decoration goes.
+		{"QZX-123 AI", "", "QZX-123", "AI"},
+		{"QZX-123 1984", "", "QZX-123", "1984"},
+		{"QZX-123 (星の旅)", "", "QZX-123", "星の旅"},
+		{"QZX-123 星【新章】", "", "QZX-123", "星【新章】"},
+		{"QZX-123 【新章】星", "", "QZX-123", "【新章】星"},
+		{"QZX-123 (朝)(夜)", "", "QZX-123", "(朝)(夜)"},
+		{"QZX-123 星 [字幕版] (1080p) (1)", "", "QZX-123", "星"},
+		{"QZX-123 [example.com]", "", "QZX-123", ""},
+		{"QZX-123cd1架空の題名", "", "QZX-123", "架空の題名"},
+		{"01 QZX-123", "", "QZX-123", ""},
 		// Leftover marks are no title.
 		{"ABC-123-C", "", "ABC-123", ""},
 		{"ABC-123-UC", "", "ABC-123", ""},
@@ -100,6 +135,26 @@ func TestParts(t *testing.T) {
 		{[]string{"ABC-123.mp4"}, "", nil},
 		{[]string{"ABC-123-C.mp4"}, "", nil},
 		{[]string{"ABC-123 架空の題名 2.mp4", "ABC-123 架空の題名.mp4"}, Editions, []int{0, 1}},
+		{[]string{"abc123-cd1.mp4", "ABC-123_cd2.mp4"}, Split, []int{0, 1}},
+		{[]string{"ABC-123 (cd2).mp4", "ABC-123 (cd1).mp4"}, Split, []int{1, 0}},
+		{[]string{"ABC-123 上巻.mp4", "ABC-123 下巻.mp4"}, Split, []int{0, 1}},
+		// Names that differ in more than the mark, also in brackets.
+		{[]string{"朝 cd1.mp4", "夜 cd2.mp4"}, "", nil},
+		{[]string{"(朝) cd1.mp4", "(夜) cd2.mp4"}, "", nil},
+		{[]string{"ABC-123 朝 前編.mp4", "ABC-123 夜 後編.mp4"}, "", nil},
+		{[]string{"ABC-123-cd1 朝.mp4", "ABC-123-cd2 夜.mp4"}, "", nil},
+		{[]string{"ABC-123-cd1.mp4", "cd2.mp4"}, "", nil},
+		// Marks of two kinds.
+		{[]string{"1.mp4", "B.mp4"}, "", nil},
+		{[]string{"ABC-123-1.mp4", "ABC-123-B.mp4"}, "", nil},
+		{[]string{"ABC-123 cd1.mp4", "ABC-123 part2.mp4"}, "", nil},
+		{[]string{"ABC-123 前編.mp4", "ABC-123 下巻.mp4"}, "", nil},
+		{[]string{"ABC-123.mp4", "ABC-123 cd2.mp4"}, "", nil},
+		// No end, or no beginning.
+		{[]string{"ABC-123 前編.mp4", "ABC-123 中編.mp4"}, Gap, []int{0, 1}},
+		{[]string{"ABC-123 中編.mp4", "ABC-123 後編.mp4"}, Gap, []int{0, 1}},
+		{[]string{"ABC-123 前編.mp4"}, Gap, []int{0}},
+		{[]string{"ABC-123-cd2.mp4", "ABC-123-cd3.mp4"}, Gap, []int{0, 1}},
 	} {
 		got := Read("ABC-123", files(c.names...))
 		if got.Parts != c.state || !slices.Equal(got.Order, c.order) {
@@ -122,6 +177,7 @@ func TestTitleOfParts(t *testing.T) {
 		// The file that plays gives the title.
 		{[]string{"ABC-123 開けない方.mkv", "ABC-123 架空の題名.mp4"}, "架空の題名"},
 		{[]string{"ABC-123.mp4", "おまけ映像.mp4"}, "フォルダーの題名"},
+		{[]string{"ABC-123 朝 cd1.mp4", "ABC-123 夜 cd2.mp4"}, "フォルダーの題名"},
 	} {
 		if got := Read("ABC-123 フォルダーの題名", files(c.names...)); got.Title != c.title {
 			t.Errorf("%q: %q, want %q", c.names, got.Title, c.title)
@@ -141,13 +197,24 @@ func TestSeveralNumbersInOneFolder(t *testing.T) {
 	if got.Code != "" || got.Title != "" || !slices.Equal(got.FileCodes, []string{"ABC-123", "DEF-456", ""}) {
 		t.Fatalf("%+v", got)
 	}
+	for _, c := range []struct{ names, codes []string }{
+		{[]string{"ABC-123-1.mp4", "ABC-0123-2.mp4"}, []string{"ABC-123", "ABC-0123"}},
+		{[]string{"ABC-123.mp4", "ABC-0123.mp4"}, []string{"ABC-123", "ABC-0123"}},
+		{[]string{"ABC-123.mp4", "123456-789.mp4"}, []string{"ABC-123", ""}},
+		{[]string{"123456-788.mp4", "123456-789.mp4"}, []string{"123456-788", "123456-789"}},
+		{[]string{"ABC-123.mp4", "DEF-456 123456-789.mp4"}, nil},
+	} {
+		if got := Read("架空", files(c.names...)); got.Code != "" || got.Parts != "" || got.Order != nil || !slices.Equal(got.FileCodes, c.codes) {
+			t.Errorf("%q: %+v, want %q", c.names, got, c.codes)
+		}
+	}
 	if got := Read("ABC-123", files("ABC-123.mp4", "abc123.mkv")); got.FileCodes != nil {
 		t.Fatalf("one number: %+v", got)
 	}
 }
 
 func FuzzRead(f *testing.F) {
-	for _, s := range []string{"[ABC-123", "ABC-123)】", "(((", "example.com ", "H_", "ABC-123 (x) (ABC-123)", "\xff\xfe", "ſK-123"} {
+	for _, s := range []string{"[ABC-123", "ABC-123)】", "(((", "example.com ", "H_", "ABC-123 (x) (ABC-123)", "\xff\xfe", "ſK-123", "((星)", ")(", "【】【", "a)b(", "ABC-123(cd1)"} {
 		f.Add(s, s+".mp4")
 	}
 	f.Fuzz(func(_ *testing.T, folder, file string) {
@@ -165,8 +232,11 @@ func BenchmarkRead(b *testing.B) {
 
 // The longest names a file system keeps, made of what the rules look for.
 func BenchmarkReadLongest(b *testing.B) {
-	long := strings.Repeat("HD ", 85)
-	for b.Loop() {
-		Read(long, []File{{Name: long}})
+	for _, long := range []string{strings.Repeat("HD ", 85), strings.Repeat("(A)", 85), strings.Repeat("a ", 5000)} {
+		b.Run(long[:3], func(b *testing.B) {
+			for b.Loop() {
+				Read(long, []File{{Name: long}})
+			}
+		})
 	}
 }

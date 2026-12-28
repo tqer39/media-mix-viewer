@@ -28,6 +28,12 @@ func TestVideoNames(t *testing.T) {
 		"架空の全集/MNO-034.mp4",
 		"abc00987/abc00987.mp4",
 		"架空の音/01 ABC-555.mp3",
+		"架空の棚/PQR-123-1.mp4",
+		"架空の棚/PQR-0123-2.mp4",
+		"STU-222/前編.mp4",
+		"VWX-333/1 音.mp3",
+		"VWX-333/後編.mp4",
+		"VWX-333/前編.mp4",
 	} {
 		file := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
@@ -99,12 +105,16 @@ func TestVideoNames(t *testing.T) {
 		"架空の全集":        {"架空の全集", "path", "", "", []string{"JKL-012.mp4", "MNO-034.mp4"}},
 		"abc00987":     {"abc00987", "path", "", "", []string{"abc00987.mp4"}},
 		"架空の音":         {"架空の音", "path", "", "", []string{"01 ABC-555.mp3"}},
+		"架空の棚":         {"架空の棚", "path", "", "", []string{"PQR-123-1.mp4", "PQR-0123-2.mp4"}},
+		"STU-222":      {"STU-222", "filename", "STU-222", "gap", []string{"前編.mp4"}},
+		// With sound in the folder the files stay in the order of their names.
+		"VWX-333": {"VWX-333", "filename", "VWX-333", "split", []string{"1 音.mp3", "前編.mp4", "後編.mp4"}},
 	} {
 		w := works[folder]
 		state := ""
 		if w.Parts != nil {
 			state = w.Parts.State
-			if w.Parts.Count != len(want.tracks) {
+			if w.Parts.Count != len(slices.DeleteFunc(slices.Clone(want.tracks), func(n string) bool { return strings.HasSuffix(n, ".mp3") })) {
 				t.Errorf("%s: %+v", folder, w.Parts)
 			}
 		}
@@ -119,13 +129,16 @@ func TestVideoNames(t *testing.T) {
 	if several := works["架空の全集"].Tracks; several[0].Code != "JKL-012" || several[1].Code != "MNO-034" {
 		t.Errorf("numbers in one folder: %+v", several)
 	}
+	if two := works["架空の棚"].Tracks; two[0].Code != "PQR-123" || two[1].Code != "PQR-0123" {
+		t.Errorf("zeros are part of a number: %+v", two)
+	}
 	if tags := works["ABC123"].Tags; len(tags) != 1 || tags[0].Name != "架空の札" || tags[0].ID != tag {
 		t.Errorf("tags: %+v", tags)
 	}
 
 	// The linking screen finds and shows the same names.
 	other := library.ID("book", library.RootLibrary, "series-a/vol 2.cbz")
-	for q, want := range map[string]string{"abc123": "架空の題名", "ABC-123": "架空の題名", "架空の題名": "架空の題名", "後編": "架空の題名", "ghi 789": "架空の旅", "mno034": "架空の全集", "ABC-555": "", "Parent": "", "-": ""} {
+	for q, want := range map[string]string{"abc123": "架空の題名", "ABC-123": "架空の題名", "架空の題名": "架空の題名", "架空の題名 後編": "架空の題名", "ghi 789": "架空の旅", "mno034": "架空の全集", "ABC-555": "", "Parent": "", "-": ""} {
 		got := decodeJSON[[]library.LinkedWork](t, h.do("GET", "/api/v1/works/"+other+"/candidates?kind=video&q="+url.QueryEscape(q), nil))
 		if want == "" && q != "-" && len(got) != 0 || want != "" && (len(got) != 1 || got[0].DisplayTitle != want) {
 			t.Errorf("%q: %+v", q, got)
