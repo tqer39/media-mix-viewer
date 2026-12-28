@@ -18,7 +18,8 @@ import (
 // place of the one in its folder, so everything here is tied to the videos too.
 //
 // video_works has one row for a folder with videos, and keeps it while the folder
-// is away. mark is what the last scan saw of the videos. known is the mark a person
+// is away. mark is what the last scan saw of the videos, empty once only other files
+// are left: no information belongs to those. known is the mark a person
 // last confirmed, or the first one read: while they differ, the video may have been
 // replaced and the information left behind. current is the digest of what was read
 // last, trial the mark of a work chosen for the trial.
@@ -73,6 +74,13 @@ func videoMark(files []videoFile) string {
 func saveVideoMark(ctx context.Context, tx *sql.Tx, work, mark string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO video_works(work_id,mark) VALUES(?,?)
  ON CONFLICT(work_id) DO UPDATE SET mark=excluded.mark WHERE mark<>excluded.mark`, work, mark)
+	return err
+}
+
+// clearVideoMark is for a folder that a scan saw without videos. Everything else
+// stays, and counts again when the same videos are back.
+func clearVideoMark(ctx context.Context, tx *sql.Tx, work string) error {
+	_, err := tx.ExecContext(ctx, "UPDATE video_works SET mark='' WHERE work_id=? AND mark<>''", work)
 	return err
 }
 
