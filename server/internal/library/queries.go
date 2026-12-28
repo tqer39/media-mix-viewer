@@ -142,6 +142,9 @@ type Store struct {
 	bulk       bulkHistory
 	// suggestions is the list behind SearchSuggestions.
 	suggestions suggestIndex
+	videoGate   sync.Mutex
+	// videoFailed holds the works whose information the last reading could not read.
+	videoFailed sync.Map
 }
 
 // ListSeries returns one window of the series that have visible books, by

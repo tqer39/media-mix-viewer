@@ -43,6 +43,7 @@ type Server struct {
 	scan           scanState
 	comicInfo      comicInfoState
 	trash          trashState
+	videoInfo      videoInfoState
 }
 
 // Scan rescans the library unless a scan is already running. It blocks, and first
@@ -124,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	s.suggestionRoutes(api)
 	s.linkRoutes(api)
 	s.playbackRoutes(api, mux)
+	s.videoInfoRoutes(api)
 	s.pairingRoutes(api, mux)
 	api.HandleFunc("GET /api/v1/books/{bookId}/chapter-suggestion/{pageIndex}", s.chapterSuggestion)
 	api.HandleFunc("POST /api/v1/books/{bookId}/chapter-grant", s.grantChapter)

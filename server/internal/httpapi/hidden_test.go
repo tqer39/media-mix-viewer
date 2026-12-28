@@ -103,7 +103,7 @@ func newHiddenLab(t *testing.T, logTo io.Writer) *hiddenLab {
 	l.values = map[string][]string{
 		"bookId": append(slices.Clone(l.books), seen), "seriesId": {l.series, l.lonely},
 		"workId":  append(slices.Clone(l.books), seen, l.series, l.lonely, l.voice),
-		"groupId": {l.tag, l.list}, "pageIndex": {"0"}, "pairingId": {"x"}, "trackId": {"x"}, "mountId": {"voice"}, "uploadId": {"x"}, "batchId": {"x"},
+		"groupId": {l.tag, l.list}, "pageIndex": {"0"}, "pairingId": {"x"}, "trackId": {"x"}, "mountId": {"voice"}, "uploadId": {"x"}, "batchId": {"x"}, "infoId": {"x"},
 	}
 	return l
 }
@@ -132,6 +132,7 @@ func (l *hiddenLab) reads() map[string]*httptest.ResponseRecorder {
 		"genre": {"秘密ジャンル"}, "character": {"秘密人物"}, "publisher": {"秘密出版"}, "label": {"秘密レーベル"}, "original": {"秘密原作"}, "series": {"秘密の棚"},
 		"tag": {l.tag, l.list}, "tagKind": {"content", "character"}, "kind": {"manga", "audio"}, "rank": {"recent", "total"},
 		"limit": {"1"}, "offset": {"1"}, "order": {"desc"}, "fanza": nil, "ticket": nil, "segmentId": nil,
+		"view": {"same", "none", "accepted"},
 	}
 	out := map[string]*httptest.ResponseRecorder{}
 	for path, item := range l.doc.Paths.Map() {

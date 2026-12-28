@@ -274,6 +274,27 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PlaybackWork' }
         default: { description: Request failed }
+  /api/v1/playback/{workId}/cover:
+    parameters:
+      - { in: path, name: workId, required: true, schema: { type: string } }
+    get:
+      operationId: getPlaybackCover
+      summary: Small cover of accepted information
+      description: >-
+        The file is looked at again for every request. A picture that is not the accepted one, or a
+        video that is not the one it was accepted for, is not found. Stream tickets do not open it.
+      responses:
+        "200":
+          description: Cover
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            image/webp: { schema: { type: string, format: binary } }
+            image/avif: { schema: { type: string, format: binary } }
+        "304": { description: The device already has this picture }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { description: Request failed }
   /api/v1/playback/{workId}/position:
     parameters:
       - { in: path, name: workId, required: true, schema: { type: string } }
@@ -878,6 +899,298 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/admin/video-info:
+    get:
+      operationId: listVideoInfo
+      summary: Information next to the videos, one list of works at a time (administrator only)
+      description: >-
+        Every work is in the list that says how it can be accepted. During the trial, once its works are chosen, the lists have only those.
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 20, default: 20 } }
+        - { in: query, name: view, required: true, schema: { $ref: "#/components/schemas/VideoInfoView" } }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoInfoPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+  /api/v1/admin/video-info/accept:
+    post:
+      operationId: acceptVideoInfos
+      summary: Accept the chosen works, or none of them (administrator only)
+      description: >-
+        Files are read again first. Works of the list "different" are refused, those of "check" need each.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items, number]
+              properties:
+                items: { type: array, minItems: 1, maxItems: 20, items: { $ref: "#/components/schemas/VideoInfoChoice" } }
+                number: { type: integer, format: int64, description: bulk.number of the screen }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoInfoChange" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "409": { $ref: "#/components/responses/VideoInfoConflict" }
+        "503": { description: The mount does not answer }
+  /api/v1/admin/video-info/{infoId}/accept:
+    parameters:
+      - { in: path, name: infoId, required: true, schema: { type: string } }
+    post:
+      operationId: acceptVideoInfo
+      summary: Accept one work that a person opened (administrator only)
+      description: >-
+        Works in every list, and also while accepting together is stopped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, number]
+              properties:
+                version: { type: string, description: version of the item on the screen }
+                number: { type: integer, format: int64, description: bulk.number of the screen }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoInfoChange" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "409": { $ref: "#/components/responses/VideoInfoConflict" }
+        "503": { description: The mount does not answer }
+  /api/v1/admin/video-info/{infoId}/reject:
+    parameters:
+      - { in: path, name: infoId, required: true, schema: { type: string } }
+    post:
+      operationId: rejectVideoInfo
+      summary: Do not offer this information again (administrator only)
+      description: >-
+        What viewers see stays.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: { type: string, description: version of the item on the screen }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoInfoChange" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "409": { $ref: "#/components/responses/VideoInfoConflict" }
+        "503": { description: The mount does not answer }
+  /api/v1/admin/video-info/{infoId}/remove:
+    parameters:
+      - { in: path, name: infoId, required: true, schema: { type: string } }
+    post:
+      operationId: removeVideoInfo
+      summary: Take accepted information off (administrator only)
+      description: >-
+        The names of the files show again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, wrong]
+              properties:
+                version: { type: string, description: version of the item on the screen }
+                wrong: { type: boolean, description: It was about another work. Stops accepting together at the same moment. }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoInfoChange" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "409": { $ref: "#/components/responses/VideoInfoConflict" }
+        "503": { description: The mount does not answer }
+  /api/v1/admin/video-info/{infoId}/undo:
+    parameters:
+      - { in: path, name: infoId, required: true, schema: { type: string } }
+    post:
+      operationId: undoVideoInfo
+      summary: Take back the last decision about a work (administrator only)
+      description: >-
+        Once. What it replaced comes back.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: { type: string, description: version of the item on the screen }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoInfoChange" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "409": { $ref: "#/components/responses/VideoInfoConflict" }
+        "503": { description: The mount does not answer }
+  /api/v1/admin/video-info/{infoId}/cover:
+    parameters:
+      - { in: path, name: infoId, required: true, schema: { type: string } }
+    get:
+      operationId: getVideoInfoCover
+      summary: Small cover of information under review (administrator only)
+      responses:
+        "200":
+          description: Cover
+          content:
+            image/webp: { schema: { type: string, format: binary } }
+            image/avif: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { description: The mount does not answer }
+  /api/v1/admin/video-info/resume:
+    post:
+      operationId: resumeVideoInfo
+      summary: Allow accepting together again (administrator only)
+      description: >-
+        Only from a screen that has seen the last wrong work.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [number]
+              properties:
+                number: { type: integer, format: int64, description: bulk.number of the screen }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoInfoBulk" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "409": { $ref: "#/components/responses/VideoInfoConflict" }
+  /api/v1/admin/video-info/read:
+    get:
+      operationId: getVideoInfoJob
+      summary: Progress of reading the information (administrator only)
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoInfoJob" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+    post:
+      operationId: startVideoInfoJob
+      summary: Read the information next to every video (administrator only)
+      description: >-
+        Nothing is accepted, and viewers see no difference.
+      responses:
+        "202": { description: Started }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "409": { $ref: "#/components/responses/VideoInfoConflict" }
+    delete:
+      operationId: stopVideoInfoJob
+      summary: Stop reading; what was read stays (administrator only)
+      responses:
+        "204": { description: Stopping or not running }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+  /api/v1/admin/video-info/trial:
+    get:
+      operationId: listVideoInfoTrial
+      summary: Works to choose the trial from, by kind (administrator only)
+      description: >-
+        Only works that browsers can play, up to five of a kind, the least supported first.
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/VideoInfoTrialGroup" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+    put:
+      operationId: chooseVideoInfoTrial
+      summary: Add works to the trial (administrator only)
+      description: >-
+        Five at most in all, and none leaves it again. Each is tied to the videos it has now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items]
+              properties:
+                items: { type: array, minItems: 1, maxItems: 5, items: { $ref: "#/components/schemas/VideoInfoChoice" } }
+      responses:
+        "204": { description: Stored }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
+        "409": { $ref: "#/components/responses/VideoInfoConflict" }
+  /api/v1/admin/video-info/scope:
+    put:
+      operationId: setVideoInfoScope
+      summary: End the trial, or go back to it (administrator only)
+      description: >-
+        Accepts nothing by itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [all]
+              properties:
+                all: { type: boolean }
+      responses:
+        "204": { description: Stored }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Administrator token required }
   /api/v1/admin/hidden:
     get:
       operationId: listHiddenBooks
@@ -2375,6 +2688,14 @@ components:
         type: integer
         minimum: 0
   responses:
+    VideoInfoConflict:
+      description: >-
+        Nothing changed. code is changed (not as the screen showed it), stopped (accepting together
+        is stopped), locked (not in the trial, or no room in it), scan (scan the videos first),
+        scanning or reading (already running).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     BadRequest:
       description: Invalid input
       content:
@@ -2597,10 +2918,11 @@ components:
               name: { type: string }
     MetaSource:
       type: string
-      enum: [manual, comicinfo, filename, folder, path]
+      enum: [manual, comicinfo, filename, folder, path, nfo]
       description: |
         manual: corrected by an administrator. comicinfo: ComicInfo.xml in the archive.
         filename: the archive or folder name. folder: parent folder levels. path: the unparsed original name.
+        nfo: the information file next to a video, accepted by an administrator.
     MetaValue:
       type: object
       additionalProperties: false
@@ -2704,6 +3026,130 @@ components:
         name: { type: string }
         books: { type: integer, description: Visible manga books }
         playback: { type: integer, description: Visible audio and video works }
+    VideoInfoView: { type: string, enum: [same, check, different, none, accepted] }
+    VideoInfoResult:
+      type: string
+      description: How the number of the folder compares with the identifier in the information file
+      enum: [same, head, pad, both, zero, swap, shape, nocode, noid, rest, other]
+    VideoInfoReason:
+      type: string
+      enum: [files, moreinfo, twin, clash, replaced, shared, alias, oddhead, untitled, vague, before, update]
+    VideoInfoNone:
+      type: string
+      description: Why there is nothing to decide
+      enum: [missing, unread, stale, unreadable, rejected]
+    VideoInfoChoice:
+      type: object
+      additionalProperties: false
+      required: [id, version]
+      properties:
+        id: { type: string }
+        version: { type: string }
+        each: { type: boolean, description: A person ticked this one by itself }
+    VideoInfoBulk:
+      type: object
+      additionalProperties: false
+      required: [number, stopped]
+      properties:
+        number: { type: integer, format: int64, description: Grows with every stop and every resumption }
+        stopped: { type: boolean }
+    VideoInfoItem:
+      type: object
+      additionalProperties: false
+      required: [id, workId, state, version, folder, title, undo, trial, tracks]
+      properties:
+        id: { type: string, description: Empty when nothing was read }
+        workId: { type: string }
+        state: { type: string, enum: ["", pending, accepted, rejected, replaced] }
+        version: { type: string, description: Stands for all the screen shows of it }
+        folder: { type: string, description: The folder's own name }
+        title: { type: string, description: The title that lists show once this is accepted }
+        code: { type: string }
+        tag: { type: string, description: The identifier as the file says it }
+        source: { type: string }
+        studio: { type: string }
+        premiered: { type: string }
+        actors: { type: array, items: { type: string } }
+        cover: { type: string, description: Version of the picture }
+        verdict:
+          type: object
+          additionalProperties: false
+          required: [result]
+          properties:
+            color: { type: string, enum: [green, yellow, red], description: Omitted once it is accepted }
+            result: { $ref: "#/components/schemas/VideoInfoResult" }
+            reasons: { type: array, items: { $ref: "#/components/schemas/VideoInfoReason" } }
+        marks:
+          type: array
+          description: What now speaks against accepted information
+          items: { $ref: "#/components/schemas/VideoInfoReason" }
+        none: { $ref: "#/components/schemas/VideoInfoNone" }
+        others: { type: array, items: { type: string }, description: Folders of works with the same identifier or number }
+        undo: { type: boolean, description: The last decision can be taken back }
+        trial: { type: boolean, description: "Chosen for the trial, with the videos it has now" }
+        tracks: { type: array, items: { $ref: "#/components/schemas/PlaybackTrack" } }
+    VideoInfoChange:
+      type: object
+      additionalProperties: false
+      required: [items, bulk]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/VideoInfoItem" } }
+        bulk: { $ref: "#/components/schemas/VideoInfoBulk" }
+    VideoInfoPage:
+      type: object
+      additionalProperties: false
+      required: [items, total, views, counts, bulk, all, trial, scanned]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/VideoInfoItem" } }
+        total: { type: integer, description: Works in this list }
+        views:
+          type: object
+          additionalProperties: false
+          required: [same, check, different, none, accepted]
+          properties:
+            same: { type: integer }
+            check: { type: integer }
+            different: { type: integer }
+            none: { type: integer }
+            accepted: { type: integer }
+        counts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [view, count]
+            properties:
+              view: { $ref: "#/components/schemas/VideoInfoView" }
+              result: { $ref: "#/components/schemas/VideoInfoResult" }
+              reasons: { type: array, items: { $ref: "#/components/schemas/VideoInfoReason" } }
+              none: { $ref: "#/components/schemas/VideoInfoNone" }
+              source: { type: string }
+              count: { type: integer }
+        bulk: { $ref: "#/components/schemas/VideoInfoBulk" }
+        all: { type: boolean, description: The trial has ended }
+        trial: { type: integer, description: Works chosen for the trial }
+        scanned: { type: boolean, description: False until this version has scanned every video. Reading waits for it. }
+    VideoInfoTrialGroup:
+      type: object
+      additionalProperties: false
+      required: [view, result, items]
+      properties:
+        view: { $ref: "#/components/schemas/VideoInfoView" }
+        result: { $ref: "#/components/schemas/VideoInfoResult" }
+        source: { type: string }
+        items: { type: array, items: { $ref: "#/components/schemas/VideoInfoItem" } }
+    VideoInfoJob:
+      type: object
+      additionalProperties: false
+      required: [running, finished, total, read, missing, unreadable]
+      properties:
+        running: { type: boolean }
+        finished: { type: boolean, description: The last run since the start went through every work }
+        total: { type: integer }
+        read: { type: integer }
+        missing: { type: integer, description: Without an information file }
+        unreadable: { type: integer }
+        error: { type: string }
     ComicInfoJob:
       type: object
       additionalProperties: false
@@ -2766,7 +3212,7 @@ components:
         displayTitle:
           type: string
           description: >-
-            What a list shows: the title an administrator wrote, else the title behind
+            What a list shows: the title an administrator wrote, else that of accepted information, else the title behind
             the number in the name of a video file, else the title in the folder's name, else
             one elsewhere in a file name, else the product number, else the folder's name. Worked out for every answer from the stored names; files and
             folders are never renamed. Older servers omit it.
@@ -2775,12 +3221,24 @@ components:
           description: >-
             Where displayTitle comes from. filename: the name of a video file, or a product
             number. folder: the title in the folder's own name. path: that name as it is.
+            nfo: accepted information.
         code:
           type: string
           description: >-
             Product number in one spelling, such as ABC-123 for "abc123". Every digit counts:
             ABC-123 and ABC-0123 are two numbers. Omitted when the names hold none, hold
             several, or do not say it clearly.
+        info:
+          type: object
+          additionalProperties: false
+          description: >-
+            Accepted information about the videos that are there now. Omitted otherwise: nothing
+            here tells that information waits for a decision.
+          properties:
+            studio: { type: string }
+            premiered: { type: string, description: Date as YYYY-MM-DD }
+            actors: { type: array, items: { type: string } }
+            cover: { type: string, description: Version of the picture at getPlaybackCover. Omitted when there is none. }
         parts:
           type: object
           description: >-

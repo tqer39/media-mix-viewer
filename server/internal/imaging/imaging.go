@@ -122,6 +122,19 @@ func (r *Renderer) Render(cbzPath, name string, maxEdge int) ([]byte, string, er
 	return r.RenderFile(file, name, maxEdge)
 }
 
+// Shrink encodes an image that is already read, and keeps nothing on the disk.
+func (r *Renderer) Shrink(raw []byte, maxEdge int) ([]byte, error) {
+	r.sem <- struct{}{}
+	defer func() { <-r.sem }()
+	img, err := Decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	err = Encode(&buf, Downscale(img, maxEdge), r.Format, r.Quality)
+	return buf.Bytes(), err
+}
+
 func (r *Renderer) RenderFile(file *os.File, name string, maxEdge int) ([]byte, string, error) {
 	key, err := r.fileKey(file, name, maxEdge)
 	if err != nil {

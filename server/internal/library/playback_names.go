@@ -26,6 +26,13 @@ func (n *workName) correct(title string) {
 	n.DisplayTitle, n.DisplaySource = title, metadata.Manual
 }
 
+// inform puts the title of accepted information before those of the names.
+func (n *workName) inform(title string) {
+	if title != "" {
+		n.DisplayTitle, n.DisplaySource = title, metadata.VideoInfo
+	}
+}
+
 // The other extensions of formats hold sound.
 var videoExtensions = []string{".mp4", ".m4v", ".webm", ".avi", ".wmv", ".mkv", ".mov", ".mpg", ".mpeg", ".flv", ".ts", ".3gp"}
 

@@ -60,6 +60,7 @@ export const sourceLabels: Record<MetaValue["source"], string> = {
   filename: "自動取得・ファイル名",
   folder: "自動取得・フォルダー名",
   path: "元の名前",
+  nfo: "動画の情報ファイル",
 };
 
 type Field = "title" | "authors" | "circles";

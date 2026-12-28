@@ -120,7 +120,8 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
  FROM json_each(w.tracks) WHERE ?2='' OR value->>'mime' LIKE ?2||'/%'),
  CASE WHEN NOT EXISTS(SELECT 1 FROM json_each(w.tracks) WHERE value->>'mime' <> '') THEN w.kind ELSE '' END)`
 	const fields = `SELECT w.id,w.name_source,` + trackKind + `,coalesce(s.title,''),coalesce(b.root,p.root),
- coalesce(w.tracks,'[]'),coalesce((SELECT manual_title FROM work_meta WHERE work_id=w.id),'')`
+ coalesce(w.tracks,'[]'),coalesce((SELECT manual_title FROM work_meta WHERE work_id=w.id),''),
+ coalesce((SELECT i.payload->>'title' FROM video_info i JOIN video_works x USING(work_id) WHERE i.work_id=w.id AND i.state='accepted' AND i.mark=x.mark),'')`
 	const sources = ` FROM visible_works w
  LEFT JOIN visible_books b ON b.id=w.id
  LEFT JOIN visible_series s ON s.id=b.series_id
@@ -142,8 +143,8 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 	out := []LinkedWork{}
 	for rows.Next() {
 		var v LinkedWork
-		var raw, manual, tags string
-		if err = rows.Scan(&v.ID, &v.Title, &v.Kind, &v.SeriesTitle, &v.Root, &raw, &manual, &tags, &v.score); err != nil {
+		var raw, manual, informed, tags string
+		if err = rows.Scan(&v.ID, &v.Title, &v.Kind, &v.SeriesTitle, &v.Root, &raw, &manual, &informed, &tags, &v.score); err != nil {
 			return nil, err
 		}
 		var tracks []Track
@@ -152,6 +153,7 @@ func (s *Store) Links(ctx context.Context, id string, search bool, q, kind strin
 				return nil, err
 			}
 			v.workName, _ = nameWork(v.Title, tracks)
+			v.inform(informed)
 			if manual != "" {
 				v.correct(manual)
 			}

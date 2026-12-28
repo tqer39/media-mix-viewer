@@ -24,6 +24,8 @@ const (
 	Folder    Source = "folder"
 	// Path is the unparsed original name, used when nothing else is known.
 	Path Source = "path"
+	// VideoInfo is an information file next to a video, that a person accepted.
+	VideoInfo Source = "nfo"
 )
 
 // Priority orders automatic sources from strongest to weakest. Manual edits
