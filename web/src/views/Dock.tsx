@@ -625,6 +625,10 @@ export function Dock() {
           if (!d || !b) return;
           b.style.transform = `translate(${e.clientX - d.x}px,${e.clientY - d.y}px)`;
         }}
+        onTouchEnd={(e) => {
+          // The click after a tap would land on the button this tap has just shown.
+          if (floating && !e.currentTarget.controls) e.preventDefault();
+        }}
         onPointerCancel={() => {
           drag.current = undefined;
           if (box.current) box.current.style.transform = "";
