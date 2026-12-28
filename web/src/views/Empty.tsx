@@ -1,19 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type ApiClient, ApiError, type ScanStatus } from "../api/types";
-import { secureConnection } from "../connection";
 import { href } from "../router";
 import { ErrorNote } from "./common";
 
 /** What a viewer without administrator rights can do about missing content. */
-export function ViewerNote(props: { baseUrl: string; task: string }) {
-  return (
-    <p>
-      閲覧用で接続しています。{props.task}は管理者に依頼してください。
-      {secureConnection(props.baseUrl)
-        ? "管理者は設定でトークンを MMV_ADMIN_TOKEN に変えると操作できます。"
-        : "管理者の操作には、画面と接続先を HTTPS にする必要があります。"}
-    </p>
-  );
+export function ViewerNote({ task }: { task: string }) {
+  return <p>閲覧用で接続しています。{task}は管理者に依頼してください。</p>;
 }
 
 /**
@@ -23,7 +15,6 @@ export function ViewerNote(props: { baseUrl: string; task: string }) {
 export function EmptyLibrary(props: {
   client: ApiClient;
   serverId: string;
-  baseUrl: string;
   onScanned: () => void;
 }) {
   const { client } = props;
@@ -126,7 +117,7 @@ export function EmptyLibrary(props: {
           </div>
         </>
       ) : (
-        status && <ViewerNote baseUrl={props.baseUrl} task="置き場の登録・漫画の取り込み" />
+        status && <ViewerNote task="置き場の登録・漫画の取り込み" />
       )}
     </div>
   );

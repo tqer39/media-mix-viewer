@@ -15,6 +15,7 @@ import {
 } from "../servers";
 import { CHARACTER_KEYS, characterKeys, openShortcutHelp, useShortcut } from "../shortcuts";
 import { DIRECT_KEY } from "../volumes";
+import { useAdminHidden } from "./adminMenu";
 import { Devices, useDevices } from "./Devices";
 import { PairPhone } from "./PairPhone";
 import { readPreference, writePreference } from "./playback";
@@ -267,7 +268,7 @@ export function Settings({ section }: { section?: SettingsSection }) {
           </a>
         ))}
       </nav>
-      <p class="muted">
+      <p class="muted" hidden={useAdminHidden()}>
         置き場の登録・走査・漫画の取り込みは<a href={href({ name: "admin" })}>管理</a>
         にあります。
       </p>
