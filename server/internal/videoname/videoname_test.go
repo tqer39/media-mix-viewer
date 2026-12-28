@@ -172,8 +172,8 @@ func TestParts(t *testing.T) {
 	}
 }
 
-// One folder, one video: how most collections are kept. The file's title comes
-// before the folder's, and names that say nothing leave the choice to the folder.
+// One folder, one video: how most collections are kept. A title behind the
+// number in the file name comes first, then the folder's, then what else a file says.
 func TestOneVideoInOneFolder(t *testing.T) {
 	t.Parallel()
 	folders := []struct{ name, code, title string }{
@@ -188,74 +188,101 @@ func TestOneVideoInOneFolder(t *testing.T) {
 		{"ABC-123 UC 月の海", "ABC-123", "月の海"},
 		{"架空の棚", "", ""},
 	}
-	// numbered: the name has the number, too.
+	// Where the title is in a name. Only one behind the number goes before the folder's.
+	const (
+		bare = iota // the name has no number
+		numbered
+		inFront
+	)
 	files := []struct {
 		name, title string
-		numbered    bool
+		kind        int
 	}{
 		// A title, with and without the number.
-		{"星の旅.mp4", "星の旅", false},
-		{"星の旅 1080p.mp4", "星の旅", false},
-		{"example.com@星の旅.mp4", "星の旅", false},
-		{"(星の旅).mp4", "星の旅", false},
-		{"星【新章】.mp4", "星【新章】", false},
-		{"星の旅 前編.mp4", "星の旅 前編", false},
-		{"Star Journey 2.mp4", "Star Journey 2", false},
-		{"AI.mp4", "AI", false},
-		{"ABC-123 星の旅.mp4", "星の旅", true},
-		{"abc123_星の旅_4K.mp4", "星の旅", true},
-		{"星の旅 ABC-123.mp4", "星の旅", true},
-		{"ABC-123 UC 星の旅.mp4", "星の旅", true},
-		{"ABC-123-CH 星の旅 [字幕].mp4", "星の旅", true},
-		{"ABC-123 Sub Zero.mp4", "Sub Zero", true},
-		{"ABC-123 AI.mp4", "AI", true},
-		{"ABC-123 1984.mp4", "1984", true},
+		{"星の旅.mp4", "星の旅", bare},
+		{"星の旅 1080p.mp4", "星の旅", bare},
+		{"example.com@星の旅.mp4", "星の旅", bare},
+		{"(星の旅).mp4", "星の旅", bare},
+		{"星【新章】.mp4", "星【新章】", bare},
+		{"星の旅 前編.mp4", "星の旅 前編", bare},
+		{"Star Journey 2.mp4", "Star Journey 2", bare},
+		{"AI.mp4", "AI", bare},
+		{"ABC-123 星の旅.mp4", "星の旅", numbered},
+		{"abc123_星の旅_4K.mp4", "星の旅", numbered},
+		{"星の旅 ABC-123.mp4", "星の旅", inFront},
+		{"ABC-123 星の旅 1920x1080.mp4", "星の旅", numbered},
+		{"ABC-123 星の旅 Full HD.mp4", "星の旅", numbered},
+		{"ABC-123 星の旅 (1920x1080) [Full HD].mp4", "星の旅", numbered},
+		{"ABC-123 Full Moon.mp4", "Full Moon", numbered},
+		{"ABC-123 UC 星の旅.mp4", "星の旅", numbered},
+		{"ABC-123-CH 星の旅 [字幕].mp4", "星の旅", numbered},
+		{"ABC-123 Sub Zero.mp4", "Sub Zero", numbered},
+		{"ABC-123 AI.mp4", "AI", numbered},
+		{"ABC-123 1984.mp4", "1984", numbered},
 		// Nothing but the number and known marks.
-		{"ABC-123.mp4", "", true},
-		{"abc123.mp4", "", true},
-		{"ABC-123 1080p.mp4", "", true},
-		{"ABC-123 (字幕).mp4", "", true},
-		{"ABC-123 字幕版.mp4", "", true},
-		{"ABC-123 UC.mp4", "", true},
-		{"ABC-123 CH.mp4", "", true},
-		{"ABC-123 SUB.mp4", "", true},
-		{"ABC-123 sub 1080p.mp4", "", true},
-		{"ABC-123-UC.mp4", "", true},
-		{"ABC-123-U.mp4", "", true},
-		{"ABC-123_CH_4K.mp4", "", true},
-		{"ABC-123 UC CH.mp4", "", true},
-		{"ABC-123 C.mp4", "", true},
-		{"ABC-123 video.mp4", "", true},
-		{"ABC-123 001.mp4", "", true},
+		{"ABC-123.mp4", "", numbered},
+		{"abc123.mp4", "", numbered},
+		{"ABC-123 1080p.mp4", "", numbered},
+		{"ABC-123 (字幕).mp4", "", numbered},
+		{"ABC-123 字幕版.mp4", "", numbered},
+		{"ABC-123 UC.mp4", "", numbered},
+		{"ABC-123 CH.mp4", "", numbered},
+		{"ABC-123 SUB.mp4", "", numbered},
+		{"ABC-123 sub 1080p.mp4", "", numbered},
+		{"ABC-123-UC.mp4", "", numbered},
+		{"ABC-123-U.mp4", "", numbered},
+		{"ABC-123_CH_4K.mp4", "", numbered},
+		{"ABC-123 UC CH.mp4", "", numbered},
+		{"ABC-123 C.mp4", "", numbered},
+		{"ABC-123 Full HD.mp4", "", numbered},
+		{"ABC-123 FullHD 1080p.mp4", "", numbered},
+		{"ABC-123 1920x1080.mp4", "", numbered},
+		{"ABC-123 1920×1080.mp4", "", numbered},
+		{"ABC-123 字幕なし.mp4", "", numbered},
+		{"ABC-123 日本語吹替版.mp4", "", numbered},
+		{"ABC-123 video.mp4", "", numbered},
+		{"ABC-123 001.mp4", "", numbered},
 		// Names that say nothing.
-		{"video.mp4", "", false},
-		{"Movie 01.mp4", "", false},
-		{"movie.mp4", "", false},
-		{"動画.mp4", "", false},
-		{"本編 1080p.mp4", "", false},
-		{"1.mp4", "", false},
-		{"001.mp4", "", false},
-		{"12345.mp4", "", false},
-		{"2024-05-01.mp4", "", false},
-		{"20240501_123456.mp4", "", false},
-		{"1080p.mp4", "", false},
-		{"HD.mp4", "", false},
-		{"4K 60fps.mp4", "", false},
-		{"UC.mp4", "", false},
-		{"字幕.mp4", "", false},
-		{"IMG_1234.mp4", "", false},
-		{"DSC01234.mp4", "", false},
-		{"0f3a9c1e-77b2.mp4", "", false},
-		{"a.mp4", "", false},
+		{"video.mp4", "", bare},
+		{"Movie 01.mp4", "", bare},
+		{"movie.mp4", "", bare},
+		{"動画.mp4", "", bare},
+		{"本編 1080p.mp4", "", bare},
+		{"1.mp4", "", bare},
+		{"001.mp4", "", bare},
+		{"12345.mp4", "", bare},
+		{"2024-05-01.mp4", "", bare},
+		{"20240501_123456.mp4", "", bare},
+		{"1080p.mp4", "", bare},
+		{"HD.mp4", "", bare},
+		{"4K 60fps.mp4", "", bare},
+		{"UC.mp4", "", bare},
+		{"字幕.mp4", "", bare},
+		{"Full HD.mp4", "", bare},
+		{"Full HD 1080p.mp4", "", bare},
+		{"1920x1080.mp4", "", bare},
+		{"1920×1080 60fps.mp4", "", bare},
+		{"字幕なし.mp4", "", bare},
+		{"字幕なし 1080p.mp4", "", bare},
+		{"日本語吹替版.mp4", "", bare},
+		// Not known as a word for every video: shown only where the folder has no title.
+		{"本編動画.mp4", "本編動画", bare},
+		{"IMG_1234.mp4", "", bare},
+		{"DSC01234.mp4", "", bare},
+		{"0f3a9c1e-77b2.mp4", "", bare},
+		{"a.mp4", "", bare},
 	}
 	for _, d := range folders {
 		for _, f := range files {
 			code, title := d.code, f.title
-			if code == "" && f.numbered {
+			if code == "" && f.kind != bare {
 				code = "ABC-123"
 			}
 			if code == "" {
 				// No number at all: the list shows the folder's name as it is.
+				title = ""
+			}
+			if d.title != "" && f.kind != numbered {
 				title = ""
 			}
 			fromFile := title != ""
@@ -285,13 +312,25 @@ func TestTitleOfParts(t *testing.T) {
 		{[]string{"ABC-123 開けない方.mkv", "ABC-123 架空の題名.mp4"}, "架空の題名"},
 		{[]string{"ABC-123.mp4", "おまけ映像.mp4"}, "フォルダーの題名"},
 		{[]string{"ABC-123 朝 cd1.mp4", "ABC-123 夜 cd2.mp4"}, "フォルダーの題名"},
+		// Files without numbers do not speak against the folder.
+		{[]string{"星の旅 cd1.mp4", "星の旅 cd2.mp4"}, "フォルダーの題名"},
+	} {
+		if got := Read("ABC-123 フォルダーの題名", files(c.names...)); got.Title != c.title {
+			t.Errorf("%q: %q, want %q", c.names, got.Title, c.title)
+		}
+	}
+	for _, c := range []struct {
+		names []string
+		title string
+	}{
 		// Without numbers the files name the work only together.
 		{[]string{"星の旅 cd1.mp4", "星の旅 cd2.mp4"}, "星の旅"},
 		{[]string{"星の旅.mp4", "星の旅 1080p.mkv"}, "星の旅"},
-		{[]string{"星の旅.mp4", "おまけ.mp4"}, "フォルダーの題名"},
-		{[]string{"星の旅.mp4", "video.mp4"}, "フォルダーの題名"},
+		{[]string{"星の旅.mp4", "おまけ.mp4"}, ""},
+		{[]string{"星の旅.mp4", "video.mp4"}, ""},
+		{[]string{"星の旅.mp4", "ABC-123.mp4"}, ""},
 	} {
-		if got := Read("ABC-123 フォルダーの題名", files(c.names...)); got.Title != c.title {
+		if got := Read("ABC-123", files(c.names...)); got.Title != c.title {
 			t.Errorf("%q: %q, want %q", c.names, got.Title, c.title)
 		}
 	}

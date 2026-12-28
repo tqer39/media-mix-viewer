@@ -33,6 +33,7 @@ func TestVideoNames(t *testing.T) {
 		"STU-222/前編.mp4",
 		"YZA-444/星の旅 1080p.mp4",
 		"BCD-555 月の海/BCD-555 UC.mp4",
+		"EFG-666 月の海/Full HD.mp4",
 		"架空の箱/1abc00123-cd1.mp4",
 		"架空の箱/2abc00123-cd2.mp4",
 		"VWX-333/1 音.mp3",
@@ -113,6 +114,7 @@ func TestVideoNames(t *testing.T) {
 		"STU-222":      {"STU-222", "filename", "STU-222", "gap", []string{"前編.mp4"}},
 		"YZA-444":      {"星の旅", "filename", "YZA-444", "", []string{"星の旅 1080p.mp4"}},
 		"BCD-555 月の海":  {"月の海", "folder", "BCD-555", "", []string{"BCD-555 UC.mp4"}},
+		"EFG-666 月の海":  {"月の海", "folder", "EFG-666", "", []string{"Full HD.mp4"}},
 		"架空の箱":         {"架空の箱", "path", "", "", []string{"1abc00123-cd1.mp4", "2abc00123-cd2.mp4"}},
 		// With sound in the folder the files stay in the order of their names.
 		"VWX-333": {"VWX-333", "filename", "VWX-333", "split", []string{"1 音.mp3", "前編.mp4", "後編.mp4"}},
