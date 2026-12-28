@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { findWorks, sameTags, sortWorks } from "./catalogWorks";
 import type { Work } from "./playback";
-import { workLabels } from "./workLabels";
+import { nextPart, titleOf, workLabels } from "./workLabels";
 
 // Every name and number is invented.
 const video = (id: string, more: Partial<Work> = {}): Work => ({
@@ -51,6 +51,39 @@ it("tells copies of one number apart by folder, and equal folders by ID", () => 
   expect(one).not.toBe(two);
 });
 
+it("keeps a title corrected by hand on servers that do not send the shown one", () => {
+  const meta = { title: "手で直した題名", titleSource: "manual", authors: [], circles: [] };
+  const old = video("folder", { meta: { ...meta, overrides: [] } as unknown as Work["meta"] });
+  expect(titleOf(old)).toBe("手で直した題名");
+  expect(labels(old)).toEqual(["手で直した題名"]);
+  expect(titleOf({ ...old, displayTitle: "架空の海" })).toBe("架空の海");
+  expect(titleOf(video("folder"))).toBe("folder");
+});
+
+it("goes on only to the next part of a complete recording", () => {
+  const file = (id: string, mime = "video/mp4", code?: string) => ({ id, name: id, mime, code });
+  const next = (tracks: Work["tracks"], state?: "split" | "gap" | "editions", at = 0, count = 0) =>
+    nextPart(
+      video("w", { tracks, ...(state && { parts: { state, count: count || tracks.length } }) }),
+      tracks[at] as Work["tracks"][number],
+    )?.id;
+  const three = [file("1"), file("2"), file("3")];
+  expect(next(three, "split")).toBe("2");
+  expect(next(three, "split", 1)).toBe("3");
+  expect(next(three, "split", 2)).toBeUndefined();
+  expect(next(three, "gap")).toBeUndefined();
+  expect(next(three, "editions")).toBeUndefined();
+  // An older server, or several numbers in one folder.
+  expect(next(three)).toBeUndefined();
+  expect(
+    next([file("1", "video/mp4", "ABC-123"), file("2", "video/mp4", "XYZ-456")]),
+  ).toBeUndefined();
+  // The middle part does not play: it is not skipped.
+  expect(next([file("1"), file("2", ""), file("3")], "split")).toBeUndefined();
+  // With sound in the folder the files are not in playing order.
+  expect(next([file("0", "audio/mpeg"), file("2"), file("1")], "split", 1, 2)).toBeUndefined();
+});
+
 it("sorts by number or title, and puts works without a number behind", () => {
   const works = [
     video("n", { displayTitle: "あ" }),
@@ -60,6 +93,11 @@ it("sorts by number or title, and puts works without a number behind", () => {
   expect(ids(sortWorks(works, "code"))).toEqual(["2", "10", "n"]);
   expect(ids(sortWorks(works, "title"))).toEqual(["n", "10", "2"]);
   expect(ids(works)).toEqual(["n", "10", "2"]);
+  // Zeros make another number: the same one stays together.
+  const zeros = ["ABC-123", "ABC-0123", "ABC-123", "ABC-0123"].map((code, i) =>
+    video(`${i}`, { code, displayTitle: `${i}` }),
+  );
+  expect(ids(sortWorks(zeros, "code"))).toEqual(["1", "3", "0", "2"]);
 });
 
 it("finds by title, number in any spelling, file name and tag", () => {

@@ -34,7 +34,7 @@ import {
   writePreference,
 } from "./playback";
 import { DockTags } from "./WorkTags";
-import { titleOf, workNames } from "./workLabels";
+import { nextPart, titleOf, workNames } from "./workLabels";
 import "./dock.css";
 
 function usePreference<T>(key: string, initial: T) {
@@ -437,6 +437,12 @@ export function Dock() {
     dockRequests.addEventListener("openPair", handle);
     return () => dockRequests.removeEventListener("openPair", handle);
   });
+  function ended() {
+    if (!autoplay.current || !item) return;
+    if (!item.track.mime.startsWith("video/")) return move(1);
+    const track = nextPart(item.work, item.track);
+    if (track) void start({ ...item, track });
+  }
   function move(delta: number) {
     if (!item) return;
     const tracks = item.work.tracks.filter((t) => t.mime);
@@ -632,9 +638,7 @@ export function Dock() {
           if (!e.currentTarget.paused && Date.now() - lastSave.current > 5000) save();
         }}
         onSeeked={save}
-        onEnded={() => {
-          if (autoplay.current) move(1);
-        }}
+        onEnded={ended}
         onError={(e) => {
           if (item && Date.now() - issued.current > 540000) {
             const pending = pendingPair.current;

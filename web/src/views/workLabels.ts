@@ -14,10 +14,23 @@ export type WorkName = {
   details: string[];
 };
 
-/** The name every list shows. Older servers only know the folder's name. */
-export const titleOf = (work: Work) => work.displayTitle || work.title;
+/** The name every list shows. Older servers only know a corrected title and the folder's name. */
+export const titleOf = (work: Work) =>
+  work.displayTitle || ("tracks" in work && work.meta?.title) || work.title;
 
 export const playable = (work: PlaybackWork) => work.tracks.some((t) => t.mime);
+
+/**
+ * The file that goes on where this video ends: the next part of a recording the server knows
+ * to be complete. Anything else in the folder may be another work or another edition, and a
+ * part that cannot be played is not skipped.
+ */
+export function nextPart(work: PlaybackWork, track: PlaybackWork["tracks"][number]) {
+  // With sound among the files the server leaves them in the order of their names.
+  if (work.parts?.state !== "split" || work.parts.count !== work.tracks.length) return;
+  const next = work.tracks[work.tracks.findIndex((t) => t.id === track.id) + 1];
+  return next?.mime ? next : undefined;
+}
 
 function kindOf(work: Work): keyof typeof labels | undefined {
   if ("kind" in work) return work.kind;

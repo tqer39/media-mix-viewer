@@ -980,3 +980,51 @@ it("shows the files of a folder with several numbers under each number", async (
     ]),
   );
 });
+
+const file = (id: string, mime = "video/mp4", code?: string) => ({ id, name: id, mime, code });
+const split = { state: "split", count: 2 };
+it.each<[string, object, string | undefined]>([
+  ["the next part", { tracks: [file("1"), file("2")], parts: split }, "2"],
+  [
+    "another number",
+    { tracks: [file("1", "video/mp4", "ABC-123"), file("2", "video/mp4", "XYZ-456")] },
+    undefined,
+  ],
+  [
+    "another edition",
+    { tracks: [file("1"), file("2")], parts: { state: "editions", count: 2 } },
+    undefined,
+  ],
+  [
+    "parts with a gap",
+    { tracks: [file("1"), file("2")], parts: { state: "gap", count: 2 } },
+    undefined,
+  ],
+  [
+    "a part that does not play",
+    { tracks: [file("1"), file("x", ""), file("2")], parts: { state: "split", count: 3 } },
+    undefined,
+  ],
+  ["an older server", { tracks: [file("1"), file("2")] }, undefined],
+  ["sound", { tracks: [file("1", "audio/mpeg"), file("2", "audio/mpeg")] }, "2"],
+])("at the end of a file: %s", async (_, more, next) => {
+  const asked: string[] = [];
+  await openWith([clip("w", more)], (url) => {
+    const ticket = /\/([^/]+)\/ticket$/.exec(url)?.[1];
+    if (ticket) asked.push(ticket);
+    if (url.endsWith("ticket")) return { url: "/stream" };
+    if (url.endsWith("position")) return { trackId: "1", seconds: 0, revision: "" };
+    return none(url);
+  });
+  button("再生").click();
+  await vi.waitFor(() => expect(asked).toEqual(["1"]));
+  await tick();
+  video().dispatchEvent(new Event("play"));
+  video().dispatchEvent(new Event("ended"));
+  await tick();
+  expect(asked).toEqual(next ? ["1", next] : ["1"]);
+  if (next) return;
+  // Going on by hand works as before.
+  button("次へ").click();
+  await vi.waitFor(() => expect(asked).toEqual(["1", "2"]));
+});

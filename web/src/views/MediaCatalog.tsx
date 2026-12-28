@@ -52,10 +52,8 @@ export function MediaCatalog(props: {
   const inUrl = view.q ?? "";
   const q = typed?.over === inUrl ? typed.text : inUrl;
   const names = useMemo(() => workNames(works), [works]);
-  const found = useMemo(
-    () => findWorks(sortWorks(works, view.sort ?? "code"), q),
-    [works, view.sort, q],
-  );
+  const sorted = useMemo(() => sortWorks(works, view.sort ?? "code"), [works, view.sort]);
+  const found = useMemo(() => findWorks(sorted, q), [sorted, q]);
   const shown = found.filter(playable);
   const rest = found.filter((w) => !playable(w));
   const searching = q.trim() !== "";

@@ -11,7 +11,9 @@ export function sortWorks(works: Work[], sort: "code" | "title"): Work[] {
   return [...works].sort((a, b) => {
     if (sort === "code") {
       if (!a.code !== !b.code) return a.code ? -1 : 1;
-      const codes = order.compare(a.code ?? "", b.code ?? "");
+      const [x, y] = [a.code ?? "", b.code ?? ""];
+      // ABC-123 and ABC-0123 are two numbers.
+      const codes = order.compare(x, y) || Number(x > y) - Number(x < y);
       if (codes) return codes;
     }
     return order.compare(titleOf(a), titleOf(b));
