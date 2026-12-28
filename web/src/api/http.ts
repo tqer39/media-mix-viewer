@@ -1,3 +1,4 @@
+import { isOwnToken, setDevicesStopped } from "../deviceState";
 import type { components, paths } from "./schema.gen";
 import {
   type ApiClient,
@@ -73,7 +74,10 @@ export class HttpClient implements ApiClient {
     lifetime.throwIfAborted();
     const signal = init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime;
     let destination = this.baseUrl.replace(/\/$/, "") + url + query;
+    // A device's own token is sent, like any administrator's, only where nobody can read it.
+    const own = isOwnToken(this.token);
     if (
+      own ||
       path.startsWith("/api/v1/admin/") ||
       path.endsWith("/metadata-grant") ||
       path === "/api/v1/works/{workId}/links/{targetId}"
@@ -83,7 +87,12 @@ export class HttpClient implements ApiClient {
         ["localhost", "[::1]"].includes(endpoint.hostname) ||
         /^127(?:\.\d{1,3}){3}$/.test(endpoint.hostname);
       if (endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && loopback)) {
-        throw new ApiError(426, "管理用の接続先には HTTPS を指定してください。");
+        throw new ApiError(
+          426,
+          own
+            ? "この端末のトークンは、HTTPS の接続先でだけ使えます。"
+            : "管理用の接続先には HTTPS を指定してください。",
+        );
       }
       destination = endpoint.href;
       init = { ...init, redirect: "error" };
@@ -93,6 +102,15 @@ export class HttpClient implements ApiClient {
     const headers = new Headers(init.headers);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
     const res = await fetch(destination, { ...init, headers, signal });
+    if (own && res.ok) setDevicesStopped(false);
+    if (own && res.status === 503) {
+      const body = await res
+        .clone()
+        .json()
+        .catch(() => undefined);
+      if (/^(device connections are stopped|the list of devices)/.test(body?.error))
+        setDevicesStopped(true);
+    }
     if (!res.ok && res.status !== acceptedStatus)
       throw new ApiError(res.status, `${init.method ?? "GET"} ${url}: ${res.status}`);
     return res;
@@ -162,6 +180,78 @@ export class HttpClient implements ApiClient {
       { method: "DELETE", keepalive: true },
     );
   }
+  private async post<T>(path: Path, body?: unknown, params: Record<string, string> = {}) {
+    const init: RequestInit = { method: "POST" };
+    if (body !== undefined) {
+      init.headers = { "Content-Type": "application/json" };
+      init.body = JSON.stringify(body);
+    }
+    // Withdrawing a number happens while the page is being left.
+    if (path === "/api/v1/pairing/requests/cancel") init.keepalive = true;
+    const response = await this.request(path, params, init);
+    return (response.status === 204 ? undefined : await response.json()) as T;
+  }
+  /** Whether a device without a token can ask for a number here. Undefined on other servers. */
+  async numbersAvailable(): Promise<components["schemas"]["NumbersAvailable"] | undefined> {
+    const got = await this.json<components["schemas"]["NumbersAvailable"]>(
+      "/api/v1/pairing/requests",
+    );
+    return typeof got?.available === "boolean" ? got : undefined;
+  }
+  /** The secret becomes this device's token once an administrator has typed the number. */
+  requestNumber() {
+    return this.post<components["schemas"]["NumberRequest"]>("/api/v1/pairing/requests", {});
+  }
+  numberStatus(secret: string) {
+    return this.post<components["schemas"]["NumberStatus"]>("/api/v1/pairing/requests/status", {
+      secret,
+    });
+  }
+  cancelNumber(secret: string) {
+    return this.post<undefined>("/api/v1/pairing/requests/cancel", { secret });
+  }
+  async lookupNumber(number: string): Promise<components["schemas"]["NumberFound"] | undefined> {
+    try {
+      return await this.post("/api/v1/admin/pairing/lookup", { number });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return undefined;
+      throw error;
+    }
+  }
+  approveNumber(
+    requestId: string,
+    body: { number: string; name: string; role: "viewer" | "admin" },
+  ) {
+    return this.post<components["schemas"]["Device"]>(
+      "/api/v1/admin/pairing/requests/{requestId}/approve",
+      body,
+      { requestId },
+    );
+  }
+  denyNumber(requestId: string) {
+    return this.post<undefined>("/api/v1/admin/pairing/requests/{requestId}/deny", undefined, {
+      requestId,
+    });
+  }
+  devices() {
+    return this.json<components["schemas"]["DeviceList"]>("/api/v1/admin/devices");
+  }
+  revokeDevice(deviceId: string, reason: "lost" | "retired") {
+    return this.post<components["schemas"]["DevicesCut"]>(
+      "/api/v1/admin/devices/{deviceId}/revoke",
+      { reason },
+      { deviceId },
+    );
+  }
+  /** What this token is. For a new token of a device this is also the first use. */
+  ownDevice() {
+    return this.json<components["schemas"]["OwnDevice"]>("/api/v1/devices/self");
+  }
+  /** Ends this device's own connection on the server. */
+  async leaveDevice() {
+    await this.request("/api/v1/devices/self", {}, { method: "DELETE" });
+  }
+
   /** Exchanges a one-time code for the viewing token. Needs no token of its own. */
   async claimPairing(code: string): Promise<string> {
     const response = await this.request(

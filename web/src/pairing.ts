@@ -195,6 +195,12 @@ export function pairingError(error: unknown, fromAddress = false) {
       return "時間が切れたか、使用済みのため、つなげませんでした。元の画面に戻り、「名前のアドレスで開く」をもう一度押してください。";
     if (error.status === 403 || error.status === 400)
       return "このコードは使えません。期限が切れたか、使用済みか、新しいコードに作り直されています。PC で QR コードを作り直して、もう一度読み取ってください。";
+    if (error.status === 409)
+      return "このコードは、サーバーの名前のアドレスで開いた画面でだけ使えます。名前のアドレスで開いて、もう一度つないでください。コードは、まだ使えます。";
+    if (error.status === 429)
+      return "つなげる端末がいっぱいです。管理者の画面の「つないだ端末」で、使わない端末を取り消してください。";
+    if (error.status === 503)
+      return "端末ごとの接続が止まっています。サーバーの管理者に伝えてください。";
     if (error.status === 404 || error.status === 401)
       return "このサーバーは「スマホをつなぐ」に対応していません。サーバーを更新してください。";
     return `接続できません（HTTP ${error.status}）。`;

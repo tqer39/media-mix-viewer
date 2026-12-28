@@ -4,6 +4,8 @@ import { HttpClient } from "../api/http";
 import { ApiError, type PairingCode, type PairingOptions } from "../api/types";
 import { leadsHere, pairingLink, pairingTarget, publicOrigin } from "../pairing";
 import { clientFor, type ServerConfig } from "../servers";
+import { ApproveNumber } from "./ApproveNumber";
+import type { DeviceAccess } from "./Devices";
 import { OpenByName } from "./OpenByName";
 import "./pair.css";
 
@@ -47,7 +49,9 @@ export function QrCode({ text }: { text: string }) {
 }
 
 type Phase =
-  | { name: "idle" | "busy" | "used" }
+  | { name: "idle" | "busy" }
+  /** `own`: that phone can be cut off alone. */
+  | { name: "used"; own: boolean }
   | { name: "ended"; message: string }
   /** `origin` is where the link leads; it stays the one that was drawn. */
   | { name: "waiting"; issued: PairingCode; until: number; origin: string };
@@ -59,12 +63,24 @@ function issueError(error: unknown) {
       return "このサーバーは「スマホをつなぐ」に対応していません。サーバーを更新してください。";
     if (error.status === 409)
       return "サーバーに閲覧用トークン（MMV_API_TOKEN）が設定されていないため、渡せるものがありません。閲覧だけなら、スマホで同じアドレスを開けばそのまま読めます。だれでも読める状態なので、閲覧用トークンの設定をおすすめします。管理用のトークンはスマホに渡しません。";
+    if (error.status === 403)
+      return "閲覧用の端末では QR コードを作れません。管理者の端末で作ってください。";
+    if (error.status === 503)
+      return "端末ごとの接続が止まっているため、QR コードを作れません。サーバーの管理者に伝えてください。";
     return `QR コードを作れませんでした（HTTP ${error.status}）。`;
   }
   return "QR コードを作れませんでした。サーバーとの通信を確認してください。";
 }
 
-function PairServer({ server, several }: { server: ServerConfig; several: boolean }) {
+function PairServer({
+  server,
+  several,
+  onUsed,
+}: {
+  server: ServerConfig;
+  several: boolean;
+  onUsed?: () => void;
+}) {
   const [phase, setPhase] = useState<Phase>({ name: "idle" });
   const [left, setLeft] = useState(0);
   const [copied, setCopied] = useState("");
@@ -127,7 +143,10 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
       client
         .pairingStatus(id)
         .then((status) => {
-          if (status === "used") finish({ name: "used" });
+          if (status === "used") {
+            finish({ name: "used", own: waiting.issued.own === true });
+            onUsed?.();
+          }
           if (status === "ended")
             finish({
               name: "ended",
@@ -256,7 +275,11 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
         {phase.name === "waiting" &&
           "スマホのカメラで読み取り、開いた画面で「つなぐ」を押してください。"}
         {phase.name === "used" &&
-          "スマホがつながりました。自分のスマホでつながっていない場合は、だれかが先に使っています。サーバーの閲覧用トークンを変えてください。"}
+          `スマホがつながりました。自分のスマホでつながっていない場合は、だれかが先に使っています。${
+            phase.own
+              ? "下の「つないだ端末」で、その端末を取り消してください。"
+              : "サーバーの閲覧用トークンを変えてください。"
+          }`}
         {phase.name === "ended" && phase.message}
       </p>
       {link && (
@@ -269,6 +292,12 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
             <br />
             残り {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
           </p>
+          {waiting.issued.own === false && (
+            <p class="notice">
+              この QR
+              コードでつなぐ端末は、1台ずつ取り消せません。名前のアドレスの管理者の画面で作ると、取り消せます。
+            </p>
+          )}
           {target.http && (
             <p class="notice">
               このアドレスは http
@@ -338,12 +367,22 @@ function PairServer({ server, several }: { server: ServerConfig; several: boolea
 }
 
 /** The part of the settings that hands a connection to a phone. */
-export function PairPhone({ servers }: { servers: ServerConfig[] }) {
+export function PairPhone({
+  servers,
+  access,
+}: {
+  servers: ServerConfig[];
+  /** Given to an administrator where devices have tokens of their own. */
+  access?: DeviceAccess;
+}) {
   if (!servers.length) return null;
   return (
     <>
       <section class="pair" aria-labelledby="pair-title">
-        <h2 id="pair-title">スマホをつなぐ</h2>
+        <h2 id="pair-title">{access ? "端末をつなぐ" : "スマホをつなぐ"}</h2>
+        {access && !access.list.stopped && (
+          <ApproveNumber client={access.client} onConnected={access.reload} />
+        )}
         <p class="muted">
           QR
           コードをスマホの標準カメラで読み取ると、トークンを入力せずにつながります。スマホに渡すのは閲覧用の権限だけです。
@@ -354,6 +393,7 @@ export function PairPhone({ servers }: { servers: ServerConfig[] }) {
             key={JSON.stringify([s.id, s.baseUrl, s.token])}
             server={s}
             several={servers.length > 1}
+            onUsed={access?.server.id === s.id ? access.reload : undefined}
           />
         ))}
       </section>

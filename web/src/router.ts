@@ -3,7 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 
 export type AdminFocus = "mounts" | "upload" | "scan" | "hidden" | "trash";
-export const SETTINGS_SECTIONS = ["phone", "playback", "servers", "keys"] as const;
+export const SETTINGS_SECTIONS = ["phone", "devices", "playback", "servers", "keys"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export type Route =

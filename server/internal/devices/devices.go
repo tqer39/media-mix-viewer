@@ -416,6 +416,20 @@ func (s *Store) Authenticate(token string) (Device, error) {
 	return used, nil
 }
 
+// Connected looks up a token by its hash without using it: a new one stays unconfirmed.
+func (s *Store) Connected(hash string) (Role, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped != "" {
+		return "", ErrStopped
+	}
+	d, there := s.rows[s.byHash[hash]]
+	if !there || d.expired(s.now().Unix()) {
+		return "", ErrUnknown
+	}
+	return d.Role, nil
+}
+
 // Tx is the list while its lock is held.
 type Tx struct {
 	s  *Store

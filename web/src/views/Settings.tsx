@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { HttpClient } from "../api/http";
-import { connectionError, tokenValue } from "../connection";
+import { connectionError, isUnauthorized, tokenValue } from "../connection";
+import { isOwnToken } from "../deviceState";
 import { closeMedia, replaceHere } from "../media";
 import { href, SETTINGS_SECTIONS, type SettingsSection } from "../router";
 import {
@@ -14,6 +15,7 @@ import {
 } from "../servers";
 import { CHARACTER_KEYS, characterKeys, openShortcutHelp, useShortcut } from "../shortcuts";
 import { DIRECT_KEY } from "../volumes";
+import { Devices, useDevices } from "./Devices";
 import { PairPhone } from "./PairPhone";
 import { readPreference, writePreference } from "./playback";
 import { ShortcutSummary } from "./ShortcutHelp";
@@ -162,7 +164,7 @@ function Disconnect(props: { name: string; onConfirm: () => void }) {
 }
 
 /** Takes the focus when it appears: the button that led here is gone. */
-function Disconnected({ unsaved }: { unsaved: boolean }) {
+function Disconnected({ unsaved, listed }: { unsaved: boolean; listed: boolean }) {
   const text = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => text.current?.focus(), []);
   return (
@@ -170,12 +172,15 @@ function Disconnected({ unsaved }: { unsaved: boolean }) {
       {unsaved
         ? "このタブの接続をやめました。端末に保存したトークンは消せていません。上の「保存を再試行」を押してください。"
         : "この端末の接続をやめました。トークンは消しました。"}
+      {listed &&
+        "サーバーに届かなかったため、サーバーの「つないだ端末」には残っています。管理者の画面で取り消してください。"}
     </p>
   );
 }
 
 const SECTION_NAMES: Record<SettingsSection, string> = {
   phone: "スマホをつなぐ",
+  devices: "つないだ端末",
   playback: "再生",
   servers: "接続先",
   keys: "キー",
@@ -186,7 +191,7 @@ export function Settings({ section }: { section?: SettingsSection }) {
   const [{ servers, status }, setState] = useState(serverState);
   const page = useRef<HTMLElement>(null);
   const [saved, setSaved] = useState<string>();
-  const [left, setLeft] = useState<string>();
+  const [left, setLeft] = useState<{ id: string; listed: boolean }>();
   const reveal = (part: SettingsSection | undefined) => {
     const heading = page.current?.querySelector<HTMLElement>(`[data-section="${part}"] h2`);
     if (!heading) return;
@@ -194,7 +199,13 @@ export function Settings({ section }: { section?: SettingsSection }) {
     heading.focus({ preventScroll: true });
     heading.scrollIntoView?.({ block: "start" });
   };
+  const access = useDevices(servers);
   useEffect(() => reveal(section), [section]);
+  // This part arrives later than the others.
+  const managed = access !== undefined;
+  useEffect(() => {
+    if (managed && section === "devices") reveal(section);
+  }, [managed]);
   // Backspace: like "← 戻る". Text fields (URL, token) keep Backspace for editing.
   useShortcut("up", () => {
     location.hash = href({ name: "home" });
@@ -236,7 +247,9 @@ export function Settings({ section }: { section?: SettingsSection }) {
         </button>
       </header>
       <nav class="section-links" aria-label="設定の区分">
-        {SETTINGS_SECTIONS.filter((part) => part !== "phone" || canPair).map((part) => (
+        {SETTINGS_SECTIONS.filter((part) =>
+          part === "phone" ? canPair : part !== "devices" || managed,
+        ).map((part) => (
           <a
             key={part}
             href={href({ name: "settings", section: part })}
@@ -250,7 +263,7 @@ export function Settings({ section }: { section?: SettingsSection }) {
               closeMedia();
             }}
           >
-            {SECTION_NAMES[part]}
+            {part === "phone" && managed ? "端末をつなぐ" : SECTION_NAMES[part]}
           </a>
         ))}
       </nav>
@@ -260,7 +273,12 @@ export function Settings({ section }: { section?: SettingsSection }) {
       </p>
       {canPair && (
         <div data-section="phone">
-          <PairPhone servers={servers} />
+          <PairPhone servers={servers} access={access} />
+        </div>
+      )}
+      {access && (
+        <div data-section="devices">
+          <Devices access={access} />
         </div>
       )}
       <div data-section="playback">
@@ -362,11 +380,20 @@ export function Settings({ section }: { section?: SettingsSection }) {
                 const result = update(
                   servers.map((x) => (x.id === s.id ? { ...x, token: "" } : x)),
                 );
-                setLeft(result === "ready" || result === "unsaved" ? s.id : undefined);
+                const gone = result === "ready" || result === "unsaved";
+                setLeft(gone ? { id: s.id, listed: false } : undefined);
+                if (!gone || !isOwnToken(s.token)) return;
+                // Its entry on the server ends as well. Without an answer it stays there.
+                const client = new HttpClient(s.baseUrl, s.token);
+                client.leaveDevice().catch((error: unknown) => {
+                  if (!isUnauthorized(error)) setLeft({ id: s.id, listed: true });
+                });
               }}
             />
           )}
-          {left === s.id && !s.token && <Disconnected unsaved={status === "unsaved"} />}
+          {left?.id === s.id && !s.token && (
+            <Disconnected unsaved={status === "unsaved"} listed={left.listed} />
+          )}
           {servers.length > 1 && (
             <button
               type="button"
